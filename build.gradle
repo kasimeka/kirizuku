@@ -69,7 +69,7 @@ def gitCommitCount = isReleaseTask
         commandLine("git", "rev-list", "--count", "HEAD")
     }.standardOutput.asText.get().trim())
     : 1
-def baseVersionName = "1.3.0"
+def baseVersionName = "1.4.0"
 def isBeta = project.hasProperty("beta")
 ext {
     versionCode = gitCommitCount
