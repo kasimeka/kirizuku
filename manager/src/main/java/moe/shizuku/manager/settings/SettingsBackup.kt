@@ -32,7 +32,8 @@ import rikka.shizuku.Shizuku
  */
 object SettingsBackup {
 
-    private const val FORMAT = "shizuku-next-settings"
+    private const val FORMAT = "kirizuku-settings"
+    private val ACCEPTED_FORMATS = setOf(FORMAT, "shizuku-next-settings")
     private const val VERSION = 1
 
     private const val KEY_FORMAT = "format"
@@ -142,7 +143,7 @@ object SettingsBackup {
     /** A name that says what the file is and when it was made. */
     fun fileName(): String {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
-        return "shizuku-next-settings-$stamp.json"
+        return "kirizuku-settings-$stamp.json"
     }
 
     /** Writes the current settings to [uri], returning how many were written, or null on failure. */
@@ -185,7 +186,7 @@ object SettingsBackup {
                         ?: return@runCatching null
 
                 val root = JSONObject(text)
-                if (root.optString(KEY_FORMAT) != FORMAT) return@runCatching null
+                if (root.optString(KEY_FORMAT) !in ACCEPTED_FORMATS) return@runCatching null
                 if (root.optInt(KEY_VERSION, -1) != VERSION) return@runCatching null
 
                 val settings = decode(root.getJSONObject(KEY_SETTINGS)) ?: return@runCatching null
