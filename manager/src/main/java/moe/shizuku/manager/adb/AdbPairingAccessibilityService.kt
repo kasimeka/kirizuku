@@ -2,6 +2,7 @@ package moe.shizuku.manager.adb
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
@@ -193,13 +194,32 @@ class AdbPairingAccessibilityService : AccessibilityService() {
      */
     private val driveAgain = Runnable { driveStep() }
 
+    private enum class DriveOutcome {
+        DONE,
+        CONTINUE,
+        WAIT,
+    }
+
     private fun driveStep() {
         if (isTelevision || dialogHandled || driveDone) return
 
         // If the dialog is already up, there is nothing to open.
-        if (readPairingDialog() != null || settingsRoot()?.let { tapTowardDialog(it) } == true) {
+        if (readPairingDialog() != null) {
             driveDone = true
             return
+        }
+
+        val outcome = settingsRoot()?.let { tapTowardDialog(it) } ?: DriveOutcome.CONTINUE
+        when (outcome) {
+            DriveOutcome.DONE -> {
+                driveDone = true
+                return
+            }
+            DriveOutcome.WAIT -> {
+                handler.postDelayed(driveAgain, DRIVE_INTERVAL_MS)
+                return
+            }
+            DriveOutcome.CONTINUE -> Unit
         }
 
         if (++driveAttempts < DRIVE_ATTEMPTS) {
@@ -213,27 +233,68 @@ class AdbPairingAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** Takes one tap or scroll toward the pairing dialog; true once the pairing row was clicked. */
-    private fun tapTowardDialog(root: AccessibilityNodeInfo): Boolean {
+    /** Takes one tap or scroll toward the pairing dialog. */
+    private fun tapTowardDialog(root: AccessibilityNodeInfo): DriveOutcome {
+        if (isAllowNetworkDialog(root)) return DriveOutcome.WAIT
+
         val pairRow = findText(root, if (isWatch) PAIR_CODE_TEXTS else setOf(PAIR_CODE_TEXT))
-        return when {
-            pairRow != null -> clickRow(pairRow, PAIR_CODE_TARGET)
-            isWatch && onWirelessDebuggingPage(root) -> {
-                // The Wireless debugging page, where the pair row sits below the fold on a
-                // watch. Its own title says "Wireless debugging" too, so it must not be
-                // clicked again: that is the switch row, not a way into the page.
-                scrollForward(root)
-                false
-            }
-            else -> {
-                openWirelessDebugging(root)
-                false
-            }
+        if (pairRow != null && isActionable(pairRow)) {
+            return if (clickRow(pairRow, PAIR_CODE_TARGET)) DriveOutcome.DONE else DriveOutcome.CONTINUE
         }
+
+        if (onWirelessDebuggingPage(root)) {
+            if (!EnvironmentUtils.isWirelessDebuggingEnabled()) {
+                val toggle = findUncheckedSwitch(root)
+                if (toggle != null) {
+                    clickRow(toggle, WIRELESS_SWITCH_TARGET)
+                }
+                return DriveOutcome.CONTINUE
+            }
+            // The Wireless debugging page, where the pair row may sit below the fold.
+            // Its own title says "Wireless debugging" too, so it must not be clicked again:
+            // that is the switch row, not a way into the page.
+            scrollForward(root)
+            return DriveOutcome.CONTINUE
+        }
+
+        openWirelessDebugging(root)
+        return DriveOutcome.CONTINUE
     }
 
     private fun onWirelessDebuggingPage(root: AccessibilityNodeInfo): Boolean =
-        wirelessOpened || findTextAnywhere(root, PAIR_CODE_TEXTS + PAIRED_DEVICES_TEXT) != null
+        wirelessOpened || findTextAnywhere(root, PAIR_CODE_TEXTS + PAIRED_DEVICES_TEXT + USE_WIRELESS_TEXTS) != null
+
+    private fun onDeveloperOptionsPage(root: AccessibilityNodeInfo): Boolean =
+        findTextAnywhere(root, DEVELOPER_OPTIONS_TEXTS) != null
+
+    private fun isAllowNetworkDialog(root: AccessibilityNodeInfo): Boolean =
+        collectText(listOf(root)).any { text ->
+            text.contains("allow wireless debugging", ignoreCase = true) ||
+                text.contains("always allow on this network", ignoreCase = true)
+        }
+
+    private fun isActionable(node: AccessibilityNodeInfo): Boolean =
+        node.isEnabled &&
+            generateSequence(node) { it.parent }.firstOrNull { it.isClickable }?.isEnabled == true
+
+    private fun findUncheckedSwitch(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isCheckable && isUnchecked(node) && node.isVisibleToUser && node.isEnabled) return node
+        for (index in 0 until node.childCount) {
+            val child = node.getChild(index) ?: continue
+            findUncheckedSwitch(child)?.let {
+                return it
+            }
+        }
+        return null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isUnchecked(node: AccessibilityNodeInfo): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            node.checked == AccessibilityNodeInfo.CHECKED_STATE_FALSE
+        } else {
+            !node.isChecked
+        }
 
     /**
      * Developer options. The title's clickable parent is the left side of the row; the switch beside it is a sibling,
@@ -243,8 +304,8 @@ class AdbPairingAccessibilityService : AccessibilityService() {
         val wirelessRow = findText(root, setOf(WIRELESS_TEXT))
         if (wirelessRow != null) {
             if (clickRow(wirelessRow, WIRELESS_TARGET)) wirelessOpened = true
-        } else if (isWatch) {
-            // Wear OS puts Wireless debugging under the fold of a short watch list.
+        } else if (isWatch || onDeveloperOptionsPage(root)) {
+            // Wear OS and some OEM Settings screens put Wireless debugging below the fold.
             scrollForward(root)
         }
     }
@@ -602,7 +663,10 @@ class AdbPairingAccessibilityService : AccessibilityService() {
                 "Pair new device",
             )
         private const val PAIRED_DEVICES_TEXT = "Paired devices"
+        private val USE_WIRELESS_TEXTS = setOf("Use wireless debugging")
+        private val DEVELOPER_OPTIONS_TEXTS = setOf("Developer options", "USB debugging", "Stay awake")
         private const val WIRELESS_TARGET = "wireless"
+        private const val WIRELESS_SWITCH_TARGET = "wireless-switch"
         private const val PAIR_CODE_TARGET = "pairing-code"
         private const val DRIVE_INITIAL_DELAY_MS = 800L
         private const val DRIVE_INTERVAL_MS = 700L

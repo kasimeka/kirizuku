@@ -57,14 +57,17 @@ import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.home.isAccessibilityEnabled
 import moe.shizuku.manager.home.showAccessibilityDialog
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
+import moe.shizuku.manager.start.StartFailureKind
 import moe.shizuku.manager.start.StartStatus
 import moe.shizuku.manager.start.StartStatusReporter
+import moe.shizuku.manager.start.canWriteSecureSettings
 import moe.shizuku.manager.start.hasPermission
 import moe.shizuku.manager.start.isPermissionPermanentlyDenied
 import moe.shizuku.manager.start.localNetworkPermission
 import moe.shizuku.manager.start.openAppSettings
 import moe.shizuku.manager.ui.component.PillButton
 import moe.shizuku.manager.ui.component.PillButtonQuiet
+import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.SettingsHelper
 import moe.shizuku.manager.utils.SettingsPage
 import moe.shizuku.manager.utils.ShizukuStateMachine
@@ -359,6 +362,8 @@ private fun LoopbackPage() {
     val context = LocalContext.current
     var running by remember { mutableStateOf(ShizukuStateMachine.isRunning()) }
     var usingLoopback by remember { mutableStateOf(ShizukuSettings.startsOverLoopback()) }
+    var wirelessOn by remember { mutableStateOf(EnvironmentUtils.isWirelessDebuggingEnabled()) }
+    var canWriteSecure by remember { mutableStateOf(context.canWriteSecureSettings()) }
     val startStatus by StartStatusReporter.status.collectAsState()
     val starting = startStatus is StartStatus.Starting
 
@@ -373,6 +378,8 @@ private fun LoopbackPage() {
         ShizukuStateMachine.update()
         running = ShizukuStateMachine.isRunning()
         usingLoopback = ShizukuSettings.startsOverLoopback()
+        wirelessOn = EnvironmentUtils.isWirelessDebuggingEnabled()
+        canWriteSecure = context.canWriteSecureSettings()
     }
 
     SetupPage {
@@ -385,23 +392,38 @@ private fun LoopbackPage() {
             !running -> {
                 SetupBody(stringResource(R.string.setup_loopback_needs_server))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PillButton(
-                        onClick = {
-                            ShizukuReceiverStarter.start(
-                                context,
-                                userInitiated = true,
-                                startMethod = ShizukuSettings.StartMethod.WIRELESS,
-                                reason = "setup-wireless",
-                            )
-                        },
-                        enabled = !starting,
-                    ) {
-                        Text(stringResource(R.string.setup_loopback_start_wireless))
-                    }
-                    PillButtonQuiet(
-                        onClick = { runCatching { context.showAccessibilityDialog() } },
-                    ) {
-                        Text(stringResource(R.string.action_pair))
+                    if (wirelessOn || canWriteSecure) {
+                        PillButton(
+                            onClick = {
+                                ShizukuReceiverStarter.start(
+                                    context,
+                                    userInitiated = true,
+                                    startMethod = ShizukuSettings.StartMethod.WIRELESS,
+                                    reason = "setup-wireless",
+                                )
+                            },
+                            enabled = !starting,
+                        ) {
+                            Text(stringResource(R.string.setup_loopback_start_wireless))
+                        }
+                        PillButtonQuiet(
+                            onClick = { runCatching { context.showAccessibilityDialog() } },
+                        ) {
+                            Text(stringResource(R.string.action_pair))
+                        }
+                    } else {
+                        PillButton(
+                            onClick = { runCatching { context.showAccessibilityDialog() } },
+                        ) {
+                            Text(stringResource(R.string.action_pair))
+                        }
+                        PillButtonQuiet(
+                            onClick = {
+                                runCatching { SettingsPage.Developer.HighlightWirelessDebugging.launch(context) }
+                            },
+                        ) {
+                            Text(stringResource(R.string.wireless_debugging))
+                        }
                     }
                 }
             }
@@ -440,6 +462,32 @@ private fun LoopbackPage() {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
             )
+            when (failed.kind) {
+                StartFailureKind.SETTINGS ->
+                    PillButtonQuiet(
+                        onClick = {
+                            runCatching { SettingsPage.Developer.HighlightWirelessDebugging.launch(context) }
+                        },
+                    ) {
+                        Text(stringResource(R.string.wireless_debugging))
+                    }
+                StartFailureKind.WIFI ->
+                    PillButtonQuiet(
+                        onClick = {
+                            runCatching { context.startActivity(SettingsPage.InternetPanel.buildIntent(context)) }
+                        },
+                    ) {
+                        Text(stringResource(R.string.connect))
+                    }
+                StartFailureKind.PAIRING ->
+                    PillButtonQuiet(
+                        onClick = { runCatching { context.showAccessibilityDialog() } },
+                    ) {
+                        Text(stringResource(R.string.action_pair))
+                    }
+                StartFailureKind.PORT,
+                StartFailureKind.GENERIC -> Unit
+            }
         }
     }
 }

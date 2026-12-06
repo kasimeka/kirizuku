@@ -586,7 +586,7 @@ public class ShizukuSettings {
     }
 
     public static boolean getTcpMode() {
-        return getPreferences().getBoolean(Keys.KEY_TCP_MODE, true);
+        return getPreferences().getBoolean(Keys.KEY_TCP_MODE, false);
     }
 
     public static void setTcpMode(boolean enable) {
