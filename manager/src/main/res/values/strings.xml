@@ -9,7 +9,7 @@
     <string name="home_usb_adb_needs_network">A USB start uses the TCP port, and reopening it needs a network. Connect to Wi-Fi once, or choose <b>Loopback</b> as the start method to start over wireless debugging instead.</string>
     <string name="home_wireless_adb_summary">Starts using wireless debugging.</string>
     <string name="home_loopback_title">Start via Loopback</string>
-    <string name="home_loopback_summary">Experimental. Starts over wireless debugging with no Wi-Fi or USB, on Android 11 to 16.</string>
+    <string name="home_loopback_summary">Experimental. Starts over wireless debugging with no Wi-Fi network or USB, on Android 11 to 16. Keep Wi-Fi switched on.</string>
     <string name="home_usb_adb_title"><![CDATA[Start via USB debugging]]></string>
     <string name="home_usb_adb_summary">Starts using USB debugging.</string>
     <string name="diagnostics_title">Diagnostics</string>
@@ -684,7 +684,7 @@
     <string name="settings_auto_disable_wireless_after_start_summary">Also turn off wireless debugging after every start, not only a TCP start. Doesn’t work with Loopback, or with Wireless debugging while TCP mode is off.</string>
     <string name="settings_start_method">Default start method</string>
     <string name="start_method_loopback">Loopback</string>
-    <string name="start_method_loopback_detail">Experimental. Starts over wireless debugging with no Wi-Fi or USB, on Android 11 to 16. Needs TCP mode, so choosing it turns TCP mode on. It also switches off Wait for Wi-Fi and Disable wireless debugging; you can switch those back on.</string>
+    <string name="start_method_loopback_detail">Experimental. Starts over wireless debugging with no Wi-Fi network or USB, on Android 11 to 16. Losing Wi-Fi stops Shizuku, and Loopback starts it again only while Wi-Fi stays switched on. Needs TCP mode, so choosing it turns TCP mode on. It also switches off Wait for Wi-Fi and Disable wireless debugging; you can switch those back on.</string>
     <string name="start_method_wireless" tools:ignore="DuplicateStrings">Wireless</string>
     <string name="start_method_usb">USB</string>
     <string name="transport_adb">adb</string>
@@ -712,10 +712,10 @@
 
     <string name="home_adb_command_summary">Start Shizuku from a computer over ADB. Tap to copy the command.</string>
     <string name="settings_tcp_mode">TCP mode</string>
-    <string name="settings_tcp_mode_summary">Allows Shizuku to restart without Wi-Fi, once it has started since the last reboot. The Loopback start method needs it and turns it on. Doesn’t work with the USB debugging start method.</string>
-    <string name="settings_tcp_mode_dialog_close_port_loopback">Loopback needs TCP mode to bring Shizuku back after Wi-Fi goes off, and turns it on again at its next start. Turning it off closes the TCP port, which stops Shizuku if it is running. Continue?</string>
-    <string name="start_tcp_mode_turned_on">Loopback turned on TCP mode, which it needs to restart without Wi-Fi.</string>
-    <string name="settings_loopback_needs_tcp_mode">Loopback needs TCP mode: when Wi-Fi goes off, Android stops ADB, and the TCP port is how Shizuku comes back without Wi-Fi. Choosing Loopback turns TCP mode on. It takes effect at the next start.</string>
+    <string name="settings_tcp_mode_summary">Allows Shizuku to restart without a Wi-Fi network, once it has started since the last reboot. The Loopback start method needs it and turns it on. Doesn’t work with the USB debugging start method.</string>
+    <string name="settings_tcp_mode_dialog_close_port_loopback">Loopback needs TCP mode to bring Shizuku back after Wi-Fi disconnects, and turns it on again at its next start. Turning it off closes the TCP port, which stops Shizuku if it is running. Continue?</string>
+    <string name="start_tcp_mode_turned_on">Loopback turned on TCP mode, which it needs to restart without a Wi-Fi network.</string>
+    <string name="settings_loopback_needs_tcp_mode">Loopback needs TCP mode: when Wi-Fi disconnects, Android stops ADB and Shizuku with it, and the TCP port is how Shizuku comes back without a network. That works with Wi-Fi switched on but not connected, not with Wi-Fi switched off. Choosing Loopback turns TCP mode on. It takes effect at the next start.</string>
     <string name="settings_tcp_mode_dialog_close_port">Closing the TCP port restarts adbd and will stop any active wireless debugging or Shizuku session. You will need Wi-Fi to turn on TCP mode again. Continue?</string>
     <string name="settings_restart_dialog_title">Restart required</string>
     <string name="settings_restart_dialog_message">Shizuku must restart to apply this setting.</string>
@@ -775,7 +775,7 @@
     <string name="setup_permissions_title">Optional permissions</string>
     <string name="setup_permissions_body">You can skip any of these and change them later in Settings.</string>
     <string name="setup_loopback_title">Switch to Loopback</string>
-    <string name="setup_loopback_body">After granting permissions and starting the Shizuku server over Wireless debugging on Wi-Fi, you can switch permanently to Loopback. Loopback keeps USB debugging off and works even without Wi-Fi.</string>
+    <string name="setup_loopback_body">After granting permissions and starting the Shizuku server over Wireless debugging on Wi-Fi, you can switch permanently to Loopback. Loopback keeps USB debugging off and works with no Wi-Fi network, as long as Wi-Fi stays switched on.</string>
     <string name="setup_loopback_needs_server">Shizuku isn’t running yet. Pair and start it over Wireless debugging on Wi-Fi first, then switch to Loopback here (or later in Settings).</string>
     <string name="setup_loopback_start_wireless">Start via Wireless</string>
     <string name="setup_loopback_ready">Shizuku is running. Tap below to permanently switch the startup method to Loopback and test starting with it. Loopback needs TCP mode, so this also turns TCP mode on.</string>
