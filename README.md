@@ -13,7 +13,7 @@ Keeps `moe.shizuku.privileged.api` and the Shizuku wire protocol, so existing Sh
 
 </div>
 
-ADB-only (Wireless debugging, Loopback, USB debugging), no root/system start paths, English only.
+Starts via ADB only (Wireless debugging, Loopback, or USB debugging) — no root/system start paths, English only.
 
 ## Install
 
@@ -25,7 +25,7 @@ Requires Android 11+. Grab an APK from [Releases](https://github.com/kasimeka/ki
 
 Wireless debugging normally stops serving when Wi-Fi disconnects, and most banking/payment apps check whether USB debugging is enabled.
 
-With **Loopback**, kirizuku requests wireless debugging so Android brings up `adbd` before checking for Wi-Fi, then connects locally while leaving USB debugging off. Dropping Wi-Fi later does not kill the server. If the server needs to restart offline, kirizuku finds `adbd` on its TCP port and reconnects; if wireless debugging is stuck on while `adbd` is down, it cycles the toggle to recover. When Wi-Fi is connected, Loopback starts the same way as regular wireless debugging. Tested against apps like CIB Pay that refuse to run with USB debugging enabled.
+**Loopback** is kirizuku's start method for running over ADB without needing Wi-Fi or USB debugging. It requests wireless debugging so Android brings up `adbd` before checking for Wi-Fi, then connects locally while leaving USB debugging off. Dropping Wi-Fi later does not kill the server. If the server needs to restart offline, kirizuku finds `adbd` on its TCP port and reconnects; if wireless debugging is stuck on while `adbd` is down, it cycles the toggle to recover. When Wi-Fi is connected, Loopback starts the same way as regular wireless debugging. Tested against apps like CIB Pay that refuse to run with USB debugging enabled.
 
 **Hiding** turns off Developer options, USB debugging, wireless debugging, and other configured signals right as a listed app launches (event-driven via `IActivityController`, with no idle polling), keeps them hidden across overlays like biometric prompts, and only restores keys it actually hid.
 
