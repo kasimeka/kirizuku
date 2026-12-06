@@ -197,13 +197,14 @@ androidComponents {
     }
     onVariants(selector().withBuildType("release")) { variant ->
         def name = variant.name.capitalize()
+        def releaseVersionName = rootProject.ext.versionName
         def keep = tasks.register("keep${name}Outputs", Copy) {
             from(variant.artifacts.get(SingleArtifact.APK.INSTANCE)) {
                 include "*.apk"
                 into "apk"
             }
             from(variant.artifacts.get(SingleArtifact.OBFUSCATION_MAPPING_FILE.INSTANCE)) {
-                rename { "mapping-${rootProject.ext.versionName}.txt" }
+                rename { "mapping-${releaseVersionName}.txt" }
                 into "mapping"
             }
             into new File(rootDir, "out")
