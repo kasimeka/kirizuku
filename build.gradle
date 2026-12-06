@@ -63,7 +63,12 @@ tasks.register("check") {
     dependsOn(subprojects.collect { "${it.path}:check" })
 }
 
-def gitCommitCount = Integer.parseInt("git rev-list --count HEAD".execute([], project.rootDir).text.trim())
+def isReleaseTask = gradle.startParameter.taskNames.any { it.toLowerCase(java.util.Locale.ROOT).contains("release") }
+def gitCommitCount = isReleaseTask
+    ? Integer.parseInt(providers.exec {
+        commandLine("git", "rev-list", "--count", "HEAD")
+    }.standardOutput.asText.get().trim())
+    : 1
 def baseVersionName = "1.2.2"
 def isBeta = project.hasProperty("beta")
 ext {
