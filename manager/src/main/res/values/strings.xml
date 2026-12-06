@@ -633,10 +633,12 @@
 
     <string name="terminal_tutorial_miui">Users have reported that MIUI breaks the Storage Access Framework, which is used by the export function.</string>
     <string name="terminal_tutorial_miui_2">If you are using MIUI, you may have to extract the file from the assets folder in Shizuku’s APK.</string>
-    <string name="terminal_kish_export">Tap to export kish to a folder</string>
-    <string name="terminal_kish_export_description">Two small files: the script, %1$s, and %2$s, which finds this app as installed and runs kish out of it, so neither needs exporting again after an update. Files of those names in the folder are replaced.</string>
-    <string name="terminal_kish_install">Copy it to where your terminal app finds commands. In Termux:</string>
-    <string name="terminal_kish_by_hand">With kish.dex in place, the script is this one line:</string>
+    <string name="terminal_kish_export">Export kish to a folder</string>
+    <string name="terminal_kish_export_description">Saves two small files: %1$s (the command) and %2$s (the loader that finds kirizuku automatically, so you don’t need to re-export after updates). Existing files with those names in the folder are replaced.</string>
+    <string name="terminal_kish_install">Install into your terminal app</string>
+    <string name="terminal_kish_install_description">Copy %2$s into your terminal app’s private storage with read-only permissions (chmod 400 — Android blocks loading .dex files from /sdcard or writable paths), and copy %1$s into a directory on your PATH with execute permission (chmod 700). If %2$s is not in $PREFIX/lib/, set KISH_DEX to its path.\n\nIn Termux (replace &lt;folder&gt; with the folder you picked; tap to copy):</string>
+    <string name="terminal_kish_usage">Run commands with kish</string>
+    <string name="terminal_kish_usage_description">Once installed, run “%1$s” for an interactive ADB shell, or “%1$s &lt;command&gt;” to run a single command with its real exit code (for example: %1$s pm list packages).</string>
 
     <string name="stealth_description">Hide Shizuku from apps that refuse to run when it is installed. A clone with a different package name is exported for you to install.</string>
     <string name="stealth_warning_compatibility">Some apps that use Shizuku may not work when Shizuku is hidden because they try to detect if Shizuku is installed.</string>

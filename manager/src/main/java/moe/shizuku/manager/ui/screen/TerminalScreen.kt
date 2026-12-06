@@ -3,6 +3,7 @@ package moe.shizuku.manager.ui.screen
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -33,9 +34,12 @@ import moe.shizuku.manager.ui.component.SegmentedListItem
 import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.utils.CustomTabsHelper
 import rikka.compatibility.DeviceCompatibility
+import rikka.core.util.ClipboardUtils
 
 private const val SH_NAME = "kish"
 private const val DEX_NAME = "kish.dex"
+private const val TERMUX_INSTALL_CMD =
+    "cd /sdcard/<folder> && install -m 400 $DEX_NAME \"\$PREFIX/lib/\" && install -m 700 $SH_NAME \"\$PREFIX/bin/\""
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,24 +84,32 @@ fun TerminalScreen(onBack: () -> Unit) {
                             SegmentedListItem(
                                 headlineContent = { Text(stringResource(R.string.terminal_kish_install)) },
                                 supportingContent = {
-                                    Text(
-                                        text =
-                                            "cd /sdcard/chosen-folder && install -m 400 $DEX_NAME \$PREFIX/lib/ && install -m 700 $SH_NAME \$PREFIX/bin/",
-                                        fontFamily = FontFamily.Monospace,
-                                        style = MaterialTheme.typography.bodySmall,
-                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(stringResource(R.string.terminal_kish_install_description, SH_NAME, DEX_NAME))
+                                        Text(
+                                            text = TERMUX_INSTALL_CMD,
+                                            fontFamily = FontFamily.Monospace,
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    if (ClipboardUtils.put(context, TERMUX_INSTALL_CMD)) {
+                                        Toast.makeText(
+                                                context,
+                                                R.string.toast_copied_to_clipboard,
+                                                Toast.LENGTH_SHORT,
+                                            )
+                                            .show()
+                                    }
                                 },
                             )
                         }
                         item {
                             SegmentedListItem(
-                                headlineContent = { Text(stringResource(R.string.terminal_kish_by_hand)) },
+                                headlineContent = { Text(stringResource(R.string.terminal_kish_usage)) },
                                 supportingContent = {
-                                    Text(
-                                        text = kishLine(context),
-                                        fontFamily = FontFamily.Monospace,
-                                        style = MaterialTheme.typography.bodySmall,
-                                    )
+                                    Text(stringResource(R.string.terminal_kish_usage_description, SH_NAME))
                                 },
                             )
                         }
@@ -138,14 +150,6 @@ fun TerminalScreen(onBack: () -> Unit) {
         }
     }
 }
-
-/** The kish script's one command line (assets/kish), naming this app as installed. */
-private fun kishLine(context: Context) =
-    context.assets
-        .open(SH_NAME)
-        .bufferedReader()
-        .useLines { lines -> lines.last { it.isNotBlank() } }
-        .replace("MANAGER_PKG", context.packageName)
 
 private fun writeKish(context: Context, tree: Uri) {
     val cr = context.contentResolver
