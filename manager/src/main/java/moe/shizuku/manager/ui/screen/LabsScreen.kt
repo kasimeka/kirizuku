@@ -102,7 +102,7 @@ private val ActiveGreen = Color(0xFF34C759)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LabsScreen(bottomPadding: Dp, onOpenDetail: (Detail) -> Unit) {
+fun LabsScreen(bottomPadding: Dp, active: Boolean = true, onOpenDetail: (Detail) -> Unit) {
     val context = LocalContext.current
 
     // What each feature is doing, so the list can be read without opening eight screens to find
@@ -112,18 +112,21 @@ fun LabsScreen(bottomPadding: Dp, onOpenDetail: (Detail) -> Unit) {
     // Re-read whenever the tab is come back to, which is when a change made in one of the lists
     // is about to be looked at.
     var refresh by remember { mutableIntStateOf(0) }
-    var active by remember { mutableStateOf<Set<Detail>>(emptySet()) }
+    var activeDetails by remember { mutableStateOf<Set<Detail>>(emptySet()) }
     // Android 13 is known to have chain 3. Before that the row waits for a real answer from the
     // device: some Android 11 and 12 ROMs expose the command, and some do not.
     var firewallAvailable by remember {
         mutableStateOf(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
-    LaunchedEffect(refresh) {
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (active) refresh++
+    }
+    LaunchedEffect(active, refresh) {
+        if (!active) return@LaunchedEffect
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             firewallAvailable = withContext(Dispatchers.IO) { FirewallChain.isAvailable() }
         }
-        active = withContext(Dispatchers.IO) { activeFeatures(context) }
+        activeDetails = withContext(Dispatchers.IO) { activeFeatures(context) }
     }
     // Every feature there is, in no particular order. The order is worked out below.
     val entries =
@@ -225,7 +228,7 @@ fun LabsScreen(bottomPadding: Dp, onOpenDetail: (Detail) -> Unit) {
                                     // that is on with apps listed looks exactly like one that is off
                                     // from here, and this is the one thing about a row that changes on
                                     // its own.
-                                    if (entry.detail in active) {
+                                    if (entry.detail in activeDetails) {
                                         Box(
                                             modifier =
                                                 Modifier.align(Alignment.BottomEnd)

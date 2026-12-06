@@ -309,7 +309,13 @@ fun ModulesScreen(
     val scope = rememberCoroutineScope()
     val state = remember { ModulesState(context, scope) }
 
-    LaunchedEffect(Unit) { state.reload() }
+    var loaded by remember { mutableStateOf(false) }
+    LaunchedEffect(active) {
+        if (active && !loaded) {
+            loaded = true
+            state.reload()
+        }
+    }
 
     // Their update check, asked once per module that points at a manifest: nothing polls, and a
     // module that has no update to offer costs one file read.

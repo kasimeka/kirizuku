@@ -802,7 +802,7 @@ private fun PhonePage(
                 active = active,
                 onFullscreenChange = onModulesFullscreenChange,
             )
-        PAGE_LABS -> LabsScreen(bottomPadding = bottomPadding, onOpenDetail = onOpenDetail)
+        PAGE_LABS -> LabsScreen(bottomPadding = bottomPadding, active = active, onOpenDetail = onOpenDetail)
         PAGE_SETTINGS ->
             SettingsScreen(
                 bottomPadding = bottomPadding,

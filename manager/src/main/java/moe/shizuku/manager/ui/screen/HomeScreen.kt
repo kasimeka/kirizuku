@@ -87,6 +87,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.BuildConfig
@@ -165,11 +166,11 @@ private class HomeState(private val context: Context, private val scope: Corouti
     var developerOptionsOn by mutableStateOf(context.isDeveloperOptionsEnabled())
     // The three platform switches, read through the same objects the tiles and widgets use.
     // Android 17 redacts the raw read; those objects ask the shell for the real value, off the
-    // main thread. Read again on resume, after every tap and whenever one of the settings changes,
-    // so the buttons show the phone's state rather than the last thing this screen asked for.
-    var devOptions by mutableStateOf(LabSwitch.DEVELOPER_OPTIONS.isOn() ?: false)
-    var usbDebugging by mutableStateOf(LabSwitch.USB_DEBUGGING.isOn() ?: false)
-    var wirelessDebugging by mutableStateOf(LabSwitch.WIRELESS_DEBUGGING.isOn() ?: false)
+    // main thread. Initialized to false so first composition never blocks the UI thread on shell
+    // subprocesses; readDebugSwitches() populates them on Dispatchers.IO during refresh().
+    var devOptions by mutableStateOf(false)
+    var usbDebugging by mutableStateOf(false)
+    var wirelessDebugging by mutableStateOf(false)
     /** A debugging switch whose turning off would cut a connection, waiting for the person to confirm. */
     var pendingStopToggle by mutableStateOf<Pair<LabSwitch, List<AdbEnvironment.Loss>>?>(null)
     var hidingActive by mutableStateOf(false)
@@ -304,8 +305,11 @@ private class HomeState(private val context: Context, private val scope: Corouti
         }
     }
 
+    private var refreshJob: Job? = null
+
     fun refreshLater() {
-        scope.launch { refresh() }
+        refreshJob?.cancel()
+        refreshJob = scope.launch { refresh() }
     }
 
     /**
@@ -441,12 +445,8 @@ private fun HomeStateEffects(state: HomeState) {
     }
 
     LaunchedEffect(Unit) {
-        state.refresh()
-
-        // Asked once when the screen first opens, and again on every resume: a reinstall
-        // commonly leaves the platform answering with a package that owns Shizuku's permission
-        // and is not installed any more, and this is what tells the user whose it is.
-        state.permissionOwner = readPermissionOwnership(context)
+        // ON_RESUME above already runs refreshLater() and readPermissionOwnership() on first
+        // launch and every resume; only the one-shot update check belongs here.
         state.checkForUpdate()
     }
 }
