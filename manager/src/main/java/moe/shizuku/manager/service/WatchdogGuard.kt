@@ -33,6 +33,15 @@ object WatchdogGuard {
         deadline.set(SystemClock.elapsedRealtime() + WINDOW_MS)
     }
 
+    /**
+     * Drops the mark once a start has settled: the death it was set for is behind it by then. A mark left over from a
+     * start whose replaced server went down while it was still starting (and so never read as a crash) would otherwise
+     * swallow the next real crash inside its window.
+     */
+    fun startSettled() {
+        deadline.set(0L)
+    }
+
     /** Whether a death is expected right now. */
     fun isExpectingDeath(): Boolean {
         val at = deadline.get()

@@ -36,6 +36,7 @@ import moe.shizuku.manager.adb.WirelessPortHunt
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter.WorkerState
 import moe.shizuku.manager.service.HidingWatchService
+import moe.shizuku.manager.service.WatchdogGuard
 import moe.shizuku.manager.settings.BugReportDialogActivity
 import moe.shizuku.manager.starter.Starter
 import moe.shizuku.manager.utils.Diag
@@ -238,6 +239,7 @@ class AdbStartRun(
         reconcilePortLater()
         checkServerStayed(startedPort, method.usb)
         return Outcome.SUCCESS
+        WatchdogGuard.startSettled()
     }
 
     /**
