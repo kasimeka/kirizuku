@@ -34,6 +34,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +55,10 @@ import kotlinx.coroutines.launch
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.home.isAccessibilityEnabled
+import moe.shizuku.manager.home.showAccessibilityDialog
+import moe.shizuku.manager.receiver.ShizukuReceiverStarter
+import moe.shizuku.manager.start.StartStatus
+import moe.shizuku.manager.start.StartStatusReporter
 import moe.shizuku.manager.start.hasPermission
 import moe.shizuku.manager.start.isPermissionPermanentlyDenied
 import moe.shizuku.manager.start.localNetworkPermission
@@ -61,6 +67,7 @@ import moe.shizuku.manager.ui.component.PillButton
 import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.utils.SettingsHelper
 import moe.shizuku.manager.utils.SettingsPage
+import moe.shizuku.manager.utils.ShizukuStateMachine
 
 /**
  * The first thing a fresh install shows, and the only screen in the app that is allowed to ask for things before the
@@ -83,7 +90,7 @@ fun SetupScreen(onFinish: () -> Unit) {
 
     val pager = rememberPagerState(pageCount = { PAGES })
 
-    val wireless = remember { ShizukuSettings.getStartMethod() == ShizukuSettings.StartMethod.WIRELESS }
+    val wireless = remember { ShizukuSettings.getStartMethod() != ShizukuSettings.StartMethod.USB }
 
     var notifications by remember { mutableStateOf(context.notificationsAllowed()) }
     var battery by remember {
@@ -181,6 +188,7 @@ fun SetupScreen(onFinish: () -> Unit) {
                                 localNetworkPermission()?.let { ask(it) }
                             },
                         )
+                    2 -> LoopbackPage()
                 }
             }
 
@@ -229,8 +237,8 @@ private fun PageDots(current: Int) {
     }
 }
 
-/** Two pages, and the number is used by the step label as well as the pager. */
-private const val PAGES = 2
+/** Three pages, and the number is used by the step label as well as the pager. */
+private const val PAGES = 3
 
 @Composable
 private fun WelcomePage() {
@@ -341,6 +349,96 @@ private fun PermissionsPage(
                         SettingsPage.Accessibility.launch(context)
                     }
                 },
+            )
+        }
+    }
+}
+
+@Composable
+private fun LoopbackPage() {
+    val context = LocalContext.current
+    var running by remember { mutableStateOf(ShizukuStateMachine.isRunning()) }
+    var usingLoopback by remember { mutableStateOf(ShizukuSettings.startsOverLoopback()) }
+    val startStatus by StartStatusReporter.status.collectAsState()
+    val starting = startStatus is StartStatus.Starting
+
+    DisposableEffect(Unit) {
+        val listener: (ShizukuStateMachine.State) -> Unit = {
+            running = ShizukuStateMachine.isRunning()
+        }
+        ShizukuStateMachine.addListener(listener)
+        onDispose { ShizukuStateMachine.removeListener(listener) }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        ShizukuStateMachine.update()
+        running = ShizukuStateMachine.isRunning()
+        usingLoopback = ShizukuSettings.startsOverLoopback()
+    }
+
+    SetupPage {
+        SetupHero(Icons.Rounded.Wifi)
+        SetupTitle(stringResource(R.string.setup_loopback_title))
+        SetupBody(stringResource(R.string.setup_loopback_body))
+
+        when {
+            starting -> SetupBody(stringResource(R.string.setup_loopback_starting))
+            !running -> {
+                SetupBody(stringResource(R.string.setup_loopback_needs_server))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PillButton(
+                        onClick = {
+                            ShizukuReceiverStarter.start(
+                                context,
+                                userInitiated = true,
+                                startMethod = ShizukuSettings.StartMethod.WIRELESS,
+                                reason = "setup-wireless",
+                            )
+                        },
+                        enabled = !starting,
+                    ) {
+                        Text(stringResource(R.string.setup_loopback_start_wireless))
+                    }
+                    PillButtonQuiet(
+                        onClick = { runCatching { context.showAccessibilityDialog() } },
+                    ) {
+                        Text(stringResource(R.string.action_pair))
+                    }
+                }
+            }
+            usingLoopback -> {
+                Text(
+                    text = stringResource(R.string.setup_loopback_done),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            else -> {
+                SetupBody(stringResource(R.string.setup_loopback_ready))
+                PillButton(
+                    onClick = {
+                        ShizukuSettings.setStartMethod(ShizukuSettings.StartMethod.LOOPBACK)
+                        usingLoopback = true
+                        ShizukuReceiverStarter.start(
+                            context,
+                            forceStart = true,
+                            userInitiated = true,
+                            startMethod = ShizukuSettings.StartMethod.LOOPBACK,
+                            reason = "setup-loopback",
+                        )
+                    },
+                    enabled = !starting,
+                ) {
+                    Text(stringResource(R.string.setup_loopback_switch))
+                }
+            }
+        }
+
+        val failed = startStatus as? StartStatus.Failed
+        if (failed != null) {
+            Text(
+                text = failed.message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
             )
         }
     }
