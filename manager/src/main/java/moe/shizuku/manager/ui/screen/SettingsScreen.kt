@@ -2,6 +2,7 @@ package moe.shizuku.manager.ui.screen
 
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -115,6 +116,8 @@ import moe.shizuku.manager.start.liveAdbEnvironment
 import moe.shizuku.manager.start.restoreDeveloperOptions
 import moe.shizuku.manager.start.startMethodLabelRes
 import moe.shizuku.manager.start.tcpModeRuleFor
+import moe.shizuku.manager.start.turnOffTcpMode
+import moe.shizuku.manager.start.turnOnTcpMode
 import moe.shizuku.manager.ui.Detail
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.BackButton
@@ -350,8 +353,7 @@ private class SettingsState(private val context: Context, val scope: CoroutineSc
                     scope.launch {
                         val port = EnvironmentUtils.getAdbTcpPort()
                         if (port > 0) AdbStarter.stopTcp(port)
-                        ShizukuSettings.setTcpMode(false)
-                        tcpMode = false
+                        turnOffTcpMode()
                     }
                 }
             }
@@ -359,13 +361,11 @@ private class SettingsState(private val context: Context, val scope: CoroutineSc
             ShizukuStateMachine.isRunning() && tcpModeNeedsRestart(checked) ->
                 dialog =
                     SettingsDialog.Restart(wifiNote = true) {
-                        ShizukuSettings.setTcpMode(checked)
-                        tcpMode = checked
+                        if (checked) turnOnTcpMode() else turnOffTcpMode()
                     }
 
             else -> {
-                ShizukuSettings.setTcpMode(checked)
-                tcpMode = checked
+                if (checked) turnOnTcpMode() else turnOffTcpMode()
             }
         }
     }
@@ -498,6 +498,19 @@ fun SettingsScreen(
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             LabSwitch.platformSettingChanges(context).collect { state.readLive() }
         }
+    }
+    // A start turns TCP mode on when its method requires it, and the setup screen chooses the start method: both are
+    // written outside this screen, which stays alive across tabs.
+    DisposableEffect(Unit) {
+        val preferences = ShizukuSettings.getPreferences()
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            when (key) {
+                ShizukuSettings.Keys.KEY_TCP_MODE -> state.tcpMode = ShizukuSettings.getTcpMode()
+                ShizukuSettings.Keys.KEY_START_METHOD -> state.startMethod = ShizukuSettings.getStartMethod()
+            }
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     DisposableEffect(Unit) {
         val listener: (ShizukuStateMachine.State) -> Unit = { state.readLive() }
@@ -1461,8 +1474,7 @@ private fun CloseTcpDialog(state: SettingsState, @StringRes message: Int) {
                         scope.launch {
                             val port = EnvironmentUtils.getAdbTcpPort()
                             val outcome = if (port > 0) AdbStarter.stopTcp(port) else null
-                            ShizukuSettings.setTcpMode(false)
-                            tcpMode = false
+                            turnOffTcpMode()
 
                             if (
                                 outcome != null &&
@@ -1497,8 +1509,6 @@ private fun LoopbackNeedsTcpModeDialog(state: SettingsState) {
                 PillButton(
                     onClick = {
                         chooseStartMethod(ShizukuSettings.StartMethod.LOOPBACK)
-                        startMethod = ShizukuSettings.StartMethod.LOOPBACK
-                        tcpMode = ShizukuSettings.getTcpMode()
                         dialog = null
                     }
                 ) {
@@ -1831,8 +1841,6 @@ private fun StartMethodDialog(state: SettingsState) {
                     dialog = SettingsDialog.LoopbackNeedsTcpMode
                 } else {
                     chooseStartMethod(value)
-                    startMethod = value
-                    tcpMode = ShizukuSettings.getTcpMode()
                     dialog = null
                 }
             },

@@ -185,7 +185,7 @@ class AdbStartRun(
     private suspend fun attempt(onHunt: (WirelessPortHunt) -> Unit): Outcome {
         notify(WorkerState.RUNNING)
         val method = MethodFacts(requestedMethod)
-        turnOnTcpModeIfRequired(requestedMethod)
+        turnOnTcpModeForStart(applicationContext, requestedMethod)
         prepareDebuggingToggles(method)
         val tcpPort = tcpPortFor(method)
 

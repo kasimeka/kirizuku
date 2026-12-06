@@ -1,9 +1,6 @@
 package moe.shizuku.manager.start
 
-import moe.shizuku.manager.AppConstants
-import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ShizukuSettings.StartMethod
-import moe.shizuku.manager.utils.Diag
 
 /**
  * Pure policy for ADB / Wi-Fi / Without-Wi-Fi / TCP / Auto-disable settings.
@@ -186,21 +183,4 @@ object StartConfigPolicy {
                 )
         }
     }
-}
-
-/** The TCP mode rule for the stored start method [method]. */
-fun tcpModeRuleFor(@StartMethod method: Int): StartConfigPolicy.Rule =
-    StartConfigPolicy.tcpModeRule(StartConfigPolicy.TransportMethod.fromInt(method))
-
-/** Turns TCP mode on when [method] requires it and it is off. */
-fun turnOnTcpModeIfRequired(@StartMethod method: Int) {
-    if (tcpModeRuleFor(method) != StartConfigPolicy.Rule.REQUIRED || ShizukuSettings.getTcpMode()) return
-    ShizukuSettings.setTcpMode(true)
-    Diag.info(AppConstants.TAG, "TCP mode turned on: the start method requires it")
-}
-
-/** Chooses [method] for every start from now on, with what it requires. */
-fun chooseStartMethod(@StartMethod method: Int) {
-    ShizukuSettings.setStartMethod(method)
-    turnOnTcpModeIfRequired(method)
 }
