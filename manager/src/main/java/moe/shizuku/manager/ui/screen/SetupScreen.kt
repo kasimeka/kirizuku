@@ -61,6 +61,7 @@ import moe.shizuku.manager.start.StartFailureKind
 import moe.shizuku.manager.start.StartStatus
 import moe.shizuku.manager.start.StartStatusReporter
 import moe.shizuku.manager.start.canWriteSecureSettings
+import moe.shizuku.manager.start.chooseStartMethod
 import moe.shizuku.manager.start.hasPermission
 import moe.shizuku.manager.start.isPermissionPermanentlyDenied
 import moe.shizuku.manager.start.localNetworkPermission
@@ -388,7 +389,7 @@ private fun LoopbackPage() {
         SetupBody(stringResource(R.string.setup_loopback_body))
 
         when {
-            starting -> SetupBody(stringResource(R.string.setup_loopback_starting))
+            starting -> SetupBody(stringResource(R.string.wadb_notification_title))
             !running -> {
                 SetupBody(stringResource(R.string.setup_loopback_needs_server))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -406,21 +407,17 @@ private fun LoopbackPage() {
                         ) {
                             Text(stringResource(R.string.setup_loopback_start_wireless))
                         }
-                        PillButtonQuiet(
-                            onClick = { runCatching { context.showAccessibilityDialog() } },
-                        ) {
+                        PillButtonQuiet(onClick = { runCatching { context.showAccessibilityDialog() } }) {
                             Text(stringResource(R.string.action_pair))
                         }
                     } else {
-                        PillButton(
-                            onClick = { runCatching { context.showAccessibilityDialog() } },
-                        ) {
+                        PillButton(onClick = { runCatching { context.showAccessibilityDialog() } }) {
                             Text(stringResource(R.string.action_pair))
                         }
                         PillButtonQuiet(
                             onClick = {
                                 runCatching { SettingsPage.Developer.HighlightWirelessDebugging.launch(context) }
-                            },
+                            }
                         ) {
                             Text(stringResource(R.string.wireless_debugging))
                         }
@@ -438,7 +435,7 @@ private fun LoopbackPage() {
                 SetupBody(stringResource(R.string.setup_loopback_ready))
                 PillButton(
                     onClick = {
-                        ShizukuSettings.setStartMethod(ShizukuSettings.StartMethod.LOOPBACK)
+                        chooseStartMethod(ShizukuSettings.StartMethod.LOOPBACK)
                         usingLoopback = true
                         ShizukuReceiverStarter.start(
                             context,
@@ -450,7 +447,7 @@ private fun LoopbackPage() {
                     },
                     enabled = !starting,
                 ) {
-                    Text(stringResource(R.string.setup_loopback_switch))
+                    Text(stringResource(R.string.setup_loopback_title))
                 }
             }
         }
@@ -467,7 +464,7 @@ private fun LoopbackPage() {
                     PillButtonQuiet(
                         onClick = {
                             runCatching { SettingsPage.Developer.HighlightWirelessDebugging.launch(context) }
-                        },
+                        }
                     ) {
                         Text(stringResource(R.string.wireless_debugging))
                     }
@@ -475,14 +472,12 @@ private fun LoopbackPage() {
                     PillButtonQuiet(
                         onClick = {
                             runCatching { context.startActivity(SettingsPage.InternetPanel.buildIntent(context)) }
-                        },
+                        }
                     ) {
                         Text(stringResource(R.string.connect))
                     }
                 StartFailureKind.PAIRING ->
-                    PillButtonQuiet(
-                        onClick = { runCatching { context.showAccessibilityDialog() } },
-                    ) {
+                    PillButtonQuiet(onClick = { runCatching { context.showAccessibilityDialog() } }) {
                         Text(stringResource(R.string.action_pair))
                     }
                 StartFailureKind.PORT,

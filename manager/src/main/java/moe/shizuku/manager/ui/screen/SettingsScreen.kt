@@ -106,13 +106,15 @@ import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.settings.BugReportDialogActivity
 import moe.shizuku.manager.settings.SettingsBackup
 import moe.shizuku.manager.start.AdbEnvironment
-import moe.shizuku.manager.start.StartConfigPolicy
 import moe.shizuku.manager.start.AdbPortPersistence
+import moe.shizuku.manager.start.StartConfigPolicy
 import moe.shizuku.manager.start.applyAdbWithoutDeveloperOptions
 import moe.shizuku.manager.start.canWriteSecureSettings
+import moe.shizuku.manager.start.chooseStartMethod
 import moe.shizuku.manager.start.liveAdbEnvironment
 import moe.shizuku.manager.start.restoreDeveloperOptions
 import moe.shizuku.manager.start.startMethodLabelRes
+import moe.shizuku.manager.start.tcpModeRuleFor
 import moe.shizuku.manager.ui.Detail
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.BackButton
@@ -222,7 +224,14 @@ private sealed interface SettingsDialog {
     /** Applying [action] needs the server restarted; [wifiNote] adds that the restart needs Wi-Fi. */
     class Restart(val wifiNote: Boolean, val action: () -> Unit) : SettingsDialog
 
-    data object CloseTcp : SettingsDialog
+    /** Turning TCP mode off closes the port a session is using. */
+    data object CloseTcpInUse : SettingsDialog
+
+    /** Turning TCP mode off closes the port the start method requires. */
+    data object CloseTcpRequired : SettingsDialog
+
+    /** Choosing Loopback turns TCP mode on, which it requires. */
+    data object LoopbackNeedsTcpMode : SettingsDialog
 
     data object HideDeveloperOptions : SettingsDialog
 
@@ -321,6 +330,45 @@ private class SettingsState(private val context: Context, val scope: CoroutineSc
     /** Whether [off] after a start would stop the server running now. */
     fun cutsRunningServer(off: AdbEnvironment.Event): Boolean =
         AdbEnvironment.Loss.ShizukuStops in liveEnvironment.lossesFrom(off)
+
+    /** Whether turning TCP mode to [enabled] changes what the running server listens on. */
+    private fun tcpModeNeedsRestart(enabled: Boolean): Boolean = (EnvironmentUtils.getAdbTcpPort() > 0) != enabled
+
+    /** The TCP mode switch: turning it off closes the port, which warns first when Loopback or a session needs it. */
+    fun changeTcpMode(checked: Boolean) {
+        when {
+            !checked && tcpModeRuleFor(startMethod) == StartConfigPolicy.Rule.REQUIRED ->
+                dialog = SettingsDialog.CloseTcpRequired
+
+            !checked && EnvironmentUtils.getAdbTcpPort() > 0 -> {
+                val inUse =
+                    liveEnvironment.wirelessDebugging ||
+                        liveEnvironment.server != StartConfigPolicy.ServerKind.NOT_RUNNING
+                if (inUse) {
+                    dialog = SettingsDialog.CloseTcpInUse
+                } else {
+                    scope.launch {
+                        val port = EnvironmentUtils.getAdbTcpPort()
+                        if (port > 0) AdbStarter.stopTcp(port)
+                        ShizukuSettings.setTcpMode(false)
+                        tcpMode = false
+                    }
+                }
+            }
+
+            ShizukuStateMachine.isRunning() && tcpModeNeedsRestart(checked) ->
+                dialog =
+                    SettingsDialog.Restart(wifiNote = true) {
+                        ShizukuSettings.setTcpMode(checked)
+                        tcpMode = checked
+                    }
+
+            else -> {
+                ShizukuSettings.setTcpMode(checked)
+                tcpMode = checked
+            }
+        }
+    }
 
     fun applyAccentColor(value: String) {
         ShizukuSettings.getPreferences().edit { putString(ShizukuSettings.Keys.KEY_ACCENT_COLOR, value) }
@@ -848,37 +896,7 @@ private fun WirelessSection(state: SettingsState, selinuxPermissive: Boolean) {
                         Text(stringResource(R.string.settings_tcp_mode_summary))
                     },
                     switchState = tcpMode,
-                    onSwitchChange = { checked ->
-                        when {
-                            !checked && EnvironmentUtils.getAdbTcpPort() > 0 -> {
-                                val inUse =
-                                    liveEnvironment.wirelessDebugging ||
-                                        liveEnvironment.server != StartConfigPolicy.ServerKind.NOT_RUNNING
-                                if (inUse) {
-                                    dialog = SettingsDialog.CloseTcp
-                                } else {
-                                    scope.launch {
-                                        val port = EnvironmentUtils.getAdbTcpPort()
-                                        if (port > 0) AdbStarter.stopTcp(port)
-                                        ShizukuSettings.setTcpMode(false)
-                                        tcpMode = false
-                                    }
-                                }
-                            }
-
-                            ShizukuStateMachine.isRunning() && tcpModeNeedsRestart(checked) ->
-                                dialog =
-                                    SettingsDialog.Restart(wifiNote = true) {
-                                        ShizukuSettings.setTcpMode(checked)
-                                        tcpMode = checked
-                                    }
-
-                            else -> {
-                                ShizukuSettings.setTcpMode(checked)
-                                tcpMode = checked
-                            }
-                        }
-                    },
+                    onSwitchChange = ::changeTcpMode,
                 )
             }
             if (persistAdbPort || selinuxPermissive)
@@ -1365,7 +1383,9 @@ private fun SettingsDialogs(state: SettingsState) {
     when (val open = state.dialog) {
         null -> Unit
         is SettingsDialog.Restart -> RestartDialog(state, open)
-        SettingsDialog.CloseTcp -> CloseTcpDialog(state)
+        SettingsDialog.CloseTcpInUse -> CloseTcpDialog(state, R.string.settings_tcp_mode_dialog_close_port)
+        SettingsDialog.CloseTcpRequired -> CloseTcpDialog(state, R.string.settings_tcp_mode_dialog_close_port_loopback)
+        SettingsDialog.LoopbackNeedsTcpMode -> LoopbackNeedsTcpModeDialog(state)
         SettingsDialog.HideDeveloperOptions -> HideDeveloperOptionsDialog(state)
         is SettingsDialog.Battery -> BatteryDialog(state, open)
         is SettingsDialog.Restore -> RestoreDialog(state, open)
@@ -1427,13 +1447,13 @@ private fun RestartDialog(state: SettingsState, open: SettingsDialog.Restart) {
 }
 
 @Composable
-private fun CloseTcpDialog(state: SettingsState) {
+private fun CloseTcpDialog(state: SettingsState, @StringRes message: Int) {
     with(state) {
         val context = LocalContext.current
         AppAlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text(stringResource(android.R.string.dialog_alert_title)) },
-            text = { Text(stringResource(R.string.settings_tcp_mode_dialog_close_port)) },
+            text = { Text(stringResource(message)) },
             confirmButton = {
                 PillButton(
                     onClick = {
@@ -1461,6 +1481,32 @@ private fun CloseTcpDialog(state: SettingsState) {
                 PillButtonQuiet(onClick = { dialog = null }) {
                     Text(stringResource(android.R.string.cancel))
                 }
+            },
+        )
+    }
+}
+
+@Composable
+private fun LoopbackNeedsTcpModeDialog(state: SettingsState) {
+    with(state) {
+        AppAlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text(stringResource(R.string.start_method_loopback)) },
+            text = { Text(stringResource(R.string.settings_loopback_needs_tcp_mode)) },
+            confirmButton = {
+                PillButton(
+                    onClick = {
+                        chooseStartMethod(ShizukuSettings.StartMethod.LOOPBACK)
+                        startMethod = ShizukuSettings.StartMethod.LOOPBACK
+                        tcpMode = ShizukuSettings.getTcpMode()
+                        dialog = null
+                    }
+                ) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            },
+            dismissButton = {
+                PillButtonQuiet(onClick = { dialog = null }) { Text(stringResource(android.R.string.cancel)) }
             },
         )
     }
@@ -1781,16 +1827,18 @@ private fun StartMethodDialog(state: SettingsState) {
             onDismiss = { dialog = null },
             onSelect = {
                 val value = it.toIntOrNull() ?: ShizukuSettings.StartMethod.USB
-                ShizukuSettings.setStartMethod(value)
-                startMethod = value
-                dialog = null
+                if (tcpModeRuleFor(value) == StartConfigPolicy.Rule.REQUIRED && !tcpMode) {
+                    dialog = SettingsDialog.LoopbackNeedsTcpMode
+                } else {
+                    chooseStartMethod(value)
+                    startMethod = value
+                    tcpMode = ShizukuSettings.getTcpMode()
+                    dialog = null
+                }
             },
         )
     }
 }
-
-/** Whether turning TCP mode to [enabled] changes what the running server listens on. */
-private fun tcpModeNeedsRestart(enabled: Boolean): Boolean = (EnvironmentUtils.getAdbTcpPort() > 0) != enabled
 
 /** Whether [port] differs from the port the running server listens on. */
 private fun tcpPortNeedsRestart(port: Int): Boolean {

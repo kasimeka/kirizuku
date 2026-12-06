@@ -185,6 +185,7 @@ class AdbStartRun(
     private suspend fun attempt(onHunt: (WirelessPortHunt) -> Unit): Outcome {
         notify(WorkerState.RUNNING)
         val method = MethodFacts(requestedMethod)
+        turnOnTcpModeIfRequired(requestedMethod)
         prepareDebuggingToggles(method)
         val tcpPort = tcpPortFor(method)
 
@@ -238,8 +239,8 @@ class AdbStartRun(
         StartStatusReporter.succeeded()
         reconcilePortLater()
         checkServerStayed(startedPort, method.usb)
-        return Outcome.SUCCESS
         WatchdogGuard.startSettled()
+        return Outcome.SUCCESS
     }
 
     /**
