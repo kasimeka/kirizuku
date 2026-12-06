@@ -34,8 +34,8 @@ import moe.shizuku.manager.utils.createChannelCompat
 /**
  * Holds the ringer mode while the keyguard is up.
  *
- * Event-driven via [AudioManager.RINGER_MODE_CHANGED_ACTION], screen state, and unlock broadcasts
- * so it burns zero CPU while idle instead of polling on a timer.
+ * Event-driven via [AudioManager.RINGER_MODE_CHANGED_ACTION], screen state, and unlock broadcasts so it burns zero CPU
+ * while idle instead of polling on a timer.
  */
 class RingerLockService : Service() {
 
@@ -157,23 +157,22 @@ class RingerLockService : Service() {
                 ShizukuSettings.setRingerLockMode(held)
             }
 
-            if (current != RingerLock.NO_MODE && current != held) {
-                Diag.info(
-                    TAG,
-                    "ringer mode changed to ${RingerLock.modeName(current)} while locked; " +
-                        "putting it back to ${RingerLock.modeName(held)}",
-                )
-                if (!RingerLock.setMode(held)) {
-                    Diag.warn(TAG, "could not put the ringer mode back; retrying once")
-                    delay(RETRY_DELAY_MS)
-                    if (RingerLock.locked(this) && RingerLock.currentMode(this) != held) {
-                        RingerLock.setMode(held)
-                    }
-                }
-            }
+            if (current != RingerLock.NO_MODE && current != held) putBack(held, current)
 
             notify(held)
         }
+    }
+
+    private suspend fun putBack(held: Int, current: Int) {
+        Diag.info(
+            TAG,
+            "ringer mode changed to ${RingerLock.modeName(current)} while locked; " +
+                "putting it back to ${RingerLock.modeName(held)}",
+        )
+        if (RingerLock.setMode(held)) return
+        Diag.warn(TAG, "could not put the ringer mode back; retrying once")
+        delay(RETRY_DELAY_MS)
+        if (RingerLock.locked(this) && RingerLock.currentMode(this) != held) RingerLock.setMode(held)
     }
 
     private fun channel() {

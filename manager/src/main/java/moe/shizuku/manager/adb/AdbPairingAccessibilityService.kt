@@ -236,29 +236,28 @@ class AdbPairingAccessibilityService : AccessibilityService() {
     /** Takes one tap or scroll toward the pairing dialog. */
     private fun tapTowardDialog(root: AccessibilityNodeInfo): DriveOutcome {
         if (isAllowNetworkDialog(root)) return DriveOutcome.WAIT
-
-        val pairRow = findText(root, if (isWatch) PAIR_CODE_TEXTS else setOf(PAIR_CODE_TEXT))
-        if (pairRow != null && isActionable(pairRow)) {
-            return if (clickRow(pairRow, PAIR_CODE_TARGET)) DriveOutcome.DONE else DriveOutcome.CONTINUE
-        }
-
-        if (onWirelessDebuggingPage(root)) {
-            if (!EnvironmentUtils.isWirelessDebuggingEnabled()) {
-                val toggle = findUncheckedSwitch(root)
-                if (toggle != null) {
-                    clickRow(toggle, WIRELESS_SWITCH_TARGET)
-                }
-                return DriveOutcome.CONTINUE
+        val pairRow = findText(root, if (isWatch) PAIR_CODE_TEXTS else setOf(PAIR_CODE_TEXT))?.takeIf(::isActionable)
+        return when {
+            pairRow != null -> if (clickRow(pairRow, PAIR_CODE_TARGET)) DriveOutcome.DONE else DriveOutcome.CONTINUE
+            onWirelessDebuggingPage(root) -> {
+                stepOnWirelessDebuggingPage(root)
+                DriveOutcome.CONTINUE
             }
-            // The Wireless debugging page, where the pair row may sit below the fold.
-            // Its own title says "Wireless debugging" too, so it must not be clicked again:
-            // that is the switch row, not a way into the page.
-            scrollForward(root)
-            return DriveOutcome.CONTINUE
+            else -> {
+                openWirelessDebugging(root)
+                DriveOutcome.CONTINUE
+            }
         }
+    }
 
-        openWirelessDebugging(root)
-        return DriveOutcome.CONTINUE
+    private fun stepOnWirelessDebuggingPage(root: AccessibilityNodeInfo) {
+        if (!EnvironmentUtils.isWirelessDebuggingEnabled()) {
+            findUncheckedSwitch(root)?.let { clickRow(it, WIRELESS_SWITCH_TARGET) }
+            return
+        }
+        // The pair row may sit below the fold. The page's own title says "Wireless debugging"
+        // too, so it must not be clicked again: that is the switch row, not a way into the page.
+        scrollForward(root)
     }
 
     private fun onWirelessDebuggingPage(root: AccessibilityNodeInfo): Boolean =
@@ -274,11 +273,10 @@ class AdbPairingAccessibilityService : AccessibilityService() {
         }
 
     private fun isActionable(node: AccessibilityNodeInfo): Boolean =
-        node.isEnabled &&
-            generateSequence(node) { it.parent }.firstOrNull { it.isClickable }?.isEnabled == true
+        node.isEnabled && generateSequence(node) { it.parent }.firstOrNull { it.isClickable }?.isEnabled == true
 
     private fun findUncheckedSwitch(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        if (node.isCheckable && isUnchecked(node) && node.isVisibleToUser && node.isEnabled) return node
+        if (isOffSwitch(node)) return node
         for (index in 0 until node.childCount) {
             val child = node.getChild(index) ?: continue
             findUncheckedSwitch(child)?.let {
@@ -287,6 +285,9 @@ class AdbPairingAccessibilityService : AccessibilityService() {
         }
         return null
     }
+
+    private fun isOffSwitch(node: AccessibilityNodeInfo): Boolean =
+        node.isCheckable && isUnchecked(node) && node.isVisibleToUser && node.isEnabled
 
     @Suppress("DEPRECATION")
     private fun isUnchecked(node: AccessibilityNodeInfo): Boolean =

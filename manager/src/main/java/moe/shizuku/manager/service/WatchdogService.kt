@@ -233,23 +233,22 @@ class WatchdogService : Service() {
             return
         }
         if (recoveryJob != null) return
-        recoveryJob =
-            serviceScope.launch {
-                try {
-                    while (isActive && !ShizukuStateMachine.isRunning()) {
-                        delay(RECOVERY_POLL_MS)
-                        if (
-                            !ShizukuSettings.getManuallyStopped() &&
-                                ShizukuSettings.isWatchdogStartAllowed() &&
-                                !ShizukuStateMachine.isRunning()
-                        ) {
-                            checkServerAndRestartIfDead()
-                        }
+        recoveryJob = serviceScope.launch {
+            try {
+                while (isActive && !ShizukuStateMachine.isRunning()) {
+                    delay(RECOVERY_POLL_MS)
+                    if (
+                        !ShizukuSettings.getManuallyStopped() &&
+                            ShizukuSettings.isWatchdogStartAllowed() &&
+                            !ShizukuStateMachine.isRunning()
+                    ) {
+                        checkServerAndRestartIfDead()
                     }
-                } finally {
-                    recoveryJob = null
                 }
+            } finally {
+                recoveryJob = null
             }
+        }
     }
 
     /** Why a restart is not made now, and whether the retry stays armed for later. */
@@ -621,7 +620,8 @@ class WatchdogService : Service() {
 
         val learnMoreIntent =
             Intent(Intent.ACTION_VIEW).apply {
-                data = "https://github.com/kasimeka/kirizuku/wiki/Troubleshooting#shizuku-keeps-stopping-randomly".toUri()
+                data =
+                    "https://github.com/kasimeka/kirizuku/wiki/Troubleshooting#shizuku-keeps-stopping-randomly".toUri()
             }
         val learnMorePendingIntent =
             PendingIntent.getActivity(

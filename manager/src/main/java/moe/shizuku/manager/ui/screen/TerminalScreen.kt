@@ -85,7 +85,13 @@ fun TerminalScreen(onBack: () -> Unit) {
                                 headlineContent = { Text(stringResource(R.string.terminal_kish_install)) },
                                 supportingContent = {
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text(stringResource(R.string.terminal_kish_install_description, SH_NAME, DEX_NAME))
+                                        Text(
+                                            stringResource(
+                                                R.string.terminal_kish_install_description,
+                                                SH_NAME,
+                                                DEX_NAME,
+                                            )
+                                        )
                                         Text(
                                             text = TERMUX_INSTALL_CMD,
                                             fontFamily = FontFamily.Monospace,
