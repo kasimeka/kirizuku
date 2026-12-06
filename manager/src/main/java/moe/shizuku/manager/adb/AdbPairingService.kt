@@ -178,7 +178,7 @@ class AdbPairingService : Service() {
     private fun onInput(code: String, host: String, port: Int): Notification {
         GlobalScope.launch(Dispatchers.IO) {
             val key =
-                runCatching { AdbKey(PreferenceAdbKeyStore(ShizukuSettings.getPreferences()), "shizuku") }
+                runCatching { AdbKey(PreferenceAdbKeyStore(ShizukuSettings.getPreferences()), "kirizuku") }
                     .getOrElse {
                         Log.w(TAG, "Failed to load adb key", it)
                         return@launch

@@ -110,7 +110,7 @@ object AdbStarter {
     }
 
     private fun loadKey(): AdbKey =
-        runCatching { AdbKey(PreferenceAdbKeyStore(ShizukuSettings.getPreferences()), "shizuku") }
+        runCatching { AdbKey(PreferenceAdbKeyStore(ShizukuSettings.getPreferences()), "kirizuku") }
             .getOrElse { if (it is CancellationException) throw it else throw AdbKeyException(it) }
 
     /** Restarts adbd on [tcpPort] over a connection on [port], and waits for it to listen there. */
@@ -279,7 +279,7 @@ object AdbStarter {
 
             val outcome =
                 runCatching {
-                        val key = AdbKey(PreferenceAdbKeyStore(ShizukuSettings.getPreferences()), "shizuku")
+                        val key = AdbKey(PreferenceAdbKeyStore(ShizukuSettings.getPreferences()), "kirizuku")
                         AdbClient(LOCALHOST, port, key).use { client ->
                             connectWithRetry(client)
                             client.command("usb:")
@@ -342,7 +342,7 @@ object AdbStarter {
             // abort the attempt wireless debugging may already be on.
             context.writeGlobalSetting("adb_wifi_enabled", 1)
 
-            val key = AdbKey(PreferenceAdbKeyStore(ShizukuSettings.getPreferences()), "shizuku")
+            val key = AdbKey(PreferenceAdbKeyStore(ShizukuSettings.getPreferences()), "kirizuku")
             val rounds = WirelessPortRounds(context, hunt)
             var candidate = knownWirelessPort
 

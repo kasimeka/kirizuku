@@ -168,7 +168,7 @@ class ViewModel(application: Application) : AndroidViewModel(application) {
     @Suppress("TooGenericExceptionCaught")
     private fun loadKey(): AdbKey? =
         try {
-            AdbKey(PreferenceAdbKeyStore(ShizukuSettings.getPreferences()), "shizuku")
+            AdbKey(PreferenceAdbKeyStore(ShizukuSettings.getPreferences()), "kirizuku")
         } catch (e: Exception) {
             LOGGER.w(e, "Could not load the ADB key")
             _result.postValue(AdbKeyException(e))
