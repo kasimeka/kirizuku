@@ -574,7 +574,7 @@
         <item quantity="other">Saved %1$d settings.</item>
     </plurals>
     <string name="settings_backup_export_failed">Could not save the backup.</string>
-    <string name="settings_backup_unreadable">That file is not a Shizuku settings backup.</string>
+    <string name="settings_backup_unreadable">That file is not a kirizuku settings backup.</string>
     <string name="settings_backup_restore_title">Restore settings?</string>
     <plurals name="settings_backup_restore_message">
         <item quantity="one">This replaces %1$d setting or list.</item>
@@ -632,7 +632,7 @@
     <string name="action_undo">Undo</string>
 
     <string name="terminal_tutorial_miui">Users have reported that MIUI breaks the Storage Access Framework, which is used by the export function.</string>
-    <string name="terminal_tutorial_miui_2">If you are using MIUI, you may have to extract the file from the assets folder in Shizuku’s APK.</string>
+    <string name="terminal_tutorial_miui_2">If you are using MIUI, you may have to extract the file from the assets folder in kirizuku’s APK.</string>
     <string name="terminal_kish_export">Export kish to a folder</string>
     <string name="terminal_kish_export_description">Saves two small files: %1$s (the command) and %2$s (the loader that finds kirizuku automatically, so you don’t need to re-export after updates). Existing files with those names in the folder are replaced.</string>
     <string name="terminal_kish_install">Install into your terminal app</string>
@@ -648,7 +648,7 @@
     <string name="stealth_info_reconfigure">You will need to pair and configure Shizuku again after installing the hidden version.</string>
     <string name="stealth_info_rish">kish users: export kish again after installing the hidden version, or put its new package name in the line.</string>
     <string name="stealth_info_intents">Intent users: update your intents with the new package name.</string>
-    <string name="stealth_info_update">You must update Shizuku through the app when using the hidden version because it has a different signature.</string>
+    <string name="stealth_info_update">You must update kirizuku through the app when using the hidden version, because it has a different signature.</string>
     <string name="stealth_package_name">Package name (optional)</string>
     <string name="stealth_package_name_helper_text">If left empty, a random suffix will be added to the package name.</string>
     <string name="stealth_error_ends_with_period">Package name cannot end with a period.</string>
@@ -665,7 +665,7 @@
     <string name="stealth_uninstall_message">The system will now prompt you to uninstall Shizuku. Then, install the clone.</string>
     <string name="stealth_uninstall">Uninstall</string>
     <string name="stealth_unhide">Unhide with stub</string>
-    <string name="stealth_stub_note">Unhide creates a small stub at Shizuku’s original package name so apps looking for it can still work. The stub forwards requests to the hidden Shizuku app. It is not a second copy. Hide removes the stub.</string>
+    <string name="stealth_stub_note">Unhide creates a small stub at Shizuku’s original package name so apps looking for it can still work. The stub forwards requests to the hidden kirizuku app. It is not a second copy. Hide removes the stub.</string>
 
     <string name="start_on_boot">Start on boot</string>
     <string name="settings_use_system_color">Use system theme color</string>
@@ -804,8 +804,8 @@
     <string name="snackbar_action_fix">Fix</string>
     <string name="snackbar_update_available">A new update is available</string>
     <string name="update_notification_channel">App updates</string>
-    <string name="update_notification_title">Shizuku update available</string>
-    <string name="update_notification_text">Version %1$s is available. Tap to open Shizuku.</string>
+    <string name="update_notification_title">kirizuku update available</string>
+    <string name="update_notification_text">Version %1$s is available. Tap to open kirizuku.</string>
 
     <string name="check_for_updates">Check for updates</string>
     <string name="update_latest_installed">You already have the latest version</string>
@@ -932,8 +932,8 @@
     <string name="dialog_legacy_not_support_title">%1$s does not support modern Shizuku</string>
     <string name="dialog_legacy_not_support_message"><![CDATA[Legacy Shizuku has been deprecated since March 2019. Also, legacy Shizuku does not work on newer Android systems.<p>Please ask the developer of <b>%1$s</b> to update.]]></string>
     <string name="dialog_requesting_legacy_title">%1$s is requesting legacy Shizuku</string>
-    <string name="dialog_requesting_legacy_message"><![CDATA[<b>%1$s</b> has modern Shizuku support, but it’s requesting legacy Shizuku. This could be because Shizuku is not running. Please check in the Shizuku app.<p>Legacy Shizuku has been deprecated since March 2019.]]></string>
-    <string name="dialog_requesting_legacy_button_open_shizuku">Open Shizuku</string>
+    <string name="dialog_requesting_legacy_message"><![CDATA[<b>%1$s</b> has modern Shizuku support, but it’s requesting legacy Shizuku. This could be because Shizuku is not running. Please check in kirizuku.<p>Legacy Shizuku has been deprecated since March 2019.]]></string>
+    <string name="dialog_requesting_legacy_button_open_shizuku">Open kirizuku</string>
 
     <string name="app_ops">App ops</string>
     <string name="user">User</string>
