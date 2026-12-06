@@ -1,0 +1,42 @@
+# Differences from Shizuku-Next
+
+kirizuku forked from [Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next) (`v14.0.43-next`). It keeps the `moe.shizuku.privileged.api` package name and the Shizuku wire protocol so existing Shizuku apps keep working without changes.
+
+## Scope & licensing
+
+- **ADB-only:** Root and System start paths are removed; only Wireless debugging, Loopback, and USB debugging remain.
+- **Android 11+ (`minSdk 30`):** Legacy Android 6–10 compatibility paths and dead code are removed.
+- **License:** Relicensed under `GPL-3.0`; Apache-2.0 notices for inherited Shizuku and Shizuku-Next code are kept in [NOTICE](../NOTICE) and `LICENSES/`.
+- **Leaner app chrome:** Removed donation links, Crowdin/non-English string sets, and the contributors wall; replaced launcher icons and branding.
+
+## Startup & Loopback
+
+- **Loopback start method:** Replaces Shizuku-Next's "Without Wi-Fi" toggle with a dedicated start method. Unlike upstream's "Without Wi-Fi" option—which turns USB debugging on for every start—Loopback leaves USB debugging off the entire time, requests wireless debugging so Android brings up `adbd` before checking Wi-Fi, and connects locally. Dropping Wi-Fi later does not kill the server; offline restarts reconnect over the classic ADB TCP port (default `54321`), and a stuck wireless debugging toggle is cycled to recover.
+- **State-machine startup model:** The device's ADB state (debugging toggles, TCP port, running server) and Loopback's port discovery are modeled as explicit, unit-tested state machines (`AdbEnvironment`, `StartConfigPolicy`, Loopback port search) rather than scattered flags.
+- **Live switches & breakage warnings:** Home screen debugging toggles mirror live system settings. Turning off a switch that would stop a running server or close the ADB TCP port warns first and explains how the server is running. Settings greys out rows based on the live running server rather than only the saved start method.
+- **Safer "ADB without Developer options":** Only keeps the active ADB transport enabled and never turns debugging switches back on unexpectedly.
+- **Shorter USB restart command:** After the first start, the server links its starter at `/data/local/tmp/kirizuku`, so subsequent USB starts only need `adb shell /data/local/tmp/kirizuku`.
+- **Diagnostics:** Includes the device's current local IP address and surfaces Portable Hotspot incompatibilities.
+
+## Stealth & hiding
+
+- **Event-driven pre-launch hiding:** Uses a hybrid synchronous `IActivityController` hook plus an event-driven watch service (`HidingWatchService`) instead of polling, hiding configured signals right as a listed app launches.
+- **Overlay hold & system apps:** Keeps signals hidden across overlays such as biometric prompts, and adds a system-apps filter to hiding lists.
+- **Clean restore (`putBack`):** Only restores settings that kirizuku actually recorded turning off, never re-enabling switches that were already off.
+
+## Power efficiency & performance
+
+- **`ServerWatchdog`:** Replaced 5-second `ServiceManager` + `pingBinder` polling (96 Binder IPCs/min) and 5-second main-looper heartbeat messages with one-shot `IBinder.linkToDeath` callbacks and a 60-second on-demand hang probe, cutting idle watchdog CPU cycles by >99%.
+- **Watchdog alarms & recovery loop:** Replaced Doze-breaking `RTC_WAKEUP` alarms in `WatchdogAlarmReceiver` with non-wakeup `ELAPSED_REALTIME` alarms, and made `WatchdogService`'s recovery loop event-driven so it cancels completely while the server is running.
+- **Background services:** Replaced `RingerLockService`'s 300 ms / 1200 ms polling loop with a `BroadcastReceiver` + conflated channel, and dropped `AccessibilityKeepAliveService`'s redundant 60-second heartbeat loop.
+- **UI launch & jank:** Removed synchronous shell subprocess calls from `HomeScreen`'s main-thread first composition, coalesced duplicate launch refreshes, and gated off-screen `LabsScreen` and `ModulesScreen` data loads on whether their tab is actually active (halving launch CPU cycles and cutting startup subprocesses by ~80%).
+
+## `kirizuku-api` & `kish`
+
+- **`kirizuku-api`:** Swapped the upstream Shizuku API submodule for [kasimeka/kirizuku-api](https://github.com/kasimeka/kirizuku-api), a Kotlin rewrite of the API, client, provider, and server. Exposes `Shizuku.newProcess` publicly (no reflection needed) and fixes user services such as Material Files' `Android/data` access.
+- **`kish`:** Replaces `rish`. Runs in any terminal app, returns real exit codes (including piped commands), supports single commands (`kish CMD`) or an interactive shell (`kish`), and ships a small `kish.dex` loader that locates kirizuku automatically.
+
+## Dependencies & build toolchain
+
+- **Stripped libraries:** Dropped `material-icons-extended` and `material-icons-core` (replaced with vendored vector XMLs), BouncyCastle (-7,234 classes, replaced with pure-JDK `SelfSignedX509`), OkHttp + Okio (-424 classes, replaced with `HttpURLConnection`), and unused AndroidX/RikkaX dependencies.
+- **Strict verification & Nix dev shell:** Pinned toolchain via `flake.nix`, Kotlin/Java/Android lint set to warnings-as-errors, `detekt --all-rules`, `ktfmt`, and `./scripts/check.sh` gating releases.

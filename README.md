@@ -13,7 +13,7 @@ Keeps `moe.shizuku.privileged.api` and the Shizuku wire protocol, so existing Sh
 
 </div>
 
-Starts via ADB only (Wireless debugging, Loopback, or USB debugging) — no root/system start paths.
+Starts via ADB only (Wireless debugging, Loopback, or USB debugging) — no root/system start paths. See [differences from Shizuku-Next](docs/differences-from-shizuku-next.md) for the full list of changes.
 
 ## Install
 
