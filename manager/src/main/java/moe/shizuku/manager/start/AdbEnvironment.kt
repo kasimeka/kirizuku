@@ -11,7 +11,10 @@ import moe.shizuku.manager.start.StartConfigPolicy.ServerKind
  * - adbd runs while USB debugging is on or the wireless debugging setting reads 1: on secure builds AdbService starts
  *   adbd for the setting before AdbDebuggingManager decides whether to serve it;
  * - adbd listens on the TCP port for as long as it runs, once a port was opened this boot;
- * - a server that came through ADB dies when adbd stops.
+ * - closing the TCP port (`adb usb`) restarts adbd;
+ * - a server that came through ADB dies when adbd stops or restarts;
+ * - Developer options' own flag, written directly as this app does, leaves both debugging settings as they are (only
+ *   the Settings app's switch clears them, and it does that itself).
  */
 data class AdbEnvironment(
     val usbDebugging: Boolean,
@@ -46,6 +49,9 @@ data class AdbEnvironment(
     sealed interface Event {
         data class DeveloperOptions(val on: Boolean) : Event
 
+        /** The TCP port closed on request, which restarts adbd. */
+        data object TcpPortClosed : Event
+
         data class UsbDebugging(val on: Boolean) : Event
 
         data class WirelessDebugging(val on: Boolean) : Event
@@ -62,20 +68,26 @@ data class AdbEnvironment(
     fun after(event: Event): AdbEnvironment {
         val next =
             when (event) {
-                is Event.DeveloperOptions ->
-                    if (event.on) this else copy(usbDebugging = false, wirelessDebugging = false)
+                is Event.DeveloperOptions -> this
+                Event.TcpPortClosed -> copy(tcpPort = TcpPort.Unset)
                 is Event.UsbDebugging -> copy(usbDebugging = event.on)
                 is Event.WirelessDebugging -> copy(wirelessDebugging = event.on)
             }
-        return if (next.server.dependsOnAdbd && !next.adbdRuns) next.copy(server = ServerKind.NOT_RUNNING) else next
+        val adbdStops = !next.adbdRuns || (event == Event.TcpPortClosed && adbdRuns)
+        return if (next.server.dependsOnAdbd && adbdStops) next.copy(server = ServerKind.NOT_RUNNING) else next
     }
 
-    /** What [event] would take away, read off the environment before and after it. */
+    /**
+     * What [event] would take away, read off the environment before and after it. Closing the port is not a loss of the
+     * event that asks for exactly that.
+     */
     fun lossesFrom(event: Event): List<Loss> {
         val next = after(event)
         return listOfNotNull(
             Loss.ShizukuStops.takeIf { server != ServerKind.NOT_RUNNING && next.server == ServerKind.NOT_RUNNING },
-            tcpPortListening?.takeIf { next.tcpPortListening == null }?.let { Loss.TcpPortCloses(it.port) },
+            tcpPortListening
+                ?.takeIf { next.tcpPortListening == null && event != Event.TcpPortClosed }
+                ?.let { Loss.TcpPortCloses(it.port) },
         )
     }
 

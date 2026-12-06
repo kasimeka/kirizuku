@@ -43,6 +43,21 @@ class AdbEnvironmentTest {
     }
 
     @Test
+    fun `turning off developer options takes nothing away`() {
+        assertTrue(env(usb = false).lossesFrom(Event.DeveloperOptions(on = false)).isEmpty())
+        assertTrue(env(usb = true).lossesFrom(Event.DeveloperOptions(on = false)).isEmpty())
+        assertEquals(env(), env().after(Event.DeveloperOptions(on = false)))
+    }
+
+    @Test
+    fun `closing the TCP port restarts adbd, which stops shizuku but is not itself a loss`() {
+        assertEquals(listOf(Loss.ShizukuStops), env(usb = true).lossesFrom(Event.TcpPortClosed))
+        assertEquals(listOf(Loss.ShizukuStops), env(usb = false).lossesFrom(Event.TcpPortClosed))
+        assertTrue(env(server = ServerKind.NOT_RUNNING).lossesFrom(Event.TcpPortClosed).isEmpty())
+        assertTrue(env(usb = true).after(Event.TcpPortClosed).adbdRuns)
+    }
+
+    @Test
     fun `a property reading 0 or -1 is no port`() {
         assertEquals(TcpPort.Unset, TcpPort.of(0))
         assertEquals(TcpPort.Unset, TcpPort.of(-1))

@@ -716,7 +716,7 @@
     <string name="settings_tcp_mode_dialog_close_port_loopback">Loopback needs TCP mode to bring Shizuku back after Wi-Fi disconnects, and turns it on again at its next start. Turning it off closes the TCP port, which stops Shizuku if it is running. Continue?</string>
     <string name="start_tcp_mode_turned_on">Loopback turned on TCP mode, which it needs to restart without a Wi-Fi network.</string>
     <string name="settings_loopback_needs_tcp_mode">Loopback needs TCP mode: when Wi-Fi disconnects, Android stops ADB and Shizuku with it, and the TCP port is how Shizuku comes back without a network. That works with Wi-Fi switched on but not connected, not with Wi-Fi switched off. Choosing Loopback turns TCP mode on. It takes effect at the next start.</string>
-    <string name="settings_tcp_mode_dialog_close_port">Closing the TCP port restarts adbd and will stop any active wireless debugging or Shizuku session. You will need Wi-Fi to turn on TCP mode again. Continue?</string>
+    <string name="settings_tcp_mode_dialog_close_port">Shizuku is running through ADB. Closing the TCP port restarts adbd, which stops Shizuku. You will need Wi-Fi to turn on TCP mode again. Continue?</string>
     <string name="settings_restart_dialog_title">Restart required</string>
     <string name="settings_restart_dialog_message">Shizuku must restart to apply this setting.</string>
     <string name="settings_restart_dialog_message_wifi_required"><![CDATA[<br><br><b>Wi-Fi is required. Shizuku will continue running and wait for a Wi-Fi connection before restarting in the background.</b>]]></string>

@@ -344,10 +344,7 @@ private class SettingsState(private val context: Context, val scope: CoroutineSc
                 dialog = SettingsDialog.CloseTcpRequired
 
             !checked && EnvironmentUtils.getAdbTcpPort() > 0 -> {
-                val inUse =
-                    liveEnvironment.wirelessDebugging ||
-                        liveEnvironment.server != StartConfigPolicy.ServerKind.NOT_RUNNING
-                if (inUse) {
+                if (cutsRunningServer(AdbEnvironment.Event.TcpPortClosed)) {
                     dialog = SettingsDialog.CloseTcpInUse
                 } else {
                     scope.launch {
