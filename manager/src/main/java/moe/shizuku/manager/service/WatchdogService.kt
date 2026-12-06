@@ -561,10 +561,11 @@ class WatchdogService : Service() {
         val channelName = "Watchdog"
 
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        // Off until the user turns it on: the service runs the same either way.
         manager.createChannelCompat(
             channelId,
             channelName,
-            NotificationManager.IMPORTANCE_LOW,
+            NotificationManager.IMPORTANCE_NONE,
             showBadge = false,
         )
 
@@ -613,10 +614,9 @@ class WatchdogService : Service() {
 
     private fun showCrashNotification() {
         val channelId = CRASH_CHANNEL_ID
-        val channelName = "Crash Reports"
 
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createChannelCompat(channelId, channelName, NotificationManager.IMPORTANCE_DEFAULT)
+        nm.createCrashChannel()
 
         val learnMoreIntent =
             Intent(Intent.ACTION_VIEW).apply {
@@ -659,7 +659,7 @@ class WatchdogService : Service() {
      */
     private fun showRecoveryNotification() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createChannelCompat(CRASH_CHANNEL_ID, "Crash Reports", NotificationManager.IMPORTANCE_DEFAULT)
+        nm.createCrashChannel()
 
         val notification =
             NotificationCompat.Builder(this, CRASH_CHANNEL_ID)
@@ -692,7 +692,7 @@ class WatchdogService : Service() {
      */
     private fun showGaveUpNotification() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createChannelCompat(CRASH_CHANNEL_ID, "Crash Reports", NotificationManager.IMPORTANCE_DEFAULT)
+        nm.createCrashChannel()
 
         val notification =
             NotificationCompat.Builder(this, CRASH_CHANNEL_ID)
@@ -808,6 +808,14 @@ class WatchdogService : Service() {
         /** Posted by the alarm backstop when a revive was refused; cleared by [onCreate]. */
         const val NOTIFICATION_ID_NOT_RUNNING = 1005
         const val CRASH_CHANNEL_ID = "crash_reports"
+
+        /**
+         * The channel for crashes and what follows them, off until the user turns it on: the watchdog answers a crash
+         * on its own. Creating it off also lowers an existing channel the user has not changed.
+         */
+        fun NotificationManager?.createCrashChannel() =
+            createChannelCompat(CRASH_CHANNEL_ID, "Crash Reports", NotificationManager.IMPORTANCE_NONE)
+
         private const val ACTION_WATCHDOG_CHANGED = "WATCHDOG_CHANGED"
 
         /** A start the user asked for from the notification, which the breaker must not block. */
