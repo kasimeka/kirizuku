@@ -1,6 +1,6 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="repo_url">https://github.com/kasimeka/kirizuku</string>
-    <string name="help_url">https://github.com/thedjchi/Shizuku/wiki</string>
+    <string name="help_url">https://github.com/kasimeka/kirizuku/wiki</string>
     <string name="diagnostics_write_secure">WRITE_SECURE_SETTINGS</string>
     <string name="app_name">kirizuku</string>
 

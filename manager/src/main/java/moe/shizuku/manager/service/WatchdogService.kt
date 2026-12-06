@@ -621,7 +621,7 @@ class WatchdogService : Service() {
 
         val learnMoreIntent =
             Intent(Intent.ACTION_VIEW).apply {
-                data = "https://github.com/thedjchi/Shizuku/wiki#shizuku-keeps-stopping-randomly".toUri()
+                data = "https://github.com/kasimeka/kirizuku/wiki/Troubleshooting#shizuku-keeps-stopping-randomly".toUri()
             }
         val learnMorePendingIntent =
             PendingIntent.getActivity(

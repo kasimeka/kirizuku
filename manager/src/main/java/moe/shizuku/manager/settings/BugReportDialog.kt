@@ -31,15 +31,14 @@ class BugReportDialog : DialogFragment() {
         val context = requireContext()
         binding = BugReportDialogBinding.inflate(layoutInflater)
 
-        // Releases and issues are this fork's; the wiki belongs to the fork this is based on,
-        // because it documents the behaviour that came from there.
+        // Releases, issues, and wiki are this fork's.
         val updateLink =
             getString(R.string.bug_report_dialog_link_update)
                 .asLink("https://github.com/kasimeka/kirizuku/releases/latest")
 
         val wikiLink =
             getString(R.string.bug_report_dialog_link_wiki)
-                .asLink("https://github.com/thedjchi/Shizuku/wiki#troubleshooting")
+                .asLink("https://github.com/kasimeka/kirizuku/wiki/Troubleshooting")
 
         val issuesLink =
             getString(R.string.bug_report_dialog_link_issues).asLink("https://github.com/kasimeka/kirizuku/issues")

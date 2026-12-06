@@ -457,7 +457,7 @@ object ShizukuReceiverStarter {
         val webpageIntent =
             Intent(
                 Intent.ACTION_VIEW,
-                "https://github.com/thedjchi/Shizuku/wiki#shizuku-isnt-starting-on-boot-for-me".toUri(),
+                "https://github.com/kasimeka/kirizuku/wiki/Troubleshooting#shizuku-isnt-starting-on-boot".toUri(),
             )
         val pendingWebpageIntent =
             PendingIntent.getActivity(
