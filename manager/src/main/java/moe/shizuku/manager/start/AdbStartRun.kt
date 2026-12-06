@@ -313,9 +313,8 @@ class AdbStartRun(
         val tcpPort = EnvironmentUtils.getAdbTcpPort()
         // "TCP mode off" means don't keep a port open for wireless restarts, but a USB start exists
         // to use that port, so it opens and keeps it instead of closing the very thing it needs.
-        if (tcpPort > 0 && !ShizukuSettings.getTcpMode() && !method.usb) {
-            // Unattended, so the answer goes to the log: a port that could not be closed is the
-            // kind of thing only this would ever show.
+        if (tcpPort > 0 && !ShizukuSettings.getTcpMode() && !method.usb && !EnvironmentUtils.isWirelessDebuggingEnabled()) {
+            // Unattended, so only close when wireless debugging is not actively using adbd.
             Diag.info(AppConstants.TAG, "closing the port: ${AdbStarter.stopTcp(tcpPort)}")
         }
         if (!method.usb || tcpPort > 0) return tcpPort

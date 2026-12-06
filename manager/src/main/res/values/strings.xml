@@ -711,10 +711,7 @@
     <string name="home_adb_command_summary">Start Shizuku from a computer over ADB. Tap to copy the command.</string>
     <string name="settings_tcp_mode">TCP mode</string>
     <string name="settings_tcp_mode_summary">Allows Shizuku to restart without Wi-Fi, once it has started since the last reboot. If the Loopback start method works for you, you likely don’t need this. Doesn’t work with the USB debugging start method.</string>
-    <string name="settings_tcp_mode_dialog_close_port">The TCP port will be closed immediately. You will need Wi-Fi to turn on TCP mode again. Continue?</string>
-    <string name="settings_tcp_mode_close_wireless">Not closed: wireless debugging is on. Closing the port would stop it. The port will close when the phone restarts.</string>
-    <string name="settings_tcp_mode_close_usb_off">Not closed: USB debugging is off. Turn it on and try again.</string>
-    <string name="settings_tcp_mode_close_nothing">No TCP port was open.</string>
+    <string name="settings_tcp_mode_dialog_close_port">Closing the TCP port restarts adbd and will stop any active wireless debugging or Shizuku session. You will need Wi-Fi to turn on TCP mode again. Continue?</string>
     <string name="settings_restart_dialog_title">Restart required</string>
     <string name="settings_restart_dialog_message">Shizuku must restart to apply this setting.</string>
     <string name="settings_restart_dialog_message_wifi_required"><![CDATA[<br><br><b>Wi-Fi is required. Shizuku will continue running and wait for a Wi-Fi connection before restarting in the background.</b>]]></string>
@@ -748,8 +745,6 @@
     <string name="settings_accent_custom_invalid">Use 6 hex digits, for example #3F51B5</string>
     <string name="settings_high_contrast">High contrast</string>
     <string name="settings_high_contrast_summary">Stronger text and outline colors</string>
-    <string name="settings_update_stable">Stable</string>
-    <string name="settings_update_beta">Dev</string>
     <string name="settings_permissions">Permissions</string>
     <string name="settings_permissions_summary">What Shizuku needs and what is allowed</string>
     <string name="allow">Allow</string>

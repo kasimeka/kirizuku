@@ -253,12 +253,6 @@ object AdbStarter {
         /** Tried, and adbd is no longer listening on it. */
         CLOSED,
 
-        /** Not attempted: wireless debugging is the mode adbd is in. */
-        WIRELESS_IN_USE,
-
-        /** Not attempted: the command is only accepted as USB debugging, which is off. */
-        USB_DEBUGGING_OFF,
-
         /** Nothing was listening on the port. */
         NOT_LISTENING,
 
@@ -270,51 +264,17 @@ object AdbStarter {
     }
 
     /**
-     * What is in the way of closing the port, or null when nothing is.
+     * Closes the TCP port by sending `usb:` to adbd on [port].
      *
-     * Both answers are about the phone rather than about the port, because closing it is not a change to a port: it is
-     * `usb:` on adbd, which puts the daemon back in USB mode. A decision rather than an attempt, so the screen can say
-     * which of the two it is without a shell in the way.
-     */
-    internal fun closeBlocker(wirelessDebugging: Boolean, usbDebugging: Boolean): CloseOutcome? =
-        when {
-            wirelessDebugging -> CloseOutcome.WIRELESS_IN_USE
-            !usbDebugging -> CloseOutcome.USB_DEBUGGING_OFF
-            else -> null
-        }
-
-    /**
-     * Closes the TCP port, or says why it cannot be closed.
-     *
-     * The port is closed by sending `usb:`, and that is a switch of adbd's mode rather than of one port - the same
-     * daemon, and the same switch, that wireless debugging's session lives on. Two things follow, and both are why this
-     * refuses rather than forcing it:
-     *
-     * * with wireless debugging on, adbd is the session that mode is using, and `usb:` takes it away to put the daemon
-     *   back in USB mode: the port closes and whatever the user was in the middle of goes with it;
-     * * the command is only accepted as USB debugging, and turning that toggle on by ourselves to issue it - then back
-     *   off, hoping nothing happens in between - would leave the phone's own debugging state flickering for a setting
-     *   that is about a port.
-     *
-     * So the port is left to the next adbd restart, which closes it without touching anything on the way, and the
-     * answer says which of the two it was.
+     * Callers that want to warn the user before interrupting an active wireless session or running server do so in a
+     * confirmation dialog first; once confirmed, this sends `usb:` unconditionally rather than refusing.
      */
     suspend fun stopTcp(port: Int): CloseOutcome =
         withContext(Dispatchers.IO) {
             if (port <= 0) return@withContext CloseOutcome.NOT_LISTENING
 
-            closeBlocker(
-                    wirelessDebugging = EnvironmentUtils.isWirelessDebuggingEnabled(),
-                    usbDebugging = EnvironmentUtils.isAdbEnabled(),
-                )
-                ?.let { blocker ->
-                    Diag.info(TAG, "not closing port $port: ${blocker.name}")
-                    return@withContext blocker
-                }
-
-            // Resolve the STOPPING state below: closing the port does not kill an already-running
-            // server, and if nothing was running the state must return to STOPPED rather than stick at
-            // STOPPING, which would suppress the watchdog's dead-check.
+            // Resolve the STOPPING state below: if nothing was running the state must return to
+            // STOPPED rather than stick at STOPPING, which would suppress the watchdog's dead-check.
             ShizukuStateMachine.set(ShizukuStateMachine.State.STOPPING)
 
             val outcome =

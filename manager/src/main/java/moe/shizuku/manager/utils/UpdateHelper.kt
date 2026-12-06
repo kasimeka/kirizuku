@@ -63,7 +63,6 @@ object UpdateHelper {
     @Serializable
     data class GitHubRelease(
         @SerialName("tag_name") val tagName: String,
-        val prerelease: Boolean,
         val assets: List<GitHubAsset>,
     )
 
@@ -108,7 +107,7 @@ object UpdateHelper {
         }
     }
 
-    fun isCheckForUpdatesEnabled(): Boolean = ShizukuSettings.getUpdateMode() != ShizukuSettings.UpdateMode.OFF
+    fun isCheckForUpdatesEnabled(): Boolean = ShizukuSettings.isCheckForUpdatesEnabled()
 
     /** A background check: it reports through its result, so it never toasts on its own. */
     suspend fun isNewUpdateAvailable(): Boolean {
@@ -364,10 +363,7 @@ object UpdateHelper {
         }
 
     private fun newestRelease(releases: List<GitHubRelease>): Release? =
-        releases
-            .filter { ShizukuSettings.getUpdateMode() == ShizukuSettings.UpdateMode.BETA || !it.prerelease }
-            .mapNotNull(::toRelease)
-            .maxByOrNull { it.version }
+        releases.mapNotNull(::toRelease).maxByOrNull { it.version }
 
     private fun toRelease(release: GitHubRelease): Release? {
         val version = Version.parse(release.tagName) ?: return null

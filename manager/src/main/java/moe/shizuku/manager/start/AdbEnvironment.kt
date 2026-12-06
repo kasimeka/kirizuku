@@ -44,6 +44,8 @@ data class AdbEnvironment(
     }
 
     sealed interface Event {
+        data class DeveloperOptions(val on: Boolean) : Event
+
         data class UsbDebugging(val on: Boolean) : Event
 
         data class WirelessDebugging(val on: Boolean) : Event
@@ -60,6 +62,8 @@ data class AdbEnvironment(
     fun after(event: Event): AdbEnvironment {
         val next =
             when (event) {
+                is Event.DeveloperOptions ->
+                    if (event.on) this else copy(usbDebugging = false, wirelessDebugging = false)
                 is Event.UsbDebugging -> copy(usbDebugging = event.on)
                 is Event.WirelessDebugging -> copy(wirelessDebugging = event.on)
             }

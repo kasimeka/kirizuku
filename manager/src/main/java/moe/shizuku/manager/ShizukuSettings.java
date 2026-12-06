@@ -113,8 +113,7 @@ public class ShizukuSettings {
 
     public static class UpdateMode {
         public static final int OFF = 0;
-        public static final int STABLE = 1;
-        public static final int BETA = 2;
+        public static final int ON = 1;
     }
 
     private static SharedPreferences sPreferences;
@@ -680,7 +679,11 @@ public class ShizukuSettings {
         getPreferences().edit().putBoolean(Keys.KEY_REQUIRE_GRANT_AUTHENTICATION, enable).apply();
     }
 
-    public static int getUpdateMode() {
-        return getPreferences().getInt(Keys.KEY_UPDATE_MODE, UpdateMode.STABLE);
+    public static boolean isCheckForUpdatesEnabled() {
+        return getPreferences().getInt(Keys.KEY_UPDATE_MODE, UpdateMode.ON) != UpdateMode.OFF;
+    }
+
+    public static void setCheckForUpdatesEnabled(boolean enable) {
+        getPreferences().edit().putInt(Keys.KEY_UPDATE_MODE, enable ? UpdateMode.ON : UpdateMode.OFF).apply();
     }
 }

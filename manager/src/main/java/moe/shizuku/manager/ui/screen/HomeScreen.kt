@@ -208,7 +208,10 @@ private class HomeState(private val context: Context, private val scope: Corouti
         }
     }
 
-    fun toggleDeveloperOptions() = toggleSwitch(LabSwitch.DEVELOPER_OPTIONS, devOptions) { devOptions = it }
+    fun toggleDeveloperOptions() =
+        offerSwitch(LabSwitch.DEVELOPER_OPTIONS, AdbEnvironment.Event.DeveloperOptions(on = false), devOptions) {
+            devOptions = it
+        }
 
     fun offerUsbDebugging() =
         offerSwitch(LabSwitch.USB_DEBUGGING, AdbEnvironment.Event.UsbDebugging(on = false), usbDebugging) {
@@ -245,10 +248,10 @@ private class HomeState(private val context: Context, private val scope: Corouti
 
     fun confirmStopToggle(switch: LabSwitch) {
         pendingStopToggle = null
-        if (switch == LabSwitch.USB_DEBUGGING) {
-            toggleSwitch(switch, usbDebugging) { usbDebugging = it }
-        } else {
-            toggleSwitch(switch, wirelessDebugging) { wirelessDebugging = it }
+        when (switch) {
+            LabSwitch.DEVELOPER_OPTIONS -> toggleSwitch(switch, devOptions) { devOptions = it }
+            LabSwitch.USB_DEBUGGING -> toggleSwitch(switch, usbDebugging) { usbDebugging = it }
+            else -> toggleSwitch(switch, wirelessDebugging) { wirelessDebugging = it }
         }
     }
 

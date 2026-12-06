@@ -106,6 +106,7 @@ import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.settings.BugReportDialogActivity
 import moe.shizuku.manager.settings.SettingsBackup
 import moe.shizuku.manager.start.AdbEnvironment
+import moe.shizuku.manager.start.StartConfigPolicy
 import moe.shizuku.manager.start.AdbPortPersistence
 import moe.shizuku.manager.start.applyAdbWithoutDeveloperOptions
 import moe.shizuku.manager.start.canWriteSecureSettings
@@ -241,8 +242,6 @@ private sealed interface SettingsDialog {
     data object TcpPort : SettingsDialog
 
     data object StartMethod : SettingsDialog
-
-    data object Update : SettingsDialog
 }
 
 /**
@@ -268,7 +267,7 @@ private class SettingsState(private val context: Context, val scope: CoroutineSc
     var persistAdbPort by mutableStateOf(ShizukuSettings.getPersistAdbPort())
     var tcpMode by mutableStateOf(ShizukuSettings.getTcpMode())
     var tcpPort by mutableStateOf(ShizukuSettings.getTcpPort().toString())
-    var updateMode by mutableIntStateOf(ShizukuSettings.getUpdateMode())
+    var checkForUpdates by mutableStateOf(ShizukuSettings.isCheckForUpdatesEnabled())
     var nightMode by mutableIntStateOf(ShizukuSettings.getNightMode())
     var useSystemColor by mutableStateOf(booleanPreference(ShizukuSettings.Keys.KEY_USE_SYSTEM_COLOR, true))
     var blackNight by mutableStateOf(booleanPreference(ShizukuSettings.Keys.KEY_BLACK_NIGHT_THEME, false))
@@ -851,7 +850,21 @@ private fun WirelessSection(state: SettingsState, selinuxPermissive: Boolean) {
                     switchState = tcpMode,
                     onSwitchChange = { checked ->
                         when {
-                            !checked && EnvironmentUtils.getAdbTcpPort() > 0 -> dialog = SettingsDialog.CloseTcp
+                            !checked && EnvironmentUtils.getAdbTcpPort() > 0 -> {
+                                val inUse =
+                                    liveEnvironment.wirelessDebugging ||
+                                        liveEnvironment.server != StartConfigPolicy.ServerKind.NOT_RUNNING
+                                if (inUse) {
+                                    dialog = SettingsDialog.CloseTcp
+                                } else {
+                                    scope.launch {
+                                        val port = EnvironmentUtils.getAdbTcpPort()
+                                        if (port > 0) AdbStarter.stopTcp(port)
+                                        ShizukuSettings.setTcpMode(false)
+                                        tcpMode = false
+                                    }
+                                }
+                            }
 
                             ShizukuStateMachine.isRunning() && tcpModeNeedsRestart(checked) ->
                                 dialog =
@@ -1287,19 +1300,14 @@ private fun AboutSection(state: SettingsState) {
                 centerSlots = true,
                 leadingContent = { SettingsIcon(Icons.Outlined.SystemUpdate) },
                 headlineContent = { Text(stringResource(R.string.check_for_updates)) },
-                supportingContent = {
-                    Text(
-                        when (state.updateMode) {
-                            ShizukuSettings.UpdateMode.OFF -> stringResource(R.string.off)
-                            ShizukuSettings.UpdateMode.BETA -> stringResource(R.string.settings_update_beta)
-                            else -> stringResource(R.string.settings_update_stable)
-                        }
-                    )
+                supportingContent = { Text(stringResource(R.string.check_for_updates_now)) },
+                switchState = state.checkForUpdates,
+                onSwitchChange = { enabled ->
+                    ShizukuSettings.setCheckForUpdatesEnabled(enabled)
+                    state.checkForUpdates = enabled
+                    UpdateCheckWorker.schedule(context)
                 },
-                trailingContent = {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
-                },
-                onClick = { state.dialog = SettingsDialog.Update },
+                onClick = { state.scope.launch { runCatching { UpdateHelper.checkAndInstallUpdates() } } },
             )
         }
         item {
@@ -1367,7 +1375,6 @@ private fun SettingsDialogs(state: SettingsState) {
         SettingsDialog.Palette -> PaletteDialog(state)
         SettingsDialog.TcpPort -> TcpPortDialog(state)
         SettingsDialog.StartMethod -> StartMethodDialog(state)
-        SettingsDialog.Update -> UpdateDialog(state)
     }
 }
 
@@ -1437,9 +1444,11 @@ private fun CloseTcpDialog(state: SettingsState) {
                             ShizukuSettings.setTcpMode(false)
                             tcpMode = false
 
-                            // Said rather than assumed: the port is not always closed, and a switch
-                            // that goes off while the port stays open has to say so.
-                            if (outcome != null && outcome != AdbStarter.CloseOutcome.CLOSED) {
+                            if (
+                                outcome != null &&
+                                    outcome != AdbStarter.CloseOutcome.CLOSED &&
+                                    outcome != AdbStarter.CloseOutcome.NOT_LISTENING
+                            ) {
                                 Toast.makeText(context, closePortMessage(context, outcome), Toast.LENGTH_LONG).show()
                             }
                         }
@@ -1780,37 +1789,6 @@ private fun StartMethodDialog(state: SettingsState) {
     }
 }
 
-@Composable
-private fun UpdateDialog(state: SettingsState) {
-    with(state) {
-        val context = LocalContext.current
-        ChoiceDialog(
-            title = stringResource(R.string.check_for_updates),
-            options =
-                listOf(
-                    ShizukuSettings.UpdateMode.OFF.toString() to stringResource(R.string.off),
-                    ShizukuSettings.UpdateMode.STABLE.toString() to stringResource(R.string.settings_update_stable),
-                    ShizukuSettings.UpdateMode.BETA.toString() to stringResource(R.string.settings_update_beta),
-                ),
-            selected = updateMode.toString(),
-            onDismiss = { dialog = null },
-            onSelect = {
-                val value = it.toIntOrNull() ?: ShizukuSettings.UpdateMode.STABLE
-                ShizukuSettings.getPreferences().edit { putInt(ShizukuSettings.Keys.KEY_UPDATE_MODE, value) }
-                updateMode = value
-                UpdateCheckWorker.schedule(context)
-                dialog = null
-            },
-            // Picking a mode only says when to look; this is the "look now".
-            confirm =
-                DialogAction(stringResource(R.string.check_for_updates_now)) {
-                    dialog = null
-                    scope.launch { runCatching { UpdateHelper.checkAndInstallUpdates() } }
-                },
-        )
-    }
-}
-
 /** Whether turning TCP mode to [enabled] changes what the running server listens on. */
 private fun tcpModeNeedsRestart(enabled: Boolean): Boolean = (EnvironmentUtils.getAdbTcpPort() > 0) != enabled
 
@@ -1828,13 +1806,7 @@ private fun tcpPortNeedsRestart(port: Int): Boolean {
  */
 private fun closePortMessage(context: Context, outcome: AdbStarter.CloseOutcome): String =
     when (outcome) {
-        AdbStarter.CloseOutcome.WIRELESS_IN_USE -> context.getString(R.string.settings_tcp_mode_close_wireless)
-
-        AdbStarter.CloseOutcome.USB_DEBUGGING_OFF -> context.getString(R.string.settings_tcp_mode_close_usb_off)
-
         AdbStarter.CloseOutcome.KEY_STORE -> context.getString(R.string.adb_error_key_store)
-
-        AdbStarter.CloseOutcome.NOT_LISTENING -> context.getString(R.string.settings_tcp_mode_close_nothing)
 
         else -> context.getString(R.string.adb_error_stop_tcp)
     }
