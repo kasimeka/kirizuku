@@ -76,3 +76,8 @@ sealed interface LoopbackPortSearch {
             }
     }
 }
+
+/**
+ * adbd answered on [port] and was gone once the requesting stopped: the attempt is over, and the next one asks again.
+ */
+class AdbdLostException(port: Int) : Exception("adbd on port $port went away once the requesting stopped")

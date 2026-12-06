@@ -685,6 +685,7 @@ class AdbStartRun(
                 // The app already shows this with a Pair action; a bug-report notification would
                 // just be noise.
                 AdbPairingRequiredException::class,
+                AdbdLostException::class,
             )
         if (ignored.none { it.isInstance(e) }) showErrorNotification(applicationContext, e)
 
@@ -956,8 +957,12 @@ class AdbStartRun(
         answer
     }
 
-    /** Drives [LoopbackPortSearch] for [port]: the port once adbd keeps answering on it, or null when it went quiet. */
-    private suspend fun searchTcpPort(hunt: WirelessPortHunt, port: Int): StartTransport.PortCandidate? {
+    /**
+     * Drives [LoopbackPortSearch] for [port]: the port once adbd keeps answering on it. Throws [AdbdLostException] when
+     * adbd went away once the requesting stopped: the requesting is over with the hunt, so nothing would bring adbd
+     * back within this attempt, and the next attempt asks again.
+     */
+    private suspend fun searchTcpPort(hunt: WirelessPortHunt, port: Int): StartTransport.PortCandidate {
         var state = LoopbackPortSearch.start
         while (true) {
             val tick =
@@ -978,7 +983,7 @@ class AdbStartRun(
             when (state) {
                 LoopbackPortSearch.AdbdReady ->
                     return StartTransport.PortCandidate(port, StartTransport.PortSource.TCP_PORT_PROPERTY)
-                LoopbackPortSearch.AdbdLost -> return null
+                LoopbackPortSearch.AdbdLost -> throw AdbdLostException(port)
                 else -> delay(LoopbackPortSearch.TICK_MS)
             }
         }
