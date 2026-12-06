@@ -6,7 +6,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import kotlin.time.Duration.Companion.milliseconds
 import moe.shizuku.manager.MainActivity
@@ -160,20 +160,13 @@ class WatchdogAlarmReceiver : BroadcastReceiver() {
         fun schedule(context: Context) {
             if (!ShizukuSettings.getWatchdog()) return
             val manager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-            val at = System.currentTimeMillis() + INTERVAL_MS
+            val at = SystemClock.elapsedRealtime() + INTERVAL_MS
             val pending = pendingIntent(context)
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !manager.canScheduleExactAlarms()) {
-                    // This is the ordinary path, not the fallback: an app targeting Android 14 or
-                    // later is not granted exact alarms at all unless it asks, and this one has no
-                    // business asking - the permission is meant for alarms and calendars, and a
-                    // re-arm fifteen minutes out has no need to be to the millisecond. Inexact
-                    // still survives a dead process, which is the entire point; it is only the
-                    // delivery time the platform gets to batch.
-                    manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
-                } else {
-                    manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
-                }
+                // Non-wakeup ELAPSED_REALTIME respects Deep Doze instead of waking the CPU every
+                // 15 minutes while the screen is off; wireless debugging cannot recover screen-off
+                // anyway, and WatchdogService already self-heals on unlock.
+                manager.set(AlarmManager.ELAPSED_REALTIME, at, pending)
                 Diag.debug(TAG, "Watchdog backstop armed for ${INTERVAL_MS.milliseconds.inWholeMinutes} minutes' time")
             } catch (e: SecurityException) {
                 // A backstop that cannot be armed is worth a line and not a crash: everything it

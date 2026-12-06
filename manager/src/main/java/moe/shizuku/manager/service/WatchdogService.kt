@@ -20,8 +20,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -51,7 +51,9 @@ import moe.shizuku.manager.worker.AdbStartWorker
 
 class WatchdogService : Service() {
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val serviceJob = SupervisorJob()
+    private val serviceScope = CoroutineScope(serviceJob + Dispatchers.Main)
+    private var recoveryJob: Job? = null
     private var pendingRestart = false
 
     /** Set while the user owes a notification that an outage is over. */
@@ -75,7 +77,8 @@ class WatchdogService : Service() {
         // there wiped the mark and the death came through as a crash after all. The mark
         // carries its own deadline, so a stale one drops itself.
         when (state) {
-            ShizukuStateMachine.State.CRASHED ->
+            ShizukuStateMachine.State.CRASHED -> {
+                syncRecoveryLoop(running = false)
                 // Four ways for this to be somebody's decision rather than a crash: the
                 // server is being replaced, the device is shutting down, it was stopped on
                 // purpose, or a start that asked for it is already on its way. Reporting any
@@ -106,8 +109,10 @@ class WatchdogService : Service() {
                         attemptRestart()
                     }
                 }
+            }
 
             ShizukuStateMachine.State.RUNNING -> {
+                syncRecoveryLoop(running = true)
                 // Server is back, so there is nothing left for the screen-on retry to do,
                 // and any outage the user was told about is over.
                 pendingRestart = false
@@ -123,7 +128,7 @@ class WatchdogService : Service() {
                 }
             }
 
-            else -> Unit
+            else -> syncRecoveryLoop(running = false)
         }
     }
 
@@ -132,7 +137,7 @@ class WatchdogService : Service() {
      * attempts frequently fail (mDNS / wireless debugging don't work with the screen off) and WorkManager then
      * accumulates exponential backoff, making the restart indefinitely slow.
      *
-     * One of two triggers: see [startRecoveryLoop] for a server that dies while the phone is already awake.
+     * One of two triggers: see [syncRecoveryLoop] for a server that dies while the phone is already awake.
      */
     private val screenOnReceiver =
         object : BroadcastReceiver() {
@@ -220,22 +225,31 @@ class WatchdogService : Service() {
      * everything a deliberate stop or an in-flight replacement skips, and [attemptRestart] keeps its own cooldown, so a
      * server that cannot come back yet is retried rather than nagged.
      */
-    private fun startRecoveryLoop() {
-        serviceScope.launch {
-            while (isActive) {
-                delay(RECOVERY_POLL_MS)
-                // Not after a deliberate stop, and nothing to recover until the server has run in
-                // this boot when start on boot is off; the state listener wakes this loop up once
-                // it does. The local answer first because it is free; the probe asks the binder.
-                if (
-                    !ShizukuSettings.getManuallyStopped() &&
-                        ShizukuSettings.isWatchdogStartAllowed() &&
-                        !ShizukuStateMachine.isRunning()
-                ) {
-                    checkServerAndRestartIfDead()
+    /** Runs the recovery poll only while the server is down; cancelled immediately once running. */
+    private fun syncRecoveryLoop(running: Boolean) {
+        if (running) {
+            recoveryJob?.cancel(null)
+            recoveryJob = null
+            return
+        }
+        if (recoveryJob != null) return
+        recoveryJob =
+            serviceScope.launch {
+                try {
+                    while (isActive && !ShizukuStateMachine.isRunning()) {
+                        delay(RECOVERY_POLL_MS)
+                        if (
+                            !ShizukuSettings.getManuallyStopped() &&
+                                ShizukuSettings.isWatchdogStartAllowed() &&
+                                !ShizukuStateMachine.isRunning()
+                        ) {
+                            checkServerAndRestartIfDead()
+                        }
+                    }
+                } finally {
+                    recoveryJob = null
                 }
             }
-        }
     }
 
     /** Why a restart is not made now, and whether the retry stays armed for later. */
@@ -474,7 +488,7 @@ class WatchdogService : Service() {
         ShizukuStateMachine.addListener(stateListener)
         registerReceiver(screenOnReceiver, IntentFilter(Intent.ACTION_USER_PRESENT))
         registerReceiver(shutdownReceiver, IntentFilter(Intent.ACTION_SHUTDOWN))
-        startRecoveryLoop()
+        syncRecoveryLoop(running = ShizukuStateMachine.isRunning())
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -523,7 +537,7 @@ class WatchdogService : Service() {
     }
 
     override fun onDestroy() {
-        serviceScope.cancel()
+        serviceJob.cancel()
         pendingRestart = false
         ShizukuStateMachine.removeListener(stateListener)
         runCatching { unregisterReceiver(screenOnReceiver) }
