@@ -66,12 +66,16 @@ import moe.shizuku.manager.start.hasPermission
 import moe.shizuku.manager.start.isPermissionPermanentlyDenied
 import moe.shizuku.manager.start.localNetworkPermission
 import moe.shizuku.manager.start.openAppSettings
+import moe.shizuku.manager.ui.component.ErrorActionButton
+import moe.shizuku.manager.ui.component.ErrorCard
 import moe.shizuku.manager.ui.component.PillButton
 import moe.shizuku.manager.ui.component.PillButtonQuiet
+import moe.shizuku.manager.ui.component.stripHtmlTags
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.SettingsHelper
 import moe.shizuku.manager.utils.SettingsPage
 import moe.shizuku.manager.utils.ShizukuStateMachine
+import rikka.compatibility.DeviceCompatibility
 
 /**
  * The first thing a fresh install shows, and the only screen in the app that is allowed to ask for things before the
@@ -365,6 +369,7 @@ private fun LoopbackPage() {
     var usingLoopback by remember { mutableStateOf(ShizukuSettings.startsOverLoopback()) }
     var wirelessOn by remember { mutableStateOf(EnvironmentUtils.isWirelessDebuggingEnabled()) }
     var canWriteSecure by remember { mutableStateOf(context.canWriteSecureSettings()) }
+    val miui = remember { runCatching { DeviceCompatibility.isMiui() }.getOrDefault(false) }
     val startStatus by StartStatusReporter.status.collectAsState()
     val starting = startStatus is StartStatus.Starting
 
@@ -387,6 +392,17 @@ private fun LoopbackPage() {
         SetupHero(Icons.Rounded.Wifi)
         SetupTitle(stringResource(R.string.setup_loopback_title))
         SetupBody(stringResource(R.string.setup_loopback_body))
+        if (miui) {
+            ErrorCard {
+                Text(
+                    text = stringResource(R.string.setup_loopback_miui_data).stripHtmlTags(),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+                    ErrorActionButton(R.string.app_info) { context.openAppSettings() }
+                }
+            }
+        }
 
         when {
             starting -> SetupBody(stringResource(R.string.wadb_notification_title))

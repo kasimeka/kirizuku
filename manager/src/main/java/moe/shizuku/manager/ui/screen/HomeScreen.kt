@@ -124,6 +124,8 @@ import moe.shizuku.manager.starter.Starter
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.AutoSizeText
 import moe.shizuku.manager.ui.component.ConfirmDialog
+import moe.shizuku.manager.ui.component.ErrorActionButton
+import moe.shizuku.manager.ui.component.ErrorCard
 import moe.shizuku.manager.ui.component.ExpressiveCard
 import moe.shizuku.manager.ui.component.PillButton
 import moe.shizuku.manager.ui.component.PillButtonQuiet
@@ -697,35 +699,25 @@ private fun copyDiagnostics(context: Context, title: String, diagnostics: String
 
 @Composable
 private fun PermissionWarningCard(ownership: PermissionOwnership, onDismiss: () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-        shape = MaterialTheme.shapes.large,
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text =
-                    stringResource(
-                        if (ownership is PermissionOwnership.Other) R.string.home_dialog_duplicate_app_detected_title
-                        else R.string.home_dialog_reboot_required_title
-                    ),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Text(
-                text =
-                    if (ownership is PermissionOwnership.Other) {
-                        stringResource(R.string.home_permission_owned_by, ownership.packageName)
-                    } else {
-                        stringResource(R.string.home_permission_not_registered)
-                    },
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            PillButtonQuiet(onClick = onDismiss) { Text(stringResource(R.string.action_dismiss)) }
-        }
+    ErrorCard(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text =
+                stringResource(
+                    if (ownership is PermissionOwnership.Other) R.string.home_dialog_duplicate_app_detected_title
+                    else R.string.home_dialog_reboot_required_title
+                ),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Text(
+            text =
+                if (ownership is PermissionOwnership.Other) {
+                    stringResource(R.string.home_permission_owned_by, ownership.packageName)
+                } else {
+                    stringResource(R.string.home_permission_not_registered)
+                },
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        PillButtonQuiet(onClick = onDismiss) { Text(stringResource(R.string.action_dismiss)) }
     }
 }
 
@@ -751,22 +743,6 @@ private fun UpdateCard(onUpdate: () -> Unit) {
     }
 }
 
-/** The button on an error card that does something about the error. */
-@Composable
-private fun ErrorActionButton(@StringRes text: Int, onClick: () -> Unit) {
-    Button(
-        modifier = Modifier.fillMaxWidth(),
-        onClick = onClick,
-        colors =
-            ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.error,
-                contentColor = MaterialTheme.colorScheme.onError,
-            ),
-    ) {
-        Text(stringResource(text))
-    }
-}
-
 @Composable
 private fun StartFailureCard(
     failed: StartStatus.Failed,
@@ -774,55 +750,46 @@ private fun StartFailureCard(
     onTurnDeveloperOptionsOn: () -> Unit,
     onOpenAdbPort: () -> Unit,
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-        shape = MaterialTheme.shapes.large,
-    ) {
-        // Message on top, actions stacked full-width underneath, so they do not read as one control.
-        Column(modifier = Modifier.padding(16.dp)) {
+    // Message on top, actions stacked full-width underneath, so they do not read as one control.
+    ErrorCard {
+        Text(
+            // The failures that name a command to run mark it with <b>.
+            text = "${stringResource(R.string.start_failed)}: " + failed.message.stripHtmlTags(),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+
+        // Two of these failures are answered by a screen that lives
+        // under Developer options, which our own setting can hide so
+        // those cards say why, and offer the one tap that puts it back
+        // instead of a button that opens nothing.
+        val needsDeveloperOptions = failed.kind == StartFailureKind.SETTINGS || failed.kind == StartFailureKind.PAIRING
+        val developerOptionsHidden = needsDeveloperOptions && !developerOptionsOn
+
+        if (developerOptionsHidden) {
             Text(
-                // The failures that name a command to run mark it with <b>.
-                text = "${stringResource(R.string.start_failed)}: " + failed.message.stripHtmlTags(),
-                style = MaterialTheme.typography.bodyMedium,
+                text = stringResource(R.string.start_failed_developer_options_off),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 8.dp),
             )
+        }
 
-            // Two of these failures are answered by a screen that lives
-            // under Developer options, which our own setting can hide so
-            // those cards say why, and offer the one tap that puts it back
-            // instead of a button that opens nothing.
-            val needsDeveloperOptions =
-                failed.kind == StartFailureKind.SETTINGS || failed.kind == StartFailureKind.PAIRING
-            val developerOptionsHidden = needsDeveloperOptions && !developerOptionsOn
-
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             if (developerOptionsHidden) {
-                Text(
-                    text = stringResource(R.string.start_failed_developer_options_off),
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
+                ErrorActionButton(R.string.action_turn_on_developer_options, onTurnDeveloperOptionsOn)
+            } else {
+                StartFailureAction(failed.kind, onOpenAdbPort)
             }
 
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            OutlinedButton(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { StartStatusReporter.clear() },
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onErrorContainer),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer),
             ) {
-                if (developerOptionsHidden) {
-                    ErrorActionButton(R.string.action_turn_on_developer_options, onTurnDeveloperOptionsOn)
-                } else {
-                    StartFailureAction(failed.kind, onOpenAdbPort)
-                }
-
-                OutlinedButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { StartStatusReporter.clear() },
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onErrorContainer),
-                    colors =
-                        ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer),
-                ) {
-                    Text(stringResource(R.string.action_dismiss))
-                }
+                Text(stringResource(R.string.action_dismiss))
             }
         }
     }
@@ -857,21 +824,14 @@ private fun StartFailureAction(kind: StartFailureKind, onOpenAdbPort: () -> Unit
 
 @Composable
 private fun BatteryWarningCard(onFix: () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-        shape = MaterialTheme.shapes.large,
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = stringResource(R.string.home_battery_warning),
-                style = MaterialTheme.typography.bodyMedium,
-            )
+    ErrorCard {
+        Text(
+            text = stringResource(R.string.home_battery_warning),
+            style = MaterialTheme.typography.bodyMedium,
+        )
 
-            Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
-                ErrorActionButton(R.string.snackbar_action_fix, onFix)
-            }
+        Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+            ErrorActionButton(R.string.snackbar_action_fix, onFix)
         }
     }
 }

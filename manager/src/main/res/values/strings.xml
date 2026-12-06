@@ -776,6 +776,7 @@
     <string name="setup_permissions_body">You can skip any of these and change them later in Settings.</string>
     <string name="setup_loopback_title">Switch to Loopback</string>
     <string name="setup_loopback_body">After granting permissions and starting the Shizuku server over Wireless debugging on Wi-Fi, you can switch permanently to Loopback. Loopback keeps USB debugging off and works with no Wi-Fi network, as long as Wi-Fi stays switched on.</string>
+    <string name="setup_loopback_miui_data">On MIUI and HyperOS, allow kirizuku both Wi-Fi and mobile data under <b>Restrict data usage</b> in its app info. Without mobile data, Loopback can’t reach ADB on the phone once Wi-Fi is gone.</string>
     <string name="setup_loopback_needs_server">Shizuku isn’t running yet. Pair and start it over Wireless debugging on Wi-Fi first, then switch to Loopback here (or later in Settings).</string>
     <string name="setup_loopback_start_wireless">Start via Wireless</string>
     <string name="setup_loopback_ready">Shizuku is running. Tap below to permanently switch the startup method to Loopback and test starting with it. Loopback needs TCP mode, so this also turns TCP mode on.</string>
