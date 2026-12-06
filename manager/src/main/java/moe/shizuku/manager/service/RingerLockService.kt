@@ -4,9 +4,12 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -15,14 +18,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
+import moe.shizuku.manager.ktx.registerNotExportedReceiver
 import moe.shizuku.manager.manage.RingerLock
 import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.createChannelCompat
@@ -30,11 +34,8 @@ import moe.shizuku.manager.utils.createChannelCompat
 /**
  * Holds the ringer mode while the keyguard is up.
  *
- * A foreground service, because the thing it watches has no broadcast that says "still locked" and because the watch
- * has to outlive the screen going off. The notification is the price of that, and the way to the switch that stops it.
- *
- * The mode to hold is the last one seen before the keyguard came up. It is written down, so a process the platform
- * kills while locked comes back holding the same one rather than whatever was set in the meantime.
+ * Event-driven via [AudioManager.RINGER_MODE_CHANGED_ACTION], screen state, and unlock broadcasts
+ * so it burns zero CPU while idle instead of polling on a timer.
  */
 class RingerLockService : Service() {
 
@@ -42,12 +43,7 @@ class RingerLockService : Service() {
         private const val TAG = AppConstants.TAG
         private const val CHANNEL_ID = "ringer_lock"
         private const val NOTIFICATION_ID = 1453
-
-        /** Slow while there is nothing to hold: only the last unlocked mode is being kept. */
-        private const val UNLOCKED_POLL_MS = 1200L
-
-        /** Fast while locked, so a change is put back before the shade is even closed. */
-        private const val LOCKED_POLL_MS = 300L
+        private const val RETRY_DELAY_MS = 1_000L
 
         /** Starts the watch when the feature is on, or stops it and clears the held mode. */
         fun refresh(context: Context) {
@@ -77,9 +73,17 @@ class RingerLockService : Service() {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val events = Channel<Unit>(Channel.CONFLATED)
 
     /** The mode the notification currently describes, so it is not posted on every pass. */
     private var shownMode = RingerLock.NO_MODE
+
+    private val receiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                events.trySend(Unit)
+            }
+        }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -87,11 +91,7 @@ class RingerLockService : Service() {
         super.onCreate()
         channel()
 
-        // Posted before the first pass: a foreground service without its notification is one the
-        // platform is free to kill.
         val notification = notification(RingerLock.NO_MODE)
-        // The type is named where its constant exists; before that the two-argument call takes
-        // the types the manifest declares.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
                 NOTIFICATION_ID,
@@ -102,16 +102,28 @@ class RingerLockService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
 
+        registerNotExportedReceiver(
+            receiver,
+            IntentFilter().apply {
+                addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            },
+        )
+
+        events.trySend(Unit)
         scope.launch { watch() }
     }
 
-    /**
-     * Sticky, because a process the platform reclaims must come back to a lock that is still up. The mode to hold is in
-     * preferences, so the restarted watch enforces the same one.
-     */
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        events.trySend(Unit)
+        return START_STICKY
+    }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(receiver) }
+        events.close()
         scope.cancel()
         super.onDestroy()
     }
@@ -120,7 +132,7 @@ class RingerLockService : Service() {
         var held = ShizukuSettings.getRingerLockMode()
         var lastUnlocked = RingerLock.currentMode(this)
 
-        while (scope.isActive) {
+        while (events.receiveCatching().isSuccess) {
             if (!RingerLock.hasWorkToDo()) {
                 ShizukuSettings.setRingerLockMode(RingerLock.NO_MODE)
                 stopSelf()
@@ -137,13 +149,10 @@ class RingerLockService : Service() {
                     held = RingerLock.NO_MODE
                 }
                 notify(RingerLock.NO_MODE)
-                delay(UNLOCKED_POLL_MS)
                 continue
             }
 
             if (held == RingerLock.NO_MODE) {
-                // The mode saved at the lock, or the last one seen before it if the watch was
-                // started while the keyguard was already up.
                 held = ShizukuSettings.getRingerLockMode().takeIf { it != RingerLock.NO_MODE } ?: lastUnlocked
                 ShizukuSettings.setRingerLockMode(held)
             }
@@ -155,12 +164,15 @@ class RingerLockService : Service() {
                         "putting it back to ${RingerLock.modeName(held)}",
                 )
                 if (!RingerLock.setMode(held)) {
-                    Diag.warn(TAG, "could not put the ringer mode back; trying again")
+                    Diag.warn(TAG, "could not put the ringer mode back; retrying once")
+                    delay(RETRY_DELAY_MS)
+                    if (RingerLock.locked(this) && RingerLock.currentMode(this) != held) {
+                        RingerLock.setMode(held)
+                    }
                 }
             }
 
             notify(held)
-            delay(LOCKED_POLL_MS)
         }
     }
 
@@ -211,8 +223,8 @@ class RingerLockService : Service() {
     private fun modeLabel(mode: Int): String =
         getString(
             when (mode) {
-                android.media.AudioManager.RINGER_MODE_NORMAL -> R.string.ringer_lock_mode_normal
-                android.media.AudioManager.RINGER_MODE_VIBRATE -> R.string.vibrate
+                AudioManager.RINGER_MODE_NORMAL -> R.string.ringer_lock_mode_normal
+                AudioManager.RINGER_MODE_VIBRATE -> R.string.vibrate
                 else -> R.string.ringer_lock_mode_silent
             }
         )

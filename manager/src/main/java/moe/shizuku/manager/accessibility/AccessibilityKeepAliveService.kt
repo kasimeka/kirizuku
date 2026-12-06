@@ -20,7 +20,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -48,7 +47,6 @@ class AccessibilityKeepAliveService : Service() {
         private const val TAG = "AccessibilityKeepAlive"
         private const val CHANNEL_ID = "accessibility"
         private const val NOTIFICATION_ID = 1453
-        private const val CHECK_MS = 60_000L
         private const val MIN_GAP_MS = 3_000L
 
         /** How long after the screen comes on, or the list changes, the look is taken: long enough to settle. */
@@ -72,7 +70,6 @@ class AccessibilityKeepAliveService : Service() {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var heartbeat: Job? = null
     private var observer: ContentObserver? = null
     private var lastCheck = 0L
 
@@ -114,15 +111,7 @@ class AccessibilityKeepAliveService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (heartbeat?.isActive != true) {
-            heartbeat = scope.launch {
-                // Ends with the scope: the delay is where the cancellation lands.
-                while (true) {
-                    delay(CHECK_MS)
-                    check()
-                }
-            }
-        }
+        schedule(0L)
         return START_STICKY
     }
 
