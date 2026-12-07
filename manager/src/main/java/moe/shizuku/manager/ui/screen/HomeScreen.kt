@@ -631,7 +631,6 @@ private fun HomeList(
                 StopToggleDialog(
                     switch = switch,
                     losses = losses,
-                    running = state.running,
                     onConfirm = { state.confirmStopToggle(switch) },
                     onDismiss = { state.pendingStopToggle = null },
                 )
@@ -858,31 +857,21 @@ private fun HidingActiveNote() {
 private fun StopToggleDialog(
     switch: LabSwitch,
     losses: List<AdbEnvironment.Loss>,
-    running: Boolean,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val toggleName = stringResource(switch.label)
-    val statusText =
-        stringResource(
-            when (StartConfigPolicy.serverKind(running)) {
-                StartConfigPolicy.ServerKind.NOT_RUNNING -> R.string.debug_switch_status_not_running
-                StartConfigPolicy.ServerKind.ADB -> R.string.debug_switch_status_adb
-            }
-        )
-    val reasonText =
-        losses
-            .map { loss ->
-                when (loss) {
-                    AdbEnvironment.Loss.ShizukuStops -> stringResource(R.string.debug_switch_off_only_transport)
-                    is AdbEnvironment.Loss.TcpPortCloses ->
-                        stringResource(R.string.debug_switch_off_classic_port, loss.port)
-                }
-            }
-            .joinToString("\n\n")
+    val stopsShizuku = AdbEnvironment.Loss.ShizukuStops in losses
+    val closedPort = losses.firstNotNullOfOrNull { (it as? AdbEnvironment.Loss.TcpPortCloses)?.port }
+    // One sentence for what is lost, whichever of the two it is, rather than a paragraph each.
+    val message =
+        when {
+            stopsShizuku && closedPort != null -> stringResource(R.string.debug_switch_off_stops_both, closedPort)
+            closedPort != null -> stringResource(R.string.debug_switch_off_closes_port, closedPort)
+            else -> stringResource(R.string.debug_switch_off_stops_shizuku)
+        }
     ConfirmDialog(
-        title = stringResource(R.string.debug_switch_off_title, toggleName),
-        message = "$statusText\n\n$reasonText",
+        title = stringResource(R.string.debug_switch_off_title, stringResource(switch.label)),
+        message = message,
         onDismiss = onDismiss,
         onConfirm = onConfirm,
         confirmLabel = stringResource(R.string.turn_off),

@@ -698,7 +698,7 @@
     <string name="action_turn_on_developer_options">Turn on Developer options</string>
     <string name="toast_developer_options_required">Turn off the Disable Developer options setting</string>
     <string name="settings_adb_without_developer_options_confirm_title">Turn off Developer options?</string>
-    <string name="settings_adb_without_developer_options_confirm_message">Shizuku will keep working and restore its ADB settings after a reboot. You will not be able to open Developer options to change USB or wireless debugging settings or pair a new device. Turn off Developer options?</string>
+    <string name="settings_adb_without_developer_options_confirm_message">Shizuku keeps working and restores its ADB settings after a reboot. Until you turn Developer options back on, you can’t change USB or wireless debugging or pair a new device there.</string>
     <string name="turn_off">Turn off</string>
     <string name="settings_adb_without_developer_options_failed">Shizuku could not change the settings. Grant WRITE_SECURE_SETTINGS on the permissions page first.</string>
     <string name="settings_wait_for_wifi">Wait for Wi-Fi</string>
@@ -714,18 +714,18 @@
     <string name="home_adb_command_summary">Start Shizuku from a computer over ADB. Tap to copy the command.</string>
     <string name="settings_tcp_mode">TCP mode</string>
     <string name="settings_tcp_mode_summary">Allows Shizuku to restart without a Wi-Fi network, once it has started since the last reboot. The Loopback start method needs it and turns it on. Doesn’t work with the USB debugging start method.</string>
-    <string name="settings_tcp_mode_dialog_close_port_loopback">Loopback needs TCP mode to bring Shizuku back after Wi-Fi disconnects, and turns it on again at its next start. Turning it off closes the TCP port, which stops Shizuku if it is running. Continue?</string>
+    <string name="settings_tcp_mode_dialog_close_port_loopback">Loopback uses TCP mode to bring Shizuku back after Wi-Fi disconnects, and turns it back on at its next start. Closing the TCP port now stops Shizuku if it’s running.</string>
     <string name="start_tcp_mode_turned_on">Loopback turned on TCP mode, which it needs to restart without a Wi-Fi network.</string>
-    <string name="settings_loopback_needs_tcp_mode">Loopback needs TCP mode: when Wi-Fi disconnects, Android stops ADB and Shizuku with it, and the TCP port is how Shizuku comes back without a network. That works with Wi-Fi switched on but not connected, not with Wi-Fi switched off. Choosing Loopback turns TCP mode on. It takes effect at the next start.</string>
-    <string name="settings_tcp_mode_dialog_close_port">Shizuku is running through ADB. Closing the TCP port restarts adbd, which stops Shizuku. You will need Wi-Fi to turn on TCP mode again. Continue?</string>
+    <string name="settings_loopback_needs_tcp_mode">Loopback needs TCP mode: when Wi-Fi disconnects, Android stops ADB and Shizuku with it, and Loopback brings them back over the TCP port. Choosing Loopback turns TCP mode on from the next start.</string>
+    <string name="settings_tcp_mode_dialog_close_port">Closing the TCP port restarts ADB, which stops Shizuku. Turning TCP mode back on needs Wi-Fi.</string>
     <string name="settings_restart_dialog_title">Restart required</string>
-    <string name="settings_restart_dialog_message">Shizuku must restart to apply this setting.</string>
-    <string name="settings_restart_dialog_message_wifi_required"><![CDATA[<br><br><b>Wi-Fi is required. Shizuku will continue running and wait for a Wi-Fi connection before restarting in the background.</b>]]></string>
+    <string name="settings_restart_dialog_message">Shizuku restarts to apply this setting.</string>
+    <string name="settings_restart_dialog_message_wifi_required"><![CDATA[<br><br><b>That needs Wi-Fi: Shizuku keeps running and restarts once Wi-Fi connects.</b>]]></string>
     <string name="settings_auto_disable_usb_debugging">Disable USB debugging</string>
     <string name="settings_auto_disable_usb_debugging_summary">Disable USB debugging when stopping Shizuku</string>
     <string name="settings_after_start">After Shizuku starts</string>
-    <string name="settings_after_start_cuts_usb">Not available right now: Shizuku is running through ADB with wireless debugging off, so USB debugging is what keeps it running.</string>
-    <string name="settings_after_start_cuts_wireless">Not available right now: Shizuku is running through ADB with USB debugging off, so wireless debugging is what keeps it running.</string>
+    <string name="settings_after_start_cuts_usb">Not available right now: USB debugging is the only debugging switch keeping Shizuku running.</string>
+    <string name="settings_after_start_cuts_wireless">Not available right now: wireless debugging is the only debugging switch keeping Shizuku running.</string>
     <string name="settings_auto_disable_usb_after_start_summary">Turn off USB debugging after Shizuku starts. Doesn’t work with the USB debugging start method, or with Wireless debugging while TCP mode is on.</string>
     <string name="settings_black_night_theme">AMOLED black</string>
     <string name="settings_black_night_theme_summary">Use a pure black theme in dark mode</string>
@@ -1086,10 +1086,9 @@
     <string name="lab_switch_service">Shizuku service</string>
 
     <string name="debug_switch_off_title">Turn off %1$s?</string>
-    <string name="debug_switch_off_classic_port" tools:ignore="PluralsCandidate">Turning it off stops adbd, which closes ADB’s TCP port %1$d and disconnects everything using it, such as a computer connected over ADB.</string>
-    <string name="debug_switch_off_only_transport">Shizuku runs only while USB debugging or wireless debugging is on, and this is the only one on. Turning it off stops Shizuku.</string>
-    <string name="debug_switch_status_not_running">Shizuku isn’t running.</string>
-    <string name="debug_switch_status_adb">Shizuku is running through ADB.</string>
+    <string name="debug_switch_off_stops_shizuku">This is the only debugging switch keeping Shizuku running, so Shizuku will stop.</string>
+    <string name="debug_switch_off_closes_port" tools:ignore="PluralsCandidate">ADB will stop, closing its TCP port %1$d and disconnecting anything using it, such as a computer.</string>
+    <string name="debug_switch_off_stops_both" tools:ignore="PluralsCandidate">This is the only debugging switch keeping Shizuku running, so Shizuku will stop, and ADB’s TCP port %1$d will close, disconnecting anything using it, such as a computer.</string>
 
     <string name="lab_widget_description">Switch this feature on or off.</string>
 
