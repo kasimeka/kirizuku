@@ -11,7 +11,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,10 +23,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import moe.shizuku.manager.R
 import moe.shizuku.manager.manage.RingerLock
-import moe.shizuku.manager.ui.component.BackButton
+import moe.shizuku.manager.ui.component.DetailTopBar
 import moe.shizuku.manager.ui.component.SegmentedCard
 import moe.shizuku.manager.ui.component.SegmentedListItem
-import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 
 /**
  * The switch for the sound lock, and what it can and cannot do.
@@ -44,13 +42,7 @@ fun RingerLockScreen(bottomPadding: Dp, onBack: () -> Unit) {
     var enabled by remember { mutableStateOf(RingerLock.isEnabled()) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text(stringResource(R.string.sound_lock)) },
-            windowInsets = watchTopAppBarInsets(),
-            navigationIcon = {
-                BackButton(onClick = onBack)
-            },
-        )
+        DetailTopBar(stringResource(R.string.sound_lock), onBack)
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),

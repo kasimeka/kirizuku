@@ -52,33 +52,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 
-/**
- * The pictures the two app screens share: a filter chip that carries its own count, the count badge inside it, app
- * icons, the state chip and the centred block the empty states are built from. They live here rather than in either
- * screen because Apps and Manage are the same list about different questions, and they should not drift apart.
- */
-
 /** The label, or the package name when there is no application record to read one from. */
 fun appLabel(pm: PackageManager, pi: PackageInfo): String =
     runCatching { pi.applicationInfo?.loadLabel(pm)?.toString() }.getOrNull()?.takeIf { it.isNotBlank() }
         ?: pi.packageName
 
-/**
- * One filter, sized to its share of the row rather than to its label, with its label and how many apps it holds centred
- * together, so a row of them is even rather than ragged. A translated label or a wide font shrinks inside the chip
- * rather than wrapping into a column of letters.
- */
+/** A label that does not fit shrinks rather than wrapping into a column of letters. */
 @Composable
 fun AppFilterChip(
     label: String,
     count: Int,
     selected: Boolean,
     modifier: Modifier = Modifier,
-    // A row of chips that shares the width evenly wants each chip to fill its slot; a row
-    // that scrolls, because there are more filters than fit, wants them to hug their text.
+    // False in a scrolling row, where chips hug their text instead of sharing the width.
     fill: Boolean = true,
-    // False while the list behind these is not being applied: a filter is a way into a list, and a
-    // list that cannot be changed is one to look at rather than to work through.
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
@@ -89,12 +76,7 @@ fun AppFilterChip(
                 .clip(MaterialTheme.shapes.large)
                 .selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = onClick),
         shape = MaterialTheme.shapes.large,
-        color =
-            if (selected) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                Color.Transparent
-            },
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
         border =
             BorderStroke(
                 1.dp,
@@ -117,44 +99,27 @@ fun AppFilterChip(
                 style = MaterialTheme.typography.labelLarge,
                 textAlign = TextAlign.Center,
                 color =
-                    if (selected) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 fillWidth = fill,
             )
-            // Only the filter in force carries its number: the four labels together read
-            // as one row of names, and the count for the one you picked is the count you
-            // were asking about. It also leaves the label the room it needs to stay whole.
+            // Only the chosen filter shows its count, leaving the others room to stay whole.
             if (selected) {
                 Spacer(modifier = Modifier.width(6.dp))
-                CountBadge(count, selected)
+                CountBadge(count)
             }
         }
     }
 }
 
-/**
- * Just the number, in a small rounded chip the same shape family as the filter it sits in, rather than a circle, so a
- * selected filter reads as one object. Enough to read at a glance, not enough to shout.
- */
 @Composable
-private fun CountBadge(count: Int, selected: Boolean) {
+private fun CountBadge(count: Int) {
     Box(
         modifier =
             Modifier.defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
                 .clip(MaterialTheme.shapes.small)
-                // Background before padding, so the tint covers the whole chip and not just
-                // the space the digits take up inside it.
-                .background(
-                    if (selected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHighest
-                    }
-                )
+                .background(MaterialTheme.colorScheme.primary)
                 .padding(horizontal = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -162,47 +127,23 @@ private fun CountBadge(count: Int, selected: Boolean) {
             count.toString(),
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
-            color =
-                if (selected) {
-                    MaterialTheme.colorScheme.onPrimary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
+            color = MaterialTheme.colorScheme.onPrimary,
         )
     }
 }
 
-/** How much a chip wants to be noticed. */
 enum class ChipEmphasis {
-    /** A line that says something else entirely, in the theme's neutral. */
     NONE,
-
-    /** A state worth seeing disabled, suspended without shouting it. */
     SOFT,
-
-    /** Something is wrong: the app is not installed any more. */
     WARN,
-
-    /** Came with the system. */
     SYSTEM,
-
-    /** Installed by somebody. */
     USER,
-
-    /** No launcher entry, so nothing on the home screen opens it. */
     HIDDEN,
 }
 
-/** The room a chip leaves around its label, on each side. */
 private val ChipPadding = 8.dp
 
-/**
- * The labels an app row's chip can carry - everything [appStatusChips] and the app detail screen put in one.
- *
- * "Removed, data kept" is deliberately not here. It is a sentence rather than a label, and measuring it would stretch
- * every chip in the list to fit the row of an app that is already gone; left out, that one chip is simply the wider
- * one.
- */
+/** Every app status chip label except "removed", a sentence that would stretch every chip to fit one gone app. */
 val AppStatusLabels =
     listOf(
         R.string.system,
@@ -212,7 +153,6 @@ val AppStatusLabels =
         R.string.hidden,
     )
 
-/** The labels an activity row's chip can carry, which is a different set and a different width. */
 val ActivityStatusLabels =
     listOf(
         R.string.activities_launcher,
@@ -220,18 +160,7 @@ val ActivityStatusLabels =
         R.string.activities_not_exported,
     )
 
-/**
- * The width a group of status chips is given, measured from the longest label in it.
- *
- * A chip that sizes to its own word makes a column of them ragged: "User" above "Disabled" in the same list are two
- * widths, and the row under them starts somewhere else again. Measuring the group they belong to lines them up without
- * anybody having to know which label is the longest - and the group rather than the whole app, because the activity
- * rows' longest is "Not exported" and sizing the app rows' chips for a word they can never show would cost the app name
- * that space on every row.
- *
- * Measured, rather than a number of dp worked out from the English: the labels are translated, and the longest of them
- * is a different word in every language.
- */
+/** The longest translated label in [labels], so a column of chips lines up. */
 @Composable
 fun statusChipMinWidth(labels: List<Int>): Dp {
     val resources = LocalResources.current
@@ -248,16 +177,7 @@ fun statusChipMinWidth(labels: List<Int>): Dp {
     }
 }
 
-/*
- * Three colours the scheme does not have. It has an error red, which means "something is wrong"
- * rather than "this came with the device", and no green or brown at all - and these three chips
- * are facts about an app, not the app being unhappy, so borrowing the error role for one of them
- * would say the wrong thing.
- *
- * Alpha in the literal rather than a colour faded at the call site, so the tint sits over whatever
- * is behind the chip - a card, a sheet, a pressed row - instead of over its own layer. Half the
- * colour and a near-white label: a low alpha with the label's hue comes out grey over a dark card.
- */
+// Not in the scheme: its red means "wrong", and these are facts. Alpha in the literal tints whatever is behind.
 private val ChipRedSurface = Color(0x4DFF5252)
 private val ChipRedLabel = Color(0xFFFFDAD6)
 private val ChipGreenSurface = Color(0x4D2E7D32)
@@ -265,50 +185,28 @@ private val ChipGreenLabel = Color(0xFFD7F5D9)
 private val ChipBrownSurface = Color(0x4DD7A87E)
 private val ChipBrownLabel = Color(0xFFF2DCC8)
 
-/**
- * A short label in a small rounded chip, the same shape family as the filter chips and the count inside them.
- *
- * A row's state belongs here rather than at the end of the line under the name: that line is the package name, which is
- * long, and a suffix bolted onto it is the first thing a narrow screen cuts off leaving a stray separator and no state
- * at all.
- */
 @Composable
 fun StatusChip(
     text: String,
     modifier: Modifier = Modifier,
     emphasis: ChipEmphasis = ChipEmphasis.NONE,
-    /**
-     * The width to make this chip at least, from [statusChipMinWidth] for the group it is in.
-     *
-     * Left null by the chips that are not part of such a group - a count on its own, say - which then size to what they
-     * hold.
-     */
+    /** From [statusChipMinWidth]; null sizes the chip to its text. */
     minWidth: Dp? = null,
 ) {
-    val container =
+    val colors = MaterialTheme.colorScheme
+    val (container, content) =
         when (emphasis) {
-            ChipEmphasis.NONE -> MaterialTheme.colorScheme.surfaceContainerHighest
-            ChipEmphasis.SOFT -> MaterialTheme.colorScheme.secondaryContainer
-            ChipEmphasis.WARN -> MaterialTheme.colorScheme.errorContainer
-            ChipEmphasis.SYSTEM -> ChipRedSurface
-            ChipEmphasis.USER -> ChipGreenSurface
-            ChipEmphasis.HIDDEN -> ChipBrownSurface
-        }
-    val content =
-        when (emphasis) {
-            ChipEmphasis.NONE -> MaterialTheme.colorScheme.onSurfaceVariant
-            ChipEmphasis.SOFT -> MaterialTheme.colorScheme.onSecondaryContainer
-            ChipEmphasis.WARN -> MaterialTheme.colorScheme.onErrorContainer
-            ChipEmphasis.SYSTEM -> ChipRedLabel
-            ChipEmphasis.USER -> ChipGreenLabel
-            ChipEmphasis.HIDDEN -> ChipBrownLabel
+            ChipEmphasis.NONE -> colors.surfaceContainerHighest to colors.onSurfaceVariant
+            ChipEmphasis.SOFT -> colors.secondaryContainer to colors.onSecondaryContainer
+            ChipEmphasis.WARN -> colors.errorContainer to colors.onErrorContainer
+            ChipEmphasis.SYSTEM -> ChipRedSurface to ChipRedLabel
+            ChipEmphasis.USER -> ChipGreenSurface to ChipGreenLabel
+            ChipEmphasis.HIDDEN -> ChipBrownSurface to ChipBrownLabel
         }
     Text(
         text = text,
         style = MaterialTheme.typography.labelSmall,
         maxLines = 1,
-        // Centred in the width the chip was given rather than left where its own text ends, which
-        // is the other half of making a column of them line up.
         textAlign = TextAlign.Center,
         color = content,
         modifier =
@@ -320,10 +218,7 @@ fun StatusChip(
     )
 }
 
-/**
- * The process count on an app's supporting line. It toggles the process rows below the app, so no chevron has to be
- * added beside the switch and shift the row's layout.
- */
+/** Toggles the process rows, so no chevron has to shift the row's layout. */
 @Composable
 fun ProcessCountChip(
     count: Int,
@@ -350,14 +245,7 @@ fun ProcessCountChip(
     }
 }
 
-/**
- * What a row says about the app beside its name.
- *
- * What kind of app it is - system or user, which is a fact about the app that nothing else in the list shows - and what
- * is worth knowing about its state, most actionable first: gone from this user, suspended, disabled, or with no
- * launcher entry. A one-time grant is added last, because it is about the access a row is using rather than about the
- * app itself. Always at least the kind, so a row that says nothing else still says what it is.
- */
+/** Always the kind (system or user), then the most actionable state, then a one-time grant. */
 private fun appStatusChips(
     pi: PackageInfo,
     hidden: Boolean,
@@ -386,11 +274,7 @@ private fun appStatusChips(
     return chips
 }
 
-/**
- * The chips of [appStatusChips], side by side on the line under an app's name, where the package name is what gives
- * way. Sized to their own words rather than one width for the group, because there is no column of them down the list
- * to line up.
- */
+/** Sized to their words: there is no column of them to line up. */
 @Composable
 fun AppStatusChips(
     pi: PackageInfo,
@@ -412,14 +296,9 @@ fun AppStatusChips(
     }
 }
 
-/** The gap between two chips on the line under an app's name. */
 private val ChipGap = 4.dp
 
-/**
- * The line under an app's name: the package it is, the chips that say what kind of app it is, and whatever the list
- * does with the row, the package giving way with an ellipsis. The name is what somebody is looking for, so the whole
- * first line above this is its own.
- */
+/** The package name, which gives way with an ellipsis, then [content]. */
 @Composable
 fun AppRowLine(
     text: String,
@@ -441,7 +320,6 @@ fun AppRowLine(
     }
 }
 
-/** Centred content for the states that aren't a list. */
 @Composable
 fun CenteredMessage(content: @Composable ColumnScope.() -> Unit) {
     Box(
@@ -462,10 +340,6 @@ fun AppIcon(pi: PackageInfo) {
     AppIcon(icon)
 }
 
-/**
- * The icon for a package that has no [PackageInfo] to hand an app that is only listed by name, or one whose application
- * record is gone because it is no longer installed.
- */
 @Composable
 fun AppIcon(packageName: String) {
     val context = LocalContext.current

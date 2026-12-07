@@ -22,27 +22,17 @@ import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ui.component.IconMenu
 import moe.shizuku.manager.ui.component.MenuItem
 
-/**
- * The orders every app list offers, so the same words mean the same order wherever a list of apps is read: the Apps
- * tab, the app-ops list, and the lists under Labs.
- */
+/** The same orders in every app list. */
 enum class SortOrder {
-    /** Most recently installed first: when the app first appeared on the device. */
+    /** When the app first appeared on the device. */
     RECENTLY_INSTALLED,
 
-    /** Most recently updated first: when the APK last changed. */
+    /** When the APK last changed. */
     RECENTLY_UPDATED,
     ALPHABETICAL,
 }
 
-/**
- * The apps in the chosen order.
- *
- * Only the alphabetical order reads labels, and each one is resolved once per app rather than inside the comparator: a
- * comparator is asked for its keys about n log n times, and these lists re-sort on every keystroke of their search
- * field, so a lookup per comparison would fetch the same few labels over and over. The two timestamp orders need no
- * label at all, so they do not pay to load every app's.
- */
+/** Labels are resolved once per app, not per comparison: these lists re-sort on every keystroke. */
 fun List<PackageInfo>.sortedForDisplay(
     order: SortOrder,
     label: (PackageInfo) -> String,
@@ -53,13 +43,7 @@ fun List<PackageInfo>.sortedForDisplay(
         SortOrder.ALPHABETICAL -> map { it to label(it).lowercase() }.sortedBy { it.second }.map { it.first }
     }
 
-/**
- * How each lab list was last left, kept beside the other settings.
- *
- * A sort is a way of reading one list, not a property of the apps on it, so each list has its own: the firewall can be
- * sorted by install date while autostart is by name. The keys carry a prefix so they cannot collide with a setting of
- * the same name.
- */
+/** Per list, prefixed so the keys cannot collide with another setting. */
 object AppSortPreferences {
 
     private const val ORDER_PREFIX = "labs_sort_order_"
@@ -67,8 +51,6 @@ object AppSortPreferences {
 
     fun order(key: String, default: SortOrder): SortOrder {
         val stored = ShizukuSettings.getPreferences().getString(ORDER_PREFIX + key, null)
-        // An order this build does not know falls back to the default rather than to a list
-        // sorted by something arbitrary.
         return SortOrder.entries.firstOrNull { it.name == stored } ?: default
     }
 
@@ -83,7 +65,6 @@ object AppSortPreferences {
     }
 }
 
-/** The sort state of one list, with every change written down as it is made. */
 @Stable
 class AppSortState
 internal constructor(
@@ -109,12 +90,7 @@ internal constructor(
         }
 }
 
-/**
- * The order a list was last left in, remembered across visits and rotations.
- *
- * [key] names the list, so two lists can be read in two different orders. [defaultOrder] is only for a list that has
- * never chosen one.
- */
+/** [defaultOrder] only applies to a list that has never chosen one. */
 @Composable
 fun rememberAppSort(
     key: String,
@@ -128,16 +104,7 @@ fun rememberAppSort(
         )
     }
 
-/**
- * The sort control the app lists share.
- *
- * The three orders are the same everywhere. [keepInPlace] is for the lists that act on the apps they show, which puts
- * those apps at the top by default because that is what somebody opens the list to see. Checked, an app keeps the place
- * the chosen order gives it instead, which is what makes a long list easy to scan for one name.
- *
- * Null [keepInPlace] leaves the option out: the Apps tab and the app-ops list do not have a state of their own to put
- * first.
- */
+/** [keepInPlace]: lists that act on their apps put those first unless this is checked; null leaves the option out. */
 @Composable
 fun AppSortMenu(
     onSortOrderChange: (SortOrder) -> Unit,
@@ -167,15 +134,13 @@ fun AppSortMenu(
                         Icon(Icons.Filled.Check, contentDescription = null)
                     }
                 },
-                // Stays open after the tap, so the tick that just changed is seen where it
-                // changed. The other items close the menu because they are the whole answer.
+                // Stays open, so the tick is seen changing.
                 onClick = { onKeepInPlaceChange(!keepInPlace) },
             )
         }
     }
 }
 
-/** The three orders, as menu items, for a menu that offers them among other things. */
 @Composable
 fun AppSortMenuItems(onPick: (SortOrder) -> Unit) {
     MenuItem(

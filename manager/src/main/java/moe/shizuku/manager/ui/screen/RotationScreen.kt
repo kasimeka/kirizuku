@@ -7,7 +7,6 @@ import android.content.pm.PackageInfo
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,9 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.Block
@@ -71,7 +68,7 @@ import moe.shizuku.manager.ui.component.FilterRow
 import moe.shizuku.manager.ui.component.ListSearch
 import moe.shizuku.manager.ui.component.LoadingMessage
 import moe.shizuku.manager.ui.component.PillButtonQuiet
-import moe.shizuku.manager.ui.component.ScrollToTopButton
+import moe.shizuku.manager.ui.component.ScrollingList
 import moe.shizuku.manager.ui.component.SearchToggleButton
 import moe.shizuku.manager.ui.component.SegmentedCard
 import moe.shizuku.manager.ui.component.TitleWithSubtitle
@@ -92,7 +89,6 @@ private fun RotationMode.icon(): ImageVector =
         RotationMode.LANDSCAPE -> Icons.Outlined.ScreenLockLandscape
     }
 
-/** What the rotation screen holds. Coroutines run in the screen's [scope]. */
 private class RotationState(private val context: Context, private val scope: CoroutineScope) {
     var apps by mutableStateOf<List<PackageInfo>>(emptyList())
     var modes by mutableStateOf<Map<String, RotationMode>>(emptyMap())
@@ -137,17 +133,13 @@ private class RotationState(private val context: Context, private val scope: Cor
                 Diag.warn(AppConstants.TAG, "rotation: $packageName would not change")
                 Toast.makeText(context, R.string.app_action_failed, Toast.LENGTH_SHORT).show()
             }
-            // Starting or stopping the watch is what makes a forced mode live. A mode saved
-            // without this would look applied and do nothing until the next service pass.
+            // Without this a forced mode would look applied and do nothing until the next service pass.
             withContext(Dispatchers.IO) { HidingWatchService.refresh(context) }
             modes = withContext(Dispatchers.IO) { RotationOverride.modes() }
         }
     }
 
-    /**
-     * Flips the whole feature. The modes stay on the list while it is off; only this switch decides whether the watch
-     * and the compat overrides are allowed to run.
-     */
+    /** The modes stay listed while off; this only decides whether the watch and overrides run. */
     fun setGate(checked: Boolean) {
         if (!running) return
         gateOn = checked
@@ -165,20 +157,13 @@ private class RotationState(private val context: Context, private val scope: Cor
     }
 }
 
-/**
- * One rotation mode per app.
- *
- * Auto is the compat change from issue #210. It makes an app that requests landscape follow the system rotation, but an
- * app targeting Android 16 can keep its own request, which is why the two forced modes exist. Those hold the display in
- * portrait or landscape for as long as the app is in front and put it back when the app leaves.
- */
+/** Auto is the compat change from #210; an app targeting Android 16 can ignore it, hence the forced modes. */
 @Composable
 fun RotationScreen(bottomPadding: Dp, onBack: () -> Unit) {
     val context = LocalContext.current
     val pm = context.packageManager
     val scope = rememberCoroutineScope()
     val state = remember { RotationState(context, scope) }
-    // The order this list was last left in. Defaults to A-Z with configured apps on top.
     val sort = rememberAppSort("ROTATION")
 
     LaunchedEffect(Unit) { state.load() }
@@ -197,9 +182,7 @@ fun RotationScreen(bottomPadding: Dp, onBack: () -> Unit) {
                             it.packageName.contains(trimmed, ignoreCase = true)
                     }
                 }
-            // The chosen order, then the apps this mode applies to on top of it: the app somebody
-            // opens this screen for is usually one already set. A stable sort keeps the chosen order
-            // inside each group, and keeping them in place is the same list without that second pass.
+            // Stable sorts: the chosen order, then (unless kept in place) the apps already set.
             val ordered = searched.sortedForDisplay(sort.order) { appLabel(pm, it) }
             if (sort.keepInPlace) ordered else ordered.sortedBy { it.packageName !in state.modes }
         }
@@ -230,33 +213,24 @@ fun RotationScreen(bottomPadding: Dp, onBack: () -> Unit) {
             enabled = state.gateOn,
         )
 
-        Box(modifier = Modifier.fillMaxWidth().weight(1f).alpha(contentAlpha)) {
-            val listState = rememberLazyListState()
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding =
-                    PaddingValues(
-                        start = 16.dp,
-                        top = 4.dp,
-                        end = 16.dp,
-                        bottom = bottomPadding,
-                    ),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(shown, key = { it.rowKey() }) { pi -> RotationRow(state, pi) }
-            }
-
-            when {
-                state.loading -> LoadingMessage()
-                shown.isEmpty() -> EmptyMessage(stringResource(emptyRotationRes(state)))
-            }
-
-            ScrollToTopButton(
-                listState = listState,
-                bottomPadding = bottomPadding,
-                modifier = Modifier.align(Alignment.BottomEnd),
-            )
+        ScrollingList(
+            bottomPadding = bottomPadding,
+            modifier = Modifier.fillMaxWidth().weight(1f).alpha(contentAlpha),
+            contentPadding =
+                PaddingValues(
+                    start = 16.dp,
+                    top = 4.dp,
+                    end = 16.dp,
+                    bottom = bottomPadding,
+                ),
+            overlay = {
+                when {
+                    state.loading -> LoadingMessage()
+                    shown.isEmpty() -> EmptyMessage(stringResource(emptyRotationRes(state)))
+                }
+            },
+        ) {
+            items(shown, key = { it.rowKey() }) { pi -> RotationRow(state, pi) }
         }
     }
 }

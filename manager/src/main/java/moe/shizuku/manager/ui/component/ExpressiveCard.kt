@@ -23,14 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import moe.shizuku.manager.ui.theme.LocalAmoledTheme
 
-/**
- * An action that explains itself: an icon on a tinted plate, what it does, and why it might not. A row says the same
- * thing in text and leaves the reason to be read out of a sentence; for the choices that decide how the service is
- * started, the icon carries the identity and the body carries the trade, so the screen can be read at a glance.
- *
- * Shape and colour follow the rest of this app: the same large corner as the other cards, the same hairline outline on
- * the pure black theme, where a card would otherwise be the same colour as the page.
- */
+/** An icon on a tinted plate, what it does and why it might not, for the start-method choices. */
 // [trailing] is an optional slot after the text, not the card's content, so it keeps the name that says where it goes.
 @Suppress("ComposableLambdaParameterNaming")
 @Composable
@@ -41,10 +34,7 @@ fun ExpressiveCard(
     body: String? = null,
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
-    /**
-     * Something to the right of the text, for a card that has more to say about itself than it says: the chevron on a
-     * card that opens and closes.
-     */
+    /** E.g. the chevron on a card that opens. */
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Surface(
@@ -76,9 +66,7 @@ fun ExpressiveCard(
         Row(
             modifier = Modifier.padding(18.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
-            // Centred against the whole card, not its first line: the body can run to
-            // several lines, and an icon pinned to the top reads as belonging to that line
-            // rather than to the action.
+            // Centred on the whole card: the body can run to several lines.
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Surface(

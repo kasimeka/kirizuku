@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -59,7 +57,7 @@ fun TelevisionRefreshButton(isRefreshing: Boolean, onRefresh: () -> Unit) {
     if (!LocalTelevision.current) return
     // Never disabled, only deaf while a read is under way: a disabled button gives up focus, and
     // pressing refresh sent the focus off the page and back to the rail.
-    IconButton(onClick = { if (!isRefreshing) onRefresh() }) {
-        Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.device_refresh))
+    IconAction(Icons.Filled.Refresh, contentDescription = stringResource(R.string.device_refresh)) {
+        if (!isRefreshing) onRefresh()
     }
 }

@@ -6,7 +6,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -41,8 +40,8 @@ internal fun SearchField(
         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
         trailingIcon = {
             if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
-                    Icon(Icons.Filled.Close, contentDescription = stringResource(android.R.string.cancel))
+                IconAction(Icons.Filled.Close, contentDescription = stringResource(android.R.string.cancel)) {
+                    onQueryChange("")
                 }
             }
         },
@@ -92,7 +91,12 @@ internal fun SearchToggleButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    IconButton(onClick = { onOpenChange(!open) }, modifier = modifier, enabled = enabled) {
-        Icon(if (open) Icons.Filled.Close else Icons.Filled.Search, contentDescription = contentDescription)
+    IconAction(
+        if (open) Icons.Filled.Close else Icons.Filled.Search,
+        contentDescription = contentDescription,
+        modifier = modifier,
+        enabled = enabled,
+    ) {
+        onOpenChange(!open)
     }
 }

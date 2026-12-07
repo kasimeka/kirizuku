@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,7 +36,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -82,10 +82,11 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.manage.InstalledPackages
 import moe.shizuku.manager.manage.Logcat
-import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.AppFilterChip
 import moe.shizuku.manager.ui.component.BackButton
+import moe.shizuku.manager.ui.component.CancelDialog
 import moe.shizuku.manager.ui.component.EmptyMessage
+import moe.shizuku.manager.ui.component.IconAction
 import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.ui.component.ScrollToTopButton
 import moe.shizuku.manager.ui.component.SearchField
@@ -102,27 +103,26 @@ import moe.shizuku.manager.utils.runShellCommand
 import moe.shizuku.manager.utils.shareAppLog
 import moe.shizuku.manager.utils.shareFile
 
-/** Which lines the list is showing. */
 private enum class LogFilter {
     ALL,
     PROBLEMS,
     CRASHES,
 }
 
+private enum class LogTab(@param:StringRes val label: Int) {
+    APP(R.string.log_tab_app),
+    CAPTURE(R.string.log_tab_capture),
+    SAVED(R.string.saved),
+}
+
 /**
- * What this app has done, and what the device is saying.
- *
- * Two different logs, and they are two tabs rather than one merged list because they answer different questions. The
- * first is this app's own record - the watch, the watchdog, the state machine - which is the one to read when something
- * this app did went wrong. The second is logcat: the device's own log, which an app cannot read for itself because
- * `READ_LOGS` has been signature|privileged since Android 4.1 and is reached here through the shell this app already
- * holds. That one is what to record when *another* app is misbehaving, which is the reason anybody installs a log
- * reader at all.
+ * This app's own log, and the device's logcat, which needs the shell: `READ_LOGS` has been signature|privileged since
+ * Android 4.1.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LogScreen(bottomPadding: Dp, onBack: () -> Unit) {
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableStateOf(LogTab.APP) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
@@ -130,14 +130,7 @@ fun LogScreen(bottomPadding: Dp, onBack: () -> Unit) {
                 Column {
                     Text(stringResource(R.string.tab_log))
                     Text(
-                        text =
-                            stringResource(
-                                when (tab) {
-                                    0 -> R.string.log_tab_app
-                                    1 -> R.string.log_tab_capture
-                                    else -> R.string.saved
-                                }
-                            ),
+                        text = stringResource(tab.label),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -149,36 +142,25 @@ fun LogScreen(bottomPadding: Dp, onBack: () -> Unit) {
             },
         )
 
-        PrimaryTabRow(selectedTabIndex = tab) {
-            Tab(
-                selected = tab == 0,
-                onClick = { tab = 0 },
-                text = { Text(stringResource(R.string.log_tab_app)) },
-            )
-            Tab(
-                selected = tab == 1,
-                onClick = { tab = 1 },
-                text = { Text(stringResource(R.string.log_tab_capture)) },
-            )
-            Tab(
-                selected = tab == 2,
-                onClick = { tab = 2 },
-                text = { Text(stringResource(R.string.saved)) },
-            )
+        PrimaryTabRow(selectedTabIndex = tab.ordinal) {
+            LogTab.entries.forEach { entry ->
+                Tab(
+                    selected = tab == entry,
+                    onClick = { tab = entry },
+                    text = { Text(stringResource(entry.label)) },
+                )
+            }
         }
 
         when (tab) {
-            0 -> AppLogTab(bottomPadding)
-            1 -> CaptureTab(bottomPadding)
-            else -> SavedTab(bottomPadding)
+            LogTab.APP -> AppLogTab(bottomPadding)
+            LogTab.CAPTURE -> CaptureTab(bottomPadding)
+            LogTab.SAVED -> SavedTab(bottomPadding)
         }
     }
 }
 
-/**
- * This app's own log, as it was before there was anything else on this screen: the last day of lines, searchable,
- * filterable by tag, and a pull that brings in the shell-written tags this app does not write itself.
- */
+/** The last day of this app's lines, and a pull that brings in the Shizuku tags other processes write. */
 @Composable
 private fun AppLogTab(bottomPadding: Dp) {
     val context = LocalContext.current
@@ -204,13 +186,7 @@ private fun AppLogTab(bottomPadding: Dp) {
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        ScrollingChipRow {
             AppFilterChip(
                 label = stringResource(R.string.all),
                 count = entries.size,
@@ -242,68 +218,45 @@ private fun AppLogTab(bottomPadding: Dp) {
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            IconButton(
-                onClick = {
-                    scope.launch {
-                        pulling = true
-                        val added = withContext(Dispatchers.IO) { pullLogcat() }
-                        pulling = false
-                        version++
-                        if (added > 0) toast(resources.getQuantityString(R.plurals.log_pulled, added, added))
-                    }
-                },
+            IconAction(
+                Icons.Outlined.Refresh,
+                contentDescription = stringResource(R.string.log_refresh),
                 enabled = !pulling,
             ) {
-                Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.log_refresh))
-            }
-            IconButton(
-                onClick = {
-                    val file = Diag.export()
-                    toast(
-                        if (file == null) resources.getString(R.string.log_nothing_to_save)
-                        else resources.getString(R.string.log_saved, file.name),
-                        Toast.LENGTH_LONG,
-                    )
-                }
-            ) {
-                Icon(Icons.Outlined.SaveAlt, contentDescription = stringResource(R.string.save))
-            }
-            // The whole day of lines, not the tail a report carries: somebody looking at the lines
-            // that matter should be able to send them on from here, without opening the report
-            // dialog to do it.
-            IconButton(
-                onClick = {
-                    scope.launch {
-                        if (!shareAppLog(context)) toast(resources.getString(R.string.log_share_failed))
-                    }
-                }
-            ) {
-                Icon(Icons.Outlined.Share, contentDescription = stringResource(R.string.log_session_share))
-            }
-            IconButton(
-                onClick = {
-                    Diag.clear()
-                    setPulledUpTo(0L)
+                scope.launch {
+                    pulling = true
+                    val added = withContext(Dispatchers.IO) { pullLogcat() }
+                    pulling = false
                     version++
-                    toast(resources.getString(R.string.log_cleared))
+                    if (added > 0) toast(resources.getQuantityString(R.plurals.log_pulled, added, added))
                 }
-            ) {
-                Icon(Icons.Outlined.DeleteSweep, contentDescription = stringResource(R.string.clear))
+            }
+            IconAction(Icons.Outlined.SaveAlt, contentDescription = stringResource(R.string.save)) {
+                val file = Diag.export()
+                toast(
+                    if (file == null) resources.getString(R.string.log_nothing_to_save)
+                    else resources.getString(R.string.log_saved, file.name),
+                    Toast.LENGTH_LONG,
+                )
+            }
+            // The whole day of lines, not the tail a bug report carries.
+            IconAction(Icons.Outlined.Share, contentDescription = stringResource(R.string.log_session_share)) {
+                scope.launch {
+                    if (!shareAppLog(context)) toast(resources.getString(R.string.log_share_failed))
+                }
+            }
+            IconAction(Icons.Outlined.DeleteSweep, contentDescription = stringResource(R.string.clear)) {
+                Diag.clear()
+                setPulledUpTo(0L)
+                version++
+                toast(resources.getString(R.string.log_cleared))
             }
         }
 
-        SearchField(
-            query = query,
-            onQueryChange = { query = it },
-            hint = stringResource(R.string.log_search_hint),
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-        )
+        LogSearchField(query, stringResource(R.string.log_search_hint)) { query = it }
 
         Box(modifier = Modifier.fillMaxSize()) {
-            // Identified once per read rather than per frame: the entries are the same objects
-            // until the log is read again, and handing them new ids every recomposition would
-            // make the list re-key itself on every pass.
+            // Ids per read, not per recomposition, or the list would re-key itself every pass.
             val rows = remember(shown) { shown.mapIndexed { index, entry -> entry.toRow(index.toLong()) } }
             LogLineList(
                 lines = rows,
@@ -322,7 +275,6 @@ private fun AppLogTab(bottomPadding: Dp) {
     }
 }
 
-/** This app's entries the chips and the search leave, newest first. */
 private fun filterEntries(
     entries: List<Diag.Entry>,
     query: String,
@@ -352,12 +304,6 @@ private fun Diag.Entry.isProblem() = level == 'W' || level == 'E'
 
 private fun Logcat.Line.isProblem() = level == 'W' || level == 'E'
 
-/**
- * Recording the device's log, for one app or for everything.
- *
- * The scope is picked before anything starts, because a log is not something to begin by accident: whole-device
- * recording is every app's output at once, and one app's is what somebody reproducing a crash actually needs.
- */
 @Composable
 private fun CaptureTab(bottomPadding: Dp) {
     val context = LocalContext.current
@@ -375,13 +321,9 @@ private fun CaptureTab(bottomPadding: Dp) {
             filterLines(state.lines, query, filter)
         }
 
-    // A crash is why somebody is recording, so the button that goes to the newest one is the
-    // first thing on the row: scrolling a live list by hand while the app under test is
-    // misbehaving is not a thing anybody can do.
     val lastCrash = remember(shown.lastOrNull()) { shown.indexOfLast { it.crash } }
 
-    // Follow the tail while somebody is watching, and stop following the moment they scroll up -
-    // a live list that keeps yanking itself back down is one nobody can read a line of.
+    // Follow the tail until the reader scrolls up.
     LaunchedEffect(shown.size, listState.isScrollInProgress) {
         if (listState.isScrollInProgress || shown.isEmpty()) return@LaunchedEffect
         val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
@@ -440,13 +382,7 @@ private fun CaptureTab(bottomPadding: Dp) {
             listState = listState,
         )
 
-        SearchField(
-            query = query,
-            onQueryChange = { query = it },
-            hint = stringResource(R.string.log_search_hint),
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-        )
+        LogSearchField(query, stringResource(R.string.log_search_hint)) { query = it }
 
         Box(modifier = Modifier.fillMaxSize()) {
             LogLineList(lines = shown, query = query, bottomPadding = bottomPadding, listState = listState)
@@ -484,7 +420,6 @@ private fun stopMessage(reason: Logcat.StopReason): Int =
         Logcat.StopReason.ENDED -> R.string.log_capture_stopped_ended
     }
 
-/** Start or stop, and the scope the next recording will have. */
 @Composable
 private fun CaptureControls(
     running: Boolean,
@@ -510,9 +445,7 @@ private fun CaptureControls(
             )
         }
 
-        // Outlined, and not a text button: a text button has no border and no container, so
-        // the scope sat next to Start as bare words and read as a label rather than as the
-        // one thing on this row that can be changed. The arrow says it opens something.
+        // Outlined so the scope reads as a control rather than a label beside Start.
         OutlinedButton(
             onClick = onPick,
             enabled = !running,
@@ -536,13 +469,7 @@ private fun CaptureFilters(
     lastCrash: Int,
     listState: LazyListState,
 ) {
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    ScrollingChipRow {
         AppFilterChip(
             label = stringResource(R.string.all),
             count = lines.size,
@@ -573,7 +500,6 @@ private fun CaptureFilters(
     }
 }
 
-/** What has been recorded, newest first, to read again, share or delete. */
 @Composable
 private fun SavedTab(bottomPadding: Dp) {
     val context = LocalContext.current
@@ -598,8 +524,8 @@ private fun SavedTab(bottomPadding: Dp) {
                 BackButton(onClick = { viewing = null })
                 Text(open.file.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
                 Box(modifier = Modifier.weight(1f))
-                IconButton(onClick = { shareFile(context, open.file) }) {
-                    Icon(Icons.Outlined.Share, contentDescription = stringResource(R.string.log_session_share))
+                IconAction(Icons.Outlined.Share, contentDescription = stringResource(R.string.log_session_share)) {
+                    shareFile(context, open.file)
                 }
             }
             LogLineList(
@@ -687,24 +613,36 @@ private fun SessionRow(
         trailingContent = {
             Row {
                 if (!running) {
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.delete))
-                    }
+                    IconAction(
+                        Icons.Outlined.Delete,
+                        contentDescription = stringResource(R.string.delete),
+                        onClick = onDelete,
+                    )
                 }
-                IconButton(onClick = onShare) {
-                    Icon(Icons.Outlined.Share, contentDescription = stringResource(R.string.log_session_share))
-                }
+                IconAction(
+                    Icons.Outlined.Share,
+                    contentDescription = stringResource(R.string.log_session_share),
+                    onClick = onShare,
+                )
             }
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     )
 }
 
-/** Picking the app to record, from the same shell-backed list every other list uses. */
 @Composable
 private fun AppPickerDialog(onDismiss: () -> Unit, onPick: (Logcat.Scope.App) -> Unit) {
     val context = LocalContext.current
     val pm = context.packageManager
+    val pick = { pi: PackageInfo ->
+        onPick(
+            Logcat.Scope.App(
+                packageName = pi.packageName,
+                label = appLabel(pm, pi),
+                uid = pi.applicationInfo?.uid ?: 0,
+            )
+        )
+    }
 
     var apps by remember { mutableStateOf<List<PackageInfo>>(emptyList()) }
     var query by remember { mutableStateOf("") }
@@ -729,8 +667,7 @@ private fun AppPickerDialog(onDismiss: () -> Unit, onPick: (Logcat.Scope.App) ->
         }
 
     if (LocalWatch.current) {
-        // 600dp is taller than the watch: the list and its title ran off the display.
-        // A full-height sheet keeps the title, the search field and the rows on screen.
+        // The dialog's list is taller than a watch, so a full-height sheet instead.
         val watchHeight = watchWindowHeight()
         Dialog(
             onDismissRequest = onDismiss,
@@ -754,27 +691,17 @@ private fun AppPickerDialog(onDismiss: () -> Unit, onPick: (Logcat.Scope.App) ->
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        IconButton(onClick = onDismiss) {
-                            Icon(
-                                Icons.Filled.Close,
-                                contentDescription = stringResource(android.R.string.cancel),
-                            )
-                        }
+                        IconAction(
+                            Icons.Filled.Close,
+                            contentDescription = stringResource(android.R.string.cancel),
+                            onClick = onDismiss,
+                        )
                     }
                     WatchSearchField(query, stringResource(R.string.search_apps), onQuery = { query = it })
                     LazyColumn(modifier = Modifier.weight(1f)) {
                         items(shown, key = { it.rowKey() }) { pi ->
                             ListItem(
-                                modifier =
-                                    Modifier.clickable {
-                                        onPick(
-                                            Logcat.Scope.App(
-                                                packageName = pi.packageName,
-                                                label = appLabel(pm, pi),
-                                                uid = pi.applicationInfo?.uid ?: 0,
-                                            )
-                                        )
-                                    },
+                                modifier = Modifier.clickable { pick(pi) },
                                 headlineContent = { Text(appLabel(pm, pi), maxLines = 1) },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             )
@@ -786,47 +713,46 @@ private fun AppPickerDialog(onDismiss: () -> Unit, onPick: (Logcat.Scope.App) ->
         return
     }
 
-    AppAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.log_capture_choose)) },
-        text = {
-            Column {
-                SearchField(
-                    query = query,
-                    onQueryChange = { query = it },
-                    hint = stringResource(R.string.search_apps),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                )
-                LazyColumn(modifier = Modifier.height(420.dp)) {
-                    items(shown, key = { it.rowKey() }) { pi ->
-                        ListItem(
-                            modifier =
-                                Modifier.clickable {
-                                    onPick(
-                                        Logcat.Scope.App(
-                                            packageName = pi.packageName,
-                                            label = appLabel(pm, pi),
-                                            uid = pi.applicationInfo?.uid ?: 0,
-                                        )
-                                    )
-                                },
-                            headlineContent = { Text(appLabel(pm, pi), maxLines = 1) },
-                            supportingContent = { Text(pi.packageLine(), maxLines = 1) },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        )
-                    }
+    CancelDialog(stringResource(R.string.log_capture_choose), onDismiss = onDismiss) {
+        Column {
+            LogSearchField(query, stringResource(R.string.search_apps)) { query = it }
+            LazyColumn(modifier = Modifier.height(420.dp)) {
+                items(shown, key = { it.rowKey() }) { pi ->
+                    ListItem(
+                        modifier = Modifier.clickable { pick(pi) },
+                        headlineContent = { Text(appLabel(pm, pi), maxLines = 1) },
+                        supportingContent = { Text(pi.packageLine(), maxLines = 1) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
                 }
             }
-        },
-        confirmButton = {},
-        dismissButton = {
-            PillButtonQuiet(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
-        },
+        }
+    }
+}
+
+@Composable
+private fun ScrollingChipRow(content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier =
+            Modifier.fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        content = content,
     )
 }
 
-/** The filter every list of lines answers to. */
+@Composable
+private fun LogSearchField(query: String, hint: String, onQueryChange: (String) -> Unit) {
+    SearchField(
+        query = query,
+        onQueryChange = onQueryChange,
+        hint = hint,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+    )
+}
+
 private fun filterLines(lines: List<Logcat.Line>, query: String, filter: LogFilter): List<Logcat.Line> {
     val byKind =
         when (filter) {
@@ -841,10 +767,6 @@ private fun filterLines(lines: List<Logcat.Line>, query: String, filter: LogFilt
     }
 }
 
-/**
- * The lines, the way the shell's transcript draws them: fixed width, the time in its own column, the search term marked
- * where it was found, and a crash's announcing line picked out.
- */
 @Composable
 private fun LogLineList(
     lines: List<Logcat.Line>,
@@ -859,9 +781,7 @@ private fun LogLineList(
             contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = bottomPadding),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            // Keyed on the line's own identity rather than on what it says: a log holds lines that
-            // are identical in every field, and a key that repeats is a crash rather than a
-            // duplicate row.
+            // Keyed on identity: a log holds lines identical in every field, and a repeated key crashes.
             items(lines, key = { it.id }) { line ->
                 LogLine(line, query)
             }
@@ -906,7 +826,6 @@ private fun LogLine(line: Logcat.Line, query: String) {
     }
 }
 
-/** The message with every occurrence of [query] picked out. */
 private fun AnnotatedString.Builder.appendMarked(message: String, query: String) {
     var index = 0
     while (true) {
@@ -923,15 +842,9 @@ private fun AnnotatedString.Builder.appendMarked(message: String, query: String)
     }
 }
 
-/** The picked-out background of a search match. */
 private val MarkBackground = Color(0x66FFB74D)
 
-/**
- * The newest logcat line this app has stored.
- *
- * A pull keeps only lines newer than this, so pulling the same window twice does not store it twice (issue #122). Kept
- * in the preferences rather than in memory so a restart of the app does not import the same window again either.
- */
+/** The newest logcat line stored, persisted so a pull never stores a window twice, even across restarts (#122). */
 private const val PREF_PULLED_UP_TO = "log_pulled_up_to"
 
 private fun pulledUpTo(): Long = ShizukuSettings.getPreferences().getLong(PREF_PULLED_UP_TO, 0L)
@@ -940,15 +853,7 @@ private fun setPulledUpTo(at: Long) {
     ShizukuSettings.getPreferences().edit { putLong(PREF_PULLED_UP_TO, at) }
 }
 
-/**
- * Reads logcat through the shell and keeps what this app has not already stored.
- *
- * The API and the server are other processes, so their lines only exist in logcat; the tags here are the ones Shizuku
- * writes under, and the lines this app writes itself are skipped because [Diag] already has them - which is what makes
- * a second refresh add nothing rather than everything twice.
- *
- * Runs shell commands; not for the main thread.
- */
+/** The API's and the server's lines only exist in logcat; this app's own are skipped, [Diag] has them. Blocking. */
 private fun pullLogcat(): Int {
     val filter = SHIZUKU_TAGS.joinToString(" ") { "$it:V" }
     val out = runShellCommand("logcat -d -v epoch -t 600 $filter '*:S' 2>/dev/null") ?: return 0
@@ -960,16 +865,10 @@ private fun pullLogcat(): Int {
         val match = LOGCAT.find(line)?.groupValues ?: return@forEach
         val pid = match[GROUP_PID].toIntOrNull()
         val tag = match[GROUP_TAG].trim()
-        // Ours are already stored, with the tag this app uses for them.
         if (OWN_TAGS.any { tag.startsWith(it) }) return@forEach
-        // The attach line is written by every app that embeds this API, under a tag that names
-        // no process: a server start hands the binder to all of them, and this screen pulled
-        // every one of those lines into this app's log. That is the burst of
-        // "ShizukuApplication attachApplication" reported in issue #122, and the line that
-        // belongs here is this process's own.
+        // Every app embedding the API writes this tag on each server start; only ours belongs here (#122).
         if (tag == "ShizukuApplication" && pid != Process.myPid()) return@forEach
         val at = match[GROUP_EPOCH].toDoubleOrNull()?.times(1000)?.toLong() ?: return@forEach
-        // Already stored by an earlier pull.
         if (at <= since) return@forEach
         Diag.store(at, match[GROUP_LEVEL].firstOrNull() ?: 'I', tag, match[GROUP_MESSAGE].trim())
         if (at > newest) newest = at
@@ -997,12 +896,7 @@ private const val GROUP_LEVEL = 3
 private const val GROUP_TAG = 4
 private const val GROUP_MESSAGE = 5
 
-/**
- * `-v epoch`: `" 1790809925.077 11885 11885 I ShizukuApi: message"`.
- *
- * The timestamp is padded to a fixed width, so the line starts with spaces. The pid is captured because the tag alone
- * cannot say which process a line came from, and one of these tags is written by every app that embeds the API.
- */
+/** `-v epoch`: `" 1790809925.077 11885 11885 I ShizukuApi: message"`, the timestamp space-padded. */
 private val LOGCAT = Regex("""^\s*(\d+\.\d+)\s+(\d+)\s+\d+\s+([VDIWEF])\s+(.+?):\s?(.*)$""")
 
 private val OWN_TAGS = listOf(AppConstants.TAG, "ShizukuWatchdog", "ShizukuStateMachine")
@@ -1013,7 +907,6 @@ private fun Diag.Entry.toRow(id: Long) =
 private const val KIB = 1024L
 private const val MIB = KIB * KIB
 
-/** How close to the bottom the list has to be for a new line to scroll it along. */
 private const val FOLLOW_SLACK = 3
 
 private fun sizeText(bytes: Long): String =

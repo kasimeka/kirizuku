@@ -11,13 +11,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,20 +36,11 @@ import moe.shizuku.manager.module.AdbModule
 import moe.shizuku.manager.module.AdbModuleManager
 import moe.shizuku.manager.module.ModuleCommandRequest
 import moe.shizuku.manager.module.ModuleSettings
-import moe.shizuku.manager.ui.component.BackButton
+import moe.shizuku.manager.ui.component.DetailTopBar
+import moe.shizuku.manager.ui.component.IconAction
 import moe.shizuku.manager.ui.component.ScrollToTopButton
-import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 
-/**
- * A module's action, on its own screen.
- *
- * Their screen, and their reason for having one: an action is something a person sits and watches, and what it printed
- * is what they came for - so the output stays on the screen instead of leaving with a dialog, it appears while the
- * script is still printing rather than after it stops, and running it again is one button in the bar.
- *
- * The command still goes through the review first, which is this fork's own rule and not theirs: an action here runs as
- * shell through Shizuku rather than as root.
- */
+/** An action's output stays on screen and streams while it runs; the command still goes through the review. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModuleActionScreen(module: AdbModule, onBack: () -> Unit) {
@@ -82,64 +70,42 @@ fun ModuleActionScreen(module: AdbModule, onBack: () -> Unit) {
             output = ""
             exitCode = null
 
-            // The console fills while the script runs: each piece is appended as it is read,
-            // instead of everything appearing at once when the script is already over.
             val result =
                 AdbModuleManager.runAction(module, approve) { piece ->
                     output += piece
                 }
 
-            // A script that printed nothing is still a script that finished, and this is how the
-            // console said so when the whole output arrived at the end.
+            // A script that printed nothing still says it finished.
             if (output.isBlank()) output = result.combinedOutput
             exitCode = result.exitCode
             running = false
         }
     }
 
-    // The screen opens with the run already asked for: the run button was the whole point of it,
-    // and a console that sat blank waiting for a second tap was a screen with nothing on it. It is
-    // the same path the button takes - a trusted module runs at once, and one that is not trusted
-    // gets the command review first.
+    // Runs on open, through the same path as the button, review included.
     LaunchedEffect(Unit) { run() }
 
-    // The console follows the script, because watching something print is the whole reason it is
-    // open: the newest line is the one being watched for. It scrolls whenever the content has
-    // actually grown - maxValue is written once the new text has been measured - rather than a
-    // frame ahead of it, which is a guess that is wrong exactly when a script is chatty.
+    // Follows maxValue, which is written once the new text is measured, rather than guessing a frame ahead.
     LaunchedEffect(consoleScroll) {
         snapshotFlow { consoleScroll.maxValue }.collect { consoleScroll.scrollTo(it) }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            TopAppBar(
-                title = { Text(module.name) },
-                windowInsets = watchTopAppBarInsets(),
-                navigationIcon = {
-                    BackButton(onClick = onBack)
-                },
-                actions = {
-                    if (running) {
-                        // The bar's one button stops the run it started. A script that will not end on
-                        // its own is the reason to have it, and the bar's progress line says which
-                        // state this button is in without the icon having to.
-                        IconButton(onClick = { AdbModuleManager.stopAction(module) }) {
-                            Icon(
-                                imageVector = Icons.Outlined.Stop,
-                                contentDescription = stringResource(R.string.stop),
-                            )
-                        }
-                    } else {
-                        IconButton(onClick = { run() }) {
-                            Icon(
-                                imageVector = Icons.Outlined.PlayArrow,
-                                contentDescription = stringResource(R.string.modules_action_run),
-                            )
-                        }
+            DetailTopBar(module.name, onBack) {
+                if (running) {
+                    IconAction(Icons.Outlined.Stop, contentDescription = stringResource(R.string.stop)) {
+                        AdbModuleManager.stopAction(module)
                     }
-                },
-            )
+                } else {
+                    IconAction(
+                        Icons.Outlined.PlayArrow,
+                        contentDescription = stringResource(R.string.modules_action_run),
+                    ) {
+                        run()
+                    }
+                }
+            }
 
             if (running) {
                 LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -153,7 +119,6 @@ fun ModuleActionScreen(module: AdbModule, onBack: () -> Unit) {
                 )
             }
 
-            // Their console: what the script printed, in the font it printed in.
             Surface(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,

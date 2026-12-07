@@ -78,18 +78,8 @@ import moe.shizuku.manager.utils.ShizukuStateMachine
 import rikka.compatibility.DeviceCompatibility
 
 /**
- * The first thing a fresh install shows, and the only screen in the app that is allowed to ask for things before the
- * person has asked for anything.
- *
- * The order is the argument: what this is, how it will start, what it needs, and then the home screen, where starting
- * already lives. Starting from here was the wrong end of a wizard: a wireless start needs a pairing that has not
- * happened yet on a fresh install, so the page could only ever show a failure. The home screen is where that start
- * belongs, with its own Pair action beside it. Every page is skippable, because a setup a person cannot leave is a
- * setup they resent, and nothing here is required for the app to open: anything left undone is still on the home screen
- * afterwards, where it was before.
- *
- * One decision per page, and each page written to be understood on its own - the notification permission is asked here
- * with the sentence that says what it is for, which is the whole reason this screen exists.
+ * The first-run pages: what this is, how it will start, what it needs. Starting itself stays on the home screen, since
+ * a fresh install has no pairing for a wireless start. Every page is skippable; anything left undone stays on home.
  */
 @Composable
 fun SetupScreen(onFinish: () -> Unit) {
@@ -114,14 +104,12 @@ fun SetupScreen(onFinish: () -> Unit) {
         nearby = localNetworkPermission()?.let { context.hasPermission(it) } ?: true
     }
 
-    // The same trick the permissions page uses for a permission Android will not ask about
-    // twice: remember the state rather than the question.
+    // Remember the state, not the question, for a permission Android will not ask about twice.
     var stuck by remember { mutableStateOf(emptySet<String>()) }
     var pendingPermission by remember { mutableStateOf<String?>(null) }
     val permissionLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            // A denial with no rationale left means the system dialog will never come back, so the
-            // row stops offering a request that cannot appear and says where the switch is instead.
+            // No rationale left means the dialog will never come back, so the row points at settings.
             val permission = pendingPermission
             pendingPermission = null
             if (!granted && permission != null && context.isPermissionPermanentlyDenied(permission)) {
@@ -139,11 +127,8 @@ fun SetupScreen(onFinish: () -> Unit) {
         }
     }
 
-    // Coming back from the battery dialog or from app settings changes these.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh() }
 
-    // Back walks the pages before it leaves: a wizard that the back gesture dismisses from page
-    // three would throw away the choice the pages were for.
     BackHandler(enabled = pager.currentPage > 0) {
         scope.launch { pager.animateScrollToPage(pager.currentPage - 1) }
     }
@@ -165,8 +150,6 @@ fun SetupScreen(onFinish: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
-                // Skip is on every page and means the same thing on all of them: this will not
-                // come back, and the home screen keeps saying what is missing.
                 PillButtonQuiet(onClick = onFinish) {
                     Text(stringResource(R.string.setup_action_skip))
                 }
@@ -221,7 +204,6 @@ private fun NextButton(last: Boolean, onNext: () -> Unit, onFinish: () -> Unit) 
     }
 }
 
-/** Where the pager is, as a row of dots with the current one drawn long. */
 @Composable
 private fun PageDots(current: Int) {
     Row(
@@ -245,7 +227,6 @@ private fun PageDots(current: Int) {
     }
 }
 
-/** Three pages, and the number is used by the step label as well as the pager. */
 private const val PAGES = 3
 
 @Composable
@@ -257,13 +238,7 @@ private fun WelcomePage() {
     }
 }
 
-/**
- * The page that ends the setup.
- *
- * It does not start anything. A wireless start on a fresh install has no pairing behind it, so a start offered here
- * could only fail; the home screen is where a start belongs, with its own action for pairing beside the failure it can
- * report.
- */
+/** Starts nothing: a fresh install has no pairing, so a start here could only fail. */
 @Composable
 private fun PermissionsPage(
     wireless: Boolean,
@@ -278,19 +253,15 @@ private fun PermissionsPage(
 ) {
     val context = LocalContext.current
 
-    // Whether the accessibility switch is on, read again when this screen comes back: the two
-    // system screens this row sends people to are exactly where it changes.
+    // Re-read on resume: the system screens this row sends people to are where it changes.
     var accessibilityOn by remember { mutableStateOf(context.isAccessibilityEnabled()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         accessibilityOn = context.isAccessibilityEnabled()
     }
 
-    // Android's restricted settings are opened in two steps, and in this order only. The "Allow
-    // restricted settings" entry is not in App info until the platform has refused the
-    // accessibility switch once, so opening App info first is a page with no such entry - which
-    // is what this row used to do, and why it read as a dead end. The first tap therefore goes to
-    // the accessibility list, where the refusal happens; the next one goes to App info, where the
-    // entry has appeared by then.
+    // "Allow restricted settings" only appears in App info after the platform has refused the accessibility switch
+    // once,
+    // so the first tap goes to the accessibility list and the next to App info.
     var visitedAccessibility by rememberSaveable { mutableStateOf(false) }
     val sideloaded = remember { context.isSideloaded() }
     val offerRestricted = wireless && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && sideloaded
@@ -317,8 +288,7 @@ private fun PermissionsPage(
             onAction = onBattery,
         )
 
-        // Only for the method that needs it: discovery on Android 16 finds the wireless
-        // debugging port through this permission and nothing else.
+        // Android 16 discovery finds the wireless debugging port only through this permission.
         if (wireless && localNetworkPermission() != null) {
             PermissionRow(
                 icon = Icons.Rounded.Wifi,
@@ -330,15 +300,11 @@ private fun PermissionsPage(
             )
         }
 
-        // The accessibility switch of a sideloaded app is greyed out on Android 13+ until
-        // restricted settings are allowed, and the platform only offers that allowance after it
-        // has refused the switch once. So the row walks the same two steps the system does.
+        // A sideloaded app's accessibility switch is greyed out on Android 13+ until restricted settings are allowed.
         if (offerRestricted) {
             PermissionRow(
                 icon = Icons.Rounded.AdminPanelSettings,
                 headline = stringResource(R.string.permissions_pairing_service),
-                // One line, like every other row here. Android's own screen explains the
-                // restriction; the second line only says where the way out is.
                 reason =
                     stringResource(
                         if (visitedAccessibility && !accessibilityOn) {
@@ -503,16 +469,12 @@ private fun LoopbackPage() {
     }
 }
 
-/**
- * Whether this copy came from a store, which is the one thing Android's restricted settings are about: a package
- * installed by adb or a browser has the accessibility switch blocked until the user allows it by hand.
- */
+/** Android's restricted settings block a sideloaded app's accessibility switch until the user allows it by hand. */
 private fun Context.isSideloaded(): Boolean {
     val installer = runCatching { packageManager.getInstallSourceInfo(packageName).installingPackageName }.getOrNull()
     return installer != "com.android.vending"
 }
 
-/** The column every page sits in, so the four share their margins and their scrolling. */
 @Composable
 private fun SetupPage(content: @Composable () -> Unit) {
     Column(
@@ -524,7 +486,6 @@ private fun SetupPage(content: @Composable () -> Unit) {
     }
 }
 
-/** The mark at the top of a page: one icon, tinted, with nothing to read beside it. */
 @Composable
 private fun SetupHero(icon: ImageVector) {
     Box(

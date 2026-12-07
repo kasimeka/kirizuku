@@ -23,8 +23,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -75,6 +73,7 @@ import moe.shizuku.manager.ui.component.ConfirmDialog
 import moe.shizuku.manager.ui.component.EmptyMessage
 import moe.shizuku.manager.ui.component.ExpressiveSwitch
 import moe.shizuku.manager.ui.component.FilterRow
+import moe.shizuku.manager.ui.component.IconAction
 import moe.shizuku.manager.ui.component.IconMenu
 import moe.shizuku.manager.ui.component.ListSearch
 import moe.shizuku.manager.ui.component.LoadingMessage
@@ -95,21 +94,14 @@ import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.ui.theme.LocalWatch
 import moe.shizuku.manager.utils.ShizukuStateMachine
 
-/** Whether an app is allowed to use the service. Every app that asked for Shizuku is listed, whatever kind it is. */
 private enum class AppFilter {
     ALL,
-
-    /** Shizuku's permission is granted to these. */
     GRANTED,
-
-    /** It is not the apps you can still hand it to. */
     REVOKED;
 
-    /** This filter, or back to all when it is the one already in force. */
     fun toggledFrom(current: AppFilter): AppFilter = if (current == this) ALL else this
 }
 
-/** The authorised apps, their grants, and what the screen is in the middle of asking. */
 @Stable
 private class AppsState(
     private val context: Context,
@@ -123,19 +115,14 @@ private class AppsState(
     var searchOpen by mutableStateOf(false)
     var filter by mutableStateOf(AppFilter.ALL)
     var pendingBatch by mutableStateOf<Boolean?>(null)
-    // Set to the state every listed app should end up in, once the user confirms.
     var pendingToggleAll by mutableStateOf<Boolean?>(null)
     var permissionLimited by mutableStateOf(false)
     var loading by mutableStateOf(true)
     var running by mutableStateOf(ShizukuStateMachine.isRunning())
-    // Pull-to-refresh. While this is set the list is being read again behind the rows
-    // already on screen, so the gesture's own indicator stands in for the page spinner
-    // and the list never blinks back to blank.
+    // While set, the list is re-read behind the rows on screen, so it never blinks back to blank.
     var refreshing by mutableStateOf(false)
     var refreshKey by mutableIntStateOf(0)
 
-    // Attached client processes, per app uid. These are read with the app list and expanded
-    // inline, so this screen does not need a separate temporary-grants tab or filter.
     var clientProcessesByUid by mutableStateOf<Map<Int, List<ClientProcessInfo>>>(emptyMap())
     var expandedProcessUid by mutableStateOf<Int?>(null)
     var pendingStopProcess by mutableStateOf<ClientProcessInfo?>(null)
@@ -147,9 +134,7 @@ private class AppsState(
         get() = selected.isNotEmpty()
 
     suspend fun load() {
-        // A pull starts from a list that is already on screen, so it is the one case that
-        // skips the guard: reading again is the whole point of the gesture. Every other
-        // trigger still waits until its version is the one that was read.
+        // A pull re-reads by definition; everything else reads once per version.
         if (!refreshing && loadedFor == (running to version)) return
 
         loading = true
@@ -171,11 +156,7 @@ private class AppsState(
         refreshing = false
     }
 
-    /**
-     * Worked out once per loaded list, off the main thread: it is a server round trip per app, and the chips want its
-     * size before anyone picks that filter. Recomputed when a toggle changes something (version), which is what keeps
-     * the counts honest.
-     */
+    /** A server round trip per app, so once per loaded list and version, off the main thread. */
     suspend fun deriveGranted(enabled: Boolean) {
         if (!enabled || all.isEmpty()) {
             permanentGrantedNames = emptySet()
@@ -224,10 +205,7 @@ private class AppsState(
         }
     }
 
-    /**
-     * Changes one app's grant, asking for the device's authentication first when that grant is being created. Revoking
-     * needs no proof: it only takes access away.
-     */
+    /** Granting asks for the device's authentication first; revoking only takes access away. */
     fun updateGrant(pi: PackageInfo, grant: Boolean) {
         if (!grant) {
             val result = runCatching { AuthorizationManager.revoke(pi.applicationInfo!!.uid) }
@@ -248,13 +226,7 @@ private class AppsState(
         }
     }
 
-    /**
-     * Applies a batch and offers to take it back.
-     *
-     * Flipping every listed app is one tap and one confirmation, which is a lot of permission to change by accident, so
-     * the snackbar that follows carries Undo and puts the same apps back the way they were. A batch the server refused
-     * is not reversible and gets no offer to undo it.
-     */
+    /** Offers Undo, since a batch is a lot of permission to change by accident; a refused batch gets none. */
     fun applyBatch(grant: Boolean, apps: List<PackageInfo>) {
         scope.launch {
             val host = context as? FragmentActivity ?: return@launch
@@ -278,15 +250,14 @@ private class AppsState(
                     duration = SnackbarDuration.Short,
                 )
             if (result != SnackbarResult.ActionPerformed) return@launch
-            // Turning a revoke back into a grant is a new grant, so it is authenticated too.
+            // Undoing a revoke is a new grant, so it is authenticated too.
             if (!grant && !GrantAuthenticator.authenticate(host)) return@launch
-            // Back the other way, over the same apps.
             withContext(Dispatchers.IO) { setGrants(apps, !grant) }
             version++
         }
     }
 
-    /** Grants or revokes every one of [apps], answering whether the server refused any for lack of permission. */
+    /** Whether the server refused any for lack of permission. */
     private fun setGrants(apps: List<PackageInfo>, grant: Boolean): Boolean =
         apps
             .map { pi ->
@@ -298,11 +269,7 @@ private class AppsState(
             .any { it.exceptionOrNull() is SecurityException }
 }
 
-/**
- * A temporary grant lives in the server's attached process, not in the saved flags. Its app is still holding access, so
- * the Granted filter and the tab count include it. The row keeps the switch off because there is no permanent grant to
- * switch off.
- */
+/** A temporary grant lives in an attached process, not the saved flags; it still counts as granted. */
 private fun oneTimeGrantNames(
     all: List<PackageInfo>,
     clientProcessesByUid: Map<Int, List<ClientProcessInfo>>,
@@ -317,7 +284,6 @@ private fun oneTimeGrantNames(
         .toSet()
 }
 
-/** The apps the filter and the search leave, in the chosen order. */
 private fun List<PackageInfo>.shownFor(
     query: String,
     order: SortOrder,
@@ -341,8 +307,6 @@ private fun List<PackageInfo>.shownFor(
                 label.contains(q, ignoreCase = true) || it.packageName.contains(q, ignoreCase = true)
             }
         }
-    // The two timestamps the package manager keeps: when it was installed, and when the
-    // APK was last replaced. They differ for anything that has been updated.
     return filtered.sortedForDisplay(order) { appLabel(pm, it) }
 }
 
@@ -351,22 +315,17 @@ fun AppsScreen(
     bottomPadding: Dp,
     active: Boolean = true,
     warmUp: Boolean = false,
-    // Reported so the tab bar can carry it as a badge: the count is worked out here, over the
-    // list the server just handed over, and nowhere else has that list.
+    // For the tab badge: only this screen has the list.
     onGrantedCount: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     val pm = context.packageManager
     val scope = rememberCoroutineScope()
-    // Remembered for the whole screen rather than per batch, so a second batch replaces
-    // the first offer to undo instead of stacking snackbars.
+    // One per screen, so a second batch replaces the first Undo rather than stacking.
     val snackbarHostState = remember { SnackbarHostState() }
     val state = remember { AppsState(context, scope, snackbarHostState) }
-    // The order this list was last left in. Defaults to recently added.
     val sort = rememberAppSort("APPS", SortOrder.RECENTLY_INSTALLED)
 
-    // The list comes from the server, so it has to be re-read when that comes or goes
-    // (and the answer while it is down is "there is nothing to list", not an empty page).
     DisposableEffect(Unit) {
         val listener: (ShizukuStateMachine.State) -> Unit = {
             state.running = it == ShizukuStateMachine.State.RUNNING
@@ -375,9 +334,7 @@ fun AppsScreen(
         onDispose { ShizukuStateMachine.removeListener(listener) }
     }
 
-    // Read once per version: either when this is the tab on screen, or once the app has
-    // settled after launch, so that the swipe towards it stays cheap and the first visit does
-    // not wait for the server to be asked about every package.
+    // Read when on screen, or during the launch warm-up, never mid-swipe.
     LaunchedEffect(state.running, active, warmUp, state.refreshKey, state.version) {
         if (active || warmUp) state.load()
     }
@@ -411,8 +368,6 @@ fun AppsScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    // Every app is its own card, so they need room between them; the padding
-                    // keeps the cards off the edges like the cards on the other tabs.
                     contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = bottomPadding),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -421,19 +376,13 @@ fun AppsScreen(
                     }
                 }
 
-                // While the first read is in flight the rows are stood in for rather than left as
-                // a blank page with a spinner over it; the list keeps its shape and the wait is
-                // spent looking at where the content will be. A pull is not this case: the rows
-                // already there stay, which is why the skeleton asks for an empty list as well.
                 if (shown.isEmpty()) {
                     if (state.loading) LoadingMessage() else AppsEmptyState(state)
                 }
             }
         }
 
-        // The undo offer sits above the list and above the floating bar, which is drawn over
-        // the page rather than beside it, so the same padding the list uses to clear the bar is
-        // what keeps the snackbar from appearing underneath it.
+        // Clears the floating bar the same way the list does.
         SnackbarHost(
             hostState = snackbarHostState,
             modifier =
@@ -460,8 +409,7 @@ private fun AppsTopBar(
 ) {
     val watch = LocalWatch.current
     val selectAll = { state.selected = shown.map { it.packageName }.toSet() }
-    // A temporary grant is access too, so an app holding one counts as granted here. Otherwise
-    // Toggle all offers to grant it permanently instead of taking the access away.
+    // A temporary grant counts, or Toggle all would grant it permanently rather than take it away.
     val toggleAll: (() -> Unit)? =
         if (shown.isEmpty()) null
         else {
@@ -474,7 +422,7 @@ private fun AppsTopBar(
     }
 }
 
-/** The selection's actions: as pills beside the count on a phone, behind the overflow on a watch, which has no room. */
+/** Pills on a phone, an overflow on a watch. */
 @Composable
 private fun AppsSelectionBar(state: AppsState, selectAll: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
@@ -489,26 +437,15 @@ private fun AppsSelectionBar(state: AppsState, selectAll: () -> Unit) {
                 expanded = menu,
                 onExpandedChange = { menu = it },
             ) {
-                MenuItem(
-                    stringResource(R.string.select_all),
-                    onClick = {
-                        selectAll()
-                        menu = false
-                    },
-                )
-                MenuItem(
-                    stringResource(R.string.grant),
-                    onClick = {
-                        state.pendingBatch = true
-                        menu = false
-                    },
-                )
+                fun closing(action: () -> Unit): () -> Unit = {
+                    action()
+                    menu = false
+                }
+                MenuItem(stringResource(R.string.select_all), onClick = closing(selectAll))
+                MenuItem(stringResource(R.string.grant), onClick = closing { state.pendingBatch = true })
                 MenuItem(
                     stringResource(R.string.app_management_action_revoke),
-                    onClick = {
-                        state.pendingBatch = false
-                        menu = false
-                    },
+                    onClick = closing { state.pendingBatch = false },
                 )
             }
         } else {
@@ -528,13 +465,9 @@ private fun WatchAppsBar(state: AppsState, sort: AppSortState, toggleAll: (() ->
         title = { Text(stringResource(R.string.apps), style = MaterialTheme.typography.titleMedium) },
         windowInsets = watchTopAppBarInsets(),
         actions = {
-            IconButton(
-                onClick = {
-                    if (state.searchOpen) state.query = ""
-                    state.searchOpen = !state.searchOpen
-                }
-            ) {
-                Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search_apps))
+            IconAction(Icons.Filled.Search, contentDescription = stringResource(R.string.search_apps)) {
+                if (state.searchOpen) state.query = ""
+                state.searchOpen = !state.searchOpen
             }
             WatchFilterMenu(state, grantedCount)
             WatchMoreMenu(sort, toggleAll)
@@ -551,11 +484,8 @@ private fun WatchFilterMenu(state: AppsState, grantedCount: Int) {
         expanded = menu,
         onExpandedChange = { menu = it },
         tint =
-            if (state.filter != AppFilter.ALL) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
+            if (state.filter != AppFilter.ALL) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
     ) {
         MenuItem(
             stringResource(R.string.apps_filter_granted) + "  " + grantedCount,
@@ -606,8 +536,6 @@ private fun AppsBar(state: AppsState, sort: AppSortState, toggleAll: (() -> Unit
         title = { Text(stringResource(R.string.apps)) },
         windowInsets = watchTopAppBarInsets(),
         actions = {
-            // Long-press and Select all exist for picking individual apps; this is
-            // the one-tap version for when every listed app should be flipped.
             if (toggleAll != null) {
                 PillButtonQuiet(onClick = toggleAll) { Text(stringResource(R.string.app_management_toggle_all)) }
             }
@@ -655,8 +583,7 @@ private fun AppRow(state: AppsState, pi: PackageInfo, oneTime: Boolean) {
         remember(pi.packageName, state.version) {
             runCatching { AuthorizationManager.granted(uid) }.getOrDefault(false)
         }
-    // The switch is on while either kind of access is held, so turning it off
-    // revokes the temporary grant as well as the permanent one.
+    // On for either kind of access, so turning it off revokes a temporary grant too.
     val granted = permanentGranted || oneTime
     val selectionMode = state.selectionMode
     val isSelected = pi.packageName in state.selected
@@ -664,14 +591,9 @@ private fun AppRow(state: AppsState, pi: PackageInfo, oneTime: Boolean) {
     val expanded = state.expandedProcessUid == uid
 
     SegmentedCard(
-        // A selected row tints its card, so a multi-select pass reads at a
-        // glance instead of needing the checkbox to be spotted each time.
         color =
-            if (selectionMode && isSelected) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            }
+            if (selectionMode && isSelected) MaterialTheme.colorScheme.secondaryContainer
+            else MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Column {
             ListItem(
@@ -686,12 +608,8 @@ private fun AppRow(state: AppsState, pi: PackageInfo, oneTime: Boolean) {
                 headlineContent = {
                     Text(runCatching { pi.applicationInfo!!.loadLabel(pm).toString() }.getOrDefault(pi.packageName))
                 },
-                // The name has the whole first line, so the chip and the switch are on the line
-                // under it, with the package name giving way instead.
                 supportingContent = {
                     AppRowLine(pi.packageLine()) {
-                        // The process count comes first when there is one, then the
-                        // same chips every app list carries.
                         if (!selectionMode && processes.isNotEmpty()) {
                             ProcessCountChip(
                                 count = processes.size,
@@ -722,7 +640,6 @@ private fun AppRow(state: AppsState, pi: PackageInfo, oneTime: Boolean) {
     }
 }
 
-/** Says why the page is empty: no server to ask, nothing matching the search, or genuinely no apps. */
 @Composable
 private fun AppsEmptyState(state: AppsState) {
     val context = LocalContext.current
@@ -731,7 +648,6 @@ private fun AppsEmptyState(state: AppsState) {
             stringResource(
                 when {
                     state.query.isNotBlank() -> R.string.apps_no_match
-                    // A filter can legitimately hold nothing, which is not the same as there being no apps at all.
                     state.filter != AppFilter.ALL -> R.string.apps_filter_empty
                     else -> R.string.apps_empty
                 }
@@ -763,7 +679,6 @@ private fun AppsDialogs(state: AppsState, shown: List<PackageInfo>) {
     state.pendingToggleAll?.let { grant ->
         BatchDialog(
             grant = grant,
-            // Only what is listed: searching first is how you narrow this down.
             message = pluralStringResource(R.plurals.app_management_toggle_all_message, shown.size, shown.size),
             onDismiss = { state.pendingToggleAll = null },
             onConfirm = {
@@ -781,8 +696,6 @@ private fun AppsDialogs(state: AppsState, shown: List<PackageInfo>) {
                 pluralStringResource(R.plurals.app_management_batch_message, state.selected.size, state.selected.size),
             onDismiss = { state.pendingBatch = null },
             onConfirm = {
-                // Same path as Toggle all, so a hand-picked batch can be taken back
-                // just as easily.
                 val target = state.all.filter { it.packageName in state.selected }
                 state.pendingBatch = null
                 state.selected = emptySet()
@@ -801,9 +714,7 @@ private fun PermissionLimitedDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.app_management_dialog_adb_is_limited_title)) },
         text = {
-            // The string is written for the View UI, which parses its markup. It links the document
-            // it names, and the link is inside the markup, so the address is printed under the
-            // sentence rather than lost with it.
+            // The string's link is in markup Compose does not parse, so the address is printed under it.
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.app_management_dialog_adb_is_limited_message, adbUrl).stripHtmlTags())
                 if (adbUrl.isNotEmpty()) {

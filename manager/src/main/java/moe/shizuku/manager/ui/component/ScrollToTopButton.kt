@@ -31,7 +31,6 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ui.theme.LocalWatch
 
-/** Watches the display setting, so turning the button off removes one that is already on screen. */
 @Composable
 private fun rememberShowScrollToTop(): Boolean {
     val preferences = ShizukuSettings.getPreferences()
@@ -51,16 +50,8 @@ private fun rememberShowScrollToTop(): Boolean {
 }
 
 /**
- * The way back to the top of a list, once it has been scrolled past the first screen.
- *
- * Shown only while there is something above: a button that is always there asks for a look every time a list is opened,
- * and the first item is already in view then. Fades and scales in so the appearance is not a jump.
- *
- * [bottomPadding] is the room the screen gave its list for whatever floats over it - the tab bar, usually - and the
- * button is put just above that, so it never covers the bar and the bar never covers it. A screen with a button of its
- * own at the bottom passes its height as [extraBottom] and the two stack.
- *
- * Place it inside a Box, at `Alignment.BottomEnd`.
+ * Shown once the list is scrolled past its top, just above [bottomPadding] (the floating bar); a screen with its own
+ * bottom button passes its height as [extraBottom]. Place it in a Box at `Alignment.BottomEnd`.
  */
 @Composable
 fun ScrollToTopButton(
@@ -69,8 +60,7 @@ fun ScrollToTopButton(
     modifier: Modifier = Modifier,
     extraBottom: Dp = 0.dp,
 ) {
-    // A watch already has the raised tab pill across the bottom. A second floating button there
-    // landed on top of the last row it was supposed to help with.
+    // The watch's tab pill already sits there, and the button covered the last row.
     if (LocalWatch.current) return
     if (!rememberShowScrollToTop()) return
     val scrolled by remember {
@@ -100,10 +90,7 @@ fun ScrollToTopButton(
     }
 }
 
-/**
- * The same button for a screen built on `verticalScroll` rather than a lazy list: a settings form or a long dialog,
- * where there is no item to scroll to and only an offset.
- */
+/** For a `verticalScroll` screen, which has an offset rather than items. */
 @Composable
 fun ScrollToTopButton(
     scrollState: ScrollState,

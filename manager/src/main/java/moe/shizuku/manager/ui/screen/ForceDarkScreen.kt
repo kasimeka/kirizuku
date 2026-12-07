@@ -3,15 +3,10 @@ package moe.shizuku.manager.ui.screen
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -26,7 +21,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
@@ -53,7 +47,7 @@ import moe.shizuku.manager.ui.component.ExpressiveSwitch
 import moe.shizuku.manager.ui.component.FilterRow
 import moe.shizuku.manager.ui.component.ListSearch
 import moe.shizuku.manager.ui.component.LoadingMessage
-import moe.shizuku.manager.ui.component.ScrollToTopButton
+import moe.shizuku.manager.ui.component.ScrollingList
 import moe.shizuku.manager.ui.component.SearchToggleButton
 import moe.shizuku.manager.ui.component.SegmentedCard
 import moe.shizuku.manager.ui.component.TitleWithSubtitle
@@ -63,7 +57,6 @@ import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.ui.theme.LocalWatch
 import moe.shizuku.manager.utils.ShizukuStateMachine
 
-/** The launchable apps, which of them are forced dark, and the two switches over the whole mode. */
 @Stable
 private class ForceDarkState(private val context: Context, private val scope: CoroutineScope) {
     var apps by mutableStateOf<List<PackageInfo>>(emptyList())
@@ -78,7 +71,6 @@ private class ForceDarkState(private val context: Context, private val scope: Co
     var systemTheme by mutableStateOf(ForceDark.usesSystemTheme())
     var justToggled by mutableStateOf<String?>(null)
 
-    /** Opens or closes the watch's search; closing it drops the query, so the whole list is back. */
     fun openSearch(open: Boolean) {
         searchOpen = open
         if (!open) query = ""
@@ -91,21 +83,14 @@ private class ForceDarkState(private val context: Context, private val scope: Co
         running = ShizukuStateMachine.isRunning()
         gateOn = ForceDark.isEnabled()
         systemTheme = ForceDark.usesSystemTheme()
-        // Opening the list is as good a reason as any to make sure the watch is up: it may have
-        // stood itself down while Shizuku was away, and a list that does nothing looks like a
-        // broken switch.
+        // The watch may have stood down while Shizuku was away.
         if (ForceDark.hasWorkToDo()) {
             withContext(Dispatchers.IO) { HidingWatchService.refresh(context) }
         }
         loading = false
     }
 
-    /**
-     * Flips one app: the list, then the close that makes the list mean something.
-     *
-     * The close is what the user would otherwise do by hand every single time, and the reason it is here rather than in
-     * a note is that a force-dark feature that appears not to work is indistinguishable from one that does not exist.
-     */
+    /** Closes the app too: the switches are read at launch, so a running app keeps the old answer. */
     fun toggle(packageName: String, wanted: Boolean) {
         forced = if (wanted) forced + packageName else forced - packageName
         justToggled = packageName
@@ -114,8 +99,6 @@ private class ForceDarkState(private val context: Context, private val scope: Co
             withContext(Dispatchers.IO) {
                 ForceDark.setForced(packageName, wanted)
                 if (restart) {
-                    // The app is closed whether it is being turned on or off: in both directions
-                    // the running process is holding the old answer.
                     ForceDark.restart(packageName)
                     HidingWatchService.refresh(context)
                 }
@@ -123,17 +106,12 @@ private class ForceDarkState(private val context: Context, private val scope: Co
         }
     }
 
-    /**
-     * One place for what turning the mode on or off does: the setting, the screen's own state and telling the watch to
-     * look again are three things that must not drift apart.
-     */
     fun applyGate(checked: Boolean) {
         gateOn = checked
         scope.launch {
             withContext(Dispatchers.IO) {
                 ForceDark.setEnabled(checked)
-                // Turning it off has to put the switches back whether or not this app is the one
-                // holding them: the user has just asked for exactly that.
+                // Restores the switches whether or not this app holds them.
                 if (!checked) ForceDarkHold.restoreAlways()
                 HidingWatchService.refresh(context)
             }
@@ -146,8 +124,6 @@ private class ForceDarkState(private val context: Context, private val scope: Co
         scope.launch {
             withContext(Dispatchers.IO) {
                 ForceDark.setUsesSystemTheme(checked)
-                // Off means the theme goes back now, not on the next app
-                // change that may never come.
                 if (!checked) ForceDarkHold.restoreAlways()
                 HidingWatchService.refresh(context)
             }
@@ -155,10 +131,7 @@ private class ForceDarkState(private val context: Context, private val scope: Co
     }
 }
 
-/**
- * Only apps with something in the launcher: force dark applies to an app somebody opens. Which those are is asked of
- * the shell, for the same reason the list is.
- */
+/** Only launchable apps: force dark matters for an app somebody sits in front of. */
 internal fun launchableApps(context: Context): List<PackageInfo> {
     val pm = context.packageManager
     val all = InstalledPackages.all(context, 0)
@@ -170,11 +143,7 @@ internal fun launchableApps(context: Context): List<PackageInfo> {
     }
 }
 
-/**
- * The apps the filter and the search leave, in the chosen order, then the apps this mode applies to on top of it: the
- * rows somebody opens this screen for are the ones already on. A stable sort keeps the chosen order inside each group,
- * and keeping them in place is the same list without that second pass.
- */
+/** Stable sorts: the chosen order, then (unless kept in place) the apps already forced. */
 private fun ForceDarkState.shownApps(sort: AppSortState, pm: PackageManager): List<PackageInfo> {
     val byState = if (showOnlyForced) apps.filter { it.packageName in forced } else apps
     val trimmed = query.trim()
@@ -191,25 +160,13 @@ private fun ForceDarkState.shownApps(sort: AppSortState, pm: PackageManager): Li
     return if (sort.keepInPlace) ordered else ordered.sortedBy { it.packageName !in forced }
 }
 
-/**
- * One switch per app, over the force-dark rule.
- *
- * A list rather than a settings page, because this is a rule about apps and there are hundreds of them: the same shape
- * the hiding lists use, asking a different question. Only apps that can be opened are listed, which is the whole
- * population the question is about - an app with no launcher is an app nobody sits in front of, and the switches below
- * only matter while something is open.
- *
- * Toggling closes the app. Not tidiness: the switches are read when an app starts, so an app that is already running
- * keeps whatever it found, and without the close the feature looks broken until the user works out that they have to
- * reopen things. The app being toggled is behind this screen rather than in front of it, so closing it is invisible.
- */
+/** One switch per launchable app; toggling closes the app, which sits behind this screen. */
 @Composable
 fun ForceDarkScreen(bottomPadding: Dp, onBack: () -> Unit) {
     val context = LocalContext.current
     val pm = context.packageManager
     val scope = rememberCoroutineScope()
     val state = remember { ForceDarkState(context, scope) }
-    // The order this list was last left in. Defaults to A-Z with forced apps on top.
     val sort = rememberAppSort("FORCE_DARK")
 
     LaunchedEffect(state.version) { state.load() }
@@ -232,45 +189,32 @@ fun ForceDarkScreen(bottomPadding: Dp, onBack: () -> Unit) {
             )
         }
 
-        // A mode that is switched off keeps its list, dimmed: the list is what the gate exists to
-        // preserve, and the per-app switches on it are one of the reasons to come back to a mode
-        // that is off.
         val contentAlpha = if (state.gateOn) 1f else GATE_OFF_ALPHA
 
         ForceDarkFilters(state, contentAlpha)
         ForceDarkSearch(state, contentAlpha)
 
-        Box(modifier = Modifier.fillMaxSize().alpha(contentAlpha)) {
-            val listState = rememberLazyListState()
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = bottomPadding),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(shown, key = { it.rowKey() }) { pi -> ForceDarkRow(state, pi) }
-            }
-
-            if (state.loading) {
-                LoadingMessage()
-            } else if (shown.isEmpty()) {
-                EmptyMessage(
-                    stringResource(
-                        when {
-                            !state.running -> R.string.apps_needs_shizuku
-                            state.query.isNotBlank() -> R.string.apps_no_match
-                            state.showOnlyForced -> R.string.force_dark_empty
-                            else -> R.string.apps_empty
-                        }
+        ScrollingList(
+            bottomPadding = bottomPadding,
+            modifier = Modifier.fillMaxSize().alpha(contentAlpha),
+            overlay = {
+                if (state.loading) {
+                    LoadingMessage()
+                } else if (shown.isEmpty()) {
+                    EmptyMessage(
+                        stringResource(
+                            when {
+                                !state.running -> R.string.apps_needs_shizuku
+                                state.query.isNotBlank() -> R.string.apps_no_match
+                                state.showOnlyForced -> R.string.force_dark_empty
+                                else -> R.string.apps_empty
+                            }
+                        )
                     )
-                )
-            }
-
-            ScrollToTopButton(
-                listState = listState,
-                bottomPadding = bottomPadding,
-                modifier = Modifier.align(Alignment.BottomEnd),
-            )
+                }
+            },
+        ) {
+            items(shown, key = { it.rowKey() }) { pi -> ForceDarkRow(state, pi) }
         }
     }
 }
@@ -302,9 +246,6 @@ private fun ForceDarkTopBar(state: ForceDarkState, sort: AppSortState, onBack: (
                     onKeepInPlaceChange = { sort.keepInPlace = it },
                 )
             }
-            // In the header, where one look at the title says which mode is being switched,
-            // and inset the way the title is: this bar has no padding of its own, so a switch
-            // put in it without any lands on the glass.
             ExpressiveSwitch(
                 checked = state.gateOn,
                 onCheckedChange = state::applyGate,
@@ -351,8 +292,6 @@ private fun ForceDarkSearch(state: ForceDarkState, contentAlpha: Float) {
         onQueryChange = { state.query = it },
         hint = stringResource(R.string.search_apps),
         watchOpen = state.searchOpen,
-        // Shut with the list while the gate is off: what is shown then is what is being kept,
-        // not something to sieve.
         enabled = state.gateOn,
         modifier = Modifier.alpha(contentAlpha),
     )
@@ -367,8 +306,6 @@ private fun ForceDarkRow(state: ForceDarkState, pi: PackageInfo) {
             headlineContent = { Text(appLabel(pm, pi)) },
             supportingContent = {
                 AppRowLine(
-                    // The line under the name answers the one question the switch
-                    // raises the moment it moves: whether anything happened.
                     text =
                         if (state.justToggled == pi.packageName) {
                             stringResource(R.string.force_dark_toggled)
@@ -379,9 +316,6 @@ private fun ForceDarkRow(state: ForceDarkState, pi: PackageInfo) {
                     AppStatusChips(pi, hidden = false)
                     ExpressiveSwitch(
                         checked = pi.packageName in state.forced,
-                        // Dimmed and inert while the gate is off: the list is being
-                        // kept, not applied, and a switch that changes nothing is
-                        // one to stop offering.
                         enabled = state.running && state.gateOn,
                         onCheckedChange = { checked -> state.toggle(pi.packageName, checked) },
                     )

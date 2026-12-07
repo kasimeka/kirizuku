@@ -10,16 +10,12 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ChevronRight
@@ -69,6 +65,7 @@ import moe.shizuku.manager.ui.component.AppIcon
 import moe.shizuku.manager.ui.component.BackButton
 import moe.shizuku.manager.ui.component.ChipEmphasis
 import moe.shizuku.manager.ui.component.EmptyMessage
+import moe.shizuku.manager.ui.component.IconAction
 import moe.shizuku.manager.ui.component.IntentDraft
 import moe.shizuku.manager.ui.component.IntentForm
 import moe.shizuku.manager.ui.component.IntentOperation
@@ -77,7 +74,7 @@ import moe.shizuku.manager.ui.component.LoadingMessage
 import moe.shizuku.manager.ui.component.Note
 import moe.shizuku.manager.ui.component.PillButton
 import moe.shizuku.manager.ui.component.PillButtonQuiet
-import moe.shizuku.manager.ui.component.ScrollToTopButton
+import moe.shizuku.manager.ui.component.ScrollingList
 import moe.shizuku.manager.ui.component.SearchToggleButton
 import moe.shizuku.manager.ui.component.SegmentedCard
 import moe.shizuku.manager.ui.component.StatusChip
@@ -88,13 +85,12 @@ import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.ui.theme.LocalWatch
 import rikka.core.util.ClipboardUtils
 
-/** Which half of the screen: what apps declare, or an intent written by hand. */
 private enum class ActivitiesTab {
     LIST,
     BUILDER,
 }
 
-/** What a start came to, as the note to show, or null when it went through. */
+/** The note to show, or null when the start went through. */
 @StringRes
 internal fun Activities.Outcome.problem(@StringRes refused: Int): Int? =
     when (this) {
@@ -104,7 +100,6 @@ internal fun Activities.Outcome.problem(@StringRes refused: Int): Int? =
         Activities.Outcome.REFUSED -> refused
     }
 
-/** Both lists, the intent being written, and where on the screen the person is. */
 @Stable
 private class ActivitiesState(
     private val context: Context,
@@ -120,28 +115,20 @@ private class ActivitiesState(
     var searchOpen by mutableStateOf(false)
     var message by mutableStateOf<Int?>(null)
     val saved = SavedActivities(scope)
-    // The activity whose whole name is being shown. A row has one line for a package and a class,
-    // which is not enough for either of them, and the name is the thing needed to find the
-    // activity anywhere else - in a manifest, in another log, in a bug report.
     var details by mutableStateOf<Activities.Activity?>(null)
     var version by mutableIntStateOf(0)
 
-    // Saved by the caller, because it is a place somebody chose to be rather than a step in a flow.
     var tab by tabState
     val draft = IntentDraft()
 
-    // Whether the builder has sent the list out to fetch it a component. The list is the picker:
-    // it browses and searches every activity on the device already, and a second one inside a
-    // dialog would be the same screen with less room.
+    // The builder has sent the list out as its component picker.
     var picking by mutableStateOf(false)
 
     suspend fun loadApps() {
         loading = true
         apps =
             withContext(Dispatchers.IO) {
-                InstalledPackages.all(context, PackageManager.GET_ACTIVITIES)
-                    // An app with no activities has nothing to show here, and there are a few.
-                    .filter { !it.activities.isNullOrEmpty() }
+                InstalledPackages.all(context, PackageManager.GET_ACTIVITIES).filter { !it.activities.isNullOrEmpty() }
             }
         loading = false
     }
@@ -175,18 +162,11 @@ private class ActivitiesState(
         tab = ActivitiesTab.LIST
     }
 
-    /**
-     * Fills the builder from an activity, and goes back to it.
-     *
-     * Both halves of the component, because the class name on its own is ambiguous and the package on its own is not an
-     * activity.
-     */
     fun prefill(activity: Activities.Activity) {
         draft.prefill(activity.packageName, activity.name)
         backToBuilder()
     }
 
-    /** Sends what the form holds, and says what happened when it is worth saying. */
     fun send() {
         if (!draft.sendable()) {
             draft.message = R.string.intent_nothing
@@ -211,18 +191,11 @@ private class ActivitiesState(
         }
     }
 
-    /**
-     * Opens a saved activity.
-     *
-     * Read back first, because what a row needs to open one is not the name alone: an exported activity is started
-     * directly and one the app kept to itself goes by way of the assistant, and which of the two it is lives in the
-     * manifest rather than in the saved record.
-     */
+    /** Read back first: whether it is exported, which decides how it starts, is in the manifest, not the record. */
     fun startSaved(entry: ActivityFavorites.Saved) {
         scope.launch {
             val activity = withContext(Dispatchers.IO) { Activities.one(context, entry.packageName, entry.name) }
 
-            // While the builder is waiting for a component this list is its picker here too.
             if (activity != null && picking) {
                 prefill(activity)
                 return@launch
@@ -236,17 +209,12 @@ private class ActivitiesState(
                         .problem(R.string.activities_refused)
                 }
 
-            // A toast rather than the note row inside the other list: this one is tapped from the
-            // apps list, where there is no line reserved for an answer.
+            // A toast: the apps list has no note row for an answer.
             text?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
         }
     }
 }
 
-/**
- * The activities somebody saved, newest first. Shown above the apps, because the reason to save one is to reach it
- * again without finding its app first.
- */
 @Stable
 private class SavedActivities(private val scope: CoroutineScope) {
     var list by mutableStateOf<List<ActivityFavorites.Saved>>(emptyList())
@@ -256,7 +224,6 @@ private class SavedActivities(private val scope: CoroutineScope) {
         list = withContext(Dispatchers.IO) { ActivityFavorites.all() }
     }
 
-    /** Saves an activity, or takes it out of the saved list when it is already there. */
     fun toggle(activity: Activities.Activity) {
         scope.launch { list = withContext(Dispatchers.IO) { ActivityFavorites.toggle(activity) } }
     }
@@ -266,7 +233,6 @@ private class SavedActivities(private val scope: CoroutineScope) {
     }
 }
 
-/** What the intent would reach, asked of the package manager rather than guessed. */
 private suspend fun lookUpTargets(context: Context, draft: IntentDraft) {
     val intent = if (draft.sendable()) draft.build() else null
     val broadcast = draft.operation == IntentOperation.BROADCAST
@@ -279,6 +245,12 @@ private fun copyName(context: Context, text: String) {
     if (ClipboardUtils.put(context, text)) {
         Toast.makeText(context, R.string.activities_copied, Toast.LENGTH_SHORT).show()
     }
+}
+
+private fun <T> List<T>.matching(query: String, fields: (T) -> List<String>): List<T> {
+    val trimmed = query.trim()
+    return if (trimmed.isBlank()) this
+    else filter { item -> fields(item).any { it.contains(trimmed, ignoreCase = true) } }
 }
 
 private fun List<PackageInfo>.sortedMatching(query: String, pm: PackageManager): List<PackageInfo> {
@@ -295,16 +267,7 @@ private fun List<PackageInfo>.sortedMatching(query: String, pm: PackageManager):
     return filtered.sortedBy { appLabel(pm, it).lowercase() }
 }
 
-/**
- * Two lists: the apps, then the activities one of them declares.
- *
- * A level rather than a screen of its own, because the second list means nothing without the app it belongs to, and
- * going back should land on the picker rather than on the grid.
- *
- * The chips are the whole point of the second list. "Not exported" is the interesting case and the reason this screen
- * exists: it is an activity the app never meant anybody else to open, and it is the one that cannot be started the
- * ordinary way.
- */
+/** Apps, then one app's activities; "not exported" ones, which cannot be started the ordinary way, are the point. */
 @Composable
 fun ActivitiesScreen(bottomPadding: Dp, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -315,16 +278,12 @@ fun ActivitiesScreen(bottomPadding: Dp, onBack: () -> Unit) {
     LaunchedEffect(state.version) { state.loadApps() }
     LaunchedEffect(state.chosen) { state.chosen?.let { state.loadActivities(it) } }
 
-    // Read again whenever the first list is what is on screen, which is where the saved rows are:
-    // a star toggled inside one app is only visible there once somebody comes back to it.
+    // Re-read on returning to the apps list, where a star toggled inside an app shows.
     LaunchedEffect(state.chosen == null) { if (state.chosen == null) state.saved.load() }
 
-    // Keyed on the fields, because the answer only changes when one of them does.
     LaunchedEffect(state.draft.lookupKey()) { lookUpTargets(context, state.draft) }
 
-    // Back leaves the activities before it leaves the screen, which is the order the two lists
-    // were walked in. On the form there is no level to leave, so the screen is what back closes -
-    // and a picker that was opened from the form goes back to it rather than closing it.
+    // Back leaves an app's activities, or returns a picker to the form, before it leaves the screen.
     BackHandler(enabled = state.tab == ActivitiesTab.LIST && (state.chosen != null || state.picking)) {
         if (state.picking) state.backToBuilder() else state.leaveApp()
     }
@@ -332,8 +291,6 @@ fun ActivitiesScreen(bottomPadding: Dp, onBack: () -> Unit) {
     Column(modifier = Modifier.fillMaxSize()) {
         ActivitiesTopBar(state, onBack)
 
-        // Two halves of one question, so one screen with two tabs rather than two doors on the
-        // grid: what this app can open, and what to open.
         PrimaryTabRow(selectedTabIndex = state.tab.ordinal) {
             Tab(
                 selected = state.tab == ActivitiesTab.LIST,
@@ -342,16 +299,12 @@ fun ActivitiesScreen(bottomPadding: Dp, onBack: () -> Unit) {
             )
             Tab(
                 selected = state.tab == ActivitiesTab.BUILDER,
-                // Reached by hand, so the picker that may have been opened from the form is
-                // no longer being waited on.
                 onClick = state::backToBuilder,
                 text = { Text(stringResource(R.string.tab_intent_builder)) },
             )
         }
 
         if (state.tab == ActivitiesTab.BUILDER) {
-            // The list is the picker: it already browses and searches every activity on the
-            // device, and a second one inside a dialog would be the same screen with less room.
             IntentForm(draft = state.draft, bottomPadding = bottomPadding, onPick = state::pick)
         } else {
             ActivitiesSearch(state)
@@ -404,7 +357,6 @@ private fun ActivitiesTopBar(state: ActivitiesState, onBack: () -> Unit) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                // The count belongs to the list; the form has nothing to count.
                 if (onList) {
                     Text(
                         text =
@@ -451,21 +403,19 @@ private fun ActivitiesActions(state: ActivitiesState) {
             contentDescription = stringResource(R.string.search_apps),
         )
     }
-    // Only where there is something to send.
     if (state.tab == ActivitiesTab.BUILDER) {
-        IconButton(onClick = state::send) {
-            Icon(
-                Icons.AutoMirrored.Filled.Send,
-                contentDescription =
-                    stringResource(
-                        if (state.draft.operation == IntentOperation.BROADCAST) {
-                            R.string.intent_send_broadcast
-                        } else {
-                            R.string.start
-                        }
-                    ),
-            )
-        }
+        IconAction(
+            Icons.AutoMirrored.Filled.Send,
+            contentDescription =
+                stringResource(
+                    if (state.draft.operation == IntentOperation.BROADCAST) {
+                        R.string.intent_send_broadcast
+                    } else {
+                        R.string.start
+                    }
+                ),
+            onClick = state::send,
+        )
     }
 }
 
@@ -485,66 +435,36 @@ private fun ActivitiesLists(state: ActivitiesState, bottomPadding: Dp) {
     val query = state.query
     val shownApps = remember(state.apps, query) { state.apps.sortedMatching(query, pm) }
     val shownActivities =
-        remember(state.activities, query) {
-            val trimmed = query.trim()
-            if (trimmed.isBlank()) {
-                state.activities
-            } else {
-                state.activities.filter {
-                    it.title.contains(trimmed, ignoreCase = true) || it.name.contains(trimmed, ignoreCase = true)
-                }
-            }
-        }
+        remember(state.activities, query) { state.activities.matching(query) { listOf(it.title, it.name) } }
     val shownSaved =
         remember(state.saved.list, query) {
-            val trimmed = query.trim()
-            if (trimmed.isBlank()) {
-                state.saved.list
-            } else {
-                state.saved.list.filter {
-                    it.title.contains(trimmed, ignoreCase = true) ||
-                        it.name.contains(trimmed, ignoreCase = true) ||
-                        it.packageName.contains(trimmed, ignoreCase = true)
-                }
-            }
+            state.saved.list.matching(query) { listOf(it.title, it.name, it.packageName) }
         }
     val savedKeys = remember(state.saved.list) { state.saved.list.mapTo(HashSet()) { it.key } }
     val onApps = state.chosen == null
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        val listState = rememberLazyListState()
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = bottomPadding),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (onApps) appsList(state, shownSaved, shownApps) else activitiesList(state, shownActivities, savedKeys)
-        }
-
-        val busy = if (onApps) state.loading else state.activitiesLoading
-        // The saved rows are part of the first list, so a query that only finds one of those
-        // has found something, and the empty answer is only right when both are empty.
-        val nothing = if (onApps) shownApps.isEmpty() && shownSaved.isEmpty() else shownActivities.isEmpty()
-        when {
-            busy -> LoadingMessage()
-            nothing ->
-                EmptyMessage(
-                    stringResource(
-                        when {
-                            query.isNotBlank() -> R.string.apps_no_match
-                            onApps -> R.string.apps_empty
-                            else -> R.string.activities_empty
-                        }
+    ScrollingList(
+        modifier = Modifier.fillMaxSize(),
+        bottomPadding = bottomPadding,
+        overlay = {
+            val busy = if (onApps) state.loading else state.activitiesLoading
+            val nothing = if (onApps) shownApps.isEmpty() && shownSaved.isEmpty() else shownActivities.isEmpty()
+            when {
+                busy -> LoadingMessage()
+                nothing ->
+                    EmptyMessage(
+                        stringResource(
+                            when {
+                                query.isNotBlank() -> R.string.apps_no_match
+                                onApps -> R.string.apps_empty
+                                else -> R.string.activities_empty
+                            }
+                        )
                     )
-                )
-        }
-
-        ScrollToTopButton(
-            listState = listState,
-            bottomPadding = bottomPadding,
-            modifier = Modifier.align(Alignment.BottomEnd),
-        )
+            }
+        },
+    ) {
+        if (onApps) appsList(state, shownSaved, shownApps) else activitiesList(state, shownActivities, savedKeys)
     }
 }
 
@@ -560,8 +480,6 @@ private fun LazyListScope.appsList(
             SavedRow(entry, pi = state.apps.firstOrNull { it.packageName == entry.packageName }, state)
         }
 
-        // Named, because a saved row and an app row are different things and the
-        // first one under the wrong heading would read as an app.
         item(key = "apps_heading") { Note(stringResource(R.string.apps), Modifier.padding(bottom = 4.dp)) }
     }
 
@@ -586,9 +504,6 @@ private fun LazyListScope.activitiesList(
         ActivityRow(
             activity = activity,
             saved = activity.key in savedKeys,
-            // While the builder is waiting for a component this list is
-            // its picker, so a tap fills the form instead of starting the
-            // activity: the same list answering the question that is open.
             onClick = { if (state.picking) state.prefill(activity) else state.start(activity) },
             onLongClick = { state.details = activity },
             onToggleSaved = { state.saved.toggle(activity) },
@@ -634,8 +549,6 @@ private fun AppPickRow(pi: PackageInfo, onClick: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    // A count, not a state: left to size to its own digits
-                    // rather than given the status chips' width.
                     StatusChip(text = (pi.activities?.size ?: 0).toString())
                     Icon(Icons.Filled.ChevronRight, contentDescription = null)
                 }
@@ -673,9 +586,6 @@ private fun ActivityRow(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     StatusChip(
-                        // Launcher, Exported and Not exported are the labels
-                        // this list can show, and the chips are all as wide as
-                        // the longest of them so the column lines up.
                         minWidth = statusChipMinWidth(ActivityStatusLabels),
                         text = stringResource(activity.stateLabel()),
                         emphasis =
@@ -698,13 +608,7 @@ private fun ActivityRow(
     }
 }
 
-/**
- * The whole of one activity: the names that do not fit on a row, and the two things worth doing with them.
- *
- * The class name is the point of it. A row can only ever show the front of a package name, and the full one is what
- * identifies the activity - it is what goes in `am start -n`, what a manifest is searched for, and what somebody
- * pasting this into a bug report needs.
- */
+/** The full names a row cuts off, which are what `am start -n` and a bug report need. */
 @Composable
 private fun ActivityDetailsDialog(
     activity: Activities.Activity,
@@ -734,9 +638,6 @@ private fun ActivityDetailsDialog(
                 PillButtonQuiet(onClick = { onCopy(activity.name) }) {
                     Text(stringResource(R.string.copy))
                 }
-                // The way from here into the builder: this dialog is where the whole component
-                // name is readable, so it is where somebody decides they want to send it
-                // something rather than just open it.
                 PillButtonQuiet(onClick = onBuild) {
                     Text(stringResource(R.string.activities_edit_as_intent))
                 }
@@ -745,7 +646,6 @@ private fun ActivityDetailsDialog(
     )
 }
 
-/** One line of the dialog: what the value is, then the value, whole and wrapping. */
 @Composable
 private fun DetailLine(label: String, value: String) {
     Column {

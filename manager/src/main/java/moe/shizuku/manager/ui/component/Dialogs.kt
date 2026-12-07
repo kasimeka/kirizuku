@@ -140,3 +140,15 @@ internal fun stopWarning(warning: String, turnedOff: StartConfigPolicy.Restorabl
         )
     return "$warning\n\n$line"
 }
+
+/** A choice made by tapping one of [content]'s rows, so Cancel is the only button. */
+@Composable
+internal fun CancelDialog(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = content,
+        confirmButton = {},
+        dismissButton = { PillButtonQuiet(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
+    )
+}

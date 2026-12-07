@@ -38,43 +38,29 @@ import com.materialkolor.rememberDynamicColorScheme
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.utils.EnvironmentUtils
 
-/** Shizuku brand indigo, matching the XML theme's primaryColor. */
+/** Matches the XML theme's primaryColor. */
 private val BrandColor = Color(0xFF3F51B5)
 
-/** The indigo seed used until the user chooses another accent. */
 const val DEFAULT_ACCENT_COLOR = "#3F51B5"
 
 /**
- * True while the pure black (AMOLED) scheme is in use. Cards and the page are the same colour in that scheme, so
- * surfaces need something else to stay visible see [moe.shizuku.manager.ui.component.SegmentedColumn].
+ * Cards and page are one colour in the pure black scheme, so surfaces outline themselves (see
+ * [moe.shizuku.manager.ui.component.SegmentedColumn]).
  */
 val LocalAmoledTheme = staticCompositionLocalOf { false }
 
-/**
- * True on a television. A TV is driven by a remote's D-pad rather than a finger, so the few places that lay themselves
- * out for a thumb - the floating tab bar above all - read this and do something a remote can reach instead. Everything
- * else is the phone layout as it is.
- */
+/** A remote's D-pad replaces the thumb-placed controls, chiefly the floating tab bar. */
 val LocalTelevision = staticCompositionLocalOf { false }
 
-/**
- * True on a watch. The app is a phone layout, and a watch is roughly 226dp square, so this is also what tells the theme
- * to scale the whole Compose tree down instead of letting the fixed bars and five tabs take more width than the display
- * has. Screens can read it for the few places that need a smaller title or action row.
- */
+/** A watch scales the phone layout down to fit. */
 val LocalWatch = staticCompositionLocalOf { false }
 
-/** The logical width a phone layout is written for. A watch is below it, so it is scaled. */
 private const val WATCH_TARGET_WIDTH_DP = 350f
 
-/** Do not shrink so far that text stops being readable on the smallest watch. */
+/** Below this, text stops being readable on the smallest watch. */
 private const val WATCH_MIN_SCALE = 0.65f
 
-/**
- * The state layers on a TV. With a remote, focus is the only cursor there is, and the stock focused layer - a tenth of
- * the content colour - is close to invisible from a sofa. Pressed and dragged stay as they are; only focus is raised to
- * something that can be seen across a room.
- */
+/** The stock focused layer is near invisible from a sofa, so a TV raises it. */
 // The replacement constructors take a focus style but no alpha, so there is no other way to raise the focused layer.
 @Suppress("DEPRECATION")
 private val TelevisionRipple =
@@ -88,7 +74,6 @@ private val TelevisionRipple =
             )
     )
 
-/** The strongest text and outline roles, for the high contrast switch. */
 private data class HighContrastRoles(
     val foreground: Color,
     val onSurfaceVariant: Color,
@@ -112,16 +97,13 @@ private val HighContrastLight =
         outlineVariant = Color(0xFF6B6B6B),
     )
 
-/** How much of the dark scheme the pure black switch paints black. */
 private enum class Blackness {
     Off,
-    /** Every surface role, so cards and the page are one colour. */
     Full,
-    /** Only the page, so dialogs and menus still read as raised surfaces. */
     BackgroundOnly,
 }
 
-/** Bumped when a theme preference changes so the theme re-reads the prefs. */
+/** Bumped when a theme preference changes, so the theme re-reads the prefs. */
 object ThemeState {
     var version by mutableIntStateOf(0)
         private set
@@ -133,7 +115,6 @@ object ThemeState {
 
 @Composable
 fun ShizukuTheme(content: @Composable () -> Unit) {
-    // Read the counter so theme changes recompose the tree.
     ThemeState.version
 
     val alreadyWatch = LocalWatch.current
@@ -173,11 +154,7 @@ fun ShizukuTheme(content: @Composable () -> Unit) {
     }
 }
 
-/**
- * The density to lay the tree out with: on a watch, scaled down to fit a phone layout. ShizukuTheme is wrapped around
- * the setup screen and again around the main app, and scaling the second one too would shrink the UI twice, so
- * LocalWatch doubles as the marker that this tree has already been scaled and [scale] is false then.
- */
+/** On a watch, scaled to fit a phone layout; [scale] is false for the inner theme, which is already scaled. */
 @Composable
 private fun watchDensity(scale: Boolean): Density {
     val inherited = LocalDensity.current
@@ -194,8 +171,7 @@ private fun readBlackness(prefs: SharedPreferences, darkTheme: Boolean): Blackne
     }
 
 /**
- * The system's scheme taken whole when it is wanted, so an app that rewrites the system's colour roles (ColorBlendr and
- * the like) is matched rather than merely resembled; otherwise a scheme generated from the accent seed.
+ * The system's scheme taken whole, so apps that rewrite its roles (ColorBlendr) are matched; else one from the seed.
  */
 @Composable
 private fun baseColorScheme(
@@ -232,10 +208,7 @@ private fun baseColorScheme(
     )
 }
 
-/**
- * The container roles the cards and the navigation bar use are not among the base surface roles, so full black spreads
- * across every surface role; row dividers keep the list readable without the card shape.
- */
+/** Full black spreads across every surface role, since cards and the bar use container roles. */
 private fun ColorScheme.withBlackness(blackness: Blackness): ColorScheme =
     when (blackness) {
         Blackness.Off -> this
@@ -263,10 +236,7 @@ private fun ColorScheme.withHighContrast(roles: HighContrastRoles): ColorScheme 
         outlineVariant = roles.outlineVariant,
     )
 
-/**
- * Matches the status and navigation bar icons to the app's theme, not the system's; otherwise a white in-app theme gets
- * light icons on a white bar.
- */
+/** Bar icons follow the app's theme, or a white in-app theme gets light icons on a white bar. */
 @Composable
 private fun SystemBarAppearance(darkTheme: Boolean) {
     val view = LocalView.current
@@ -280,7 +250,6 @@ private fun SystemBarAppearance(darkTheme: Boolean) {
     }
 }
 
-/** The stored #RRGGBB accent, or the brand colour when it cannot be read. */
 private fun parseAccentColor(hex: String): Color = runCatching { Color(hex.toColorInt()) }.getOrDefault(BrandColor)
 
 private fun Context.findActivity(): Activity? {

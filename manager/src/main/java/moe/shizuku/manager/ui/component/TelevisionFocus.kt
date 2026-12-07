@@ -42,17 +42,13 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import moe.shizuku.manager.ui.theme.LocalTelevision
 
-/** The gap between the focused item and the outline drawn around it. */
 private val OutlineGap = 4.dp
 private val OutlineWidth = 3.dp
 
-/** At or under this height an item with no shape of its own is taken to be a pill. */
+/** At or under this height an item with no shape of its own is drawn as a pill. */
 private val PillMaxHeight = 64.dp
 
-/**
- * What the focused item has said about its own outline: the shape to follow, or that it wants none. Kept for whichever
- * item last took focus, so an item losing focus after the next one has gained it does not wipe the newer item's word.
- */
+/** Kept for the item that last took focus, so one losing focus after the next gained it does not wipe its word. */
 private class FocusOutline {
     var shape by mutableStateOf<Shape?>(null)
     var hidden by mutableStateOf(false)
@@ -62,18 +58,9 @@ private class FocusOutline {
 private val LocalFocusOutline = staticCompositionLocalOf<FocusOutline?> { null }
 
 /**
- * An outline around whatever is focused anywhere inside [content], on a TV.
- *
- * A remote's focus is the only cursor a TV has, and a state layer on the focused item - however strong - is a change of
- * shade that has to be compared with its neighbours to be seen. An outline a little way out from the item is the
- * convention TV apps use for the same reason: it is a shape, not a shade, and it reads against any colour the item
- * itself happens to be.
- *
- * Drawn once here for the whole screen rather than by every button, switch, chip and card: the focused item reports its
- * bounds up the tree, and those are what the outline follows as focus moves and as the item scrolls. An item can say
- * which shape it is with [televisionFocusShape]; one that does not is drawn as a pill when it is short and with the
- * theme's card corner when it is tall, which is what the app's buttons, chips, fields and cards are. Off a TV this is
- * only [content].
+ * An outline around whatever is focused inside [content], on a TV: a remote's focus is the only cursor, and a shape
+ * reads where a state-layer shade does not. Drawn once for the screen from the bounds the focused item reports; an item
+ * can set its shape with [televisionFocusShape], else short items get a pill and tall ones the card corner.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -108,10 +95,7 @@ fun TelevisionFocusOutline(content: @Composable () -> Unit) {
     }
 }
 
-/**
- * The focused item's bounds within [container], clipped to what is visible, so an item half scrolled under a bar is
- * outlined where it can be seen rather than over the bar.
- */
+/** Clipped to what is visible, so an item half under a bar is outlined where it can be seen. */
 private fun visibleBounds(container: LayoutCoordinates?, focused: LayoutCoordinates?): Rect? =
     when {
         container == null || focused == null -> null
@@ -119,7 +103,6 @@ private fun visibleBounds(container: LayoutCoordinates?, focused: LayoutCoordina
         else -> null
     }
 
-/** The outline [OutlineGap] out from [bounds]: a pill when [shape] is null, otherwise following [shape]. */
 private fun DrawScope.drawFocusOutline(bounds: Rect, shape: Shape?, color: Color) {
     val gap = OutlineGap.toPx()
     val outer = bounds.inflate(gap)
@@ -134,8 +117,7 @@ private fun DrawScope.drawFocusOutline(bounds: Rect, shape: Shape?, color: Color
                 style = stroke,
             )
         is CornerBasedShape -> {
-            // Each corner the item's own plus the gap, so the outline runs the same distance from the item all the
-            // way round instead of pinching at the corners.
+            // Each corner plus the gap, so the outline does not pinch at the corners.
             fun corner(size: CornerSize) = CornerRadius(size.toPx(bounds.size, this) + gap)
             val path =
                 Path().apply {
@@ -163,13 +145,9 @@ private fun DrawScope.drawFocusOutline(bounds: Rect, shape: Shape?, color: Color
 }
 
 /**
- * Tells the TV focus outline what shape this item is, so the outline follows it; or, with `null`, that it wants no
- * outline at all - for rows whose focused fill already spans the width and for the tab rail, whose selected pill says
- * where the focus is. Put it directly before the item's own clickable.
- *
- * It speaks for that item alone, so a button inside a row that wants no outline still gets one. [includeDescendants]
- * widens it to whatever inside the item takes focus, for a wrapper whose focus is handed on to a child it draws - a
- * text field, while the cursor is in it. Off a TV, or outside a [TelevisionFocusOutline], it is nothing.
+ * The shape the TV focus outline follows for this item, or `null` for none (full-width rows, the tab rail). For this
+ * item only, unless [includeDescendants], for a wrapper that hands focus to a child such as a text field. Put it
+ * directly before the item's clickable.
  */
 @Composable
 fun Modifier.televisionFocusShape(shape: Shape?, includeDescendants: Boolean = false): Modifier {
@@ -188,14 +166,7 @@ fun Modifier.televisionFocusShape(shape: Shape?, includeDescendants: Boolean = f
     }
 }
 
-/**
- * Lets the D-pad stop on a row that does nothing when chosen, on a TV.
- *
- * A remote moves only between things that take focus, and a page scrolls only to bring focus into view. So a run of
- * rows that are only there to be read - the versions on the home page, the device information - could not be scrolled
- * to otherwise: the focus would jump over them. Focusable, they are walked through like any other list, with the same
- * fill a clickable row shows. Off a TV it is nothing.
- */
+/** A remote only scrolls to things that take focus, so read-only rows have to take it on a TV. */
 @Composable
 fun Modifier.televisionFocusableRow(): Modifier {
     if (!LocalTelevision.current) return this
@@ -204,13 +175,8 @@ fun Modifier.televisionFocusableRow(): Modifier {
 }
 
 /**
- * On a TV, right on this item moves the focus onto the controls inside it.
- *
- * A card that is a button of its own can hold buttons of its own too - a module's switch and its actions, a module's
- * install button. A remote moves only to what lies past the edge of the focused item, and those lie within it, so with
- * the card focused no press would reach them. Right is that press here: it enters the card, and back leaves it again.
- * Where the card holds nothing that can take focus, right moves on as usual. Put it before the card's own clickable.
- * Off a TV it is nothing.
+ * On a TV, right moves focus into the controls inside a card that is itself clickable, which a remote could not reach
+ * otherwise; back leaves. Put it before the card's clickable.
  */
 @Composable
 fun Modifier.televisionEnterOnRight(): Modifier {

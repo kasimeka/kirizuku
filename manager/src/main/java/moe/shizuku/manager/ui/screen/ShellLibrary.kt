@@ -18,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +36,7 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.shell.LibraryCommand
 import moe.shizuku.manager.shell.ShellCommands
 import moe.shizuku.manager.ui.component.AppAlertDialog
+import moe.shizuku.manager.ui.component.IconAction
 import moe.shizuku.manager.ui.component.PillButton
 import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.ui.component.ScrollToTopButton
@@ -156,11 +156,11 @@ internal fun VariablesDialog(
                         )
                         if (ShellCommands.isPackageVariable(name)) {
                             Spacer(modifier = Modifier.width(4.dp))
-                            IconButton(onClick = { onPickPackage(name) }) {
-                                Icon(
-                                    Icons.Outlined.Search,
-                                    contentDescription = stringResource(R.string.shell_variables_pick_app),
-                                )
+                            IconAction(
+                                Icons.Outlined.Search,
+                                contentDescription = stringResource(R.string.shell_variables_pick_app),
+                            ) {
+                                onPickPackage(name)
                             }
                         }
                     }

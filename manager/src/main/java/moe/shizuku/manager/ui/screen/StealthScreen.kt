@@ -30,7 +30,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,14 +55,13 @@ import moe.shizuku.manager.stealth.UiState
 import moe.shizuku.manager.stealth.validateDisplayName
 import moe.shizuku.manager.stealth.validatePackageName
 import moe.shizuku.manager.ui.component.AppAlertDialog
-import moe.shizuku.manager.ui.component.BackButton
+import moe.shizuku.manager.ui.component.DetailTopBar
 import moe.shizuku.manager.ui.component.PillButton
 import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.ui.component.ScrollToTopButton
 import moe.shizuku.manager.ui.component.SegmentedColumn
 import moe.shizuku.manager.ui.component.SegmentedListItem
 import moe.shizuku.manager.ui.component.televisionTextInput
-import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.ORIGINAL_PACKAGE_NAME
 import moe.shizuku.manager.utils.buildApkFilename
@@ -125,17 +123,9 @@ fun StealthScreen(onBack: () -> Unit) {
     val fieldsValid = packageNameError == null && displayNameError == null
 
     Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text(stringResource(R.string.tools_stealth)) },
-            windowInsets = watchTopAppBarInsets(),
-            navigationIcon = {
-                BackButton(onClick = onBack)
-            },
-        )
+        DetailTopBar(stringResource(R.string.tools_stealth), onBack)
 
         if (busy) {
-            // The wavy bar is Material 3's expressive indeterminate progress: it reads
-            // as "something is running" at a glance without a track to fill.
             LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
 
@@ -146,21 +136,15 @@ fun StealthScreen(onBack: () -> Unit) {
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(13.dp),
             ) {
-                // The description lives on the settings row; repeating it here would
-                // just push the actual content down.
                 stealthNotes()
 
                 if (action == Action.HIDE) {
                     item { PackageNameField(packageName, { packageName = it }, packageNameError) }
-                    // The package name is what other apps address the copy by; this is what a person
-                    // sees it called. Both are the copy's, so both are asked for before it is built -
-                    // the APK carries the name, and changing it afterwards means hiding again.
+                    // Both names are baked into the APK, so changing either later means hiding again.
                     item { DisplayNameField(displayName, { displayName = it }, displayNameError) }
                 }
 
-                // The stub is the part of this screen nobody expects: Unhide does not put the app
-                // back, it puts a forwarding name back. Said here, next to the button, because the
-                // label alone cannot carry that.
+                // Unhide puts back a forwarding stub, not the app; the label alone cannot say that.
                 if (action != Action.HIDE) {
                     item {
                         Text(
@@ -239,7 +223,6 @@ fun StealthScreen(onBack: () -> Unit) {
     }
 }
 
-/** Acts on an APK the view model has built, and on its errors. */
 @Composable
 private fun ApkStateEffect(
     state: UiState,
@@ -305,9 +288,7 @@ private fun LazyListScope.stealthNotes() {
     }
 }
 
-/**
- * Tapping it copies a snippet the user can send to a developer whose "is Shizuku installed" check breaks while hidden.
- */
+/** Copies a snippet for a developer whose "is Shizuku installed" check breaks while hidden. */
 @Composable
 private fun SnippetCard() {
     val context = LocalContext.current
@@ -379,12 +360,9 @@ private fun DisplayNameField(value: String, onValue: (String) -> Unit, @PluralsR
     )
 }
 
-/** Saves the repackaged APK into the folder the user picked, logging what went wrong. */
 private fun saveClone(context: Context, dir: Uri, apk: File): Result<Unit> =
     runCatching { exportApk(context, dir, apk) }
         .onFailure {
-            // The stack is what says where an unexplained NPE came from; the
-            // dialog only has room for the sentence.
             Diag.error("Stealth", "Could not save the repackaged APK", it)
         }
 
@@ -392,10 +370,7 @@ private fun installStub(context: Context, apk: File, onDone: () -> Unit, onError
     context.installPackage(apk) { ok, msg ->
         onDone()
         if (ok) {
-            // Straight after the install, and not on first use: a stub that has
-            // never been started is stopped as far as the platform is concerned,
-            // and stops taking broadcasts - which for an automation app means
-            // silently doing nothing. See wakeStub.
+            // A never-started stub counts as stopped and gets no broadcasts, so it is woken now (see wakeStub).
             wakeStub(context, ORIGINAL_PACKAGE_NAME)
         } else {
             onError(msg ?: "Install failed")
@@ -406,9 +381,7 @@ private fun installStub(context: Context, apk: File, onDone: () -> Unit, onError
 private fun exportApk(context: Context, outDir: Uri, apk: File) {
     val cr = context.contentResolver
 
-    // The picker offers folders from any provider, and only a tree the platform can name by id
-    // can be written to this way. Asking here turns an opaque failure from inside the framework
-    // into a sentence about the folder.
+    // Only a tree the platform can name by id can be written; checking here makes the failure a sentence.
     val treeDocumentId =
         try {
             DocumentsContract.getTreeDocumentId(outDir)

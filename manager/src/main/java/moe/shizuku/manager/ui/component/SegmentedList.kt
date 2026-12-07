@@ -31,50 +31,19 @@ import androidx.compose.ui.unit.dp
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ui.theme.LocalAmoledTheme
 
-/**
- * A Material 3 list rendered as a single rounded container with dividers between rows (KernelSU-style "segmented
- * list").
- */
+/** A list drawn as one rounded container with dividers between rows (KernelSU-style "segmented list"). */
 @Composable
 fun SegmentedColumn(
     modifier: Modifier = Modifier,
     content: @Composable SegmentedColumnScope.() -> Unit,
 ) {
-    // On the pure black theme the card and the page are the same colour, so the card
-    // shape disappears and the grouping is lost. A hairline outline in the same tone
-    // as the row dividers brings it back without lighting the page up.
-    val outlined = LocalAmoledTheme.current
-
-    Surface(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .then(
-                    if (outlined) {
-                        Modifier.border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                            shape = MaterialTheme.shapes.large,
-                        )
-                    } else {
-                        Modifier
-                    }
-                ),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
+    SegmentedCard(modifier) {
         val scope = SegmentedColumnScope()
         Column { scope.content() }
     }
 }
 
-/**
- * One rounded card around a single row, for lists where every entry is its own card the app list, where a flat run of
- * rows reads as one undifferentiated block.
- *
- * Same surface and outline as [SegmentedColumn], so the two kinds of list sit together without looking like they came
- * from different apps.
- */
+/** One rounded card; on the pure black theme a hairline outline keeps its shape from vanishing into the page. */
 @Composable
 fun SegmentedCard(
     modifier: Modifier = Modifier,
@@ -98,15 +67,14 @@ fun SegmentedCard(
                 ),
         shape = MaterialTheme.shapes.large,
         color = color,
-    ) {
-        content()
-    }
+        content = content,
+    )
 }
 
 class SegmentedColumnScope {
     private var count = 0
 
-    // Named after LazyListScope.item, the list DSL this mirrors at every call site.
+    // Named after LazyListScope.item, which it mirrors.
     @Suppress("ComposableNaming")
     @Composable
     fun item(content: @Composable () -> Unit) {
@@ -126,16 +94,10 @@ fun SegmentedListItem(
     leadingContent: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
-    // False for a row that already has its own focus stop - a [modifier] that makes it clickable,
-    // or a control in [trailingContent] such as a switch - so a TV does not make the row a second
-    // stop that, being the outer one, would also keep the D-pad from reaching the control.
+    // False for a row with its own focus stop (a clickable [modifier], a switch), which an outer TV stop would block.
     focusableOnTelevision: Boolean = true,
     enabled: Boolean = true,
-    // Centres every slot on the row rather than letting Material place them. Material aligns
-    // the leading and trailing slots with the headline as soon as the supporting text wraps,
-    // which leaves an icon and a switch beside the first line of a two or three line row
-    // instead of beside the row. Centring them means owning the layout, so the typography
-    // Material would have supplied is provided below instead.
+    // Material aligns leading/trailing slots with the headline once the supporting text wraps; this centres them.
     centerSlots: Boolean = false,
     switchState: Boolean? = null,
     switchEnabled: Boolean = true,
@@ -143,15 +105,8 @@ fun SegmentedListItem(
 ) {
     val dimmed = if (enabled) modifier else modifier.alpha(0.45f)
 
-    // A row that carries a switch toggles from anywhere on it, which is what a settings row
-    // is, and the switch becomes decoration: hidden from accessibility, so the row is read
-    // once with its state rather than as a row plus a second control saying the same thing.
-    //
-    // [switchEnabled] is what makes the whole row toggle, not only the greyed switch: the click
-    // lives on the row, so a switch drawn as off-limits and a row that still answers a tap is a
-    // control saying two different things - the switch the user could not turn off was one tap
-    // anywhere on the row away. A row with an [onClick] keeps it: that is the tap opening
-    // whatever the row is for, and it is not the switch's state being changed behind it.
+    // The row toggles and the switch is decoration, hidden from accessibility so the row is read once with its state.
+    // [switchEnabled] gates the row's click too, so a greyed switch cannot be flipped by tapping beside it.
     val toggle =
         if (switchState != null && onSwitchChange != null && switchEnabled) {
             { onSwitchChange(!switchState) }
@@ -162,13 +117,8 @@ fun SegmentedListItem(
             stringResource(if (switchState) R.string.on else R.string.off)
         } else null
 
-    // On a TV a row's focused fill spans the whole width, which says where the focus is without
-    // an outline around it; and a row with nothing to do still takes focus there, so the D-pad
-    // can walk down a list that is only for reading.
-    //
-    // The no-outline mark goes only on a row that is itself the thing focused. On a row that is
-    // not, it would answer for whatever inside the row takes focus instead - its switch - and
-    // hide that control's outline.
+    // On a TV even an inert row takes focus, so the D-pad can walk a read-only list. The no-outline mark goes only on
+    // a row that is itself focused; otherwise it would hide its switch's outline.
     val focusShape = dimmed.televisionFocusShape(null)
     val clickable =
         when {
@@ -207,7 +157,7 @@ fun SegmentedListItem(
 private fun Modifier.withState(stateText: String?): Modifier =
     if (stateText == null) this else semantics { stateDescription = stateText }
 
-/** The row with every slot centred, providing the typography [ListItem] would otherwise have supplied. */
+/** Supplies the typography [ListItem] would have. */
 @Composable
 private fun CenteredSlotsRow(
     modifier: Modifier,

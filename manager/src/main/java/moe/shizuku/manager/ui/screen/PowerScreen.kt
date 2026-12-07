@@ -2,20 +2,15 @@ package moe.shizuku.manager.ui.screen
 
 import android.widget.Toast
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,7 +18,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -37,21 +31,15 @@ import kotlinx.coroutines.withContext
 import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ui.component.AppAlertDialog
-import moe.shizuku.manager.ui.component.BackButton
-import moe.shizuku.manager.ui.component.ScrollToTopButton
+import moe.shizuku.manager.ui.component.DetailTopBar
+import moe.shizuku.manager.ui.component.ScrollingList
 import moe.shizuku.manager.ui.component.SegmentedColumn
 import moe.shizuku.manager.ui.component.SegmentedListItem
-import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.runShellCommand
 
-/**
- * One action the shell can take on the device's power state.
- *
- * Every command here is one the shell is allowed to issue: `svc power` goes through PowerManager with the shell's
- * REBOOT permission, and `input` injects the sleep key the same way a keyboard would.
- */
+/** `svc power` uses the shell's REBOOT permission; `input` injects the sleep key like a keyboard. */
 private enum class PowerAction(
     @param:StringRes val titleRes: Int,
     @param:StringRes val summaryRes: Int,
@@ -91,16 +79,7 @@ private enum class PowerAction(
     ),
 }
 
-/**
- * The power menu, for the things the device's own panel does not offer.
- *
- * A reboot is destructive in the way that matters here: everything unsaved is gone, and a reboot to the bootloader
- * leaves a phone that will not start until it is connected to a computer. Those ask before they run. Turning the screen
- * off does not, because the power button is right there.
- *
- * Nothing is read back. A reboot ends the shell that asked for it, and `input` prints nothing, so the only confirmation
- * either can offer is the device doing it.
- */
+/** Reboots ask first; nothing is read back, since a reboot ends the shell and `input` prints nothing. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PowerScreen(bottomPadding: Dp, onBack: () -> Unit) {
@@ -109,8 +88,7 @@ fun PowerScreen(bottomPadding: Dp, onBack: () -> Unit) {
     var running by remember { mutableStateOf(ShizukuStateMachine.isRunning()) }
     var confirming by remember { mutableStateOf<PowerAction?>(null) }
 
-    // Asked of the binder rather than of the last known state: the screen can be opened after
-    // the server went away and nothing noticed.
+    // The binder, not the last known state: the server may have gone without anything noticing.
     fun refresh() {
         scope.launch {
             running =
@@ -131,8 +109,6 @@ fun PowerScreen(bottomPadding: Dp, onBack: () -> Unit) {
 
         Diag.info(AppConstants.TAG, "power: ${action.name}")
         scope.launch {
-            // No result to read: the reboot ends the shell that sent it, and the sleep key has
-            // nothing to say. The device doing it is the confirmation.
             withContext(Dispatchers.IO) { runShellCommand(action.command) }
         }
     }
@@ -162,71 +138,51 @@ fun PowerScreen(bottomPadding: Dp, onBack: () -> Unit) {
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text(stringResource(R.string.tab_power)) },
-            windowInsets = watchTopAppBarInsets(),
-            navigationIcon = {
-                BackButton(onClick = onBack)
-            },
-        )
+        DetailTopBar(stringResource(R.string.tab_power), onBack)
 
-        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            val listState = rememberLazyListState()
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding =
-                    PaddingValues(
-                        start = 16.dp,
-                        top = 4.dp,
-                        end = 16.dp,
-                        bottom = bottomPadding,
-                    ),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item {
-                    Text(
-                        text =
-                            stringResource(if (running) R.string.power_description else R.string.power_needs_shizuku),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color =
-                            if (running) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else {
-                                MaterialTheme.colorScheme.error
-                            },
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                    )
-                }
+        ScrollingList(
+            bottomPadding = bottomPadding,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding =
+                PaddingValues(
+                    start = 16.dp,
+                    top = 4.dp,
+                    end = 16.dp,
+                    bottom = bottomPadding,
+                ),
+        ) {
+            item {
+                Text(
+                    text = stringResource(if (running) R.string.power_description else R.string.power_needs_shizuku),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color =
+                        if (running) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        },
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                )
+            }
 
-                item {
-                    SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
-                        PowerAction.entries.forEach { action ->
-                            item {
-                                SegmentedListItem(
-                                    headlineContent = { Text(stringResource(action.titleRes)) },
-                                    supportingContent = {
-                                        Text(stringResource(action.summaryRes))
-                                    },
-                                    // A row that cannot act is shown as one: what the rest of
-                                    // this screen needs is Shizuku being up, and a tap that does
-                                    // nothing is worse than a row that says why.
-                                    enabled = running,
-                                    onClick = {
-                                        if (action.confirmRes != null) confirming = action else send(action)
-                                    },
-                                )
-                            }
+            item {
+                SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
+                    PowerAction.entries.forEach { action ->
+                        item {
+                            SegmentedListItem(
+                                headlineContent = { Text(stringResource(action.titleRes)) },
+                                supportingContent = {
+                                    Text(stringResource(action.summaryRes))
+                                },
+                                enabled = running,
+                                onClick = {
+                                    if (action.confirmRes != null) confirming = action else send(action)
+                                },
+                            )
                         }
                     }
                 }
             }
-
-            ScrollToTopButton(
-                listState = listState,
-                bottomPadding = bottomPadding,
-                modifier = Modifier.align(Alignment.BottomEnd),
-            )
         }
     }
 }

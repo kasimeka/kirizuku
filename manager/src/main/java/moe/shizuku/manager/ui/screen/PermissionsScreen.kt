@@ -36,7 +36,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,30 +65,24 @@ import moe.shizuku.manager.start.isPermissionPermanentlyDenied
 import moe.shizuku.manager.start.localHotspotPermission
 import moe.shizuku.manager.start.localNetworkPermission
 import moe.shizuku.manager.start.openAppSettings
-import moe.shizuku.manager.ui.component.BackButton
+import moe.shizuku.manager.ui.component.DetailTopBar
 import moe.shizuku.manager.ui.component.PillButton
 import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.ui.component.ScrollToTopButton
 import moe.shizuku.manager.ui.component.SegmentedCard
-import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.utils.SettingsHelper
 import moe.shizuku.manager.utils.SettingsPage
 import rikka.core.util.ClipboardUtils
 
-// Inlined, so it is the same string on every release; it is only asked for where [notificationsAllowed] says the
-// release has it, which lint cannot follow through the row's action.
+// Inlined; only asked for where [notificationsAllowed] says the release has it, which lint cannot follow.
 @SuppressLint("InlinedApi") internal const val NOTIFICATIONS_PERMISSION = android.Manifest.permission.POST_NOTIFICATIONS
 
-/** Notifications need no permission before Android 13, so there they are allowed and nothing is asked. */
 internal fun Context.notificationsAllowed(): Boolean =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || hasPermission(NOTIFICATIONS_PERMISSION)
 
 /**
- * Everything this app is not allowed to do until the user (or adb) says so, and whether each one is currently allowed.
- *
- * Kept in one place because the states are spread across three different mechanisms runtime permissions, an adb-only
- * permission, and the battery whitelist and the app used to ask for them at the moment they were needed, from whatever
- * screen happened to trigger it. The battery row moved here from settings for the same reason: it is the same question.
+ * Everything the app needs permission for, across runtime permissions, adb-only grants and the battery whitelist, in
+ * one place rather than asked for wherever it happened to be needed.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,9 +90,7 @@ fun PermissionsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val resources = LocalResources.current
 
-    // Android 16 reports the hotspot through the nearby-devices row; Android 13 to 15 have no
-    // local-network permission and Android 17 separates the two. The hotspot exists for the
-    // no-network start, which stays available on every version.
+    // Android 16 reports the hotspot through the nearby-devices row; 13 to 15 lack local-network; 17 splits the two.
     val hotspotPermission = localHotspotPermission()?.takeIf { it != localNetworkPermission() }
     var grants by remember { mutableStateOf(readGrants(context, hotspotPermission)) }
 
@@ -107,22 +98,15 @@ fun PermissionsScreen(onBack: () -> Unit) {
         grants = readGrants(context, hotspotPermission)
     }
 
-    // Which permission the request on screen is for, so the answer can be attributed to it,
-    // and which ones this session has learned the system will no longer ask about.
     var askedPermission by remember { mutableStateOf<String?>(null) }
     var stuckPermissions by remember { mutableStateOf(emptySet<String>()) }
-    // The two grants below are shell commands rather than dialogs, so they are run from a
-    // coroutine rather than through the permission launcher.
     val scope = rememberCoroutineScope()
 
     val permissionLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             val asked = askedPermission
             askedPermission = null
-            // A denial with no rationale left means the system will never show the dialog for
-            // this permission again: sending them to app settings is the only way forward, and
-            // the row below remembers it so the button stops offering a request that can't
-            // appear.
+            // No rationale left means the dialog will never show again, so the row offers settings instead.
             if (!granted && asked != null && context.isPermissionPermanentlyDenied(asked)) {
                 stuckPermissions = stuckPermissions + asked
                 Toast.makeText(context, resources.getString(R.string.permissions_open_settings_hint), Toast.LENGTH_LONG)
@@ -142,20 +126,13 @@ fun PermissionsScreen(onBack: () -> Unit) {
     }
 
     LaunchedEffect(Unit) { refresh() }
-    // Coming back from the system's own screens (accessibility, battery) changes these.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh() }
 
     val writeSecureSettingsCommand =
         "adb shell pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS"
 
     Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text(stringResource(R.string.settings_permissions)) },
-            windowInsets = watchTopAppBarInsets(),
-            navigationIcon = {
-                BackButton(onClick = onBack)
-            },
-        )
+        DetailTopBar(stringResource(R.string.settings_permissions), onBack)
 
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             val listState = rememberLazyListState()
@@ -177,8 +154,6 @@ fun PermissionsScreen(onBack: () -> Unit) {
                     )
                 }
 
-                // Android 13 to 15 have no local-network permission; their nearby-devices grant
-                // is the hotspot row below instead.
                 val discoveryPermission = localNetworkPermission()
                 if (discoveryPermission != null) {
                     item {
@@ -217,18 +192,15 @@ fun PermissionsScreen(onBack: () -> Unit) {
                         headline = stringResource(R.string.permissions_write_secure_settings),
                         reason = stringResource(R.string.permissions_write_secure_settings_summary),
                         granted = grants.writeSecureSettings,
-                        // There is no dialog for this one: only adb can grant it, so the action
-                        // copies the command to run.
+                        // adb-only: the action copies the command.
                         actionLabel = stringResource(R.string.copy),
                         onAction = { copyCommand(context, writeSecureSettingsCommand) },
                     )
                 }
 
-                // The two the hiding lists need, which have no dialog between them: both are
-                // commands, and Shizuku is the one that can run them. The usage access row keeps
-                // Android's own page as the way round a device with no running server, because that
-                // page is what somebody without Shizuku would use anyway. Read app exit reasons has
-                // no such page, so its fallback is the command itself, copied.
+                // Shell commands rather than dialogs; without a server, usage access falls back to Android's page and
+                // exit reasons to
+                // the copied command.
                 item {
                     PermissionRow(
                         icon = Icons.Rounded.Lock,
@@ -296,10 +268,6 @@ fun PermissionsScreen(onBack: () -> Unit) {
                     )
                 }
 
-                // Last, and the only row here that changes the *device* rather than asking for
-                // something on this app - see [PhantomProcessKiller]. Both directions are offered:
-                // a global setting nobody can put back is one somebody will regret, and the way back
-                // is what makes saying yes a decision rather than a trap.
                 item { PhantomRow(granted = grants.processesSurvive, refresh = ::refresh) }
             }
 
@@ -312,7 +280,6 @@ fun PermissionsScreen(onBack: () -> Unit) {
     }
 }
 
-/** Whether each row on the page is allowed, read in one go. */
 private data class Grants(
     val notifications: Boolean,
     val writeSecureSettings: Boolean,
@@ -322,12 +289,9 @@ private data class Grants(
     val hotspot: Boolean,
     val usageAccess: Boolean,
     val dump: Boolean,
-    // The one row on this page that is this app's own change to the device rather than a
-    // permission the platform holds: the process monitor is on until somebody turns it off.
     val processesSurvive: Boolean,
 )
 
-/** A permission a release does not have is one there is nothing to ask for. */
 private fun Context.hasOptionalPermission(permission: String?): Boolean =
     permission == null || hasPermission(permission)
 
@@ -344,7 +308,6 @@ private fun readGrants(context: Context, hotspotPermission: String?): Grants =
         processesSurvive = PhantomProcessKiller.isMonitorDisabled(context),
     )
 
-/** A runtime permission's row, which sends somebody to settings once the system will no longer ask. */
 @Composable
 private fun RuntimePermissionRow(
     icon: ImageVector,
@@ -364,11 +327,7 @@ private fun RuntimePermissionRow(
     )
 }
 
-/**
- * Last, and the only row here that changes the *device* rather than asking for something on this app - see
- * [PhantomProcessKiller]. Both directions are offered: a global setting nobody can put back is one somebody will
- * regret, and the way back is what makes saying yes a decision rather than a trap.
- */
+/** The only row that changes the device (see [PhantomProcessKiller]), so it offers the way back too. */
 @Composable
 private fun PhantomRow(granted: Boolean, refresh: () -> Unit) {
     val context = LocalContext.current
@@ -396,20 +355,13 @@ private fun PhantomRow(granted: Boolean, refresh: () -> Unit) {
     )
 }
 
-/** Puts an adb command on the clipboard, for a grant only a computer can make. */
 private fun copyCommand(context: Context, command: String) {
     if (ClipboardUtils.put(context, command)) {
         Toast.makeText(context, context.getString(R.string.toast_copied_to_clipboard), Toast.LENGTH_SHORT).show()
     }
 }
 
-/**
- * One required permission: what it is for, whether it is allowed, and how to change that.
- *
- * Laid out by hand rather than with a list item, because these reasons run to several lines and a list item puts its
- * trailing content at the top of a tall row the state ended up level with the headline while the text carried on below
- * it, which read as a label for the paragraph rather than the answer for the row.
- */
+/** Laid out by hand: a list item puts trailing content level with the headline of a tall row. */
 @Composable
 internal fun PermissionRow(
     icon: ImageVector,
@@ -418,9 +370,7 @@ internal fun PermissionRow(
     granted: Boolean,
     actionLabel: String,
     onAction: () -> Unit,
-    // The way back, for the one row whose "granted" is a change to the device rather than a
-    // permission the platform holds. Null everywhere else: a permission that has been given is
-    // given, and a button offering to take it back would be an offer that cannot be kept.
+    // Only for a grant that is a device change; a given permission cannot be taken back here.
     revertLabel: String? = null,
     onRevert: (() -> Unit)? = null,
 ) {
@@ -429,8 +379,6 @@ internal fun PermissionRow(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // The icon-led badge the KernelSU-style cards use: the icon in a tinted rounded
-            // square, so a page of these can be told apart before any of the text is read.
             Box(
                 modifier =
                     Modifier.size(40.dp)
@@ -452,8 +400,6 @@ internal fun PermissionRow(
                 Text(headline, style = MaterialTheme.typography.bodyLarge)
                 Text(
                     reason,
-                    // A step down from the headline and no more: these are one-line
-                    // reminders, and at body size they read as paragraphs to work through.
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -461,8 +407,6 @@ internal fun PermissionRow(
 
             Spacer(modifier = Modifier.width(16.dp))
 
-            // A tick is enough for "this one is fine": the word beside it only added
-            // width to every row on the page.
             if (granted) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(

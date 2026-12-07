@@ -10,24 +10,19 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -80,11 +75,12 @@ import moe.shizuku.manager.ui.component.ChoiceRow
 import moe.shizuku.manager.ui.component.ConfirmDialog
 import moe.shizuku.manager.ui.component.EmptyMessage
 import moe.shizuku.manager.ui.component.ExpressiveSwitch
+import moe.shizuku.manager.ui.component.IconAction
 import moe.shizuku.manager.ui.component.LoadingMessage
 import moe.shizuku.manager.ui.component.PillButton
 import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.ui.component.ProgressDialog
-import moe.shizuku.manager.ui.component.ScrollToTopButton
+import moe.shizuku.manager.ui.component.ScrollingList
 import moe.shizuku.manager.ui.component.SectionHeader
 import moe.shizuku.manager.ui.component.SegmentedCard
 import moe.shizuku.manager.ui.component.SegmentedColumn
@@ -97,7 +93,6 @@ import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.ui.theme.LocalWatch
 import moe.shizuku.manager.utils.ShizukuStateMachine
 
-/** A destructive action waiting for a yes. */
 private class PendingConfirm(
     @param:StringRes val title: Int,
     @param:StringRes val message: Int,
@@ -106,17 +101,14 @@ private class PendingConfirm(
     val action: () -> Boolean,
 )
 
-/** An app-data archive being written or unpacked, with the last thing it touched. */
 private data class DataJob(
     val export: Boolean,
     val progress: FileOperations.Progress?,
 )
 
-/** The mime types an app-data archive may arrive as from a document picker. */
 private val ArchiveMimeTypes =
     arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*")
 
-/** One app as the screen last read it, and whatever the screen is in the middle of doing to it. */
 @Stable
 private class AppDetailState(
     private val context: Context,
@@ -150,10 +142,7 @@ private class AppDetailState(
         }
     }
 
-    /**
-     * Runs something that changes the device, then re-reads the app: the screen shows the state the platform reports
-     * afterwards rather than the state we asked for.
-     */
+    /** Re-reads the app afterwards, so the screen shows what the platform reports rather than what was asked. */
     fun runAction(@StringRes done: Int, block: (Context) -> Boolean) {
         scope.launch {
             busy = true
@@ -171,7 +160,6 @@ private class AppDetailState(
         }
     }
 
-    /** Saves the mode, then makes sure the foreground watch is running or stopped to match it. */
     fun changeRotationMode(mode: RotationMode) {
         scope.launch {
             busy = true
@@ -187,7 +175,6 @@ private class AppDetailState(
         }
     }
 
-    /** Asks for something to disable, clear or uninstall, which the person confirms first. */
     fun ask(@StringRes message: Int, @StringRes done: Int, action: (Context) -> Boolean) {
         confirm =
             PendingConfirm(
@@ -200,13 +187,7 @@ private class AppDetailState(
             }
     }
 
-    /**
-     * Runs one archive out of the way of the screen, and reports the result in the snackbar.
-     *
-     * The progress is kept in state rather than in a local: a large OBB takes long enough that the dialog has to be
-     * redrawn while the bytes are moving. The cancel flag is read by the archive code between chunks, so cancelling
-     * stops at a safe boundary rather than killing the coroutine in the middle of a zip entry.
-     */
+    /** The archive code reads the cancel flag between chunks, so cancelling never stops mid zip entry. */
     fun startDataJob(export: Boolean, uri: Uri) {
         if (busy) return
         busy = true
@@ -251,7 +232,6 @@ private class AppDetailState(
         }
     }
 
-    /** Asks where to write the archive, once it is known there is anything to put in it. */
     fun beginExport(launch: (fileName: String) -> Unit) {
         if (busy) return
         scope.launch {
@@ -267,14 +247,7 @@ private class AppDetailState(
     }
 }
 
-/**
- * One app, and everything about it that normally needs a computer: its system permissions, the app ops the platform
- * runs on, whether it is running, and its battery policy.
- *
- * Every row that changes something says so honestly when it cannot: rows are dimmed while Shizuku is stopped,
- * permissions the platform will not let adb change are read-only, and a change that did not take is reported instead of
- * being shown as done.
- */
+/** One app, and what about it normally needs a computer: permissions, app ops, actions, battery and network. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppDetailScreen(
@@ -301,8 +274,6 @@ fun AppDetailScreen(
         }
 
     val loaded = state.detail
-    // The dialogs live outside the content column, so the label they show is resolved here
-    // rather than from the non-null copy below.
     val label = loaded?.label ?: packageName
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -313,16 +284,12 @@ fun AppDetailScreen(
                 BackButton(onClick = onBack)
             },
             actions = {
-                // The platform's own page for the app: everything this screen deliberately
-                // does not carry notification settings, storage, the uninstall button,
-                // granted-at-install permissions. Away from a removed app it is the
-                // fastest way to anything the app itself owns.
                 if (loaded?.uninstalled != true) {
-                    IconButton(onClick = { openAppInfo(context, packageName) }) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = stringResource(R.string.app_info),
-                        )
+                    IconAction(
+                        Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = stringResource(R.string.app_info),
+                    ) {
+                        openAppInfo(context, packageName)
                     }
                 }
             },
@@ -352,56 +319,45 @@ private fun AppDetailContent(
     onExport: () -> Unit,
     onImport: () -> Unit,
 ) {
-    // Read rather than remembered, so a server that comes or goes while this screen is up
-    // is picked up by the next recomposition instead of leaving the rows lying.
+    // Read, not remembered, so a server that comes or goes is picked up on the next recomposition.
     val running = ShizukuStateMachine.isRunning()
     val rotationOn = RotationOverride.isEnabled()
     val yes = stringResource(R.string.app_info_yes)
     val no = stringResource(R.string.app_info_no)
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        val listState = rememberLazyListState()
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = bottomPadding),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item { AppHeader(app) }
-            permissionsSection(app, state, enabled = running && !state.busy)
-            opsSection(app, state, running)
-            rotationSection(app, state, enabled = running && !state.busy && rotationOn, rotationOn)
-            actionsSection(app, state, enabled = running && !state.busy)
-            if (!app.uninstalled) dataSection(running, busy = state.busy, onExport, onImport)
-            batterySection(app, state, running)
-            networkSection(app, state, running)
-            item { DetailSectionHeader(R.string.app_section_info) }
-            item {
-                SegmentedColumn {
-                    facts(app, yes, no).forEach { (label, value) ->
-                        item {
-                            SegmentedListItem(
-                                headlineContent = { Text(stringResource(label)) },
-                                supportingContent = { Text(value) },
-                            )
-                        }
+    ScrollingList(
+        modifier = Modifier.fillMaxSize(),
+        bottomPadding = bottomPadding,
+        overlay = {
+            SnackbarHost(
+                hostState = state.snackbarHostState,
+                modifier =
+                    Modifier.align(Alignment.BottomCenter)
+                        .padding(start = 16.dp, end = 16.dp, bottom = bottomPadding + 16.dp),
+            )
+        },
+    ) {
+        item { AppHeader(app) }
+        permissionsSection(app, state, enabled = running && !state.busy)
+        opsSection(app, state, running)
+        rotationSection(app, state, enabled = running && !state.busy && rotationOn, rotationOn)
+        actionsSection(app, state, enabled = running && !state.busy)
+        if (!app.uninstalled) dataSection(running, busy = state.busy, onExport, onImport)
+        batterySection(app, state, running)
+        networkSection(app, state, running)
+        item { DetailSectionHeader(R.string.app_section_info) }
+        item {
+            SegmentedColumn {
+                facts(app, yes, no).forEach { (label, value) ->
+                    item {
+                        SegmentedListItem(
+                            headlineContent = { Text(stringResource(label)) },
+                            supportingContent = { Text(value) },
+                        )
                     }
                 }
             }
         }
-
-        SnackbarHost(
-            hostState = state.snackbarHostState,
-            modifier =
-                Modifier.align(Alignment.BottomCenter)
-                    .padding(start = 16.dp, end = 16.dp, bottom = bottomPadding + 16.dp),
-        )
-
-        ScrollToTopButton(
-            listState = listState,
-            bottomPadding = bottomPadding,
-            modifier = Modifier.align(Alignment.BottomEnd),
-        )
     }
 }
 
@@ -420,15 +376,11 @@ private fun AppHeader(app: AppDetail) {
             SegmentedListItem(
                 leadingContent = { AppIcon(app.packageName) },
                 headlineContent = { Text(app.label) },
-                // The same shape the list rows use: the package name is the line,
-                // the state is a chip on the right where it cannot be cut off.
                 supportingContent = { Text(app.packageName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 trailingContent = {
                     status?.let { (text, emphasis) ->
                         StatusChip(
                             stringResource(text),
-                            // The same width the list rows use, so the chip does
-                            // not change size as the screen it is on does.
                             minWidth = statusChipMinWidth(AppStatusLabels),
                             emphasis = emphasis,
                         )
@@ -457,10 +409,7 @@ private fun LazyListScope.permissionsSection(app: AppDetail, state: AppDetailSta
                 privileged.forEach { permission ->
                     item {
                         AppPermissionRow(permission, enabled) { checked ->
-                            // Confirmation is for handing an app adb-level power.
-                            // A runtime permission is the user turning on a
-                            // switch they can see, and asking again would be
-                            // ceremony for a decision they just made.
+                            // Only handing over adb-level power is confirmed.
                             if (checked && permission.dangerous) state.confirmGrant = permission
                             else state.changePermission(permission, checked)
                         }
@@ -476,9 +425,6 @@ private fun LazyListScope.permissionsSection(app: AppDetail, state: AppDetailSta
             SegmentedColumn {
                 runtime.forEach { permission ->
                     item {
-                        // No confirmation here: these are the permissions the
-                        // user can also change in system settings, and the
-                        // switch they just touched is the whole decision.
                         AppPermissionRow(permission, enabled) { checked -> state.changePermission(permission, checked) }
                     }
                 }
@@ -500,9 +446,6 @@ private fun LazyListScope.opsSection(app: AppDetail, state: AppDetailState, runn
             app.ops.forEach { op ->
                 item {
                     PickerRow(
-                        // Both are strings already: the ones this app
-                        // describes are translated, and an op it does not
-                        // describe is named the way the platform names it.
                         headline = op.label,
                         supporting = op.note,
                         value = modeLabel(op.mode),
@@ -516,10 +459,7 @@ private fun LazyListScope.opsSection(app: AppDetail, state: AppDetailState, runn
     }
 }
 
-/**
- * A rotation mode rather than an app op, so it has a section of its own. Null on a platform without the Android 16
- * feature, and the whole section stays away rather than offering a choice that cannot work.
- */
+/** Absent without Android 16's per-app rotation, rather than offering a choice that cannot work. */
 private fun LazyListScope.rotationSection(
     app: AppDetail,
     state: AppDetailState,
@@ -545,7 +485,6 @@ private fun LazyListScope.rotationSection(
     }
 }
 
-/** A row that opens a picker, with the value in force beside the arrow. */
 @Composable
 private fun PickerRow(
     headline: String,
@@ -585,8 +524,6 @@ private fun LazyListScope.actionsSection(app: AppDetail, state: AppDetailState, 
     item {
         SegmentedColumn {
             if (app.uninstalled) {
-                // Nothing to stop or clear: the only thing left to do with a
-                // removed app is put it back.
                 item {
                     ActionRow(R.string.app_action_restore, R.string.app_action_restore_note, enabled) {
                         state.runAction(R.string.app_action_restore) {
@@ -615,8 +552,7 @@ private fun SegmentedColumnScope.InstalledAppActions(app: AppDetail, state: AppD
             state.runAction(suspend) { PackageTools.setSuspended(packageName, !app.suspended) }
         }
     }
-    // Disabling a system app is how a device stops booting, so it is
-    // only offered for apps the user brought, or to undo it again.
+    // Disabling a system app is how a device stops booting; offered only for user apps, or to undo.
     if (!app.systemApp || !app.enabled) {
         item {
             ActionRow(
@@ -693,8 +629,8 @@ private fun LazyListScope.batterySection(app: AppDetail, state: AppDetailState, 
             }
             item {
                 SwitchRow(
-                    headline = R.string.app_battery_unrestricted,
-                    supporting = R.string.app_battery_unrestricted_note,
+                    headline = stringResource(R.string.app_battery_unrestricted),
+                    supporting = stringResource(R.string.app_battery_unrestricted_note),
                     checked = app.batteryUnrestricted,
                     enabled = !state.busy,
                 ) { checked ->
@@ -712,16 +648,15 @@ private fun LazyListScope.networkSection(app: AppDetail, state: AppDetailState, 
     val blocked = app.networkBlocked
     when {
         !running -> item { NoteCard(R.string.app_network_needs_shizuku) }
-        // The chain this uses is Android 13 and up, and its own description calls
-        // it one for debugging: saying so beats a switch that does nothing.
+        // The firewall chain is Android 13+.
         blocked == null -> item { NoteCard(R.string.app_network_unsupported) }
         else ->
             item {
                 SegmentedColumn {
                     item {
                         SwitchRow(
-                            headline = R.string.app_network_block,
-                            supporting = R.string.app_network_block_note,
+                            headline = stringResource(R.string.app_network_block),
+                            supporting = stringResource(R.string.app_network_block_note),
                             checked = blocked,
                             enabled = !state.busy,
                         ) { checked ->
@@ -737,8 +672,8 @@ private fun LazyListScope.networkSection(app: AppDetail, state: AppDetailState, 
 
 @Composable
 private fun SwitchRow(
-    @StringRes headline: Int,
-    @StringRes supporting: Int,
+    headline: String,
+    supporting: String,
     checked: Boolean,
     enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
@@ -746,8 +681,8 @@ private fun SwitchRow(
     SegmentedListItem(
         // The switch is the stop on a TV, not the row around it.
         focusableOnTelevision = false,
-        headlineContent = { Text(stringResource(headline)) },
-        supportingContent = { Text(stringResource(supporting)) },
+        headlineContent = { Text(headline) },
+        supportingContent = { Text(supporting) },
         trailingContent = {
             ExpressiveSwitch(
                 // Keeps a TV's focus while busy or locked.
@@ -894,37 +829,13 @@ private fun AppPermissionRow(
     enabled: Boolean,
     onToggle: (Boolean) -> Unit,
 ) {
-    // Both lines matter: the short name is what reads, and the full name is what decides
-    // which permission this actually is a row reading WRITE could be any of several.
-    val supporting = buildString {
-        append(permission.name)
-        append('\n')
-        append(
+    // The full name under the short one: a row reading WRITE could be any of several.
+    val supporting =
+        permission.name +
+            "\n" +
             if (permission.changeable) permission.protection
             else stringResource(R.string.app_permission_locked, permission.protection)
-        )
-    }
-
-    SegmentedListItem(
-        // The switch is the stop on a TV, not the row around it.
-        focusableOnTelevision = false,
-        headlineContent = { Text(permission.short) },
-        supportingContent = { Text(supporting) },
-        trailingContent = {
-            ExpressiveSwitch(
-                // Keeps a TV's focus while busy or locked.
-                focusableWhenDisabled = true,
-                checked = permission.granted,
-                // A permission adb cannot change stays readable but not switchable; the
-                // row says why, so it does not look like a bug.
-                enabled = enabled && permission.changeable,
-                onCheckedChange = onToggle,
-            )
-        },
-        // The protection string can wrap, and a switch level with the headline looks
-        // broken rather than deliberate.
-        centerSlots = true,
-    )
+    SwitchRow(permission.short, supporting, permission.granted, enabled && permission.changeable, onToggle)
 }
 
 @Composable
@@ -942,32 +853,24 @@ private fun ActionRow(
     )
 }
 
-/** The static facts, in the order they are worth reading. */
-private fun facts(app: AppDetail, yes: String, no: String): List<Pair<Int, String>> {
-    val facts = ArrayList<Pair<Int, String>>()
+private fun facts(app: AppDetail, yes: String, no: String): List<Pair<Int, String>> =
+    listOf(
+            R.string.version to app.versionName?.let { "$it (${app.versionCode})" },
+            R.string.uid to app.uid.takeIf { it != 0 }?.toString(),
+            R.string.target_sdk to app.targetSdk.takeIf { it > 0 }?.toString(),
+            R.string.app_info_min_sdk to app.minSdk.takeIf { it > 0 }?.toString(),
+            R.string.app_info_abi to app.abi,
+            R.string.app_info_data_dir to app.dataDir,
+            R.string.app_info_signature to app.signature,
+            R.string.app_info_installer to app.installer,
+            R.string.installed to date(app.firstInstall),
+            R.string.updated to date(app.lastUpdate),
+            R.string.app_info_debuggable to if (app.debuggable) yes else no,
+            R.string.app_info_backup to if (app.backupAllowed) yes else no,
+            R.string.app_info_launcher to if (app.hasLauncher) yes else no,
+        )
+        .map { (label, value) -> label to (value?.takeIf { it.isNotBlank() } ?: "") }
 
-    fun fact(@StringRes label: Int, value: String?) {
-        facts.add(label to (value?.takeIf { it.isNotBlank() } ?: ""))
-    }
-
-    fact(R.string.version, app.versionName?.let { "$it (${app.versionCode})" })
-    fact(R.string.uid, app.uid.takeIf { it != 0 }?.toString())
-    fact(R.string.target_sdk, app.targetSdk.takeIf { it > 0 }?.toString())
-    fact(R.string.app_info_min_sdk, app.minSdk.takeIf { it > 0 }?.toString())
-    fact(R.string.app_info_abi, app.abi)
-    fact(R.string.app_info_data_dir, app.dataDir)
-    fact(R.string.app_info_signature, app.signature)
-    fact(R.string.app_info_installer, app.installer)
-    fact(R.string.installed, date(app.firstInstall))
-    fact(R.string.updated, date(app.lastUpdate))
-    fact(R.string.app_info_debuggable, if (app.debuggable) yes else no)
-    fact(R.string.app_info_backup, if (app.backupAllowed) yes else no)
-    fact(R.string.app_info_launcher, if (app.hasLauncher) yes else no)
-
-    return facts
-}
-
-/** Opens the system page for [packageName], which is where the platform keeps the rest. */
 private fun openAppInfo(context: Context, packageName: String) {
     val intent =
         Intent(
@@ -992,10 +895,49 @@ private fun modeLabel(mode: OpMode): String =
         }
     )
 
-/**
- * A picker with radio buttons rather than ticks: these are alternatives where exactly one is in force, which a tick
- * reads as a set and a radio reads as a choice.
- */
+/** One choice from radio rows, with an optional [note] above them. */
+@Composable
+private fun PickDialog(
+    title: String,
+    note: String?,
+    confirmEnabled: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val confirm: @Composable () -> Unit = {
+        PillButton(onClick = onConfirm, enabled = confirmEnabled) { Text(stringResource(android.R.string.ok)) }
+    }
+    val dismiss: @Composable () -> Unit = {
+        PillButtonQuiet(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
+    }
+    if (LocalWatch.current) {
+        WatchDialogPanel(title = title, onDismiss = onDismiss, confirmButton = confirm, dismissButton = dismiss) {
+            note?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall)
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            content()
+        }
+        return
+    }
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                note?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall)
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+                content()
+            }
+        },
+        confirmButton = confirm,
+        dismissButton = dismiss,
+    )
+}
+
 @Composable
 private fun ModeDialog(
     title: String,
@@ -1005,137 +947,40 @@ private fun ModeDialog(
     onPick: (OpMode) -> Unit,
 ) {
     var selected by remember { mutableStateOf(current) }
-    if (LocalWatch.current) {
-        WatchDialogPanel(
-            title = title,
-            onDismiss = onDismiss,
-            confirmButton = {
-                PillButton(onClick = { onPick(selected) }) {
-                    Text(stringResource(android.R.string.ok))
-                }
-            },
-            dismissButton = {
-                PillButtonQuiet(onClick = onDismiss) {
-                    Text(stringResource(android.R.string.cancel))
-                }
-            },
-        ) {
-            Text(note, style = MaterialTheme.typography.bodySmall)
-            Spacer(modifier = Modifier.height(8.dp))
-            OpMode.entries.forEach { mode ->
-                ChoiceRow(
-                    selected = selected == mode,
-                    label = modeLabel(mode),
-                    onClick = { selected = mode },
-                )
-            }
+    PickDialog(title, note, confirmEnabled = true, onConfirm = { onPick(selected) }, onDismiss = onDismiss) {
+        OpMode.entries.forEach { mode ->
+            ChoiceRow(
+                selected = selected == mode,
+                label = modeLabel(mode),
+                onClick = { selected = mode },
+            )
         }
-        return
     }
-    AppAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column {
-                Text(note, style = MaterialTheme.typography.bodySmall)
-                Spacer(modifier = Modifier.height(12.dp))
-                OpMode.entries.forEach { mode ->
-                    ChoiceRow(
-                        selected = selected == mode,
-                        label = modeLabel(mode),
-                        onClick = { selected = mode },
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            PillButton(onClick = { onPick(selected) }) { Text(stringResource(android.R.string.ok)) }
-        },
-        dismissButton = {
-            PillButtonQuiet(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
-        },
-    )
 }
 
+/** Only the buckets adb can assign; an exempted app starts with none selected and the reason above. */
 @Composable
 private fun BucketDialog(
     current: StandbyBucket?,
     onDismiss: () -> Unit,
     onPick: (StandbyBucket) -> Unit,
 ) {
-    // Only the buckets adb can assign are offered. An exempted app starts with nothing
-    // selected and OK disabled, with the reason above, instead of quietly claiming the
-    // choice it cannot change.
     val options = StandbyBucket.entries.filter { it.settable }
     var selected by remember { mutableStateOf(current?.takeIf { it.settable }) }
-    if (LocalWatch.current) {
-        WatchDialogPanel(
-            title = stringResource(R.string.standby_bucket),
-            onDismiss = onDismiss,
-            confirmButton = {
-                PillButton(
-                    onClick = { selected?.let(onPick) },
-                    enabled = selected != null,
-                ) {
-                    Text(stringResource(android.R.string.ok))
-                }
-            },
-            dismissButton = {
-                PillButtonQuiet(onClick = onDismiss) {
-                    Text(stringResource(android.R.string.cancel))
-                }
-            },
-        ) {
-            if (current == StandbyBucket.EXEMPTED) {
-                Text(
-                    stringResource(R.string.app_bucket_exempted_note),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-            options.forEach { bucket ->
-                ChoiceRow(
-                    selected = selected == bucket,
-                    label = stringResource(bucket.label),
-                    supporting = stringResource(bucket.note),
-                    onClick = { selected = bucket },
-                )
-            }
+    PickDialog(
+        title = stringResource(R.string.standby_bucket),
+        note = if (current == StandbyBucket.EXEMPTED) stringResource(R.string.app_bucket_exempted_note) else null,
+        confirmEnabled = selected != null,
+        onConfirm = { selected?.let(onPick) },
+        onDismiss = onDismiss,
+    ) {
+        options.forEach { bucket ->
+            ChoiceRow(
+                selected = selected == bucket,
+                label = stringResource(bucket.label),
+                supporting = stringResource(bucket.note),
+                onClick = { selected = bucket },
+            )
         }
-        return
     }
-    AppAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.standby_bucket)) },
-        text = {
-            Column {
-                if (current == StandbyBucket.EXEMPTED) {
-                    Text(
-                        stringResource(R.string.app_bucket_exempted_note),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                }
-                options.forEach { bucket ->
-                    ChoiceRow(
-                        selected = selected == bucket,
-                        label = stringResource(bucket.label),
-                        supporting = stringResource(bucket.note),
-                        onClick = { selected = bucket },
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            PillButton(
-                onClick = { selected?.let(onPick) },
-                enabled = selected != null,
-            ) {
-                Text(stringResource(android.R.string.ok))
-            }
-        },
-        dismissButton = {
-            PillButtonQuiet(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
-        },
-    )
 }

@@ -13,21 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import moe.shizuku.manager.ui.theme.LocalAmoledTheme
 
-/*
- * The two buttons this app puts a word in.
- *
- * A control whose whole content is a word is a pill here rather than a bare label. Material reads
- * such a label as tertiary next to a filled button, which is wrong for the way this app uses them:
- * a dialog's two choices are peers, and the pair below says which one is being asked for by filling
- * it and leaving the other on the surface. The shape is what makes them read as one row of the same
- * thing, so both are pills and neither is a link.
- *
- * They are sized for a dialog footer and a snackbar rather than for a page: a row of them has to fit
- * beside a title, and the default padding of a filled button is generous enough to push the third
- * one off the edge.
- */
+// Pills rather than text buttons, so a dialog's two choices read as peers; padded for a footer, not a page.
 
-/** The light pill: the action the screen is asking for. */
 @Composable
 fun PillButton(
     onClick: () -> Unit,
@@ -50,15 +37,7 @@ fun PillButton(
     )
 }
 
-/**
- * The dark pill: every other action, and the same shape with the surface under it.
- *
- * On the pure black theme there is no lighter surface to put under it, so the pill is drawn with a hairline outline
- * instead - the same answer [SegmentedColumn] gives a card, which would otherwise vanish into the page. The outline is
- * handed to the button rather than laid over it, so that it traces the pill: a border on the outside of a button draws
- * around the box the button reserves for the finger, which is a 48dp square of empty space, and the quiet pill came out
- * visibly taller than the filled one it stands beside.
- */
+/** On pure black a hairline outline traces the pill; a border outside the button would trace its 48dp touch box. */
 @Composable
 fun PillButtonQuiet(
     onClick: () -> Unit,

@@ -3,7 +3,6 @@ package moe.shizuku.manager.ui.screen
 import android.content.Context
 import android.net.ConnectivityManager
 import android.os.Build
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,26 +41,13 @@ import moe.shizuku.manager.start.labelRes
 import moe.shizuku.manager.start.liveAdbTransports
 import moe.shizuku.manager.start.localNetworkPermission
 import moe.shizuku.manager.start.startMethodLabelRes
-import moe.shizuku.manager.ui.theme.LocalAmoledTheme
+import moe.shizuku.manager.ui.component.SegmentedCard
 import moe.shizuku.manager.utils.EnvironmentUtils
 import rikka.shizuku.Shizuku
 
 /**
- * The state of the app and the service as a block of `label: value` lines.
- *
- * Everything here is a question somebody asks after a start fails - is the service up, as what uid, which API version,
- * what context, is wireless debugging on, is there a port, is the app allowed the local-network permission that
- * discovery needs - and the reason they are in this shape rather than a list of rows is the Copy button under them. A
- * report that arrives with this block in it does not need three follow-up questions first, and the alternative, a
- * screen somebody reads out over a chat, loses the exact strings that matter.
- *
- * The build, the Android version and the device model are here as well as in the rows below, because this block is the
- * thing that gets pasted somewhere: a report that arrives without them needs three questions asked before it can be
- * acted on.
- *
- * Everything is read here rather than through the state the home screen keeps, because the two are not the same
- * question: that state drives the cards, and this is a snapshot of what the app can see right now, taken where it is
- * cheap to take it, off the main thread.
+ * The state of the app and the service as `label: value` lines, for pasting into a report. Read fresh here, off the
+ * main thread, rather than from the home screen's state, so it is one snapshot.
  */
 internal fun buildDiagnostics(context: Context, input: DiagnosticsInput): String =
     (appLines(context) + serviceLines(context, input) + deviceLines(context, input)).joinToString("\n") { (label, value)
@@ -69,10 +55,9 @@ internal fun buildDiagnostics(context: Context, input: DiagnosticsInput): String
         "${context.getString(label)}: $value"
     }
 
-/** What the home screen knows about the service and the app's own settings, for [buildDiagnostics]. */
 internal class DiagnosticsInput(
     val running: Boolean,
-    val uid: Int,
+    val uid: Int?,
     @param:ShizukuSettings.StartMethod val method: Int,
     val hidingActive: Boolean,
     val batteryIgnored: Boolean,
@@ -102,14 +87,11 @@ private fun serviceLines(context: Context, input: DiagnosticsInput): List<Diagno
         }
     val seContext =
         if (input.running) runCatching { Shizuku.requireServer().seLinuxContext }.getOrNull() ?: "-" else "-"
-    // How it is running now, what the Start button would use next, and what it is running as:
-    // three different questions, which is why they are three lines. A server can be up over adb
-    // while the method set for the next start is wireless and the user it runs as is none of them.
     val kind = StartConfigPolicy.serverKind(input.running)
     val startedWith = kind.labelRes()?.let(context::getString) ?: none
     val transport = if (kind == StartConfigPolicy.ServerKind.ADB) context.liveAdbTransports() else none
     val uidText =
-        if (input.running && input.uid >= 0) {
+        if (input.running && input.uid != null) {
             input.uid.toString() + (uidName(context, input.uid)?.let { " $it" } ?: "")
         } else {
             none
@@ -121,8 +103,6 @@ private fun serviceLines(context: Context, input: DiagnosticsInput): List<Diagno
         R.string.diagnostics_server_context to seContext,
         R.string.diagnostics_started_with to startedWith,
         R.string.transport to transport,
-        // Not the same line as "started with": this is what the Start button will use next,
-        // and it is the one that answers a report that arrives from a stopped service.
         R.string.diagnostics_default to context.getString(startMethodLabelRes(input.method)),
     )
 }
@@ -131,8 +111,7 @@ private fun deviceLines(context: Context, input: DiagnosticsInput): List<Diagnos
     fun yesNo(granted: Boolean) =
         context.getString(if (granted) R.string.diagnostics_granted else R.string.diagnostics_missing)
 
-    // Null where the platform has no such permission at all, which is a different answer from
-    // "not granted" and has to read as one: on those Androids discovery is not gated.
+    // Null where the platform has no such permission, which is not the same answer as "not granted".
     val networkPermission = localNetworkPermission()
     val localNetwork =
         if (networkPermission == null) {
@@ -159,15 +138,12 @@ private fun deviceLines(context: Context, input: DiagnosticsInput): List<Diagnos
                 else R.string.diagnostics_battery_optimized
             ),
         R.string.hiding to context.onOff(input.hidingActive),
-        // Whether the platform is allowed to reap the processes an app started. It belongs in
-        // this block because it is the one setting that decides whether a server started at boot
-        // survives, and a report that arrives without it cannot be read: "the server dies after a
-        // few seconds" is a different problem depending on this line.
+        // Decides whether a server started at boot survives.
         R.string.diagnostics_phantom to context.onOff(!PhantomProcessKiller.isMonitorDisabled(context)),
     )
 }
 
-/** Returns the device's current non-loopback IPv4 address (preferring the active network). */
+/** The non-loopback IPv4 address, preferring the active network. */
 private fun currentLocalIp(context: Context): String? {
     runCatching {
         val cm = context.getSystemService(ConnectivityManager::class.java)
@@ -192,46 +168,19 @@ private fun currentLocalIp(context: Context): String? {
         .getOrNull()
 }
 
-/**
- * What the uid is called, in brackets.
- *
- * Note that 2000 is shell, not adb: it is the shell user whichever wire the server came in on.
- */
-internal fun uidName(context: Context, uid: Int): String? {
-    val name =
-        when (uid) {
-            2000 -> R.string.uid_name_shell
-            else -> return null
-        }
-    return context.getString(R.string.uid_name_format, context.getString(name))
-}
+/** The shell user (2000) whichever wire the server came in on, so not "adb". */
+private const val SHELL_UID = 2000
 
-/**
- * The block above, in the same card shape as everything else here, with the one action it is for: putting the whole
- * thing on the clipboard.
- *
- * Monospaced, because it is read as lines of `label: value` and pasted somewhere that keeps them, and because that is
- * what says "this is the machine's answer, not the app talking".
- */
+internal fun uidName(context: Context, uid: Int): String? =
+    if (uid == SHELL_UID) {
+        context.getString(R.string.uid_name_format, context.getString(R.string.uid_name_shell))
+    } else {
+        null
+    }
+
 @Composable
 internal fun DiagnosticsCard(text: String, onCopy: () -> Unit) {
-    Surface(
-        modifier =
-            Modifier.fillMaxWidth()
-                .then(
-                    if (LocalAmoledTheme.current) {
-                        Modifier.border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                            shape = MaterialTheme.shapes.large,
-                        )
-                    } else {
-                        Modifier
-                    }
-                ),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
+    SegmentedCard {
         Column(
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -268,8 +217,6 @@ internal fun DiagnosticsCard(text: String, onCopy: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            // An outlined button rather than a text one: a control that puts something on the
-            // clipboard has to look like a control, and this is the card's whole purpose.
             OutlinedButton(onClick = onCopy, modifier = Modifier.fillMaxWidth()) {
                 Icon(
                     imageVector = Icons.Outlined.ContentCopy,

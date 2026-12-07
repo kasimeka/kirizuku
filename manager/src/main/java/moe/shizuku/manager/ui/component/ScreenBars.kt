@@ -120,3 +120,30 @@ internal fun MenuItem(
         leadingIcon = icon?.let { { Icon(it, contentDescription = null) } },
     )
 }
+
+/** An icon button that is just its icon. */
+@Composable
+internal fun IconAction(
+    icon: ImageVector,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    IconButton(onClick = onClick, modifier = modifier, enabled = enabled) {
+        Icon(icon, contentDescription = contentDescription)
+    }
+}
+
+/** A detail screen's bar: its title, the way back, and [actions]. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Suppress("ComposableLambdaParameterNaming") // Named after the TopAppBar slot it fills.
+@Composable
+internal fun DetailTopBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
+    TopAppBar(
+        title = { Text(title) },
+        windowInsets = watchTopAppBarInsets(),
+        navigationIcon = { BackButton(onClick = onBack) },
+        actions = actions,
+    )
+}

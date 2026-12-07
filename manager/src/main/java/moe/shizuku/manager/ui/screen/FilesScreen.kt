@@ -44,12 +44,10 @@ import androidx.compose.material.icons.outlined.Sort
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -88,9 +86,10 @@ import moe.shizuku.manager.files.icon
 import moe.shizuku.manager.files.kindOf
 import moe.shizuku.manager.files.mimeOf
 import moe.shizuku.manager.ui.component.AppAlertDialog
-import moe.shizuku.manager.ui.component.BackButton
 import moe.shizuku.manager.ui.component.ConfirmDialog
+import moe.shizuku.manager.ui.component.DetailTopBar
 import moe.shizuku.manager.ui.component.EmptyMessage
+import moe.shizuku.manager.ui.component.IconAction
 import moe.shizuku.manager.ui.component.IconMenu
 import moe.shizuku.manager.ui.component.LoadingMessage
 import moe.shizuku.manager.ui.component.MenuItem
@@ -101,17 +100,21 @@ import moe.shizuku.manager.ui.component.ScrollToTopButton
 import moe.shizuku.manager.ui.component.SegmentedCard
 import moe.shizuku.manager.ui.component.SegmentedListItem
 import moe.shizuku.manager.ui.component.SelectionTopBar
-import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.utils.Diag
 
-/** How the rows of a folder are ordered. Folders are always first, whatever this says. */
+/** Folders are always first, whatever this says. */
 private enum class Sort {
     NAME,
     SIZE,
     MODIFIED,
 }
 
-/** A question the screen has to ask before it can do something: a name, usually. */
+/** Whether pasting keeps the originals. */
+private enum class ClipMode {
+    COPY,
+    CUT,
+}
+
 private sealed interface Ask {
     val title: Int
     val initial: String
@@ -130,7 +133,6 @@ private sealed interface Ask {
     }
 }
 
-/** What the screen is looking at and what it is in the middle of doing. */
 @Stable
 private class FilesState(private val context: Context, private val scope: CoroutineScope) {
     var path by mutableStateOf(INTERNAL)
@@ -142,33 +144,24 @@ private class FilesState(private val context: Context, private val scope: Corout
     var showHidden by mutableStateOf(false)
     var preview by mutableStateOf<Preview?>(null)
 
-    // Selected by full path rather than by name: two folders in one pane can hold the same name,
-    // and a selection that survives a rename has to be about the file, not the row.
+    // By full path, so a selection is about the file and not the row.
     var selected by mutableStateOf(setOf<String>())
     var ask by mutableStateOf<Ask?>(null)
     var confirmingDelete by mutableStateOf(false)
 
-    // What was copied or cut, and whether the originals are still there. Kept across a folder
-    // change, because that is the whole point of a clipboard: copy in one place, paste in another.
-    var clipboard by mutableStateOf<Pair<List<String>, Boolean>?>(null)
+    // Kept across folder changes: copy in one place, paste in another.
+    var clipboard by mutableStateOf<Pair<List<String>, ClipMode>?>(null)
 
     var progress by mutableStateOf<FileOperations.Progress?>(null)
     val cancelling = AtomicBoolean(false)
 
-    // Installing is the one thing a package is for, so tapping one goes to the installer rather
-    // than through "open with" - which would offer a package installer the system has to ask
-    // about, where this runs the command itself.
+    // A package opens in this app's installer rather than through "open with".
     var installing by mutableStateOf<String?>(null)
 
     val selecting: Boolean
         get() = selected.isNotEmpty()
 
-    /**
-     * Runs one operation, with the progress and the cancelling it needs.
-     *
-     * The state the operation reports into is written from the worker thread deliberately: it is the operation's own
-     * thread that knows how far it has got, and every write here is a single assignment of an immutable value.
-     */
+    /** Progress is written from the worker thread on purpose: each write is one assignment of an immutable value. */
     fun start(
         stage: FileOperations.Stage,
         work: suspend ((FileOperations.Progress) -> Unit, () -> Boolean) -> FileOperations.Outcome,
@@ -194,8 +187,7 @@ private class FilesState(private val context: Context, private val scope: Corout
         failure = null
         val loaded = withContext(Dispatchers.IO) { runCatching { PrivilegedFiles.list(path) } }
         entries = loaded.getOrNull()
-        // The platform's own words when it gave any: "Permission denied" is the answer to why
-        // somebody cannot see a folder, and a generic failure would throw that away.
+        // The platform's own words, e.g. "Permission denied".
         failure = loaded.exceptionOrNull()?.message
     }
 
@@ -228,8 +220,9 @@ private class FilesState(private val context: Context, private val scope: Corout
         selected = emptySet()
     }
 
-    fun paste(paths: List<String>, cut: Boolean) {
+    fun paste(paths: List<String>, mode: ClipMode) {
         val target = path
+        val cut = mode == ClipMode.CUT
         start(if (cut) FileOperations.Stage.MOVING else FileOperations.Stage.COPYING) { report, cancelled ->
             if (cut) {
                 FileOperations.move(paths, target, report, cancelled)
@@ -237,8 +230,7 @@ private class FilesState(private val context: Context, private val scope: Corout
                 FileOperations.copy(paths, target, report, cancelled)
             }
         }
-        // A cut is spent once it is pasted; a copy is not, so the same files
-        // can be dropped into a second folder afterwards.
+        // A copy can be pasted again into another folder; a cut is spent.
         if (cut) clipboard = null
         selected = emptySet()
     }
@@ -295,7 +287,6 @@ private class FilesState(private val context: Context, private val scope: Corout
     }
 }
 
-/** The folder's entries in the order and with the visibility the screen asks for. */
 private fun visibleEntries(
     entries: List<PrivilegedFiles.Entry>?,
     sort: Sort,
@@ -315,19 +306,8 @@ private fun visibleEntries(
 }
 
 /**
- * The filesystem, as the shell sees it.
- *
- * The purpose is the directories this app cannot open by itself. `Android/data` is the one everybody wants - an app's
- * own files, where a game keeps its saves and a messenger keeps its downloads - and on any modern Android it is
- * readable only by that app, the shell, and root. Shizuku is the shell, so this screen shows it, and everything it can
- * do it does there too.
- *
- * Tapping a file hands it to whatever app owns that kind of file, through a grant that lasts as long as the intent.
- * That matters more here than in an ordinary file manager: the file is one this app cannot read, so "open with" is the
- * only way to do anything with it at all.
- *
- * The operations are the app's own work over the service's descriptors - see [FileOperations] - which is what lets a
- * copy of a two-gigabyte folder show how far it has got and take no for an answer part way through.
+ * The filesystem as the shell sees it, chiefly `Android/data`, which only the owning app, the shell and root can read.
+ * Operations run over the service's descriptors (see [FileOperations]), so they report progress and can be cancelled.
  */
 @Composable
 fun FilesScreen(bottomPadding: Dp, onBack: () -> Unit) {
@@ -337,7 +317,6 @@ fun FilesScreen(bottomPadding: Dp, onBack: () -> Unit) {
 
     LaunchedEffect(state.path, state.version) { state.load() }
 
-    // A selection belongs to the folder it was made in; nothing below this is about the old one.
     LaunchedEffect(state.path) { state.selected = emptySet() }
 
     val shown =
@@ -351,8 +330,6 @@ fun FilesScreen(bottomPadding: Dp, onBack: () -> Unit) {
             bottomPadding = bottomPadding,
             onBack = {
                 state.installing = null
-                // An install can replace the package under it, so the listing is read again on
-                // the way back rather than left as it was.
                 state.version++
             },
         )
@@ -366,8 +343,7 @@ fun FilesScreen(bottomPadding: Dp, onBack: () -> Unit) {
             BrowseTopBar(state, onBack)
         }
 
-        // Where we are, on a row that scrolls sideways rather than one that ellipsises: a deep
-        // path is long by nature, and the end of it is the part being read.
+        // Scrolls rather than ellipsises: the end of a deep path is the part being read.
         Text(
             text = state.path,
             style = MaterialTheme.typography.bodySmall,
@@ -414,9 +390,6 @@ private fun ColumnScope.FolderContent(
 
         !PrivilegedFiles.isAvailable() -> EmptyMessage(stringResource(R.string.files_needs_shizuku))
 
-        // A refusal is the platform's, and it is worth showing rather than flattening into
-        // "empty": /data as the shell is denied, and saying so is the answer to the question
-        // that sent somebody here.
         failure != null ->
             EmptyMessage(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -465,12 +438,6 @@ private fun FileList(
         File(state.path).parent?.let { parent ->
             item {
                 FileRow(
-                    // The app's own back arrow rather than an up arrow: this row and the button in
-                    // the bar do the same thing one level apart, and they read as the same control
-                    // when they are drawn as the same mark.
-                    //
-                    // Where it goes is not written beside it: the path at the top of the screen is
-                    // where you are, and its last part is the folder this row leaves for.
                     icon = Icons.AutoMirrored.Filled.ArrowBack,
                     name = "..",
                     detail = null,
@@ -500,16 +467,12 @@ private fun FileList(
 @Composable
 private fun FilesSelectionBar(state: FilesState, shown: List<PrivilegedFiles.Entry>) {
     var actionsMenu by remember { mutableStateOf(false) }
-    // One line, and room for it: the actions live in the overflow so the count is the only
-    // thing up here, and "1 selected" does not break across lines.
     SelectionTopBar(
         title = stringResource(R.string.batch_selected_count, state.selected.size),
         onClear = { state.selected = emptySet() },
     ) {
-        // Delete is out here on its own because it is the one that cannot be undone,
-        // so it should not be a menu away from the finger that just selected things.
-        IconButton(onClick = { state.confirmingDelete = true }) {
-            Icon(Icons.Outlined.DeleteOutline, contentDescription = stringResource(R.string.delete))
+        IconAction(Icons.Outlined.DeleteOutline, contentDescription = stringResource(R.string.delete)) {
+            state.confirmingDelete = true
         }
         IconMenu(
             icon = Icons.Outlined.MoreVert,
@@ -541,25 +504,19 @@ private fun FilesSelectionBar(state: FilesState, shown: List<PrivilegedFiles.Ent
                     },
                 )
             }
+            fun clip(mode: ClipMode) = pick {
+                state.clipboard = state.selectedPaths() to mode
+                state.selected = emptySet()
+            }
             MenuItem(
                 stringResource(R.string.copy),
                 icon = Icons.Outlined.ContentCopy,
-                onClick = {
-                    pick {
-                        state.clipboard = state.selectedPaths() to false
-                        state.selected = emptySet()
-                    }
-                },
+                onClick = { clip(ClipMode.COPY) },
             )
             MenuItem(
                 stringResource(R.string.files_action_cut),
                 icon = Icons.Outlined.ContentCut,
-                onClick = {
-                    pick {
-                        state.clipboard = state.selectedPaths() to true
-                        state.selected = emptySet()
-                    }
-                },
+                onClick = { clip(ClipMode.CUT) },
             )
             MenuItem(
                 stringResource(R.string.files_action_compress),
@@ -573,39 +530,29 @@ private fun FilesSelectionBar(state: FilesState, shown: List<PrivilegedFiles.Ent
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BrowseTopBar(state: FilesState, onBack: () -> Unit) {
-    TopAppBar(
-        title = { Text(stringResource(R.string.tab_files)) },
-        windowInsets = watchTopAppBarInsets(),
-        navigationIcon = {
-            BackButton(onClick = onBack)
-        },
-        actions = {
-            state.clipboard?.let { (paths, cut) ->
-                IconButton(onClick = { state.paste(paths, cut) }) {
-                    Icon(
-                        Icons.Outlined.ContentPaste,
-                        contentDescription =
-                            stringResource(
-                                if (cut) R.string.files_action_paste_move else R.string.files_action_paste_copy
-                            ),
-                    )
-                }
+    DetailTopBar(stringResource(R.string.tab_files), onBack) {
+        state.clipboard?.let { (paths, mode) ->
+            IconAction(
+                Icons.Outlined.ContentPaste,
+                contentDescription =
+                    stringResource(
+                        if (mode == ClipMode.CUT) R.string.files_action_paste_move else R.string.files_action_paste_copy
+                    ),
+            ) {
+                state.paste(paths, mode)
             }
-            IconButton(onClick = { state.ask = Ask.Folder }) {
-                Icon(
-                    Icons.Outlined.CreateNewFolder,
-                    contentDescription = stringResource(R.string.files_action_new_folder),
-                )
-            }
-            FilesSortMenu(state)
-            IconButton(onClick = { state.version++ }) {
-                Icon(
-                    Icons.Outlined.Refresh,
-                    contentDescription = stringResource(R.string.device_refresh),
-                )
-            }
-        },
-    )
+        }
+        IconAction(
+            Icons.Outlined.CreateNewFolder,
+            contentDescription = stringResource(R.string.files_action_new_folder),
+        ) {
+            state.ask = Ask.Folder
+        }
+        FilesSortMenu(state)
+        IconAction(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.device_refresh)) {
+            state.version++
+        }
+    }
 }
 
 @Composable
@@ -679,7 +626,6 @@ private fun FilesDialogs(state: FilesState) {
     }
 }
 
-/** One row: the mark for what it is, what it is called, and what is worth knowing about it. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FileRow(
@@ -692,14 +638,9 @@ private fun FileRow(
     onLongClick: () -> Unit,
 ) {
     SegmentedCard(
-        // A selected row tints its card, so a multi-select pass reads at a glance instead of
-        // needing the checkbox to be spotted on every row.
         color =
-            if (selected) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            }
+            if (selected) MaterialTheme.colorScheme.secondaryContainer
+            else MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         SegmentedListItem(
             modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
@@ -721,24 +662,14 @@ private fun FileRow(
     }
 }
 
-/**
- * A place to start from.
- *
- * The chips the app's lists use carry a count of what they hold, which is the wrong shape here - a folder's size is not
- * known until it is listed, and a chip reading "0" beside "Internal" says something untrue about it.
- */
+/** Not the app's counted filter chip: a folder's count is unknown until listed, and "0" would be untrue. */
 @Composable
 private fun RootChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Surface(
         modifier =
             Modifier.height(34.dp).clip(MaterialTheme.shapes.large).selectable(selected = selected, onClick = onClick),
         shape = MaterialTheme.shapes.large,
-        color =
-            if (selected) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                Color.Transparent
-            },
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
         border =
             BorderStroke(
                 1.dp,
@@ -754,17 +685,13 @@ private fun RootChip(label: String, selected: Boolean, onClick: () -> Unit) {
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
                 color =
-                    if (selected) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
 }
 
-/** What an operation is doing, with the one thing a long operation has to offer: stopping it. */
 @Composable
 private fun OperationProgressDialog(progress: FileOperations.Progress, onCancel: () -> Unit) {
     ProgressDialog(
@@ -778,8 +705,6 @@ private fun OperationProgressDialog(progress: FileOperations.Progress, onCancel:
                     FileOperations.Stage.EXTRACTING -> R.string.files_working_extracting
                 }
             ),
-        // Null while nothing knows the total yet: the walk that counts the work is itself the
-        // first part of the work, and a bar at zero would say it had not started.
         fraction = progress.fraction,
         onCancel = onCancel,
     ) {
@@ -788,20 +713,13 @@ private fun OperationProgressDialog(progress: FileOperations.Progress, onCancel:
 }
 
 /**
- * Hands the file to another app.
- *
- * The uri points at this app's own provider, and the flag is what lets the receiving app read through it - the grant is
- * scoped to the uri and lasts as long as the intent, so nothing is exposed to anybody the user did not just hand a file
- * to.
- *
- * Returns whether anything took it, so the caller can fall back to showing the file.
+ * Hands the file to another app through this app's provider, with a grant scoped to the intent; false if none took it.
  */
 internal fun openFileWith(context: Context, path: String, name: String): Boolean {
     val uri =
         Uri.Builder()
             .scheme("content")
-            // The authority as it is now: the rename rewrites the manifest's authorities to the new
-            // package, so a URI built from the build-time id addresses a provider that is not there.
+            // From the runtime package, which the rename rewrites; the build-time id would miss the provider.
             .authority("${context.packageName}.files")
             .path(path)
             .build()
@@ -815,12 +733,7 @@ internal fun openFileWith(context: Context, path: String, name: String): Boolean
     return runCatching { context.startActivity(intent) }.isSuccess
 }
 
-/**
- * Reads the start of a file for the preview dialog.
- *
- * Off the main thread and capped, because this is a path the app has no idea about: a directory entry saying 40 GB is a
- * real thing in `/proc` and reading it would be the end of the app.
- */
+/** Capped: `/proc` has entries claiming 40 GB. */
 // The service relays whatever its side of the binder threw, so any exception is the file being unreadable.
 @Suppress("TooGenericExceptionCaught")
 private fun loadPreview(path: String): Preview =
@@ -831,7 +744,6 @@ private fun loadPreview(path: String): Preview =
         Preview.Unreadable(path)
     }
 
-/** The first [PREVIEW_LIMIT] bytes, or fewer if that is all there is. */
 private fun readHead(input: java.io.InputStream, path: String): Preview {
     val buffer = ByteArray(PREVIEW_LIMIT)
     var filled = 0
@@ -842,7 +754,6 @@ private fun readHead(input: java.io.InputStream, path: String): Preview {
     }
 
     val text = buffer.copyOf(filled).toString(Charsets.UTF_8)
-    // A NUL is what tells a text file from a photo, and it is what every viewer uses.
     return if (text.contains('\u0000')) {
         Preview.NotText(path)
     } else {
@@ -850,12 +761,7 @@ private fun readHead(input: java.io.InputStream, path: String): Preview {
     }
 }
 
-/**
- * What the preview dialog is showing, including the two states before there is anything to.
- *
- * The names avoid `Text`, which in this file would be the Material composable rather than the state: a state called
- * Text inside a @Composable reads as the thing that draws it.
- */
+/** No variant is called `Text`, which would read as the composable. */
 private sealed interface Preview {
     val path: String
 
@@ -870,9 +776,7 @@ private sealed interface Preview {
 
 @Composable
 private fun PreviewDialog(preview: Preview, onDismiss: () -> Unit, onLoaded: (Preview) -> Unit) {
-    // The read belongs to the dialog that asked for it: it is the thing on screen while the file
-    // is being opened, and the state it lands in - text, not text, unreadable - is its own to
-    // show. Keyed by path, so opening a second file replaces the first rather than racing it.
+    // Keyed by path, so opening a second file replaces the first rather than racing it.
     LaunchedEffect(preview.path) {
         if (preview !is Preview.Loading) return@LaunchedEffect
         onLoaded(withContext(Dispatchers.IO) { loadPreview(preview.path) })
@@ -919,7 +823,6 @@ private fun PreviewDialog(preview: Preview, onDismiss: () -> Unit, onLoaded: (Pr
     )
 }
 
-/** A place to start from, which is most of what a file browser's roots are for. */
 private data class Root(val path: String, val label: Int)
 
 // The shell's own view of shared storage, which is /sdcard whichever path the app's side would use.
@@ -931,14 +834,11 @@ private val Roots =
         Root(INTERNAL, R.string.files_root_internal),
         Root("/sdcard/Android/data", R.string.data),
         Root("/sdcard/Android/obb", R.string.files_root_app_obb),
-        // Where the shell itself keeps things, and where every instruction that starts a daemon or
-        // pushes a binary into place points: somewhere an app can neither read nor write.
         Root("/data/local/tmp", R.string.files_root_tmp),
         Root("/system", R.string.system),
         Root("/", R.string.files_root_root),
     )
 
-/** How much of a file the preview reads. Enough for a config, a log tail or a script. */
 private const val PREVIEW_LIMIT = 64 * 1024
 
 internal fun joinPath(parent: String, name: String): String =
@@ -947,7 +847,6 @@ internal fun joinPath(parent: String, name: String): String =
 internal fun toggledIn(selection: Set<String>, path: String): Set<String> =
     if (path in selection) selection - path else selection + path
 
-/** What to call a new zip: one item's name, or the count when several were picked. */
 internal fun defaultArchiveName(paths: List<String>): String =
     when {
         paths.isEmpty() -> "archive"
@@ -957,13 +856,11 @@ internal fun defaultArchiveName(paths: List<String>): String =
 
 internal fun ensureZipSuffix(name: String): String = if (name.endsWith(".zip", ignoreCase = true)) name else "$name.zip"
 
-/** Size and date on one line: the two things that decide whether a file is the one you want. */
 private fun detail(entry: PrivilegedFiles.Entry): String {
     val date = DateFormat.getDateInstance(DateFormat.SHORT).format(Date(entry.modified))
     return "${sizeText(entry.size)} · $date"
 }
 
-/** Sizes as a person reads them, because a byte count in a list is a number nobody parses. */
 private fun sizeText(bytes: Long): String {
     val (unit, scale) = SizeUnits.firstOrNull { (_, scale) -> bytes >= scale } ?: return "$bytes B"
     return String.format(Locale.US, "%.1f %s", bytes / scale.toDouble(), unit)
@@ -971,8 +868,6 @@ private fun sizeText(bytes: Long): String {
 
 private const val KIB = 1024L
 
-/** The units a size is written in, largest first. */
 private val SizeUnits = listOf("GB" to KIB * KIB * KIB, "MB" to KIB * KIB, "KB" to KIB)
 
-/** What this screen's failures are filed under in the on-device log. */
 private const val TAG = "FilesScreen"

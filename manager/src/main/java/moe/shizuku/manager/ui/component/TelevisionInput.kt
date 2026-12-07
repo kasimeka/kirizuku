@@ -26,17 +26,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import moe.shizuku.manager.ui.theme.LocalTelevision
 
 /**
- * A text field as a TV needs it: the keyboard waits to be asked for.
- *
- * A text field opens the keyboard the moment it is focused, which on a phone is the moment it is tapped. On a TV focus
- * arrives by walking the D-pad past things, so walking down the Apps page put the whole keyboard over it on the way
- * through the search field, and the next press went to the keyboard instead of the list. Asking the keyboard not to
- * show on focus was not enough: the TV keyboard shows itself for any field that takes focus.
- *
- * So on a TV the field itself cannot take focus until it is chosen. The D-pad stops on it as on any other item, OK on
- * the remote is what puts the cursor in it - the same as tapping it is on a phone - and up, down or back take the
- * cursor out again, so a field can never be the place the remote gets stuck. Apply it to the field's own modifier, with
- * the field's shape so the focus highlight follows its outline. Off a TV it is nothing.
+ * On a TV the field takes focus only once chosen with OK, since the TV keyboard shows for any focused field and would
+ * cover the page as the D-pad walks past; up, down or back leave it. Pass the field's shape for the focus outline.
  */
 @Composable
 fun Modifier.televisionTextInput(shape: Shape = RectangleShape): Modifier {
@@ -47,14 +38,11 @@ fun Modifier.televisionTextInput(shape: Shape = RectangleShape): Modifier {
     val item = remember { FocusRequester() }
     val field = remember { FocusRequester() }
     LaunchedEffect(editing) {
-        // A disabled field cannot take the focus, and then there is no editing to be in: left
-        // set, it would leave back answering for a field nobody is typing in.
+        // A disabled field cannot take focus, so there is no editing to be in.
         if (editing && !field.requestFocus()) editing = false
     }
-    // Back as the system's back rather than as a key: from Android 13 an app that takes part in
-    // predictive back is not sent the back key at all, only the back callback. Registered after
-    // the tab rail's own back, so while the cursor is in the field this one is asked first. The
-    // keyboard takes the first back for itself; this is the one after it.
+    // The back callback, not the key: predictive back sends no key from Android 13. Registered after the rail's, so
+    // asked first.
     BackHandler(enabled = editing) {
         editing = false
         item.requestFocus()

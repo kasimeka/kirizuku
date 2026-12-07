@@ -77,6 +77,7 @@ import moe.shizuku.manager.ui.component.ConfirmDialog
 import moe.shizuku.manager.ui.component.DoneDialog
 import moe.shizuku.manager.ui.component.EmptyMessage
 import moe.shizuku.manager.ui.component.FilterRow
+import moe.shizuku.manager.ui.component.IconAction
 import moe.shizuku.manager.ui.component.ListSearch
 import moe.shizuku.manager.ui.component.LoadingMessage
 import moe.shizuku.manager.ui.component.PillButton
@@ -94,7 +95,6 @@ import moe.shizuku.manager.ui.component.rowKey
 import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.ui.theme.LocalWatch
 
-/** The next filter on a watch, where one chip takes the place of five. */
 private fun ManageFilter.next(): ManageFilter =
     when (this) {
         ManageFilter.ALL -> ManageFilter.USER
@@ -135,43 +135,31 @@ private sealed interface BulkState {
     data class Finished(val report: BulkReport) : BulkState
 }
 
-/** What the Manage screen holds. Coroutines run in the screen's [scope]. */
 private class ManageState(private val context: Context, private val scope: CoroutineScope) {
     var apps by mutableStateOf<List<PackageInfo>>(emptyList())
     var loading by mutableStateOf(true)
-    // Pull-to-refresh. While this is set the list is being read again behind the rows
-    // already on screen, so the gesture's own indicator stands in for the page spinner
-    // and the list never blinks back to blank.
+    // While set, the list is re-read behind the rows on screen, so it never blinks back to blank.
     var refreshing by mutableStateOf(false)
     var refreshKey by mutableIntStateOf(0)
     var query by mutableStateOf("")
     var searchOpen by mutableStateOf(false)
     var filter by mutableStateOf(ManageFilter.ALL)
-    // Bumped whenever something changed, to re-read the list (a removed app belongs under
-    // a different filter afterwards).
     var version by mutableIntStateOf(0)
-    // Selecting apps is its own mode: while it is open the rows pick apps instead of
-    // opening them, and the batch editor applies one app op to the whole set.
+    // While selecting, rows pick apps and the batch editor applies one app op to the set.
     var selecting by mutableStateOf(false)
     var selected by mutableStateOf<Set<String>>(emptySet())
     var pinned by mutableStateOf(PinnedApps.all())
     var bulkPicker by mutableStateOf(false)
     var bulkState by mutableStateOf<BulkState?>(null)
 
-    // Which version the list has been read for, so that opening this screen twice cannot read
-    // it twice: the second read would put the cost back on a screen that already has an
-    // answer.
+    // So opening the screen twice does not read the list twice.
     private var loadedFor by mutableIntStateOf(-1)
 
-    // Worked out off the main thread, and once per loaded list: it is a package manager
-    // question per app, and the chip needs its size before anyone picks it.
     var launcherless by mutableStateOf(emptySet<String>())
     private var derivedFor by mutableIntStateOf(-1)
 
     suspend fun load() {
-        // A pull starts from a list that is already on screen, so it is the one case that
-        // skips the guard: reading again is the whole point of the gesture. Every other
-        // trigger still waits until its version is the one that was read.
+        // A pull re-reads by definition; everything else reads once per version.
         if (!refreshing && loadedFor == version) return
 
         loading = true
@@ -198,8 +186,6 @@ private class ManageState(private val context: Context, private val scope: Corou
 
     fun refresh() {
         refreshing = true
-        // The hidden set is worked out per list, so a re-read has to ask for it
-        // again too: a pull is how you pick up an app installed elsewhere.
         derivedFor = -1
         refreshKey++
     }
@@ -233,8 +219,6 @@ private class ManageState(private val context: Context, private val scope: Corou
         }
     }
 
-    // Runs the reviewed batch one verified write at a time, updating progress after each
-    // app and keeping every outcome for the result screen.
     fun applyBulk(request: BulkRequest) {
         if (request.targets.isEmpty()) return
         bulkState = BulkState.Running(request, 0)
@@ -258,11 +242,7 @@ private class ManageState(private val context: Context, private val scope: Corou
 }
 
 /**
- * The Manage tab: every installed app, and behind each one the things that are normally only reachable from a computer
- * system permissions, app ops, run state and battery policy.
- *
- * Unlike the Apps tab this list is read straight from the local package manager, so it works with Shizuku stopped; only
- * the rows that change something need the server, and they say so instead of failing.
+ * Every installed app, from the local package manager so it works with Shizuku stopped; only changes need the server.
  */
 @Composable
 fun ManageScreen(
@@ -273,16 +253,9 @@ fun ManageScreen(
     val pm = context.packageManager
     val scope = rememberCoroutineScope()
     val state = remember { ManageState(context, scope) }
-    // The order this list was last left in. Defaults to A-Z.
     val sort = rememberAppSort("APP_OPS")
-    // The open app is remembered across rotation, like the tab itself: coming back should
-    // not drop you out of the app you were reading.
     var openPackage by rememberSaveable { mutableStateOf<String?>(null) }
 
-    // Reading every installed package, and then asking about each one, is the most expensive
-    // thing this app does, which is why it happens on open rather than for a page nobody asked
-    // for: this screen is a tile on the Labs tab, so it exists only once somebody opened it,
-    // and the placeholder rows stand in while it reads.
     LaunchedEffect(state.version, state.refreshKey) { state.load() }
     LaunchedEffect(state.apps, state.version) { state.loadLauncherless() }
 
@@ -303,8 +276,7 @@ fun ManageScreen(
                             it.packageName.contains(trimmed, ignoreCase = true)
                     }
                 }
-            // The chosen order first, then pinned apps on top of it with a stable sort, so the
-            // order inside each group is still the one that was asked for.
+            // Stable, so pinned apps rise without disturbing the chosen order.
             filtered.sortedForDisplay(sort.order) { appLabel(pm, it) }.sortedBy { it.packageName !in state.pinned }
         }
 
@@ -361,10 +333,6 @@ fun ManageScreen(
                     }
                 }
 
-                // While the first read is in flight the rows are stood in for rather than left
-                // as a blank page with a spinner over it; the list keeps its shape and the wait
-                // is spent looking at where the content will be. A pull is not this case: the
-                // rows already there stay, which is why the skeleton asks for an empty list too.
                 if (shown.isEmpty()) {
                     if (state.loading) LoadingMessage() else EmptyMessage(stringResource(emptyManageRes(state)))
                 }
@@ -407,7 +375,6 @@ fun ManageScreen(
     }
 }
 
-/** Room left under the list for the selection bar. */
 private val SelectionBarHeight = 88.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -433,16 +400,13 @@ private fun ManageTopBar(
             )
         },
         windowInsets = watchTopAppBarInsets(),
-        // Shown when this is opened from the Labs list rather than being the page: it is a
-        // detail over the tabs then, with no bar underneath to go back to.
         navigationIcon = {
             if (state.selecting) {
-                IconButton(onClick = state::endSelection) {
-                    Icon(
-                        Icons.Filled.Close,
-                        contentDescription = stringResource(R.string.manage_selection_close),
-                    )
-                }
+                IconAction(
+                    Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.manage_selection_close),
+                    onClick = state::endSelection,
+                )
             } else if (onBack != null) {
                 BackButton(onClick = onBack)
             }
@@ -451,14 +415,12 @@ private fun ManageTopBar(
             if (state.selecting) {
                 SelectAllButton(state, shown)
             } else {
-                IconButton(
-                    onClick = { state.selecting = true },
+                IconAction(
+                    Icons.Filled.Checklist,
+                    contentDescription = stringResource(R.string.manage_select),
                     enabled = shown.isNotEmpty(),
                 ) {
-                    Icon(
-                        Icons.Filled.Checklist,
-                        contentDescription = stringResource(R.string.manage_select),
-                    )
+                    state.selecting = true
                 }
                 TelevisionRefreshButton(state.refreshing, state::refresh)
                 AppSortMenu(onSortOrderChange = { sort.order = it })
@@ -467,33 +429,22 @@ private fun ManageTopBar(
     )
 }
 
-/**
- * Select all is scoped to what is shown, so a search or filter is a way to pick a subset instead of tapping every row.
- */
+/** Scoped to what is shown, so a search or filter picks the subset. */
 @Composable
 private fun SelectAllButton(state: ManageState, shown: List<PackageInfo>) {
     val selectableNames = shown.mapTo(HashSet()) { it.packageName } - state.pinned
     val allShownSelected = selectableNames.isNotEmpty() && state.selected.containsAll(selectableNames)
-    IconButton(
-        onClick = {
-            state.selected =
-                if (allShownSelected) state.selected - selectableNames else state.selected + selectableNames
-        },
+    IconAction(
+        Icons.Filled.SelectAll,
+        contentDescription =
+            stringResource(if (allShownSelected) R.string.manage_clear_selection else R.string.manage_select_all),
         enabled = selectableNames.isNotEmpty(),
     ) {
-        Icon(
-            Icons.Filled.SelectAll,
-            contentDescription =
-                stringResource(if (allShownSelected) R.string.manage_clear_selection else R.string.manage_select_all),
-        )
+        state.selected = if (allShownSelected) state.selected - selectableNames else state.selected + selectableNames
     }
 }
 
-/**
- * Each chip gets an equal slot and shrinks its label to fit. A wide font changes the text size, not the number of rows.
- * On a watch the five choices become one chip and a menu: five chips and a search button left the chosen one with no
- * room for its name.
- */
+/** On a watch the five choices become one chip and a menu. */
 @Composable
 private fun ManageFilters(state: ManageState, kinds: PackageKinds) {
     FilterRow {
@@ -535,18 +486,12 @@ private fun ManageRow(state: ManageState, pi: PackageInfo, removed: Boolean, onO
         SegmentedListItem(
             onClick = { if (state.selecting) state.toggleSelected(pi.packageName) else onOpen() },
             leadingContent = {
-                // A removed app has no icon to load the row keeps the
-                // space so the labels stay aligned with the rest.
+                // No icon to load; the space keeps the labels aligned.
                 if (removed) Box(modifier = Modifier.padding(20.dp)) else AppIcon(pi)
             },
             headlineContent = { Text(appLabel(pm, pi)) },
-            // The name has the whole first line; the package, the chips and the arrow share the
-            // line under it, and the package gives way.
             supportingContent = {
                 AppRowLine(pi.packageLine()) {
-                    // The same chips every app list carries, worked out in one
-                    // place: what kind of app it is, and what is worth
-                    // knowing about it.
                     AppStatusChips(
                         pi,
                         hidden = pi.packageName in state.launcherless,
@@ -579,9 +524,6 @@ private fun ManageRow(state: ManageState, pi: PackageInfo, removed: Boolean, onO
                 } else {
                     null
                 },
-            // Centred, so the chip and the arrow sit against the row rather than
-            // level with its first line, and the row's own padding keeps them off
-            // the card's edge.
             centerSlots = true,
         )
     }

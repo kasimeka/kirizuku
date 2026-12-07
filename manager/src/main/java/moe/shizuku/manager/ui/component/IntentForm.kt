@@ -23,7 +23,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -44,23 +43,8 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.manage.Activities
 
 /**
- * An intent, described by hand.
- *
- * The list beside this answers "what does this app have"; this answers "make this happen", which is the other half of
- * the same question and the half somebody needs when the thing they want is not on any launcher icon. All of an intent
- * is written out because none of it can be inferred: an action, some data, a type, a component, categories, and
- * whatever extras and flags the receiver expects.
- *
- * It also takes an intent as a URI, in the format the platform defines for exactly this (`Intent.URI_INTENT_SCHEME`),
- * which is what the Shizuku plugin for Activity Launcher passes between apps and what most automation tools emit:
- *
- *     intent:#Intent;action=android.intent.action.VIEW;data=https://example.com;end
- *
- * Loading one fills the fields rather than sending it blind, so a URI copied out of somewhere can be read and corrected
- * first - which most of them need, since they rarely arrive with a component on them.
- *
- * The state lives here rather than in the composable that draws it because two things need it: the form, and the send
- * action in the app bar above it.
+ * An intent described by hand, or loaded from an `intent:` URI (`Intent.URI_INTENT_SCHEME`, what automation tools emit)
+ * into the fields so it can be corrected before sending. Shared by the form and the app bar's send action.
  */
 internal class IntentDraft {
 
@@ -74,24 +58,16 @@ internal class IntentDraft {
     var extras by mutableStateOf<List<Extra>>(emptyList())
     var flags by mutableStateOf<Set<Int>>(emptySet())
 
-    /** Whether this is an activity to start or a broadcast to send. */
     var operation by mutableStateOf(IntentOperation.ACTIVITY)
 
-    /** What the intent reaches, as last looked up. Empty is the answer worth seeing. */
+    /** Empty is the answer worth seeing. */
     var targets by mutableStateOf<List<Activities.Target>>(emptyList())
 
-    /** What the last send had to say, or null when it had nothing to complain about. */
     var message by mutableStateOf<Int?>(null)
 
     private var nextId = 1
 
-    /**
-     * Fills the component from an activity the catalogue knows about.
-     *
-     * The component is the one field that cannot be guessed and the one the app has just listed a screen away, so this
-     * is the whole of the bridge between the two tabs: everything else in an intent is something a person means, and
-     * the component is something a device has.
-     */
+    /** The component is the one field a person cannot guess, and the list a tab away has it. */
     fun prefill(packageName: String, name: String) {
         this.packageName = packageName
         component = name
@@ -107,16 +83,15 @@ internal class IntentDraft {
         extras = extras.filterNot { it.id == id }
     }
 
-    /** Edits one extra in place, by id, so a rename cannot land on the wrong row. */
+    /** By id, so a rename cannot land on the wrong row. */
     fun editExtra(id: Int, edit: (Extra) -> Extra) {
         extras = extras.map { if (it.id == id) edit(it) else it }
     }
 
-    /** Whether there is enough of an intent here to be worth sending. */
     fun sendable(): Boolean =
         action.isNotBlank() || data.isNotBlank() || component.isNotBlank() || packageName.isNotBlank()
 
-    /** Every field the intent's targets depend on, so a look-up keyed on it runs again only when one changes. */
+    /** Changes only when a field the targets depend on does. */
     fun lookupKey(): String =
         listOf(
                 operation,
@@ -147,7 +122,6 @@ internal class IntentDraft {
         return intent
     }
 
-    /** Fills the fields from an intent URI, or says why it could not be read. */
     fun load() {
         val parsed =
             runCatching {
@@ -165,8 +139,7 @@ internal class IntentDraft {
         packageName = parsed.`package`.orEmpty()
         component = parsed.component?.flattenToString().orEmpty()
         categories = parsed.categories?.joinToString(", ").orEmpty()
-        // The flags that are offered below, and only those: an intent carries them as one number,
-        // and a bit this form does not name is a bit it cannot show.
+        // Only the flags the form names: a bit it cannot show is a bit it cannot edit.
         flags = Flags.filter { parsed.flags and it.value != 0 }.map { it.value }.toSet()
 
         val bundle = parsed.extras
@@ -176,10 +149,8 @@ internal class IntentDraft {
 }
 
 /**
- * The component named by [namedComponent]. "package/class" is the platform's flattened form, but both halves have a
- * field here, and the class on its own is what this app's own Copy hands over. So a bare class is paired with
- * [namedPackage] rather than refused - and a leading dot is expanded, which is how a manifest writes a class in the
- * app's own package.
+ * "package/class", or a bare class paired with [namedPackage] (what this app's Copy hands over); a leading dot expands
+ * the way a manifest writes it.
  */
 internal fun componentName(namedComponent: String, namedPackage: String): ComponentName? {
     if (namedComponent.isEmpty()) return null
@@ -192,10 +163,7 @@ internal fun componentName(namedComponent: String, namedPackage: String): Compon
             }
 }
 
-/**
- * An extra that will not parse is left out rather than sent as the string that would not parse: most of these keys are
- * read by an app that will not tell anybody it received the wrong type.
- */
+/** An extra that will not parse is left out: the receiver would not say it got the wrong type. */
 internal fun Intent.putTypedExtra(extra: Extra) {
     val value = extra.value.trim()
     when (extra.type) {
@@ -208,7 +176,6 @@ internal fun Intent.putTypedExtra(extra: Extra) {
     }
 }
 
-/** An extra of one of the six types the form can show, or null for any other. */
 internal fun extraOf(key: String, value: Any?, id: Int): Extra? =
     when (value) {
         is String -> Extra(key, ExtraType.STRING, value, id)
@@ -223,15 +190,9 @@ internal fun extraOf(key: String, value: Any?, id: Int): Extra? =
 // The type of a loaded extra is what is being found out, and every typed getter needs it known in advance.
 @Suppress("DEPRECATION") internal fun Bundle.untyped(key: String): Any? = get(key)
 
-/** How many of the targets the form names before the count stands for the rest. */
 private const val NAMED_TARGETS = 3
 
-/**
- * The form itself: everything [IntentDraft] holds, one field per thing an intent can be.
- *
- * [onPick] leaves the form for the activity list, which is the only way to fill the component without knowing a class
- * name by heart.
- */
+/** [onPick] borrows the activity list as the component picker. */
 @Composable
 internal fun IntentForm(draft: IntentDraft, bottomPadding: Dp, onPick: () -> Unit) {
     LazyColumn(
@@ -253,8 +214,6 @@ internal fun IntentForm(draft: IntentDraft, bottomPadding: Dp, onPick: () -> Uni
             item { Note(stringResource(text), Modifier.padding(bottom = 4.dp), error = true) }
         }
 
-        // What is being sent, before what it is made of: the same fields describe both, so which
-        // of the two they describe is the first thing to settle.
         item {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -279,9 +238,7 @@ internal fun IntentForm(draft: IntentDraft, bottomPadding: Dp, onPick: () -> Uni
             }
         }
 
-        // Said before sending rather than after: an app is never told that a broadcast reached
-        // nobody, and is only told an activity was refused once it has been. Both are questions
-        // the package manager answers in advance.
+        // Said before sending: the system never says a broadcast reached nobody.
         if (draft.sendable()) {
             item {
                 Note(
@@ -333,7 +290,6 @@ internal fun IntentForm(draft: IntentDraft, bottomPadding: Dp, onPick: () -> Uni
                         { draft.component = it },
                         stringResource(R.string.intent_component),
                     )
-                    // Outlined, because it opens a picker rather than doing something on the spot.
                     OutlinedButton(onClick = onPick) {
                         Icon(Icons.Filled.Search, contentDescription = null)
                         Text(
@@ -378,11 +334,11 @@ internal fun IntentForm(draft: IntentDraft, bottomPadding: Dp, onPick: () -> Uni
                             selected = extra.type,
                             onSelect = { chosen -> draft.editExtra(extra.id) { it.copy(type = chosen) } },
                         )
-                        IconButton(onClick = { draft.removeExtra(extra.id) }) {
-                            Icon(
-                                Icons.Filled.Close,
-                                contentDescription = stringResource(R.string.intent_extra_remove),
-                            )
+                        IconAction(
+                            Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.intent_extra_remove),
+                        ) {
+                            draft.removeExtra(extra.id)
                         }
                     }
                     Field(
@@ -430,25 +386,15 @@ internal fun IntentForm(draft: IntentDraft, bottomPadding: Dp, onPick: () -> Uni
     }
 }
 
-/**
- * Whether the form starts an activity or sends a broadcast.
- *
- * One form for both, because an intent is an intent: the action, the data, the categories, the extras and the flags are
- * the same list whichever of the two carries them, and a second form would be a second copy of every field with one
- * word changed.
- */
+/** One form for both: the fields are the same either way. */
 internal enum class IntentOperation {
     ACTIVITY,
     BROADCAST,
 }
 
-/** One extra: what it is called, what type it is, and what it holds. */
 internal data class Extra(val key: String, val type: ExtraType, val value: String, val id: Int)
 
-/**
- * The types an extra can be, which are the six an `Intent` can carry without a Parcelable - and the six `am` can
- * express on a command line, so anything built here can also be read back as one.
- */
+/** The six types both `Intent` (without a Parcelable) and `am` can carry. */
 internal enum class ExtraType {
     STRING,
     INT,
@@ -458,7 +404,6 @@ internal enum class ExtraType {
     BOOLEAN,
 }
 
-/** A flag and the name for it. Only the ones worth reaching for. */
 internal data class Flag(val labelRes: Int, val value: Int)
 
 internal val Flags =
@@ -473,13 +418,11 @@ internal val Flags =
         Flag(R.string.intent_flag_grant_write, Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
     )
 
-/** The type of an extra, as a menu rather than a field: there are six and they are not guessable. */
 @Composable
 private fun ExtraTypeMenu(selected: ExtraType, onSelect: (ExtraType) -> Unit) {
     var open by remember { mutableStateOf(false) }
 
     Box {
-        // The borders and the arrow are what say this opens a menu.
         OutlinedButton(onClick = { open = true }) {
             Text(selected.name.lowercase().replaceFirstChar { it.uppercase() })
             Icon(Icons.Filled.ArrowDropDown, contentDescription = null)

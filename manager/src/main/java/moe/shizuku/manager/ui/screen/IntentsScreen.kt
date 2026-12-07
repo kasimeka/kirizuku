@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,20 +27,14 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.starter.Starter
-import moe.shizuku.manager.ui.component.BackButton
+import moe.shizuku.manager.ui.component.DetailTopBar
 import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.ui.component.ScrollToTopButton
 import moe.shizuku.manager.ui.component.SegmentedColumn
 import moe.shizuku.manager.ui.component.SegmentedListItem
-import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import rikka.core.util.ClipboardUtils
 
-/**
- * The package as it is now, not as it was built.
- *
- * These are the commands the screen asks people to paste into their automation app, and a hidden copy answers to its
- * own name: showing the build-time one would hand out commands that address a package which is not installed.
- */
+/** The runtime package: a hidden copy answers to its own name, not the build-time one. */
 private val PACKAGE: String
     get() = ShizukuApplication.appContext.packageName
 
@@ -59,13 +52,7 @@ fun IntentsScreen(onBack: () -> Unit) {
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text(stringResource(R.string.intents_title)) },
-            windowInsets = watchTopAppBarInsets(),
-            navigationIcon = {
-                BackButton(onClick = onBack)
-            },
-        )
+        DetailTopBar(stringResource(R.string.intents_title), onBack)
 
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             val listState = rememberLazyListState()
@@ -123,9 +110,8 @@ fun IntentsScreen(onBack: () -> Unit) {
                                 },
                             )
                         }
-                        // The one broadcast this app sends rather than takes, and the reason it is
-                        // here at all: an automation that reacts to Shizuku stopping has to match this
-                        // action, and nothing in the app said so (reported while answering issue #80).
+                        // The one broadcast this app sends, which an automation must match to react to Shizuku stopping
+                        // (#80).
                         item {
                             SegmentedListItem(
                                 headlineContent = { Text(stringResource(R.string.intents_status_broadcast)) },
@@ -202,10 +188,7 @@ fun IntentsScreen(onBack: () -> Unit) {
                     }
                 }
 
-                // The same five broadcasts as values rather than as commands: an automation app asks
-                // for an action and a package separately, and until now the screen only offered the
-                // whole `am` command, which meant retyping both by hand from a line that cannot be
-                // split reliably on a phone (issue #121).
+                // Action and package as separate values, as automation apps ask for them (#121).
                 item {
                     Text(
                         text = stringResource(R.string.intents_values),
@@ -261,12 +244,6 @@ private fun CopyRow(label: String, value: String, onCopy: (String) -> Unit) {
     )
 }
 
-/**
- * The five broadcasts, as the action suffixes an automation app wants.
- *
- * Kept beside the commands rather than derived from them: a command is a line to paste, and the action inside it is one
- * field of somebody else's form.
- */
 private val actions =
     listOf(
         R.string.start to "START",
@@ -276,13 +253,7 @@ private val actions =
         R.string.intents_watchdog_toggle to "WATCHDOG_TOGGLE",
     )
 
-/**
- * The command to paste, with the package named.
- *
- * `am broadcast` without `-p` delivers the action to every app that declares it, and the broadcast is only addressed to
- * this one: a hidden copy of the app answers to its own name, and pointing at a package that is not installed is the
- * same as not pointing at anything at all.
- */
+/** `-p` addresses the broadcast to this package rather than every app that declares the action. */
 private fun broadcast(action: String, token: String?): String = buildString {
     append("adb shell am broadcast -a ").append(action)
     append(" -p ").append(PACKAGE)

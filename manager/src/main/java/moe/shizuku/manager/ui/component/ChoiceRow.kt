@@ -20,19 +20,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 /**
- * One row of a single-choice list: a radio, what the choice is, and - when it is the one in force - the tinted
- * container that says so.
- *
- * All three parts are on purpose. A radio on its own is a small mark to find on a long list, and it says the state to a
- * screen reader without saying it at a glance; the tint is what the eye finds first.
- *
- * Every dialog in the app that offers a set of mutually exclusive options draws them with this row, so picking a
- * default start method, a theme, an app op or the app hiding is run as all look like the same question being asked.
- *
- * [leading] is for the lists whose options are apps rather than words, where the icon is what makes a row findable; it
- * sits after the radio so the radios line up down the list whichever way the icons fall.
- *
- * [enabled] false keeps a stored choice visible without offering it again, so the dialog still shows what is in force.
+ * The app's single-choice row: a radio for screen readers and a tint for the eye. [leading] sits after the radio so the
+ * radios line up; [enabled] false keeps a stored choice visible without offering it.
  */
 // [leading] is an optional icon before the label, not the row's content, so it keeps the name that says where it goes.
 @Suppress("ComposableLambdaParameterNaming")
@@ -63,8 +52,7 @@ fun ChoiceRow(
     Row(
         modifier =
             Modifier.fillMaxWidth()
-                // Clipped before the click and painted after it, so the ripple is inside the rounded
-                // container rather than a rectangle behind it.
+                // Clipped before the click, so the ripple stays inside the rounded container.
                 .clip(MaterialTheme.shapes.small)
                 .selectable(
                     selected = selected,
@@ -99,5 +87,4 @@ fun ChoiceRow(
     }
 }
 
-/** The content alpha Material uses for a disabled control. */
 private const val DISABLED_ALPHA = 0.38f

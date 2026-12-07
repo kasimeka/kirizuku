@@ -3,9 +3,7 @@ package moe.shizuku.manager.ui.screen
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,18 +12,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,37 +43,23 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.manage.BatteryText
 import moe.shizuku.manager.manage.DeviceInfo
 import moe.shizuku.manager.manage.DeviceInfoText
-import moe.shizuku.manager.ui.component.BackButton
+import moe.shizuku.manager.ui.component.DetailTopBar
+import moe.shizuku.manager.ui.component.IconAction
 import moe.shizuku.manager.ui.component.LoadingMessage
 import moe.shizuku.manager.ui.component.Note
-import moe.shizuku.manager.ui.component.ScrollToTopButton
+import moe.shizuku.manager.ui.component.ScrollingList
 import moe.shizuku.manager.ui.component.SectionTitle
 import moe.shizuku.manager.ui.component.SegmentedCard
 import moe.shizuku.manager.ui.component.SegmentedColumn
 import moe.shizuku.manager.ui.component.SegmentedListItem
-import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 
-/** What a missing figure reads as. */
 private const val MISSING = "—"
 
 private const val UAH_PER_MAH = 1000
 
-/** How many thermal zones and busy processes are listed: the top of each list is the part worth reading. */
 private const val MAX_ROWS = 8
 
-/**
- * One screen for what the device is and what it is doing.
- *
- * The battery figures are the reason it exists: they are spread across the battery service, the statistics dump and the
- * fuel gauge, and the apps that show them either ask for permissions an app cannot have or read a sysfs node this
- * device denies even to the shell. This app has the shell, so it can read the one dump that has everything, and it
- * already knows the things a battery app cannot: how Shizuku is running and whether the hiding lists are holding
- * anything.
- *
- * Its own state is a section rather than a separate screen, because the questions come together: a battery that is
- * draining faster than it should is often a server restarting in a loop, and the Shizuku section says so without
- * leaving the page.
- */
+/** The battery figures spread across services and dumps that other apps cannot read, plus how Shizuku is running. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DeviceInfoScreen(bottomPadding: Dp, onBack: () -> Unit) {
@@ -90,61 +69,41 @@ fun DeviceInfoScreen(bottomPadding: Dp, onBack: () -> Unit) {
 
     LaunchedEffect(version) {
         loading = true
-        // One pass: the dumps this screen reads are fetched once and parsed by everything that
-        // wants them, rather than once per section.
         snapshot = withContext(Dispatchers.IO) { DeviceInfo.snapshot() }
         loading = false
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text(stringResource(R.string.tab_device_info)) },
-            windowInsets = watchTopAppBarInsets(),
-            navigationIcon = {
-                BackButton(onClick = onBack)
-            },
-            actions = {
-                IconButton(onClick = { version++ }) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.device_refresh))
-                }
-            },
-        )
+        DetailTopBar(stringResource(R.string.tab_device_info), onBack) {
+            IconAction(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.device_refresh)) {
+                version++
+            }
+        }
 
         val all = snapshot
         if (loading || all == null) {
             LoadingMessage()
         } else {
-            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                val listState = rememberLazyListState()
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = bottomPadding),
-                    verticalArrangement = Arrangement.spacedBy(13.dp),
-                ) {
-                    batterySection(all.battery)
-                    samsungSection(all.samsung)
-                    usageSection(all.usage)
-                    drainSection(all.drain)
-                    capacitySection(all.capacity)
-                    historySection(all.history)
-                    systemSection(all.system)
-                    thermalSection(all.thermal)
-                    cpuSection(all.cpu)
-                    shizukuSection(all.shizuku)
-                }
-
-                ScrollToTopButton(
-                    listState = listState,
-                    bottomPadding = bottomPadding,
-                    modifier = Modifier.align(Alignment.BottomEnd),
-                )
+            ScrollingList(
+                bottomPadding = bottomPadding,
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                spacing = 13.dp,
+            ) {
+                batterySection(all.battery)
+                samsungSection(all.samsung)
+                usageSection(all.usage)
+                drainSection(all.drain)
+                capacitySection(all.capacity)
+                historySection(all.history)
+                systemSection(all.system)
+                thermalSection(all.thermal)
+                cpuSection(all.cpu)
+                shizukuSection(all.shizuku)
             }
         }
     }
 }
 
-/** A titled card of label-value rows, with an optional note under it. */
 private fun LazyListScope.factsSection(
     @StringRes title: Int,
     @StringRes note: Int? = null,
@@ -176,9 +135,7 @@ private fun LazyListScope.batterySection(now: DeviceInfo.Battery) {
                     (now.chargeCounterUah?.let { "${it / UAH_PER_MAH} mAh" } ?: MISSING),
                 stringResource(R.string.device_technology) to (now.technology ?: MISSING),
                 stringResource(R.string.health) to BatteryText.healthText(now.health),
-                // Only while there is a number to show. On this device both fields sit
-                // at zero until a charge session has been measured, and a row reading
-                // "0 mV" is an empty field pretending to be a reading.
+                // Both fields sit at zero until a charge session has been measured.
                 now.maxChargingCurrentMa
                     ?.takeIf { it > 0 }
                     ?.let { stringResource(R.string.device_max_charging_current) to "$it mA" },
@@ -190,10 +147,7 @@ private fun LazyListScope.batterySection(now: DeviceInfo.Battery) {
     }
 }
 
-/**
- * Samsung's own figures, which are the only route to a health percentage and a cycle count on this hardware. Shown only
- * when the device keeps them.
- */
+/** Samsung's own figures: the only route to health and cycles on that hardware. */
 private fun LazyListScope.samsungSection(health: DeviceInfo.Samsung) {
     if (!health.present) return
     factsSection(R.string.health, R.string.device_health_source) {
@@ -337,12 +291,6 @@ private fun LazyListScope.shizukuSection(state: DeviceInfo.ShizukuState) {
     }
 }
 
-/**
- * The level, as a number somebody reads first, and a bar under it.
- *
- * A ring would be prettier and would say less: the number and the bar answer "how much is left" and "is it charging" in
- * the order people ask them.
- */
 @Composable
 private fun BatteryHeadline(battery: DeviceInfo.Battery) {
     val level = battery.level
@@ -384,12 +332,7 @@ private fun BatteryHeadline(battery: DeviceInfo.Battery) {
     }
 }
 
-/**
- * A line of the platform's history.
- *
- * Drawn rather than listed, because a shape is the only way to see whether the last few hours were a steady slope or a
- * cliff, and the numbers that go with it are the two ends and the range.
- */
+/** A shape shows a slope or a cliff where numbers do not. */
 @Composable
 private fun Chart(values: List<Float>, colour: Color, caption: String, detail: String) {
     SegmentedCard {
@@ -411,8 +354,7 @@ private fun Chart(values: List<Float>, colour: Color, caption: String, detail: S
 
                 val low = values.min()
                 val high = values.max()
-                // A flat line still has to be drawn somewhere, and the middle is where it reads
-                // as flat rather than as a floor or a ceiling.
+                // A flat line is drawn in the middle, so it reads as flat rather than a floor.
                 val span = (high - low).takeIf { it > 0.5f } ?: 1f
                 val stepX = size.width / (values.size - 1)
 
@@ -439,7 +381,6 @@ private fun Chart(values: List<Float>, colour: Color, caption: String, detail: S
                 drawPath(area, colour.copy(alpha = 0.18f))
                 drawPath(line, colour, style = Stroke(width = 2.dp.toPx()))
 
-                // The ends, so the two numbers in the caption have somewhere to point at.
                 drawCircle(colour, radius = 3.dp.toPx(), center = point(0))
                 drawCircle(colour, radius = 3.dp.toPx(), center = point(values.size - 1))
             }
@@ -447,7 +388,6 @@ private fun Chart(values: List<Float>, colour: Color, caption: String, detail: S
     }
 }
 
-/** One figure: what it is called on the left, what it says on the right. */
 @Composable
 private fun Fact(label: String, value: String) {
     SegmentedListItem(
@@ -463,7 +403,6 @@ private fun Fact(label: String, value: String) {
     )
 }
 
-/** A proportion, with the bar that makes it readable at a glance. */
 @Composable
 private fun Measure(label: String, value: Int?, detail: String) {
     SegmentedCard {

@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,18 +24,9 @@ import moe.shizuku.manager.module.ModuleCommandRequest
 import moe.shizuku.manager.module.ModuleJsBridge
 import moe.shizuku.manager.module.ModuleProp
 import moe.shizuku.manager.module.ModuleSettings
-import moe.shizuku.manager.ui.component.BackButton
-import moe.shizuku.manager.ui.component.watchTopAppBarInsets
+import moe.shizuku.manager.ui.component.DetailTopBar
 
-/**
- * A module's own page, running inside this app.
- *
- * Two things about this WebView are the point of it. It has no internet - a page with a bridge back into Shizuku does
- * not also get a network this app cannot see - and its bridge is the whole of what the page can reach: the information
- * the format says it gets, commands that a person approves unless they have marked that module trusted, and a way to
- * ask for the module settings to be opened - the page a person lands on to be told the access is wrong is the one place
- * a shortcut to the fix belongs.
- */
+/** A module's page with no internet, whose bridge reaches only what the format grants and approved commands. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModuleWebUiScreen(
@@ -64,19 +53,11 @@ fun ModuleWebUiScreen(
         }
     }
 
-    // Android's back, and the page's own history first: a page that has gone somewhere inside
-    // itself goes back a step, and only when there is nowhere left in it does back leave for the
-    // module list - which the module screen's own back handler does. Switched off with the tab.
+    // The page's own history first; when there is none the module screen's handler leaves.
     BackHandler(enabled = active && canGoBack) { webView?.goBack() }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text(module.name) },
-            windowInsets = watchTopAppBarInsets(),
-            navigationIcon = {
-                BackButton(onClick = onBack)
-            },
-        )
+        DetailTopBar(module.name, onBack)
 
         AndroidView(
             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -84,32 +65,24 @@ fun ModuleWebUiScreen(
                 WebView(context).apply {
                     webView = this
 
-                    // The page is the module's UI and the bridge below is JavaScript; it cannot reach the
-                    // network, and every command it asks for goes through the review.
+                    // The bridge's commands all go through the review, and the page has no network.
                     //noinspection SetJavaScriptEnabled
                     settings.javaScriptEnabled = true
                     settings.blockNetworkLoads = true
                     settings.allowFileAccess = true
                     settings.allowContentAccess = false
 
-                    // A page that ships its own data has to be able to read it: without this a
-                    // fetch() of a file sitting next to index.html is refused, and that looks like
-                    // the module being broken rather than like a setting of ours.
+                    // So a fetch() of a file beside index.html is not refused.
                     settings.allowPageFileReads()
 
-                    // Pages that keep a little state expect to find it where they left it.
                     settings.domStorageEnabled = true
 
-                    // The app is dark and a module's page often is not, and the page that cannot
-                    // reach its own stylesheet - the internet is off, which is the point - is
-                    // exactly the plainest one. Letting the platform darken a light page keeps it
-                    // from glaring when everything around it is dark.
+                    // The page cannot reach its own stylesheet offline, so a light page is darkened rather than
+                    // glaring.
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         settings.isAlgorithmicDarkeningAllowed = true
                     }
 
-                    // Where the page is in its own history, read as it goes: it is what decides
-                    // whether back steps inside the page or leaves it.
                     webViewClient =
                         object : WebViewClient() {
                             override fun doUpdateVisitedHistory(

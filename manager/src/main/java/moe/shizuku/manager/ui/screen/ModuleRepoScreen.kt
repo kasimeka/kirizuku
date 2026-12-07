@@ -36,7 +36,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -72,6 +71,7 @@ import moe.shizuku.manager.module.ModuleRepo
 import moe.shizuku.manager.module.ModuleSettings
 import moe.shizuku.manager.module.Release
 import moe.shizuku.manager.ui.component.BackButton
+import moe.shizuku.manager.ui.component.IconAction
 import moe.shizuku.manager.ui.component.IconMenu
 import moe.shizuku.manager.ui.component.RefreshBox
 import moe.shizuku.manager.ui.component.ScrollToTopButton
@@ -82,18 +82,7 @@ import moe.shizuku.manager.ui.component.televisionTextInput
 import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.utils.CustomTabsHelper
 
-/**
- * Where modules to install are found, drawn the way KernelSU-Next draws its Module Repo screen.
- *
- * Their shape is kept deliberately: the title turns into the search field when the magnifier is pressed, the order is
- * their four choices behind the sort icon, the list pulls to refresh, and a card carries the repository's picture
- * faintly behind its name, who wrote it, what it is, its label row and a Latest version line with their cloud button
- * beside it. Tapping a card opens the repository, which is what their card does too.
- *
- * What differs is only where the list comes from: this app finds modules by the topic their authors put on them, so
- * there is no repository JSON to manage and no repository manager dialog behind an edit icon. The card still shows the
- * same facts, because a repository gives the same ones.
- */
+/** Modules found by their GitHub topic, drawn as KernelSU-Next's Module Repo screen. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModuleRepoScreen(
@@ -151,8 +140,6 @@ fun ModuleRepoScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
             title = {
-                // Their search bar: the title itself becomes the field, rather than a field
-                // sitting in the list below it.
                 if (searching) {
                     TextField(
                         value = query,
@@ -179,23 +166,15 @@ fun ModuleRepoScreen(
             actions = {
                 TelevisionRefreshButton(refreshing, refresh)
                 if (searching) {
-                    IconButton(
-                        onClick = {
-                            searching = false
-                            query = ""
-                        }
-                    ) {
-                        Icon(Icons.Filled.Close, contentDescription = null)
+                    IconAction(Icons.Filled.Close, contentDescription = null) {
+                        searching = false
+                        query = ""
                     }
                 } else {
-                    IconButton(onClick = { searching = true }) {
-                        Icon(
-                            imageVector = Icons.Outlined.Search,
-                            contentDescription = stringResource(R.string.modules_search),
-                        )
+                    IconAction(Icons.Outlined.Search, contentDescription = stringResource(R.string.modules_search)) {
+                        searching = true
                     }
 
-                    // Their four orders, one at a time, in their own words.
                     IconMenu(
                         icon = Icons.Filled.Sort,
                         contentDescription = stringResource(R.string.sort),
@@ -211,10 +190,8 @@ fun ModuleRepoScreen(
         )
 
         when {
-            // Their loading screen: a spinner in the middle, not a bar under the title.
             repos == null && error == null -> RepoLoading()
 
-            // Their error screen: what happened, and a way to ask again.
             all.isEmpty() && error != null -> RepoError(onRetry = { scope.launch { load() } })
 
             else -> {
@@ -284,13 +261,7 @@ fun ModuleRepoScreen(
     }
 }
 
-/**
- * One repository, drawn the way their card is.
- *
- * The picture sits behind the text at 18 percent and fades into the surface towards the bottom, which is their card
- * exactly; the label row and the Latest version line with the install button under it are theirs too. A repository with
- * no picture is the same card without the wash.
- */
+/** The picture sits behind at 18% and fades into the surface, as on their card. */
 @Composable
 private fun ModuleRepoCard(
     repo: ModuleRepo,
@@ -301,9 +272,7 @@ private fun ModuleRepoCard(
     onOpen: () -> Unit,
     onInstall: (String) -> Unit,
 ) {
-    // Their card carries the version, so the version is fetched when the card appears rather
-    // than held back behind a tap. The callback is idempotent, and a card that scrolls back
-    // into view asks for a release already in hand for nothing.
+    // Fetched on appear, as their card shows the version; the callback is idempotent.
     LaunchedEffect(repo.fullName) { onLoadRelease() }
 
     val zip = release?.moduleZip
@@ -312,7 +281,6 @@ private fun ModuleRepoCard(
         modifier =
             Modifier.fillMaxWidth()
                 .clip(MaterialTheme.shapes.large)
-                // The install button sits inside the card, which is a button of its own.
                 .televisionEnterOnRight()
                 .clickable(onClick = onOpen),
         shape = MaterialTheme.shapes.large,
@@ -354,8 +322,6 @@ private fun ModuleRepoCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // First in the row, because it is the one fact that decides whether the card is
-                    // worth reading at all: this module is already on the phone.
                     if (installed) {
                         RepoLabel(
                             text = stringResource(R.string.installed),
@@ -437,12 +403,7 @@ private fun ModuleRepoCard(
     }
 }
 
-/**
- * The picture behind a card, the way their banner is: full bleed, faint, and gone by the bottom.
- *
- * A BoxScope extension because it is drawn against the card's own box rather than sized by it - a card sized by its
- * picture would be as tall as the picture, which is not how theirs behaves.
- */
+/** Drawn against the card's box rather than sizing it. */
 @Composable
 private fun BoxScope.RepoBanner(url: String?) {
     var bitmap by remember(url) { mutableStateOf<ImageBitmap?>(null) }
@@ -484,7 +445,6 @@ private fun BoxScope.RepoBanner(url: String?) {
     }
 }
 
-/** One of a card's labels: a rounded chip carrying a fact, their shape and spacing. */
 @Composable
 private fun RepoLabel(
     text: String,
@@ -531,10 +491,7 @@ private fun RepoError(onRetry: () -> Unit) {
     }
 }
 
-/**
- * The order the find-modules list is shown in: one of their four orders at a time, kept under keys of its own so it
- * does not disturb the installed list's order.
- */
+/** Kept under its own keys, apart from the installed list's order. */
 private enum class RepoOrder(
     val key: String,
     @param:StringRes val label: Int,
@@ -559,14 +516,12 @@ private enum class RepoOrder(
     }
 
     companion object {
-        /** The stored flags, in the order that decides between them when more than one is set. */
         private val precedence = listOf(Z_TO_A, STARS_LOW_TO_HIGH, STARS_HIGH_TO_LOW)
 
         fun load(): RepoOrder = precedence.firstOrNull { ModuleSettings.sortFlag(it.key) } ?: A_TO_Z
     }
 }
 
-/** One of their sort options: the word, and a tick when it is the one in force. */
 @Composable
 private fun RepoSortChoice(@StringRes label: Int, selected: Boolean, onClick: () -> Unit) {
     DropdownMenuItem(

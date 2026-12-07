@@ -58,7 +58,6 @@ import androidx.compose.material.icons.rounded.KeyboardDoubleArrowDown
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
@@ -128,13 +127,15 @@ import moe.shizuku.manager.shell.ShellSession
 import moe.shizuku.manager.shell.ShellSuggestion
 import moe.shizuku.manager.shell.ShellSuggestions
 import moe.shizuku.manager.shell.SuggestionSource
-import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.AppIcon
 import moe.shizuku.manager.ui.component.BackButton
+import moe.shizuku.manager.ui.component.CancelDialog
+import moe.shizuku.manager.ui.component.IconAction
 import moe.shizuku.manager.ui.component.IconMenu
 import moe.shizuku.manager.ui.component.MenuItem
 import moe.shizuku.manager.ui.component.NameDialog
 import moe.shizuku.manager.ui.component.PillButtonQuiet
+import moe.shizuku.manager.ui.component.TitleWithSubtitle
 import moe.shizuku.manager.ui.component.appLabel
 import moe.shizuku.manager.ui.component.rowKey
 import moe.shizuku.manager.ui.component.stripHtmlTags
@@ -143,30 +144,19 @@ import moe.shizuku.manager.ui.theme.LocalWatch
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import rikka.shizuku.Shizuku
 
-/** How much scrollback to keep. A command like `logcat` would otherwise grow without end. */
+/** Scrollback kept; `logcat` would otherwise grow without end. */
 private const val MAX_LINES = 2000
 
-/** How many characters of the working directory the path line shows. */
 private const val CWD_SHOWN = 24
 
-/** How long the offer to put a deleted bookmark back stays up. */
 private const val UNDO_WINDOW_MS = 8000L
 
-/**
- * One of the commands the shell offers, which are the ones the manager already runs itself.
- *
- * [insertOnly] is the split that matters: something that only reads the device can be run by a tap, and something that
- * changes it cannot `pm grant` needs a package and a permission, and a chip that fired it half-written would be a trap.
- * Those write their command into the input instead, so what runs is what you can read.
- */
+/** Read-only commands run on a tap; [insertOnly] ones change the device, so they are only written into the input. */
 private data class QuickCommand(
     @param:StringRes val label: Int,
     val command: String,
     val insertOnly: Boolean = false,
-    /**
-     * Whether a package alone finishes the command. Nothing here is complete on a package except force stop: the rest
-     * take an argument after it, and the space left behind is where that argument goes.
-     */
+    /** Whether an argument follows the package; a space is left for it. */
     val needsArgument: Boolean = true,
 )
 
@@ -182,12 +172,7 @@ private val QUICK =
         QuickCommand(R.string.force_stop, "am force-stop ", insertOnly = true, needsArgument = false),
     )
 
-/**
- * What the shell screen holds, and the things it does with it.
- *
- * The session, the output and the channel it arrives on are [ShellContinuity]'s and outlive the screen; this is the
- * rest, which lives as long as the screen does. Coroutines run in the screen's [scope].
- */
+/** The session, output and its channel are [ShellContinuity]'s and outlive the screen; this is the rest. */
 private class ShellState(
     private val context: Context,
     private val scope: CoroutineScope,
@@ -195,66 +180,47 @@ private class ShellState(
 ) {
     val session = ShellContinuity.session
     val lines = ShellContinuity.lines
-    // The command runs off the main thread and writes here; the UI drains it on the main
-    // one, which is why streaming output does not need a recomposition per line.
+    // Written off the main thread and drained on it, so streaming output is not a recomposition per line.
     val incoming = ShellContinuity.incoming
 
-    // A TextFieldValue rather than a plain String, for one reason: a chip that fills the
-    // input has to leave the caret at the end of what it wrote. With a String the caret
-    // stayed where it was at the start of an empty field so the rest of the command was
-    // typed in front of the template ("com.foo pm grant").
+    // A TextFieldValue so a chip that fills the input can put the caret after what it wrote.
     var field by fieldState
     var running by mutableStateOf(false)
     var cwd by mutableStateOf(session.cwd)
-    // A chip that fills the input leaves the cursor in it, so the command can be finished
-    // without reaching for the field again.
     val focus = FocusRequester()
-    // A chip that needs an app to act on asks for one, rather than handing over a template
-    // with a hole where the package goes.
     var pickFor by mutableStateOf<QuickCommand?>(null)
 
-    /** Whether the list of what has been run is open. */
     var historyOpen by mutableStateOf(false)
 
-    // Commands worth keeping: the ones that took a while to work out. Read once per screen.
     var bookmarks by mutableStateOf(ShellBookmarks.load(context))
     var sheetOpen by mutableStateOf(false)
     var naming by mutableStateOf<NameRequest?>(null)
     var sortByName by mutableStateOf(false)
     val feedback = SnackbarHostState()
-    // Deleting happens in the sheet, and a snackbar lives behind a modal sheet rather than over
-    // it, so the offer to undo is made where the deletion was: in the sheet's own header, for
-    // as long as the undo is useful.
+    // A snackbar would sit behind the modal sheet, so the undo offer is in the sheet's header.
     var undoable by mutableStateOf<ShellBookmarks.Bookmark?>(null)
 
-    // The library, and the command being filled in from it. A command with placeholders is
-    // asked about before it is put in the input, so what is filled in is a whole command.
+    // A library command with placeholders is asked about before it goes in the input.
     var libraryOpen by mutableStateOf(false)
     var libraryQuery by mutableStateOf("")
     var pending by mutableStateOf<LibraryCommand?>(null)
     var values by mutableStateOf<Map<String, String>>(emptyMap())
     var packageFor by mutableStateOf<String?>(null)
 
-    // Finding one line in a few thousand. The rows are kept and the matches marked rather than
-    // filtered: in a dump, the line above the answer is usually part of the answer.
+    // Matches are marked, not filtered: in a dump the line above the answer is usually part of it.
     var searching by mutableStateOf(false)
     var searchQuery by mutableStateOf("")
     var matchAt by mutableIntStateOf(0)
     var menuOpen by mutableStateOf(false)
     var expanded by mutableStateOf(false)
-    // Opening the search puts the caret in it, because a search box that has to be tapped
-    // after being opened is a search box with a step missing.
     val searchFocus = FocusRequester()
 
-    // Read once, and shared: the suggestions offer these apps and their permissions, and the
-    // picker is the same list in a dialog.
     var installed by mutableStateOf<List<PackageInfo>>(emptyList())
-    var uid by mutableIntStateOf(-1)
-    // What has been run, newest first, kept in the app's preferences: the arrows above the
-    // input walk it and the history sheet lists the same list, so a command survives leaving
-    // the screen.
+    // Null while there is no server to run as.
+    var uid by mutableStateOf<Int?>(null)
     var history by mutableStateOf(ShellHistory.load(context))
-    var historyIndex by mutableIntStateOf(-1)
+    // Into [history], newest first; null is the blank input the arrows walk back from.
+    var historyIndex by mutableStateOf<Int?>(null)
 
     fun feed(line: ShellLine) {
         incoming.trySend(line)
@@ -264,22 +230,14 @@ private class ShellState(
         scope.launch { feedback.showSnackbar(context.getString(message)) }
     }
 
-    /**
-     * Runs one line of input, or handles the two commands that are this side's business: `cd`, which the shell resolves
-     * for us, and `export`, which has nothing to live in.
-     */
     fun submit(raw: String) {
-        // `adb shell ls` is what a computer types, and it arrives here out of habit. The
-        // prefix is dropped and said out loud, because a command that ran somewhere other
-        // than where it looks like it ran is worth one line of honesty.
+        // `adb shell ls` arrives out of habit: the prefix is dropped, and the output says so.
         val inner = ShellSuggestions.withoutAdbPrefix(raw)
         val command = unquoted((inner ?: raw).trim())
         if (command.isEmpty() || running) return
 
         field = TextFieldValue("")
-        // `clear` is this screen's own command, and it runs before the echo so the echo goes
-        // with it: a shell with no terminal would instead paint a screen it does not have and
-        // hand back the escape codes for it.
+        // Ours, not the shell's: without a terminal it would print escape codes.
         if (command == "clear") {
             lines.clear()
         } else {
@@ -287,22 +245,18 @@ private class ShellState(
                 feed(ShellLine(context.getString(R.string.shell_adb_prefix_dropped), ShellLine.Kind.INFO))
             feed(ShellLine("$cwd $ $command", ShellLine.Kind.COMMAND))
             history = ShellHistory.record(context, command)
-            historyIndex = -1
+            historyIndex = null
             dispatch(command)
         }
     }
 
     private fun dispatch(command: String) {
-        // The computer's half of adb, answered here for the same reason as `exit`: "not found"
-        // from a shell that never had these commands explains nothing, and this is the one
-        // mistake somebody used to a computer makes first.
+        // Host-side adb commands get a hint, since "not found" from the device shell explains nothing.
         val hostHint = ShellHostCommands.hintFor(command)
         when {
             session.isPlainCd(command) -> changeDirectory(session.cdTarget(command))
             session.export(command) ->
                 feed(ShellLine("exported ${command.trim().removePrefix("export").trim()}", ShellLine.Kind.INFO))
-            // One more that the shell cannot answer for itself: `exit` would exit a shell that does
-            // not outlive the command anyway.
             command == "exit" -> feed(ShellLine(context.getString(R.string.shell_exit_note), ShellLine.Kind.INFO))
             hostHint != null -> feed(ShellLine(context.getString(hostHint).stripHtmlTags(), ShellLine.Kind.INFO))
             else -> run(command)
@@ -328,16 +282,11 @@ private class ShellState(
         }
     }
 
-    /** Puts a whole command in the input, with the caret after it, ready to run or edit. */
     fun fill(text: String) {
         field = TextFieldValue(text, TextRange(text.length))
         focus.requestFocus()
     }
 
-    /**
-     * Fills the input from a chip and a picked package: the template, the package, and the space the next argument goes
-     * in, with the caret after it.
-     */
     fun fillFromChip(quick: QuickCommand, packageName: String) {
         fill(
             buildString {
@@ -348,13 +297,7 @@ private class ShellState(
         )
     }
 
-    /**
-     * Puts whatever is on the clipboard in the input.
-     *
-     * The clipboard is read on the tap rather than watched, so the button never reports the state of something else,
-     * and a multi-line copy is joined: a shell runs one line, and pasting three lines into the field would only look
-     * like three commands.
-     */
+    /** Only the first non-blank line: a shell runs one line, and three would only look like three commands. */
     fun pasteFromClipboard() {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val text =
@@ -372,7 +315,6 @@ private class ShellState(
     fun name(request: NameRequest, name: String) {
         when (request) {
             is NameRequest.Rename -> {
-                // No notice for this one: the name changes in the list in front of you.
                 ShellBookmarks.rename(context, request.bookmark.id, name)
                 bookmarks = ShellBookmarks.load(context)
             }
@@ -388,10 +330,6 @@ private class ShellState(
         notify(R.string.saved)
     }
 
-    /**
-     * Removing one offers to put it back, the way the rest of the app treats a destructive tap: a name worth keeping is
-     * usually a command worth keeping, and a mis-tap should cost one more tap rather than the entry.
-     */
     fun deleteBookmark(bookmark: ShellBookmarks.Bookmark) {
         bookmarks = bookmarks.filterNot { it.id == bookmark.id }
         ShellBookmarks.remove(context, bookmark.id)
@@ -401,10 +339,9 @@ private class ShellState(
     fun recall(direction: Int) {
         if (history.isEmpty()) return
 
-        // Newest first in the store: -1 walks back through what was run and +1 forward, and
-        // walking past the newest is the blank input the walk started from.
-        historyIndex = (historyIndex - direction).coerceIn(-1, history.size - 1)
-        val recalled = if (historyIndex < 0) "" else history[historyIndex].command
+        val index = ((historyIndex ?: -1) - direction).coerceIn(-1, history.size - 1).takeIf { it >= 0 }
+        historyIndex = index
+        val recalled = index?.let { history[it].command }.orEmpty()
         field = TextFieldValue(recalled, TextRange(recalled.length))
     }
 
@@ -417,43 +354,28 @@ private class ShellState(
     }
 }
 
-/**
- * A command copied out of a guide often arrives wrapped in quotes, which the shell would otherwise hand to the command
- * as part of its first argument.
- */
+/** A command copied from a guide often arrives wrapped in quotes, which the shell would pass on. */
 internal fun unquoted(command: String): String {
     val quoted = command.length >= 2 && listOf("\"", "'").any { command.startsWith(it) && command.endsWith(it) }
     return if (quoted) command.substring(1, command.length - 1).trim() else command
 }
 
-/**
- * The shell, in the app rather than in a terminal app.
- *
- * Every command is its own process see [ShellSession] for why a real tty is not on offer here with the working
- * directory and anything exported to `export` carried from one to the next, so it reads like a session even though
- * nothing outlives a command. Commands run through Shizuku, as the uid the server runs as.
- */
+/** Every command is its own process (see [ShellSession]), with the working directory and exports carried over. */
 @Composable
 fun ShellScreen(bottomPadding: Dp = 0.dp, onBack: (() -> Unit)? = null) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val fieldState = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
-    // The session, the output and the channel it arrives on outlive this screen, because it is
-    // opened from the Labs list rather than being a page: leaving it to check something and
-    // coming back has to find what was run still there. See ShellContinuity.
     val state = remember { ShellState(context, scope, fieldState) }
     val listState = rememberLazyListState()
     val lines = state.lines
 
     LaunchedEffect(state.searching) { if (state.searching) runCatching { state.searchFocus.requestFocus() } }
 
-    // Recomputed when the output grows or the query changes, and never per frame.
     val printed = remember(lines.size) { lines.map { it.text } }
     val matches = remember(lines.size, state.searchQuery) { ShellOutput.matchingLines(printed, state.searchQuery) }
 
-    // Writing the output out, through the system file picker: no storage permission, and the
-    // file lands where the user chose rather than somewhere only this app can reach.
     val saveOutput =
         rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult
@@ -471,28 +393,22 @@ fun ShellScreen(bottomPadding: Dp = 0.dp, onBack: (() -> Unit)? = null) {
     val suggestions = remember(state.installed) { ShellSuggestions.from(context.packageManager, state.installed) }
 
     LaunchedEffect(Unit) {
-        // The suggestions are about other apps, so this has to be the shell's list rather than
-        // this app's: a permission held by a package the app cannot see is still a permission
-        // worth completing.
+        // The shell's view of packages, not this app's: suggestions cover apps this app cannot see.
         state.installed =
             withContext(Dispatchers.IO) {
                 @Suppress("DEPRECATION") InstalledPackages.all(context, PackageManager.GET_PERMISSIONS)
             }
         state.uid =
             withContext(Dispatchers.IO) {
-                runCatching { if (Shizuku.pingBinder()) Shizuku.requireServer().uid else -1 }.getOrDefault(-1)
+                runCatching { if (Shizuku.pingBinder()) Shizuku.requireServer().uid else null }.getOrNull()
             }
         state.feed(ShellLine(resources.getString(R.string.shell_intro), ShellLine.Kind.INFO))
-        // Where it opens is the shell's call: shared storage if the device has it, the tmp
-        // directory otherwise. Either way it is only a starting point.
         state.cwd =
             withContext(Dispatchers.IO) {
                 runCatching { state.session.openInPreferredDirectory() }.getOrDefault(state.session.cwd)
             }
     }
 
-    // A search that counted the matches without going to them would be a riddle, so each step
-    // through them is a scroll.
     LaunchedEffect(state.matchAt, matches) {
         matches.getOrNull(state.matchAt)?.let { listState.animateScrollToItem(it) }
     }
@@ -502,7 +418,6 @@ fun ShellScreen(bottomPadding: Dp = 0.dp, onBack: (() -> Unit)? = null) {
             val atBottom = !listState.canScrollForward
             lines.add(line)
             if (lines.size > MAX_LINES) lines.removeRange(0, lines.size - MAX_LINES)
-            // Follow the output unless the reader has scrolled back to read something.
             if (atBottom) listState.scrollToItem(lines.lastIndex)
         }
     }
@@ -510,13 +425,8 @@ fun ShellScreen(bottomPadding: Dp = 0.dp, onBack: (() -> Unit)? = null) {
     Column(
         modifier =
             Modifier.fillMaxSize()
-                // The keyboard covers the input otherwise, and a shell without its input line is
-                // just a log.
                 .imePadding()
-                // The input line is the last thing on this screen and the navigation bar floats
-                // over the bottom of every page, so the page has to end above it: without this the
-                // field and the Run button sit under the bar, which is the one control a shell
-                // cannot do without.
+                // The navigation bar floats over the page; the input line must end above it.
                 .padding(bottom = bottomPadding)
     ) {
         if (state.searching) {
@@ -531,8 +441,6 @@ fun ShellScreen(bottomPadding: Dp = 0.dp, onBack: (() -> Unit)? = null) {
 
         OutputLog(state, listState, matches)
 
-        // The tools give the log the whole screen when it is expanded: an output worth
-        // searching is an output worth reading without a chip row in the way.
         if (!state.expanded) {
             ChipRow(state, suggestions)
             InputRow(state)
@@ -542,10 +450,6 @@ fun ShellScreen(bottomPadding: Dp = 0.dp, onBack: (() -> Unit)? = null) {
     ShellDialogs(state)
 }
 
-/**
- * The search takes the bar rather than a row of its own: the title says nothing while you are looking for a line, and
- * the space is worth more to the query.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ShellSearchBar(state: ShellState, matches: List<Int>) {
@@ -565,16 +469,9 @@ private fun ShellSearchBar(state: ShellState, matches: List<Int>) {
         },
         windowInsets = watchTopAppBarInsets(),
         navigationIcon = {
-            IconButton(
-                onClick = {
-                    state.searching = false
-                    state.searchQuery = ""
-                }
-            ) {
-                Icon(
-                    Icons.Filled.Close,
-                    contentDescription = stringResource(R.string.shell_search_close),
-                )
+            IconAction(Icons.Filled.Close, contentDescription = stringResource(R.string.shell_search_close)) {
+                state.searching = false
+                state.searchQuery = ""
             }
         },
         actions = {
@@ -588,23 +485,19 @@ private fun ShellSearchBar(state: ShellState, matches: List<Int>) {
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                IconButton(
-                    onClick = { state.matchAt = (state.matchAt - 1 + matches.size) % matches.size },
+                IconAction(
+                    Icons.Filled.KeyboardArrowUp,
+                    contentDescription = stringResource(R.string.shell_search_previous),
                     enabled = matches.isNotEmpty(),
                 ) {
-                    Icon(
-                        Icons.Filled.KeyboardArrowUp,
-                        contentDescription = stringResource(R.string.shell_search_previous),
-                    )
+                    state.matchAt = (state.matchAt - 1 + matches.size) % matches.size
                 }
-                IconButton(
-                    onClick = { state.matchAt = (state.matchAt + 1) % matches.size },
+                IconAction(
+                    Icons.Filled.KeyboardArrowDown,
+                    contentDescription = stringResource(R.string.shell_search_next),
                     enabled = matches.isNotEmpty(),
                 ) {
-                    Icon(
-                        Icons.Filled.KeyboardArrowDown,
-                        contentDescription = stringResource(R.string.shell_search_next),
-                    )
+                    state.matchAt = (state.matchAt + 1) % matches.size
                 }
             }
         },
@@ -617,56 +510,34 @@ private fun ShellTopBar(state: ShellState, printed: List<String>, onBack: (() ->
     val watch = LocalWatch.current
     TopAppBar(
         title = {
-            Column {
-                Text(
-                    stringResource(R.string.shell),
-                    style = if (watch) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
-                    maxLines = if (watch) 1 else Int.MAX_VALUE,
-                    overflow = if (watch) TextOverflow.Ellipsis else TextOverflow.Clip,
-                )
-                Text(
-                    text = backendStatus(state.uid, watch),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            TitleWithSubtitle(stringResource(R.string.shell), backendStatus(state.uid, watch))
         },
         windowInsets = watchTopAppBarInsets(),
-        // An arrow only when this was opened from the Labs list, where the arrow is the way back.
         navigationIcon = {
             if (onBack != null) {
                 BackButton(onClick = onBack)
             }
         },
         actions = {
-            // Always offered, because the most common thing to do with a shell is run
-            // something copied from somewhere else, and that is the first thing you
-            // want on an empty screen as much as on a full one.
-            IconButton(onClick = state::pasteFromClipboard) {
-                Icon(
-                    Icons.Filled.ContentPaste,
-                    contentDescription = stringResource(R.string.shell_paste),
-                )
-            }
+            IconAction(
+                Icons.Filled.ContentPaste,
+                contentDescription = stringResource(R.string.shell_paste),
+                onClick = state::pasteFromClipboard,
+            )
             if (!watch && state.field.text.isNotBlank()) {
-                IconButton(onClick = { state.naming = NameRequest.Save(command = state.field.text.trim()) }) {
-                    Icon(
-                        Icons.Outlined.BookmarkAdd,
-                        contentDescription = stringResource(R.string.shell_bookmark_save),
-                    )
+                IconAction(
+                    Icons.Outlined.BookmarkAdd,
+                    contentDescription = stringResource(R.string.shell_bookmark_save),
+                ) {
+                    state.naming = NameRequest.Save(command = state.field.text.trim())
                 }
             }
             if (state.lines.isNotEmpty()) {
                 if (!watch) {
-                    IconButton(onClick = { state.searching = true }) {
-                        Icon(
-                            Icons.Filled.Search,
-                            contentDescription = stringResource(R.string.shell_search),
-                        )
+                    IconAction(Icons.Filled.Search, contentDescription = stringResource(R.string.shell_search)) {
+                        state.searching = true
                     }
                 }
-                // The rest are used often enough to keep, and rare enough not to hold a
-                // place in the bar on a screen where the log wants the room.
                 OutputMenu(state, printed, onSave)
             }
         },
@@ -674,8 +545,8 @@ private fun ShellTopBar(state: ShellState, printed: List<String>, onBack: (() ->
 }
 
 @Composable
-private fun backendStatus(uid: Int, watch: Boolean): String =
-    if (uid >= 0) {
+private fun backendStatus(uid: Int?, watch: Boolean): String =
+    if (uid != null) {
         stringResource(
             if (watch) R.string.shell_backend_shizuku_status_short else R.string.shell_backend_shizuku_status,
             uid,
@@ -687,6 +558,10 @@ private fun backendStatus(uid: Int, watch: Boolean): String =
 @Composable
 private fun OutputMenu(state: ShellState, printed: List<String>, onSave: () -> Unit) {
     val clipboard = LocalClipboard.current
+    fun closing(action: () -> Unit): () -> Unit = {
+        state.menuOpen = false
+        action()
+    }
     IconMenu(
         icon = Icons.Filled.MoreVert,
         contentDescription = stringResource(R.string.shell_more),
@@ -694,52 +569,30 @@ private fun OutputMenu(state: ShellState, printed: List<String>, onSave: () -> U
         onExpandedChange = { state.menuOpen = it },
     ) {
         if (LocalWatch.current) {
-            MenuItem(
-                stringResource(R.string.shell_search),
-                onClick = {
-                    state.menuOpen = false
-                    state.searching = true
-                },
-            )
+            MenuItem(stringResource(R.string.shell_search), onClick = closing { state.searching = true })
         }
         MenuItem(
             stringResource(R.string.copy),
-            onClick = {
-                state.menuOpen = false
-                val text = ShellOutput.clipboardText(printed)
-                if (text == null) {
-                    state.notify(R.string.shell_copy_too_large)
-                } else {
-                    state.copy(clipboard, text)
-                }
-            },
+            onClick =
+                closing {
+                    val text = ShellOutput.clipboardText(printed)
+                    if (text == null) {
+                        state.notify(R.string.shell_copy_too_large)
+                    } else {
+                        state.copy(clipboard, text)
+                    }
+                },
         )
-        MenuItem(
-            stringResource(R.string.save),
-            onClick = {
-                state.menuOpen = false
-                onSave()
-            },
-        )
+        MenuItem(stringResource(R.string.save), onClick = closing(onSave))
         MenuItem(
             stringResource(if (state.expanded) R.string.shell_collapse else R.string.shell_expand),
-            onClick = {
-                state.menuOpen = false
-                state.expanded = !state.expanded
-            },
+            onClick = closing { state.expanded = !state.expanded },
         )
-        MenuItem(
-            stringResource(R.string.clear),
-            onClick = {
-                state.menuOpen = false
-                state.lines.clear()
-            },
-        )
+        MenuItem(stringResource(R.string.clear), onClick = closing { state.lines.clear() })
     }
 }
 
-// The clipboard is another process, and a clip it refuses (too large for the binder, or no
-// longer allowed) arrives as whatever that call threw.
+// A refused clip (too large for the binder, or not allowed) arrives as whatever the other process threw.
 @Suppress("TooGenericExceptionCaught")
 internal suspend fun copyToClipboard(clipboard: Clipboard, text: String): Boolean =
     try {
@@ -758,8 +611,7 @@ private fun CwdLine(cwd: String) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            // The tail is the part that says where you are, so a long path keeps its
-            // end and loses its beginning rather than the other way round.
+            // The tail says where you are, so a long path loses its beginning.
             text = if (cwd.length > CWD_SHOWN) "…" + cwd.takeLast(CWD_SHOWN - 1) else cwd,
             style = MaterialTheme.typography.bodySmall,
             fontFamily = FontFamily.Monospace,
@@ -801,10 +653,7 @@ private fun ColumnScope.OutputLog(state: ShellState, listState: LazyListState, m
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         ) {
             itemsIndexed(state.lines, key = { _, line -> line.id }) { index, line ->
-                // One container per line, because a selection that spans lazy items can
-                // name a line the list has already dropped. Compose then looks that id up
-                // in the current selectables and throws when it is gone. Within a line,
-                // a word or the whole line is still selectable.
+                // Per line: a selection spanning lazy items can name a dropped line, and Compose throws on it.
                 SelectionContainer {
                     OutputLineText(
                         line = line,
@@ -814,9 +663,6 @@ private fun ColumnScope.OutputLog(state: ShellState, listState: LazyListState, m
                 }
             }
         }
-        // Only while the log has run on past what is on screen: a button in the corner
-        // that is almost always doing nothing is a button that should not be there. New
-        // output scrolls the log itself, so this is for coming back after reading back.
         if (listState.canScrollForward) {
             SmallFloatingActionButton(
                 onClick = {
@@ -833,8 +679,6 @@ private fun ColumnScope.OutputLog(state: ShellState, listState: LazyListState, m
             }
         }
 
-        // At the bottom of the log rather than the screen: the input row and the keyboard
-        // are both down there, and a message about a bookmark does not need to sit on them.
         SnackbarHost(
             hostState = state.feedback,
             modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp),
@@ -842,12 +686,7 @@ private fun ColumnScope.OutputLog(state: ShellState, listState: LazyListState, m
     }
 }
 
-/**
- * One row with two jobs, at the same height either way so starting to type does not move the log under the reader's
- * eyes: the quick commands when nothing is typed, and suggestions for what is being typed once there is. The saved
- * commands lead the row in both a row that lost its way into them the moment something was typed would hide the very
- * command that was just saved.
- */
+/** Quick commands when the input is empty, suggestions once typing starts, at a fixed height so the log stays put. */
 @Composable
 private fun ChipRow(state: ShellState, suggestions: SuggestionSource) {
     val text = state.field.text
@@ -857,8 +696,6 @@ private fun ChipRow(state: ShellState, suggestions: SuggestionSource) {
                 if (text.isBlank()) emptyList() else ShellSuggestions.forInput(text, suggestions)
             }
         LazyRow(
-            // CenterStart, not CenterVertically: this is a Box, and the row should start at
-            // the left edge while it is centred in the row's height.
             modifier = Modifier.align(Alignment.CenterStart),
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -936,31 +773,29 @@ private fun InputRow(state: ShellState) {
                     focusedBorderColor = MaterialTheme.colorScheme.primary,
                 ),
         )
-        IconButton(onClick = { state.recall(-1) }, enabled = state.history.isNotEmpty()) {
-            Icon(
-                Icons.Filled.KeyboardArrowUp,
-                contentDescription = stringResource(R.string.shell_history_previous),
-            )
+        IconAction(
+            Icons.Filled.KeyboardArrowUp,
+            contentDescription = stringResource(R.string.shell_history_previous),
+            enabled = state.history.isNotEmpty(),
+        ) {
+            state.recall(-1)
         }
-        IconButton(onClick = { state.recall(1) }, enabled = state.history.isNotEmpty()) {
-            Icon(
-                Icons.Filled.KeyboardArrowDown,
-                contentDescription = stringResource(R.string.shell_history_next),
-            )
+        IconAction(
+            Icons.Filled.KeyboardArrowDown,
+            contentDescription = stringResource(R.string.shell_history_next),
+            enabled = state.history.isNotEmpty(),
+        ) {
+            state.recall(1)
         }
         if (state.running) {
-            IconButton(onClick = { state.session.stop() }) {
-                Icon(
-                    Icons.Filled.Stop,
-                    contentDescription = stringResource(R.string.stop),
-                )
-            }
+            IconAction(Icons.Filled.Stop, contentDescription = stringResource(R.string.stop)) { state.session.stop() }
         } else {
-            IconButton(onClick = { state.submit(state.field.text) }, enabled = state.field.text.isNotBlank()) {
-                Icon(
-                    Icons.Filled.Send,
-                    contentDescription = stringResource(R.string.run),
-                )
+            IconAction(
+                Icons.Filled.Send,
+                contentDescription = stringResource(R.string.run),
+                enabled = state.field.text.isNotBlank(),
+            ) {
+                state.submit(state.field.text)
             }
         }
     }
@@ -1008,7 +843,6 @@ private fun ShellDialogs(state: ShellState) {
                 if (ShellCommands.variablesOf(entry.command).isEmpty()) {
                     state.fill(entry.command)
                 } else {
-                    // The sheet goes first so the dialog is not stacked behind it.
                     state.pending = entry
                     state.values = emptyMap()
                 }
@@ -1087,8 +921,6 @@ private fun BookmarksSheet(state: ShellState) {
             }
         }
 
-        // The undo offer, in the sheet rather than in a snackbar: a snackbar is behind a
-        // modal sheet, which is exactly where nobody would see it.
         state.undoable?.let { deleted -> UndoRow(state, deleted) }
 
         if (ordered.isEmpty()) {
@@ -1139,10 +971,7 @@ private fun UndoRow(state: ShellState, deleted: ShellBookmarks.Bookmark) {
 @Composable
 private fun BookmarkRow(state: ShellState, bookmark: ShellBookmarks.Bookmark) {
     ListItem(
-        // The row fills the input rather than running it. A saved command is
-        // one that changes something often enough to have been worth saving,
-        // so it is put where it can be read and run deliberately; the play
-        // button beside it is for when it is already known to be right.
+        // Fills rather than runs: a saved command is run deliberately, or with the play button.
         modifier =
             Modifier.clickable {
                 state.fill(bookmark.command)
@@ -1159,28 +988,15 @@ private fun BookmarkRow(state: ShellState, bookmark: ShellBookmarks.Bookmark) {
         },
         trailingContent = {
             Row {
-                IconButton(
-                    onClick = {
-                        state.sheetOpen = false
-                        state.submit(bookmark.command)
-                    }
-                ) {
-                    Icon(
-                        Icons.Filled.PlayArrow,
-                        contentDescription = stringResource(R.string.run),
-                    )
+                IconAction(Icons.Filled.PlayArrow, contentDescription = stringResource(R.string.run)) {
+                    state.sheetOpen = false
+                    state.submit(bookmark.command)
                 }
-                IconButton(onClick = { state.naming = NameRequest.Rename(bookmark) }) {
-                    Icon(
-                        Icons.Outlined.Edit,
-                        contentDescription = stringResource(R.string.rename),
-                    )
+                IconAction(Icons.Outlined.Edit, contentDescription = stringResource(R.string.rename)) {
+                    state.naming = NameRequest.Rename(bookmark)
                 }
-                IconButton(onClick = { state.deleteBookmark(bookmark) }) {
-                    Icon(
-                        Icons.Outlined.Delete,
-                        contentDescription = stringResource(R.string.delete),
-                    )
+                IconAction(Icons.Outlined.Delete, contentDescription = stringResource(R.string.delete)) {
+                    state.deleteBookmark(bookmark)
                 }
             }
         },
@@ -1188,18 +1004,12 @@ private fun BookmarkRow(state: ShellState, bookmark: ShellBookmarks.Bookmark) {
     )
 }
 
-/** A name for a saved output that sorts by when it was taken and says what made it. */
 private fun defaultFileName(): String {
     val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
     return "shell-$stamp.txt"
 }
 
-/**
- * One line of output, with the matches in the current search marked.
- *
- * The line holding the match being looked at is marked more strongly than the rest, so the counter in the bar and the
- * place on screen are the same thing.
- */
+/** The line holding the current match is marked more strongly, so the counter and the screen agree. */
 @Composable
 private fun OutputLineText(line: ShellLine, query: String, current: Boolean) {
     val colour =
@@ -1221,18 +1031,8 @@ private fun OutputLineText(line: ShellLine, query: String, current: Boolean) {
         return
     }
 
-    val mark =
-        if (current) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.primaryContainer
-        }
-    val onMark =
-        if (current) {
-            MaterialTheme.colorScheme.onPrimary
-        } else {
-            MaterialTheme.colorScheme.onPrimaryContainer
-        }
+    val mark = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer
+    val onMark = if (current) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
 
     val marked = buildAnnotatedString {
         var cursor = 0
@@ -1254,11 +1054,6 @@ private fun OutputLineText(line: ShellLine, query: String, current: Boolean) {
     )
 }
 
-/**
- * One suggestion, as a small card: what tapping it writes, and what it is. The second line is what makes it usable
- * `Greenify` and `com.oasisfeng.greenify` are the same thing only once you have seen both, and `CAMERA` is only the end
- * of a permission nobody types out in full.
- */
 @Composable
 private fun SuggestionCard(suggestion: ShellSuggestion, onClick: () -> Unit) {
     Surface(
@@ -1285,9 +1080,7 @@ private fun SuggestionCard(suggestion: ShellSuggestion, onClick: () -> Unit) {
     }
 }
 
-/** What the name dialog is for: a command being saved, or a bookmark being renamed. */
 private sealed interface NameRequest {
-    /** What the field starts with. */
     fun initialName(): String
 
     class Save(val command: String) : NameRequest {
@@ -1299,13 +1092,6 @@ private sealed interface NameRequest {
     }
 }
 
-/**
- * The app a chip is about to act on.
- *
- * Read straight from the local package manager, so it needs no server and lists what is installed rather than what has
- * asked Shizuku for anything. Search is by label or package name, which is why it sits above a list of every app on the
- * device.
- */
 @Composable
 private fun PackagePickerDialog(
     title: String,
@@ -1331,61 +1117,52 @@ private fun PackagePickerDialog(
             }
         }
 
-    AppAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text(stringResource(R.string.search_apps)) },
-                    singleLine = true,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                when {
-                    loading ->
-                        Box(
-                            modifier = Modifier.fillMaxWidth().height(120.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            LoadingIndicator()
-                        }
+    CancelDialog(title, onDismiss = onDismiss) {
+        Column {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text(stringResource(R.string.search_apps)) },
+                singleLine = true,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            when {
+                loading ->
+                    Box(
+                        modifier = Modifier.fillMaxWidth().height(120.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        LoadingIndicator()
+                    }
 
-                    shown.isEmpty() ->
-                        Text(
-                            stringResource(R.string.apps_no_match),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 24.dp),
-                        )
+                shown.isEmpty() ->
+                    Text(
+                        stringResource(R.string.apps_no_match),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 24.dp),
+                    )
 
-                    else ->
-                        LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
-                            items(shown, key = { it.rowKey() }) { pi ->
-                                ListItem(
-                                    modifier = Modifier.clickable { onPick(pi.packageName) },
-                                    leadingContent = { AppIcon(pi) },
-                                    headlineContent = { Text(appLabel(pm, pi)) },
-                                    supportingContent = {
-                                        Text(
-                                            pi.packageName,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                )
-                            }
+                else ->
+                    LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                        items(shown, key = { it.rowKey() }) { pi ->
+                            ListItem(
+                                modifier = Modifier.clickable { onPick(pi.packageName) },
+                                leadingContent = { AppIcon(pi) },
+                                headlineContent = { Text(appLabel(pm, pi)) },
+                                supportingContent = {
+                                    Text(
+                                        pi.packageName,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            )
                         }
-                }
+                    }
             }
-        },
-        // Picking an app is the whole answer, so there is nothing left to confirm.
-        confirmButton = {},
-        dismissButton = {
-            PillButtonQuiet(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
-        },
-    )
+        }
+    }
 }

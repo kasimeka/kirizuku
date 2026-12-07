@@ -5,26 +5,15 @@ import android.content.pm.PackageInfo
 import androidx.annotation.StringRes
 import moe.shizuku.manager.R
 
-/** Which slice of the installed apps to list. */
 enum class ManageFilter {
     ALL,
-
-    /** Apps the user brought, which are the safe ones to change. */
     USER,
-
-    /** Apps that came with the system image, where changing anything is riskier. */
     SYSTEM,
 
-    /**
-     * Apps that are installed but not running: disabled with the package manager, or suspended. Both mean the same
-     * thing to whoever is looking for them here.
-     */
+    /** Disabled with the package manager, or suspended. */
     DISABLED,
 
-    /**
-     * Apps with no launcher entry, so they never appear in the app drawer services, system pieces and background
-     * components. The same meaning the Apps tab gives it.
-     */
+    /** No launcher entry, as on the Apps tab. */
     HIDDEN,
 }
 
@@ -38,12 +27,7 @@ internal fun ManageFilter.labelRes(): Int =
         ManageFilter.HIDDEN -> R.string.hidden
     }
 
-/**
- * The installed apps by kind, worked out once per read. An app that is no longer installed keeps its row but has no
- * application record, so it belongs to neither user nor system: it stays reachable through All.
- *
- * Hidden is not here: it is a package manager question per app, asked off the main thread and passed in.
- */
+/** An uninstalled app has no application record, so it is neither user nor system and only reachable through All. */
 internal class PackageKinds(private val apps: List<PackageInfo>) {
     val system =
         apps
