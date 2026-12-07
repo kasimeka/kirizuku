@@ -9,7 +9,7 @@
     <string name="home_usb_adb_needs_network">A USB start uses the TCP port, and reopening it needs a network. Connect to Wi-Fi once, or choose <b>Loopback</b> as the start method to start over wireless debugging instead.</string>
     <string name="home_wireless_adb_summary">Starts using wireless debugging.</string>
     <string name="home_loopback_title">Start via Loopback</string>
-    <string name="home_loopback_summary">Experimental. Starts over wireless debugging with no Wi-Fi network or USB, on Android 11 to 16. Keep Wi-Fi switched on.</string>
+    <string name="home_loopback_summary">Experimental. Starts over wireless debugging with no Wi-Fi network or USB, on Android 11 to 16. Losing Wi-Fi interrupts Shizuku, and it recovers by itself.</string>
     <string name="home_usb_adb_title"><![CDATA[Start via USB debugging]]></string>
     <string name="home_usb_adb_summary">Starts using USB debugging.</string>
     <string name="diagnostics_title">Diagnostics</string>
@@ -685,7 +685,7 @@
     <string name="settings_auto_disable_wireless_after_start_summary">Also turn off wireless debugging after every start, not only a TCP start. Doesn’t work with Loopback, or with Wireless debugging while TCP mode is off.</string>
     <string name="settings_start_method">Default start method</string>
     <string name="start_method_loopback">Loopback</string>
-    <string name="start_method_loopback_detail">Experimental. Starts over wireless debugging with no Wi-Fi network or USB, on Android 11 to 16. Losing Wi-Fi stops Shizuku, and Loopback starts it again only while Wi-Fi stays switched on. Needs TCP mode, so choosing it turns TCP mode on. It also switches off Wait for Wi-Fi and Disable wireless debugging; you can switch those back on.</string>
+    <string name="start_method_loopback_detail">Experimental. Starts over wireless debugging with no Wi-Fi network or USB, on Android 11 to 16. Losing Wi-Fi interrupts Shizuku, and Loopback brings it back by itself. Needs TCP mode, so choosing it turns TCP mode on. It also switches off Wait for Wi-Fi and Disable wireless debugging; you can switch those back on.</string>
     <string name="start_method_wireless" tools:ignore="DuplicateStrings">Wireless</string>
     <string name="start_method_usb">USB</string>
     <string name="transport_adb">adb</string>
@@ -776,7 +776,7 @@
     <string name="setup_permissions_title">Optional permissions</string>
     <string name="setup_permissions_body">You can skip any of these and change them later in Settings.</string>
     <string name="setup_loopback_title">Switch to Loopback</string>
-    <string name="setup_loopback_body">After granting permissions and starting the Shizuku server over Wireless debugging on Wi-Fi, you can switch permanently to Loopback. Loopback keeps USB debugging off and works with no Wi-Fi network, as long as Wi-Fi stays switched on.</string>
+    <string name="setup_loopback_body">After granting permissions and starting the Shizuku server over Wireless debugging on Wi-Fi, you can switch permanently to Loopback. Loopback keeps USB debugging off and works with no Wi-Fi network: losing Wi-Fi interrupts Shizuku, and it recovers by itself.</string>
     <string name="setup_loopback_miui_data">On MIUI and HyperOS, allow kirizuku both Wi-Fi and mobile data under <b>Restrict data usage</b> in its app info. Without mobile data, Loopback can’t reach ADB on the phone once Wi-Fi is gone.</string>
     <string name="setup_loopback_needs_server">Shizuku isn’t running yet. Pair and start it over Wireless debugging on Wi-Fi first, then switch to Loopback here (or later in Settings).</string>
     <string name="setup_loopback_start_wireless">Start via Wireless</string>
