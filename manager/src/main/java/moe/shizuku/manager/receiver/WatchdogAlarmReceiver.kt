@@ -13,8 +13,8 @@ import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.service.WatchdogService
+import moe.shizuku.manager.service.WatchdogService.Companion.createStoppedChannel
 import moe.shizuku.manager.utils.Diag
-import moe.shizuku.manager.utils.createChannelCompat
 
 /**
  * Brings the watchdog back after something killed it, from outside the app.
@@ -92,11 +92,9 @@ class WatchdogAlarmReceiver : BroadcastReceiver() {
      */
     private fun showNotRunningNotification(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        // Its own channel, on: unlike a crash the watchdog answered, this one needs the user's tap. Only reached with
-        // the watchdog switched on.
-        manager.createChannelCompat(NOT_RUNNING_CHANNEL_ID, "Watchdog stopped", NotificationManager.IMPORTANCE_DEFAULT)
+        manager.createStoppedChannel()
         val notification =
-            NotificationCompat.Builder(context, NOT_RUNNING_CHANNEL_ID)
+            NotificationCompat.Builder(context, WatchdogService.STOPPED_CHANNEL_ID)
                 .setContentTitle(context.getString(R.string.watchdog_not_running_title))
                 .setContentText(context.getString(R.string.watchdog_not_running_text))
                 .setSmallIcon(R.drawable.ic_system_icon)
@@ -116,8 +114,6 @@ class WatchdogAlarmReceiver : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "ShizukuWatchdog"
-
-        private const val NOT_RUNNING_CHANNEL_ID = "watchdog_stopped"
 
         /**
          * The gap between the watchdog dying and this noticing, and the reason it is not smaller.

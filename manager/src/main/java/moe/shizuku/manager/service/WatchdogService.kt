@@ -692,10 +692,10 @@ class WatchdogService : Service() {
      */
     private fun showGaveUpNotification() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createCrashChannel()
+        nm.createStoppedChannel()
 
         val notification =
-            NotificationCompat.Builder(this, CRASH_CHANNEL_ID)
+            NotificationCompat.Builder(this, STOPPED_CHANNEL_ID)
                 .setContentTitle(getString(R.string.watchdog_given_up_title))
                 .setContentText(
                     resources.getQuantityString(
@@ -813,6 +813,15 @@ class WatchdogService : Service() {
          * The channel for crashes and what follows them, off until the user turns it on: the watchdog answers a crash
          * on its own. Creating it off also lowers an existing channel the user has not changed.
          */
+        const val STOPPED_CHANNEL_ID = "watchdog_stopped"
+
+        /**
+         * The channel for the watchdog no longer bringing the server back, on: unlike a crash it answered, that needs
+         * the user. Only ever posted to with the watchdog switched on.
+         */
+        fun NotificationManager?.createStoppedChannel() =
+            createChannelCompat(STOPPED_CHANNEL_ID, "Watchdog stopped", NotificationManager.IMPORTANCE_DEFAULT)
+
         fun NotificationManager?.createCrashChannel() =
             createChannelCompat(CRASH_CHANNEL_ID, "Crash Reports", NotificationManager.IMPORTANCE_NONE)
 

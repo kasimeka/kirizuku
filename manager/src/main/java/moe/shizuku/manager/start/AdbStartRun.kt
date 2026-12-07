@@ -1132,7 +1132,7 @@ class AdbStartRun(
         /**
          * How many times one attempt requests wireless debugging again after losing adbd, the first request included.
          */
-        private const val LOST_ADBD_ROUNDS = 5
+        private const val LOST_ADBD_ROUNDS = 10
 
         /** The setting that keeps an authorized ADB key from expiring. */
         private const val ADB_ALLOWED_CONNECTION_TIME = "adb_allowed_connection_time"
