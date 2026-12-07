@@ -16,55 +16,26 @@ import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.ShizukuStateMachine
 
 /**
- * Keeping the TCP port open across reboots.
- *
- * adbd listens on the port in `persist.adb.tcp.port` every time it starts, which is the only way to have a port waiting
- * after a reboot: `service.adb.tcp.port`, the one `adb tcpip` sets, is cleared on every boot, and wireless debugging
- * needs a network, a hotspot and a race against the framework to exist at all. With the persistent port there, a start
- * after a reboot is a plain connection to 127.0.0.1 and needs none of that.
- *
- * The catch is ownership. `persist.adb.tcp.port` is in adbd's own SELinux property context, so the shell uid is refused
- * the write - verified on a stock Samsung: `setprop persist.adb.tcp.port 5555` exits 1 with "Failed to set property",
- * where a property the shell does own exits 0. A policy that is not enforced at all is the exception: the FYT 7870 head
- * unit runs SELinux permissive, and there the shell's write goes through. So this reports what actually happened rather
- * than assuming.
- *
- * The setting is off until someone turns it on, with one exception, [reconcile]: on a device where a hotspot cannot
- * start the server, because raising one takes down the Wi-Fi the framework insists on, the TCP port is the only way
- * "Start without Wi-Fi" can mean what it says - and so on a device whose SELinux is not enforced, where the write is
- * known to go through and the boot start then needs no hotspot at all (on Android 13 the hotspot never gets adbd's
- * wireless server started without a Wi-Fi network anyway). There the first start that gets through writes it, so every
- * cold boot after it starts over 127.0.0.1 without any network. TCP mode keeps the same port open after every start
- * anyway; what this adds is the stretch between the boot and the start.
- *
- * The port is also reachable from any network the device joins while it is open, which is worth saying out loud in the
- * setting's own words: that is the trade for never needing a network to start.
+ * `persist.adb.tcp.port` survives reboots (`service.adb.tcp.port` does not), so a boot start is a plain connection to
+ * 127.0.0.1. It is in adbd's SELinux context: the shell's `setprop` fails on enforcing devices (stock Samsung) and
+ * works on permissive ones (FYT 7870 head unit). [reconcile] writes it unasked where the hotspot cannot start the
+ * server. The port is open to any network the device joins.
  */
 object AdbPortPersistence {
 
     private const val KEY = "persist.adb.tcp.port"
 
-    /** One boundary for the whole user toggle and for reconcile, not just for their commands. */
     private val operations = Mutex()
 
     enum class Outcome {
-        /** Written and read back: the port will be there after a reboot. */
         APPLIED,
-
-        /** The platform refused, which on a shell-only server is the expected answer. */
         REFUSED,
 
-        /**
-         * The command did not run or its result could not be read back, so whether the platform refused is unknown.
-         * Nothing is remembered about the build: a later start may succeed.
-         */
+        /** Nothing is remembered about the build: a later start may succeed. */
         UNKNOWN,
-
-        /** Nothing to write through: Shizuku is not running. */
         UNAVAILABLE,
     }
 
-    /** The port the setting asks for, or 0 to leave adbd not listening. */
     private fun wantedPort(enable: Boolean): Int = if (enable) ShizukuSettings.getTcpPort() else 0
 
     private suspend fun applyLocked(enable: Boolean): Outcome =
@@ -100,21 +71,15 @@ object AdbPortPersistence {
             outcome
         }
 
-    /**
-     * The user's toggle as one transaction: the write, then the preferences that describe whose port it is. Holding the
-     * same mutex as [reconcile] keeps it from reading the old choice between the write and the preference updates.
-     */
+    /** The write and its preferences as one transaction, under [reconcile]'s mutex. */
     suspend fun setByUser(enable: Boolean): Outcome = operations.withLock {
-        // Waiting for the lock stays cancellable; once it is held, the write and the preferences
-        // that describe it have to finish together. A cancellation after the property write but
-        // before the preferences would leave the port and the switch disagreeing.
+        // Cancellable while waiting for the lock; once held, the write and preferences finish together.
         withContext(NonCancellable) {
             val outcome = applyLocked(enable)
             val applied = outcome == Outcome.APPLIED
             ShizukuSettings.setPersistAdbPort(if (enable) applied else !applied)
             if (applied) {
-                // The user's choice from here on, either way: the no-network fallback neither
-                // takes back a port they switched on nor brings back one they switched off.
+                // The fallback neither takes back a port the user switched on nor restores one switched off.
                 ShizukuSettings.setPersistAdbPortAuto(false)
                 ShizukuSettings.setPersistAdbPortDeclined(!enable)
             }
@@ -122,7 +87,6 @@ object AdbPortPersistence {
         }
     }
 
-    /** What the property currently says, or null when nothing can read it. */
     private suspend fun read(): Int? =
         withContext(Dispatchers.IO) {
             if (!ShizukuStateMachine.isRunning()) return@withContext null
@@ -138,14 +102,9 @@ object AdbPortPersistence {
             printed.toString().trim().toIntOrNull()
         }
 
-    /** Read once per process: the policy does not change while the system runs. */
     @Volatile private var selinuxNotEnforcedCache: Boolean? = null
 
-    /**
-     * Whether SELinux is not enforced here, from selinuxfs alone: an app domain may read it only where the policy is
-     * not enforced (the FYT 7870 head unit runs permissive), so an enforcing phone answers false from the refused read
-     * itself - no shell, no `getenforce` process.
-     */
+    /** An app may read selinuxfs only where the policy is not enforced, so the refused read itself answers false. */
     fun selinuxNotEnforced(): Boolean =
         selinuxNotEnforcedCache
             ?: runCatching {
@@ -154,25 +113,13 @@ object AdbPortPersistence {
                 .getOrDefault(false)
                 .also { selinuxNotEnforcedCache = it }
 
-    /**
-     * Whether the start without Wi-Fi rests on the TCP port on this device rather than on a hotspot: one that takes
-     * Wi-Fi down, where the hotspot cannot get adbd's wireless server started, or one whose policy lets the shell keep
-     * the port across reboots, where the port makes the boot start need no network at all. Known without raising a
-     * hotspot first on the latter, which is what makes the head unit start from its first boot after a start that got
-     * through. False on a phone whose radio does both and whose SELinux is enforced.
-     */
+    /** Loopback rests on the TCP port where the hotspot takes Wi-Fi down, or where SELinux lets the port persist. */
     fun needsTcpPortFallback(context: Context): Boolean =
         tcpPortFallback(ClientWifi.hotspotDisplacesClient(context), selinuxNotEnforced())
 
-    /**
-     * After a start that got through: brings the persistent port in line with what the no-network fallback needs (see
-     * the class comment), and takes it back once the start no longer needs it. Only ever touches a port the fallback
-     * wrote itself; one the user switched on or off stays as they left it. Runs through the server, so it is for after
-     * a start, never on the main thread.
-     */
+    /** After a start, off the main thread. Only ever touches a port the fallback wrote itself. */
     suspend fun reconcile(context: Context, @ShizukuSettings.StartMethod method: Int) {
-        // As with the user's toggle: the wait is cancellable, the transaction is not. A write
-        // that took and a preference update that did not would be the state this exists to avoid.
+        // As with the user's toggle: the wait is cancellable, the transaction is not.
         operations.withLock {
             withContext(NonCancellable) { reconcileLocked(context, method) }
         }
@@ -211,14 +158,12 @@ object AdbPortPersistence {
     }
 
     private suspend fun persistIfNeeded(facts: PortFallbackFacts) {
-        // Everything that needs no shell first: on a device the fallback is not for, this is
-        // where it ends, without a single command sent.
+        // Without a shell command on devices the fallback is not for.
         if (!shouldAutoPersistPort(facts, current = null)) return
 
         val current = read()
         when {
             current == facts.wanted -> {
-                // Already there - written by an earlier start, or by the user. Make the switch say so.
                 if (!ShizukuSettings.getPersistAdbPort()) {
                     ShizukuSettings.setPersistAdbPort(true)
                     ShizukuSettings.setPersistAdbPortAuto(true)
@@ -229,8 +174,7 @@ object AdbPortPersistence {
     }
 
     private suspend fun writeAutoPort(wanted: Int) {
-        // A port the user switched on is theirs even when this write brings it to a new port:
-        // only the fallback's own port may be taken back when the start no longer needs it.
+        // A port the user switched on stays theirs even when this moves it.
         val userOwned = ShizukuSettings.getPersistAdbPort() && !ShizukuSettings.getPersistAdbPortAuto()
         when (applyLocked(true)) {
             Outcome.APPLIED -> {
@@ -252,8 +196,6 @@ object AdbPortPersistence {
                 )
             }
 
-            // A command that did not run, or a read-back that failed, says nothing about the
-            // platform: not remembering it here lets a later start try again.
             Outcome.UNKNOWN ->
                 Diag.warn(AppConstants.TAG, "Start without Wi-Fi: could not confirm $KEY; a later start will try again")
 
@@ -263,58 +205,37 @@ object AdbPortPersistence {
 }
 
 /**
- * What one write to the persistent port says: written, refused, or still unknown.
- *
- * The read-back alone cannot tell a refusal from a property that cannot be read. A refused `setprop` leaves the
- * property unset, and the `getprop` after it then prints nothing, which is also what an unreadable property gives - so
- * a read-back-only check calls every refusal on a phone whose shell may not write adbd's property "unknown", asks again
- * on every start and warns each time (issue #285). The exit code is what separates the two: it is the one `setprop`
- * returned, or -1 when the command did not run at all.
+ * A refused `setprop` and an unreadable property both read back empty, so [exitCode] (-1 when not run) tells them apart
+ * (#285).
  */
 internal fun writeOutcome(exitCode: Int, readBack: Int?, port: Int): AdbPortPersistence.Outcome =
     when {
         readBack == port -> AdbPortPersistence.Outcome.APPLIED
-        // The command ran and failed, or a value it should have written did not take.
         exitCode > 0 || readBack != null -> AdbPortPersistence.Outcome.REFUSED
-        // Not run, or run and unreadable after it: nothing is known about the platform.
         else -> AdbPortPersistence.Outcome.UNKNOWN
     }
 
-/**
- * Whether a device needs the TCP port for its start without Wi-Fi (see [AdbPortPersistence.needsTcpPortFallback]): a
- * hotspot takes Wi-Fi down, or SELinux is not enforced. An unknown answer about the hotspot counts as "no".
- */
+/** See [AdbPortPersistence.needsTcpPortFallback]; an unknown hotspot answer counts as no. */
 internal fun tcpPortFallback(hotspotDisplacesClient: Boolean?, selinuxNotEnforced: Boolean): Boolean =
     hotspotDisplacesClient == true || selinuxNotEnforced
 
-/** What the no-network fallback knows about a device before it asks the shell anything. */
 internal data class PortFallbackFacts(
     val overLoopback: Boolean,
     val tcpMode: Boolean,
-    /** The device needs the TCP port ([tcpPortFallback]). */
     val fallbackDevice: Boolean,
-    /** The user switched the port off. */
     val declined: Boolean,
     val refusedOnThisBuild: Boolean,
-    /** The port the setting asks for. */
     val wanted: Int,
 )
 
 /**
- * Whether the no-network fallback should write the persistent ADB port: the start is the one without a network, TCP
- * mode keeps the TCP port (without it every start closes the port again), the device needs the TCP port, the user has
- * not switched the port off, this build has not refused it, and the property does not already say the wanted port.
- * [current] is null when it is not known yet, which is the cheap first pass before anything asks the shell. On a phone
- * whose radio holds a hotspot next to Wi-Fi and whose SELinux is enforced this is always false.
+ * [current] is null on the cheap first pass, before the shell is asked. TCP mode is required: without it every start
+ * closes the port.
  */
 internal fun shouldAutoPersistPort(facts: PortFallbackFacts, current: Int?): Boolean =
     with(facts) {
         overLoopback && tcpMode && fallbackDevice && !declined && !refusedOnThisBuild && wanted > 0 && current != wanted
     }
 
-/**
- * Whether a persistent port the fallback wrote should go: the start is no longer the one without a network, or TCP mode
- * is off. A port the user switched on is never the fallback's to take.
- */
 internal fun shouldClearAutoPort(autoApplied: Boolean, overLoopback: Boolean, tcpMode: Boolean): Boolean =
     autoApplied && (!overLoopback || !tcpMode)

@@ -17,55 +17,29 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.utils.newShellProcess
 
-/** How much of a script's stream is read at a time, in bytes. */
 private const val READ_BUFFER_BYTES = 8 * 1024
 
-/** How often a running script is checked for having exited. */
 private const val EXIT_POLL_MS = 100L
 
-/** Kills [process], when there is one; true when there was one to kill. */
 internal fun destroyProcess(process: Process?): Boolean = process != null && runCatching { process.destroy() }.isSuccess
 
-/**
- * Everything the app does to a module: put one there, switch it on, run it, take it away.
- *
- * The running half goes through the shell this app already has for its terminal - the same Shizuku process creation,
- * the same server, the same uid - so a module runs exactly as a command typed into that terminal does, with the
- * environment the module format promises around it.
- */
+/** Modules run as shell through Shizuku, exactly as a command typed into the terminal. */
 object AdbModuleManager {
 
     private const val ROOT_DIR = "adb_modules"
 
-    /** The file in a module whose contents are the URL of its update manifest. */
     private const val UPDATE_MANIFEST = "update.json"
 
-    /** The actions running right now, so a person can stop one instead of waiting it out. */
     private val actions = ConcurrentHashMap<String, Process>()
 
-    /**
-     * Where modules live.
-     *
-     * Not the app's private storage, which is the obvious place and does not work: a module's scripts are run through
-     * Shizuku, which runs them as shell, and shell cannot enter an app's own directory - the first `cd` into a module
-     * would fail with a permission error and the module would look broken for no visible reason. The external files
-     * directory is the one place both halves can reach: this app writes it as its owner, and the shell has it as well.
-     *
-     * The fallback is the private directory for a device that has no external storage at all, where a module can be
-     * installed and read but its scripts cannot run.
-     */
+    /** External files: the shell cannot enter private storage, the fallback where scripts cannot run. */
     private fun modulesRoot(context: Context): File =
         File(context.getExternalFilesDir(null) ?: context.filesDir, ROOT_DIR)
 
     suspend fun list(context: Context): List<AdbModule> =
         withContext(Dispatchers.IO) { installedModules(modulesRoot(context)) }
 
-    /**
-     * Installs the module in [uri].
-     *
-     * Throws [ModuleInstallException] for a zip that is not a module or is not one this app will unpack - see
-     * [ModulePackage] - and the caller is expected to say which.
-     */
+    /** Throws [ModuleInstallException] for a zip that is not a module this app will unpack. */
     suspend fun install(context: Context, uri: Uri): AdbModule =
         withContext(Dispatchers.IO) {
             val stream: InputStream =
@@ -75,45 +49,25 @@ object AdbModuleManager {
             stream.use { ModulePackage.install(modulesRoot(context), it) }
         }
 
-    /**
-     * Installs a module that has already been downloaded.
-     *
-     * The catalog hands bytes rather than a file because what it has is an http response: there is no reason to write a
-     * module to disk twice on the way in.
-     */
     suspend fun install(context: Context, bytes: ByteArray, source: String? = null): AdbModule =
         withContext(Dispatchers.IO) {
             ByteArrayInputStream(bytes)
                 .use { ModulePackage.install(modulesRoot(context), it) }
-                // Where it came from, when the caller knows: the catalogue is the caller that does,
-                // and this is what lets it show a repository as already installed afterwards.
+                // Lets the catalogue show a repository as installed.
                 .also { module -> source?.let { ModuleSettings.setSource(module.id, it) } }
         }
 
-    /**
-     * The URL a module points at for its own updates, or null when it has none.
-     *
-     * The format has a module ship an `update.json` whose contents are a URL, rather than a version in the module
-     * itself: the manifest can then say anything it likes - a changelog, a zip on another host - without the module
-     * being reinstalled to change it.
-     */
+    /** `update.json` holds a URL to the update manifest, not the manifest itself. */
     private fun updateUrl(module: AdbModule): String? =
         File(module.directory, UPDATE_MANIFEST)
             .takeIf { it.isFile }
             .let { file -> file?.let { runCatching { it.readText().trim() }.getOrNull() } }
             ?.takeIf { it.startsWith("http") }
 
-    /**
-     * What a newer version of [module] would be, or null when there is none.
-     *
-     * Nothing is cached and nothing is assumed: a module with no `update.json`, one whose URL does not answer, and one
-     * that already is the newest all come back as no update, and only a manifest naming a higher version code with a
-     * zip to install comes back as one.
-     */
+    /** Only a manifest naming a higher version code with a zip counts; anything else is no update. */
     suspend fun checkUpdate(module: AdbModule): ModuleUpdate? =
         updateUrl(module)?.let { ModuleCatalog.updateManifest(it) }?.takeIf { it.isNewerThan(module) }
 
-    /** Switches a module on or off, which is the one marker file the format uses. */
     fun setEnabled(module: AdbModule, enabled: Boolean): Boolean =
         runCatching {
                 val marker = File(module.directory, AdbModule.DISABLE_MARKER)
@@ -127,17 +81,7 @@ object AdbModuleManager {
             }
             .getOrDefault(false)
 
-    /**
-     * Runs the module's action, asking [approve] about the command first.
-     *
-     * An action is a person pressing a button, so it is always allowed to run - what may not run is a command the user
-     * has not seen, which is what the approval is for.
-     *
-     * [onOutput] is handed each piece of output as it is read, which is what a console showing a script while it runs
-     * needs - the finished run is still returned whole. It is called from whichever stream the piece came off, so a
-     * caller that touches state of its own is answered one piece at a time but not from one thread: the two streams are
-     * read at once.
-     */
+    /** [onOutput] is called one piece at a time, but from either stream's thread. */
     suspend fun runAction(
         module: AdbModule,
         approve: suspend (ModuleCommandRequest) -> Boolean,
@@ -168,26 +112,10 @@ object AdbModuleManager {
 
     private fun failure(message: String) = ModuleActionResult(-1, "", message)
 
-    /**
-     * Stops a module's running action, by killing the process the same way [ModuleServices.stopService] does.
-     *
-     * The readers end when their streams do, so the run comes back with what the script had printed by then and with
-     * the exit code the kill gave it - the console shows the output so far rather than nothing, and the module's log
-     * keeps it. What the script started for itself is the script's own business; this stops the process the app
-     * started.
-     *
-     * False when the module has no action running.
-     */
+    /** Kills only the process the app started; the run returns its output so far. False when none is running. */
     fun stopAction(module: AdbModule): Boolean = destroyProcess(actions.remove(module.id))
 
-    /**
-     * A command a module's own WebUI asked for.
-     *
-     * It is a separate path from an action because it is a separate trust decision: an action runs when a person
-     * presses a button, while a page can ask as often as it likes, so every command it asks for is one the user is
-     * shown - unless they have marked the module trusted, which is what that mark is for. What the page may ask at all
-     * is [ModuleWebUi.canUseShellBridge]'s business.
-     */
+    /** A page can ask as often as it likes, so each command is shown to the user unless the module is trusted. */
     suspend fun runWebUiCommand(
         module: AdbModule,
         command: String,
@@ -211,13 +139,7 @@ object AdbModuleManager {
         return runCommand(command, timeoutSeconds = timeoutSeconds)
     }
 
-    /**
-     * Runs [command] as shell, with the output capped and the clock running.
-     *
-     * [moduleId] is the module the run belongs to. It is filed under that id for as long as it lives, which is how
-     * [stopAction] finds the process to kill - and why a run is only filed when somebody could want it stopped. Null
-     * for a command nobody is offered a way to stop.
-     */
+    /** Filed under [moduleId] while it lives, for [stopAction]; null when nobody is offered a stop. */
     private suspend fun runCommand(
         command: String,
         onOutput: (String) -> Unit = {},
@@ -230,8 +152,6 @@ object AdbModuleManager {
             val stdout = StringBuilder()
             val stderr = StringBuilder()
 
-            // The two streams are read at once and each reports its own pieces, so what the caller is
-            // handed is serialised here: one piece at a time, and never two of them at once.
             val reporting = Any()
             val report: (String) -> Unit = { text -> synchronized(reporting) { onOutput(text) } }
 
@@ -239,8 +159,7 @@ object AdbModuleManager {
 
             try {
                 coroutineScope {
-                    // Both streams are read on their own coroutine: a command that writes a lot would
-                    // otherwise block on a full pipe while the other stream is being read.
+                    // Separately, or a full pipe on one blocks the process while the other is read.
                     val readers =
                         listOf(
                             launch { readCapped(process.inputStream, stdout, report) },
@@ -249,9 +168,7 @@ object AdbModuleManager {
 
                     val exitCode = awaitExit(process, timeoutSeconds * 1000L)
                     if (exitCode == null) {
-                        // Out of time: the process is killed and the reader coroutines end with their
-                        // streams. The exit code is the one the format uses for this, so a module can
-                        // tell the difference between a failure and running too long.
+                        // The format's own exit code for a timeout.
                         runCatching { process.destroy() }
                         readers.joinAll()
                         ModuleActionResult(ModuleRunLimits.TIMEOUT_EXIT_CODE, stdout.toString(), stderr.toString())
@@ -261,13 +178,10 @@ object AdbModuleManager {
                     }
                 }
             } finally {
-                // A run that has ended is not something to stop, so the entry goes as soon as it does -
-                // whether it ended on its own, on the clock, or on the stop button.
                 if (moduleId != null) actions.remove(moduleId)
             }
         }
 
-    /** The process's exit code, or null when it is still running when the time is up. */
     private suspend fun awaitExit(process: Process, timeoutMillis: Long): Int? {
         val deadline = System.currentTimeMillis() + timeoutMillis
 
@@ -283,22 +197,8 @@ object AdbModuleManager {
 }
 
 /**
- * Reads a process's stream into [sink], keeping only what fits, and hands each piece to [onChunk].
- *
- * A module that prints in a loop would otherwise fill the manager's heap with its log: the format gives a stream a cap,
- * and this is where it is applied - counted in bytes, because that is the unit the format gives it. What is reported is
- * exactly what is kept, so a console and the log cannot come to hold different things.
- *
- * Past the cap the stream is still read, and thrown away. That is not tidiness: a process writing into a pipe nobody
- * reads from blocks the moment the pipe fills, so a script that printed more than the cap would sit there until the
- * clock stopped it instead of finishing - which is a script written for another implementation of this format, where
- * the streams are drained, breaking here. The first [ModuleRunLimits.MAX_OUTPUT_BYTES] are what is kept.
- *
- * The bytes are decoded through a [Charsets.UTF_8] decoder instead of `String(bytes, UTF_8)`, and that is the whole
- * reason for the shape of this: one read can end in the middle of a character, and decoding each read on its own would
- * turn both halves into replacement characters and show a script's perfectly good text as mojibake. The decoder is what
- * holds the half over until the rest of it arrives. Bytes that never become a character - a script printing junk - are
- * replaced rather than refused.
+ * Keeps the first [ModuleRunLimits.MAX_OUTPUT_BYTES] and reports exactly that. Past the cap the stream is drained, or
+ * the script blocks on a full pipe. A streaming decoder, since a read can end mid-character.
  */
 internal fun readCapped(
     stream: InputStream,
@@ -312,9 +212,7 @@ internal fun readCapped(
             .onMalformedInput(CodingErrorAction.REPLACE)
             .onUnmappableCharacter(CodingErrorAction.REPLACE)
 
-    // Decode everything that is whole and keep the tail: the bytes the decoder did not consume are a character that
-    // is not finished, and compact() moves them to the front of the buffer for the next read to complete. At the end
-    // of the stream that tail is reported as the replacement character it is rather than dropped silently.
+    // compact() keeps an unfinished character for the next read; at the end it becomes a replacement character.
     fun emit(endOfInput: Boolean) {
         bytes.flip()
         chars.clear()
@@ -335,8 +233,6 @@ internal fun readCapped(
         val drained = ByteArray(READ_BUFFER_BYTES)
 
         while (true) {
-            // At the cap the bytes are read and dropped, so the process never blocks on a full pipe. Under it, only
-            // what is left of the cap is read: the cap is the cap, and no byte that is kept is read past it.
             val keeping = total < ModuleRunLimits.MAX_OUTPUT_BYTES
             val read =
                 if (keeping) {

@@ -7,13 +7,11 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.provider.Settings;
-import android.text.TextUtils;
 import androidx.annotation.IntDef;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatDelegate;
 import java.lang.annotation.Retention;
-import java.util.Locale;
 import moe.shizuku.manager.service.WatchdogService;
 import moe.shizuku.manager.receiver.BootCompleteReceiver;
 import moe.shizuku.manager.receiver.WatchdogAlarmReceiver;
@@ -38,11 +36,7 @@ public class ShizukuSettings {
         public static final String KEY_AUTO_DISABLE_USB_DEBUGGING_AFTER_START = "auto_disable_usb_debugging_after_start";
         public static final String KEY_AUTO_DISABLE_WIRELESS_DEBUGGING = "auto_disable_wireless_debugging";
         public static final String KEY_AUTO_DISABLE_WIRELESS_DEBUGGING_AFTER_START = "auto_disable_wireless_debugging_after_start";
-
-        /** Whether the ringer mode is kept at its pre-lock value while the keyguard is up. */
         public static final String KEY_RINGER_LOCK = "ringer_lock";
-
-        /** The mode that watch is holding, or -1 when it is not holding one. */
         public static final String KEY_RINGER_LOCK_MODE = "ringer_lock_mode";
         public static final String KEY_LIGHT_THEME = "light_theme";
         public static final String KEY_NIGHT_MODE = "night_mode";
@@ -51,63 +45,35 @@ public class ShizukuSettings {
         /** Black only the page behind the content, leaving cards and dialogs on dark grey. */
         public static final String KEY_AMOLED_BACKGROUND_ONLY = "amoled_background_only";
 
-        /** The seed colour for the non-system palette, as #RRGGBB. */
+        /** #RRGGBB seed for the non-system palette. */
         public static final String KEY_ACCENT_COLOR = "accent_color";
 
-        /** The material-kolor palette style used with the accent colour. */
+        /** The material-kolor palette style. */
         public static final String KEY_PALETTE_STYLE = "palette_style";
-
-        /** Stronger text and outline colours than the palette normally gives. */
         public static final String KEY_HIGH_CONTRAST = "high_contrast";
-
         public static final String KEY_USE_SYSTEM_COLOR = "use_system_color";
-        /** Whether the floating navigation bar stays visible when a page scrolls. */
         public static final String KEY_ALWAYS_SHOW_NAVIGATION_BAR = "always_show_navigation_bar";
-
-        /** Whether long lists show the floating button that returns them to the top. */
         public static final String KEY_SHOW_SCROLL_TO_TOP = "show_scroll_to_top";
-
-        /** Whether quick tiles refuse changes while the device is locked. */
         public static final String KEY_SECURE_QUICK_TILES = "secure_quick_tiles";
-
-        /** Whether creating a grant has to be confirmed with device authentication. */
         public static final String KEY_REQUIRE_GRANT_AUTHENTICATION = "require_grant_authentication";
         public static final String KEY_UPDATE_MODE = "update_mode";
-
-        /** The newest release a background check has already notified about. */
         public static final String KEY_LAST_NOTIFIED_UPDATE = "last_notified_update";
         public static final String KEY_LEGACY_PAIRING = "legacy_pairing";
         public static final String KEY_MANUALLY_STOPPED = "manually_stopped";
         public static final String KEY_LAST_ADB_TRANSPORT = "last_adb_transport";
-
-        /** The port a start last reached adbd on, whatever kind of port it was. */
         public static final String KEY_LAST_ADB_PORT = "last_adb_port";
-
-        /** The boot the port above was recorded in: a wireless port is only good for that boot. */
         public static final String KEY_LAST_ADB_PORT_BOOT = "last_adb_port_boot";
         public static final String KEY_START_METHOD = "start_method";
         public static final String KEY_WAIT_FOR_WIFI = "wait_for_wifi";
 
-        /** The setting the Without Wi-Fi start method replaced; read once, to carry it over. */
+        /** Replaced by the Loopback start method; read once, to carry it over. */
         private static final String KEY_FORCE_WIRELESS_DEBUGGING = "force_wireless_debugging";
         public static final String KEY_PERSIST_ADB_PORT = "persist_adb_port";
-
-        /** Whether the persistent ADB port was written by the no-network fallback, not by the user. */
         public static final String KEY_PERSIST_ADB_PORT_AUTO = "persist_adb_port_auto";
-
-        /** The user switched the persistent ADB port off, so the fallback must not turn it back on. */
         public static final String KEY_PERSIST_ADB_PORT_DECLINED = "persist_adb_port_declined";
-
-        /** The build fingerprint on which the platform refused the persistent ADB port. */
         public static final String KEY_PERSIST_ADB_PORT_REFUSED_BUILD = "persist_adb_port_refused_build";
-
-        /** The build fingerprint on which a local-only hotspot was seen to take the Wi-Fi client down. */
         public static final String KEY_HOTSPOT_DISPLACES_WIFI_BUILD = "hotspot_displaces_wifi_build";
-
-        /** Whether the start and stop intents have to carry the auth token. */
         public static final String KEY_REQUIRE_INTENT_TOKEN = "require_intent_token";
-
-        /** Whether the guided first-run setup has been completed or skipped. */
         public static final String KEY_SETUP_DONE = "setup_done";
     }
 
@@ -125,6 +91,22 @@ public class ShizukuSettings {
         return sPreferences;
     }
 
+    private static boolean bool(String key, boolean def) {
+        return getPreferences().getBoolean(key, def);
+    }
+
+    private static void put(String key, boolean value) {
+        getPreferences().edit().putBoolean(key, value).apply();
+    }
+
+    private static void put(String key, int value) {
+        getPreferences().edit().putInt(key, value).apply();
+    }
+
+    private static void put(String key, @Nullable String value) {
+        getPreferences().edit().putString(key, value).apply();
+    }
+
     @NonNull
     private static Context getSettingsStorageContext(@NonNull Context context) {
         return new ContextWrapper(context.createDeviceProtectedStorageContext()) {
@@ -133,7 +115,7 @@ public class ShizukuSettings {
                 try {
                     return super.getSharedPreferences(name, mode);
                 } catch (IllegalStateException e) {
-                    // SharedPreferences in credential encrypted storage are not available until after user is unlocked
+                    // Credential encrypted storage is unavailable until the user unlocks.
                     return new EmptySharedPreferencesImpl();
                 }
             }
@@ -148,15 +130,8 @@ public class ShizukuSettings {
     }
 
     /**
-     * Whether the guided setup has already been seen, one way or the other.
-     *
-     * Skipping it counts as seen: a setup that comes back is a setup that nags. What skipping
-     * leaves undone still shows on the home screen, so nothing is lost by not asking again.
-     *
-     * Installs that predate the setup must not meet it on their first launch after updating,
-     * so the first read decides for them. A genuinely new install is the one where the package's
-     * update time still equals its install time: every update moves the former and leaves the
-     * latter alone.
+     * Skipping counts as seen. Installs that predate the setup are decided on first read: only a fresh install still has
+     * its update time equal to its install time.
      */
     public static boolean isSetupDone(@NonNull Context context) {
         SharedPreferences prefs = getPreferences();
@@ -173,19 +148,15 @@ public class ShizukuSettings {
         } catch (PackageManager.NameNotFoundException ignored) {
         }
 
-        prefs.edit().putBoolean(Keys.KEY_SETUP_DONE, !freshInstall).apply();
+        put(Keys.KEY_SETUP_DONE, !freshInstall);
         return !freshInstall;
     }
 
     public static void setSetupDone() {
-        getPreferences().edit().putBoolean(Keys.KEY_SETUP_DONE, true).apply();
+        put(Keys.KEY_SETUP_DONE, true);
     }
 
-    /**
-     * Which method a start uses. This is what the Start button, start on boot,
-     * the watchdog and the start intents all follow, so "start" behaves the same
-     * everywhere instead of guessing from whichever method happened to work last.
-     */
+    /** What every start follows (button, boot, watchdog, intents), rather than whichever method worked last. */
     @IntDef({
         StartMethod.WIRELESS,
         StartMethod.USB,
@@ -196,11 +167,7 @@ public class ShizukuSettings {
         int WIRELESS = 0;
         int USB = 1;
 
-        /**
-         * Wireless debugging without a network: the device is asked for wireless debugging over
-         * and over until it stays on, over a local-only hotspot where needed. What makes it work is
-         * a platform bug, so a system update can stop it working.
-         */
+        /** Wireless debugging without a network, requested until it stays on. Rests on a platform bug an update can fix. */
         int LOOPBACK = 4;
     }
 
@@ -208,10 +175,9 @@ public class ShizukuSettings {
     public static int getStartMethod() {
         SharedPreferences prefs = getPreferences();
         if (prefs.contains(Keys.KEY_FORCE_WIRELESS_DEBUGGING)) {
-            // A wireless start with the old experiment switched on is what the method now is.
             if (prefs.getBoolean(Keys.KEY_FORCE_WIRELESS_DEBUGGING, false)
                     && prefs.getInt(Keys.KEY_START_METHOD, StartMethod.WIRELESS) == StartMethod.WIRELESS) {
-                prefs.edit().putInt(Keys.KEY_START_METHOD, StartMethod.LOOPBACK).apply();
+                put(Keys.KEY_START_METHOD, StartMethod.LOOPBACK);
             }
             prefs.edit().remove(Keys.KEY_FORCE_WIRELESS_DEBUGGING).apply();
         }
@@ -222,63 +188,56 @@ public class ShizukuSettings {
                     && method != StartMethod.USB
                     && method != StartMethod.LOOPBACK) {
                 method = StartMethod.WIRELESS;
-                prefs.edit().putInt(Keys.KEY_START_METHOD, method).apply();
+                put(Keys.KEY_START_METHOD, method);
             }
             return method;
         }
 
         @StartMethod int method = StartMethod.WIRELESS;
-        prefs.edit().putInt(Keys.KEY_START_METHOD, method).apply();
+        put(Keys.KEY_START_METHOD, method);
         return method;
     }
 
-    /** Whether starts go without a network: the Without Wi-Fi method is the one chosen. */
     public static boolean startsOverLoopback() {
         return getStartMethod() == StartMethod.LOOPBACK;
     }
 
     public static void setStartMethod(@StartMethod int method) {
-        getPreferences().edit().putInt(Keys.KEY_START_METHOD, method).apply();
+        put(Keys.KEY_START_METHOD, method);
     }
 
     public static boolean getAutoDisableUsbDebugging() {
-        return getPreferences().getBoolean(Keys.KEY_AUTO_DISABLE_USB_DEBUGGING, false);
+        return bool(Keys.KEY_AUTO_DISABLE_USB_DEBUGGING, false);
     }
 
-    /** Whether USB debugging is also switched off after Shizuku starts. */
     public static boolean getAutoDisableUsbDebuggingAfterStart() {
-        return getPreferences().getBoolean(Keys.KEY_AUTO_DISABLE_USB_DEBUGGING_AFTER_START, false);
+        return bool(Keys.KEY_AUTO_DISABLE_USB_DEBUGGING_AFTER_START, false);
     }
 
-    /**
-     * Wireless debugging is left on by default that is what lets Shizuku restart with
-     * no Wi-Fi and USB debugging off so turning it off when stopping is opt-in.
-     */
+    /** Opt-in: wireless debugging left on is what lets Shizuku restart with no Wi-Fi and USB debugging off. */
     public static boolean getAutoDisableWirelessDebugging() {
-        return getPreferences().getBoolean(Keys.KEY_AUTO_DISABLE_WIRELESS_DEBUGGING, false);
+        return bool(Keys.KEY_AUTO_DISABLE_WIRELESS_DEBUGGING, false);
     }
 
-    /** Whether wireless debugging is also switched off after Shizuku starts. */
     public static boolean getAutoDisableWirelessDebuggingAfterStart() {
-        return getPreferences().getBoolean(Keys.KEY_AUTO_DISABLE_WIRELESS_DEBUGGING_AFTER_START, false);
+        return bool(Keys.KEY_AUTO_DISABLE_WIRELESS_DEBUGGING_AFTER_START, false);
     }
 
-    /** Whether the ringer mode is kept at its pre-lock value while the keyguard is up. */
     public static boolean getRingerLock() {
-        return getPreferences().getBoolean(Keys.KEY_RINGER_LOCK, false);
+        return bool(Keys.KEY_RINGER_LOCK, false);
     }
 
     public static void setRingerLock(boolean enable) {
-        getPreferences().edit().putBoolean(Keys.KEY_RINGER_LOCK, enable).apply();
+        put(Keys.KEY_RINGER_LOCK, enable);
     }
 
-    /** The ringer mode the watch is holding, or -1 when it is not holding one. */
+    /** -1 when the watch is not holding one. */
     public static int getRingerLockMode() {
         return getPreferences().getInt(Keys.KEY_RINGER_LOCK_MODE, -1);
     }
 
     public static void setRingerLockMode(int mode) {
-        getPreferences().edit().putInt(Keys.KEY_RINGER_LOCK_MODE, mode).apply();
+        put(Keys.KEY_RINGER_LOCK_MODE, mode);
     }
 
     @NonNull
@@ -287,95 +246,64 @@ public class ShizukuSettings {
     }
 
     public static void setLastPromptedVersion(@NonNull String version) {
-        getPreferences().edit().putString("lastPromptedVersion", version).apply();
+        put("lastPromptedVersion", version);
     }
 
-    /** The newest release a background check has already offered in a notification. */
     @NonNull
     public static String getLastNotifiedUpdate() {
         return getPreferences().getString(Keys.KEY_LAST_NOTIFIED_UPDATE, "");
     }
 
     public static void setLastNotifiedUpdate(@NonNull String version) {
-        getPreferences().edit().putString(Keys.KEY_LAST_NOTIFIED_UPDATE, version).apply();
+        put(Keys.KEY_LAST_NOTIFIED_UPDATE, version);
     }
 
-    /**
-     * Whether the start and stop intents have to carry the auth token.
-     *
-     * On by default, because with it off any app on the device can start and stop Shizuku,
-     * and the token is what keeps that to the apps the token was given to. Off is for people
-     * who drive several devices from one Tasker or MacroDroid task: the token is generated per
-     * install, so the same task has to be edited for every phone, and the automation intents
-     * for the watchdog are already token-free, which makes the inconsistency the harder thing
-     * to explain. It is the user's risk to take, and the screen that turns it off says so.
-     */
+    /** Off lets any app start and stop Shizuku; it exists for one Tasker task driving many devices. */
     public static boolean getRequireIntentToken() {
-        return getPreferences().getBoolean(Keys.KEY_REQUIRE_INTENT_TOKEN, true);
+        return bool(Keys.KEY_REQUIRE_INTENT_TOKEN, true);
     }
 
     public static void setRequireIntentToken(boolean require) {
-        getPreferences().edit().putBoolean(Keys.KEY_REQUIRE_INTENT_TOKEN, require).apply();
+        put(Keys.KEY_REQUIRE_INTENT_TOKEN, require);
     }
 
     @NonNull
     public static String getAuthToken() {
         String authToken = getPreferences().getString("auth_token", null);
-        if (authToken == null || authToken.isEmpty()) {
-            authToken = generateAuthToken();
-        }
-        return authToken;
+        return authToken == null || authToken.isEmpty() ? generateAuthToken() : authToken;
     }
 
     @NonNull
     public static String generateAuthToken() {
         String token = Token.generateToken();
-        getPreferences().edit().putString("auth_token", token).apply();
+        put("auth_token", token);
         return token;
     }
 
-    /**
-     * Whether the user asked for a start after a reboot.
-     *
-     * This is the stored setting, not the state of [BootCompleteReceiver]: the receiver is
-     * shared with "ADB without Developer options", so reading the component back made the
-     * setting unable to turn itself on - the write asked whether it was already enabled.
-     */
+    /** The stored setting, not the receiver's state: the receiver is shared with ADB without Developer options. */
     public static boolean getStartOnBoot() {
-        return getPreferences().getBoolean(Keys.KEY_START_ON_BOOT, false);
+        return bool(Keys.KEY_START_ON_BOOT, false);
     }
 
     public static void setStartOnBoot(@NonNull Context context, boolean enable) {
-        getPreferences().edit().putBoolean(Keys.KEY_START_ON_BOOT, enable).apply();
+        put(Keys.KEY_START_ON_BOOT, enable);
         updateBootReceiver(context);
     }
 
-    /**
-     * Keep ADB on while Developer options is off, so Shizuku can still start there.
-     *
-     * The boot receiver is what puts the ADB settings back after a reboot, which is why it
-     * is enabled for this as well as for start on boot: without it the first reboot would
-     * undo the whole point of the setting.
-     */
     public static boolean getAdbWithoutDeveloperOptions() {
-        return getPreferences().getBoolean(Keys.KEY_ADB_WITHOUT_DEVELOPER_OPTIONS, false);
+        return bool(Keys.KEY_ADB_WITHOUT_DEVELOPER_OPTIONS, false);
     }
 
-    /** Whether Developer options is hidden again after Shizuku starts. */
     public static boolean getAdbWithoutDeveloperOptionsAfterStart() {
-        return getPreferences().getBoolean(Keys.KEY_ADB_WITHOUT_DEVELOPER_OPTIONS_AFTER_START, false);
+        return bool(Keys.KEY_ADB_WITHOUT_DEVELOPER_OPTIONS_AFTER_START, false);
     }
 
     public static void setAdbWithoutDeveloperOptions(@NonNull Context context, boolean enable) {
-        getPreferences().edit().putBoolean(Keys.KEY_ADB_WITHOUT_DEVELOPER_OPTIONS, enable).apply();
+        put(Keys.KEY_ADB_WITHOUT_DEVELOPER_OPTIONS, enable);
         updateBootReceiver(context);
     }
 
-    /**
-     * The receiver is needed by either setting, so it follows both of them. This also runs on
-     * every app start: installs written while the setting read the component back have the
-     * preference on but the receiver still disabled, and this puts them right again.
-     */
+    /** The boot receiver puts the ADB settings back after a reboot too, so either setting needs it. */
     public static void updateBootReceiver(@NonNull Context context) {
         boolean needed = getStartOnBoot() || getAdbWithoutDeveloperOptions();
         ComponentName bootCompleteReceiver = new ComponentName(context.getPackageName(), BootCompleteReceiver.class.getName());
@@ -387,56 +315,32 @@ public class ShizukuSettings {
     }
 
     public static boolean getWatchdog() {
-        return getPreferences().getBoolean(Keys.KEY_WATCHDOG, false);
+        return bool(Keys.KEY_WATCHDOG, false);
     }
 
-    /**
-     * True while the last stop was requested by the user (as opposed to a crash or
-     * the system killing the server). Suppresses the watchdog's proactive
-     * "server is dead, restart it" check. Cleared whenever a start is requested
-     * from any entry point and whenever the server is confirmed RUNNING.
-     */
+    /** The last stop was the user's. Cleared by any start request and by a confirmed RUNNING. */
     public static boolean getManuallyStopped() {
-        return getPreferences().getBoolean(Keys.KEY_MANUALLY_STOPPED, false);
+        return bool(Keys.KEY_MANUALLY_STOPPED, false);
     }
 
     public static void setManuallyStopped(boolean stopped) {
-        getPreferences().edit().putBoolean(Keys.KEY_MANUALLY_STOPPED, stopped).apply();
+        put(Keys.KEY_MANUALLY_STOPPED, stopped);
     }
 
-    /**
-     * Whether the server has run since the device last booted.
-     *
-     * This is what lets the watchdog tell a server that died from one that was never started:
-     * with start on boot off, a reboot leaves it down on purpose, and that is not an outage to
-     * recover from. Set true by a start request or a confirmed RUNNING state, and cleared when a
-     * new boot is noticed.
-     */
+    /** Tells a server that died from one never started this boot, which with start on boot off is not an outage. */
     public static boolean getServerRanSinceBoot() {
-        return getPreferences().getBoolean(Keys.KEY_SERVER_RAN_SINCE_BOOT, false);
+        return bool(Keys.KEY_SERVER_RAN_SINCE_BOOT, false);
     }
 
     public static void setServerRanSinceBoot(boolean ran) {
-        getPreferences().edit().putBoolean(Keys.KEY_SERVER_RAN_SINCE_BOOT, ran).apply();
+        put(Keys.KEY_SERVER_RAN_SINCE_BOOT, ran);
     }
 
-    /**
-     * Whether the watchdog may start the server right now.
-     *
-     * Two ways to say yes: the user asked for a start at boot, or the server has run in this boot
-     * and is therefore a server worth keeping alive. With both off, the watchdog watches and waits.
-     */
     public static boolean isWatchdogStartAllowed() {
-        return getPreferences().getBoolean(Keys.KEY_START_ON_BOOT, false) || getServerRanSinceBoot();
+        return bool(Keys.KEY_START_ON_BOOT, false) || getServerRanSinceBoot();
     }
 
-    /**
-     * Forgets the server's run state when the device has rebooted since the last read.
-     *
-     * BOOT_COUNT is the platform's own count, so this does not depend on a clock that can move,
-     * and it works even when the boot receiver is disabled because both settings that need it
-     * are off: the app is still started at boot by WorkManager, and this runs there.
-     */
+    /** BOOT_COUNT needs no clock, and WorkManager starts the app at boot even with the boot receiver disabled. */
     public static void noteBootIfNeeded(@NonNull Context context) {
         int bootCount = Settings.Global.getInt(
                 context.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
@@ -452,9 +356,7 @@ public class ShizukuSettings {
     }
 
     public static final int ADB_TRANSPORT_UNKNOWN = 0;
-    // Started over wireless debugging (TLS)
     public static final int ADB_TRANSPORT_TLS = 1;
-    // Started over the classic adb TCP port (USB debugging)
     public static final int ADB_TRANSPORT_TCP = 2;
 
     public static int getLastAdbTransport() {
@@ -462,109 +364,80 @@ public class ShizukuSettings {
     }
 
     public static void setLastAdbTransport(int transport) {
-        getPreferences().edit().putInt(Keys.KEY_LAST_ADB_TRANSPORT, transport).apply();
+        put(Keys.KEY_LAST_ADB_TRANSPORT, transport);
     }
 
-    /**
-     * The port the last start reached adbd on, or -1 when no start has recorded one.
-     *
-     * Worth remembering because a wireless debugging port is random per boot: without it the only
-     * way back to adbd is the mDNS search, which is what made a wireless start take fifteen seconds
-     * where the rest of the app was instant. It is a hint rather than a fact - the port is probed
-     * before it is used, and a stale one fails at the handshake.
-     */
+    /** -1 when none recorded. A hint, probed before use: wireless ports are random per boot. */
     public static int getLastAdbPort() {
         return getPreferences().getInt(Keys.KEY_LAST_ADB_PORT, -1);
     }
 
     public static void setLastAdbPort(int port) {
-        getPreferences().edit().putInt(Keys.KEY_LAST_ADB_PORT, port).apply();
+        put(Keys.KEY_LAST_ADB_PORT, port);
     }
 
-    /**
-     * The platform's boot count at the time {@link #getLastAdbPort()} was recorded, or -1 when it
-     * was not (a port saved by a version before this existed, or a platform without the count).
-     */
+    /** The boot count when {@link #getLastAdbPort()} was recorded, or -1. */
     public static int getLastAdbPortBoot() {
         return getPreferences().getInt(Keys.KEY_LAST_ADB_PORT_BOOT, -1);
     }
 
     public static void setLastAdbPortBoot(int bootCount) {
-        getPreferences().edit().putInt(Keys.KEY_LAST_ADB_PORT_BOOT, bootCount).apply();
+        put(Keys.KEY_LAST_ADB_PORT_BOOT, bootCount);
     }
 
-    /**
-     * When enabled, unattended background restarts wait for an unmetered Wi-Fi
-     * connection before attempting discovery. User-initiated starts never wait.
-     */
+    /** Unattended restarts wait for unmetered Wi-Fi; user-initiated starts never do. */
     public static boolean getWaitForWifi() {
-        return getPreferences().getBoolean(Keys.KEY_WAIT_FOR_WIFI, true);
+        return bool(Keys.KEY_WAIT_FOR_WIFI, true);
     }
 
     public static void setWaitForWifi(boolean enable) {
-        getPreferences().edit().putBoolean(Keys.KEY_WAIT_FOR_WIFI, enable).apply();
+        put(Keys.KEY_WAIT_FOR_WIFI, enable);
     }
 
-    /**
-     * Keep the TCP port open across reboots by writing persist.adb.tcp.port, so a
-     * start after a reboot has a port to use with no network, no hotspot and no race.
-     *
-     * The property belongs to adbd's own security context, so this can only ever work on a
-     * device whose SELinux lets the shell write it; see AdbPortPersistence.
-     */
+    /** persist.adb.tcp.port is in adbd's SELinux context, so only some devices let the shell write it. */
     public static boolean getPersistAdbPort() {
-        return getPreferences().getBoolean(Keys.KEY_PERSIST_ADB_PORT, false);
+        return bool(Keys.KEY_PERSIST_ADB_PORT, false);
     }
 
     public static void setPersistAdbPort(boolean enable) {
-        getPreferences().edit().putBoolean(Keys.KEY_PERSIST_ADB_PORT, enable).apply();
+        put(Keys.KEY_PERSIST_ADB_PORT, enable);
     }
 
-    /**
-     * Whether the persistent ADB port was written by the no-network fallback rather than by the
-     * user, so the fallback knows it may take it back when the start no longer needs it.
-     */
+    /** Written by the no-network fallback, which may then take it back. */
     public static boolean getPersistAdbPortAuto() {
-        return getPreferences().getBoolean(Keys.KEY_PERSIST_ADB_PORT_AUTO, false);
+        return bool(Keys.KEY_PERSIST_ADB_PORT_AUTO, false);
     }
 
     public static void setPersistAdbPortAuto(boolean auto) {
-        getPreferences().edit().putBoolean(Keys.KEY_PERSIST_ADB_PORT_AUTO, auto).apply();
+        put(Keys.KEY_PERSIST_ADB_PORT_AUTO, auto);
     }
 
-    /** Whether the user switched the persistent ADB port off; the fallback then leaves it off. */
     public static boolean getPersistAdbPortDeclined() {
-        return getPreferences().getBoolean(Keys.KEY_PERSIST_ADB_PORT_DECLINED, false);
+        return bool(Keys.KEY_PERSIST_ADB_PORT_DECLINED, false);
     }
 
     public static void setPersistAdbPortDeclined(boolean declined) {
-        getPreferences().edit().putBoolean(Keys.KEY_PERSIST_ADB_PORT_DECLINED, declined).apply();
+        put(Keys.KEY_PERSIST_ADB_PORT_DECLINED, declined);
     }
 
-    /**
-     * The build fingerprint on which the platform refused the persistent ADB port, or null. Kept
-     * per build so an OTA, which can change the policy, gets asked again.
-     */
+    /** Per build fingerprint, so an OTA that may change the policy gets asked again. */
     @Nullable
     public static String getPersistAdbPortRefusedBuild() {
         return getPreferences().getString(Keys.KEY_PERSIST_ADB_PORT_REFUSED_BUILD, null);
     }
 
     public static void setPersistAdbPortRefusedBuild(@Nullable String fingerprint) {
-        getPreferences().edit().putString(Keys.KEY_PERSIST_ADB_PORT_REFUSED_BUILD, fingerprint).apply();
+        put(Keys.KEY_PERSIST_ADB_PORT_REFUSED_BUILD, fingerprint);
     }
 
-    /**
-     * The build fingerprint on which a local-only hotspot was seen to take the Wi-Fi client down,
-     * or null. A platform can say its radio does both and still not do it; what was seen wins.
-     */
+    /** What was seen wins over what the platform claims its radio can do. */
     @Nullable
     public static String getHotspotDisplacesWifiBuild() {
         return getPreferences().getString(Keys.KEY_HOTSPOT_DISPLACES_WIFI_BUILD, null);
     }
 
     public static void setHotspotDisplacesWifiBuild(@Nullable String fingerprint) {
-        getPreferences().edit().putString(Keys.KEY_HOTSPOT_DISPLACES_WIFI_BUILD, fingerprint).apply();
+        put(Keys.KEY_HOTSPOT_DISPLACES_WIFI_BUILD, fingerprint);
     }
 
     public static void setWatchdog(@NonNull Context context, boolean enable) {
@@ -573,11 +446,8 @@ public class ShizukuSettings {
         } else {
             WatchdogService.stop(context);
         }
-        getPreferences().edit().putBoolean(Keys.KEY_WATCHDOG, enable).apply();
-        // After the preference, not before: the alarm's own schedule() reads that preference to
-        // decide whether it should exist at all. Cancelling on the way off is the half that
-        // matters - a backstop left armed would start the watchdog again after the user had
-        // switched it off, which is the one thing it must never do.
+        put(Keys.KEY_WATCHDOG, enable);
+        // After the preference, which schedule() reads to decide whether the alarm should exist.
         if (enable) {
             WatchdogAlarmReceiver.schedule(context);
         } else {
@@ -586,11 +456,11 @@ public class ShizukuSettings {
     }
 
     public static boolean getTcpMode() {
-        return getPreferences().getBoolean(Keys.KEY_TCP_MODE, false);
+        return bool(Keys.KEY_TCP_MODE, false);
     }
 
     public static void setTcpMode(boolean enable) {
-        getPreferences().edit().putBoolean(Keys.KEY_TCP_MODE, enable).apply();
+        put(Keys.KEY_TCP_MODE, enable);
     }
 
     public static final int DEFAULT_TCP_PORT = 54321;
@@ -606,77 +476,56 @@ public class ShizukuSettings {
 
     public static void setTcpPort(@Nullable Integer port) {
         if (port != null) {
-            getPreferences().edit().putString(Keys.KEY_TCP_PORT, Integer.toString(port)).apply();
+            put(Keys.KEY_TCP_PORT, Integer.toString(port));
         } else {
             getPreferences().edit().remove(Keys.KEY_TCP_PORT).apply();
         }
     }
 
     public static boolean getLegacyPairing() {
-        return getPreferences().getBoolean(Keys.KEY_LEGACY_PAIRING, false);
+        return bool(Keys.KEY_LEGACY_PAIRING, false);
     }
 
     @AppCompatDelegate.NightMode
     public static int getNightMode() {
-        int defValue = AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
-        if (EnvironmentUtils.isWatch()) {
-            defValue = AppCompatDelegate.MODE_NIGHT_YES;
-        }
+        int defValue = EnvironmentUtils.isWatch()
+                ? AppCompatDelegate.MODE_NIGHT_YES
+                : AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
         return getPreferences().getInt(Keys.KEY_NIGHT_MODE, defValue);
     }
 
-    /**
-     * Whether the floating navigation bar stays visible while a page scrolls.
-     *
-     * Off by default: the bar is meant to stay out of the way of long lists.
-     */
     public static boolean getAlwaysShowNavigationBar() {
-        return getPreferences().getBoolean(Keys.KEY_ALWAYS_SHOW_NAVIGATION_BAR, false);
+        return bool(Keys.KEY_ALWAYS_SHOW_NAVIGATION_BAR, false);
     }
 
     public static void setAlwaysShowNavigationBar(boolean enable) {
-        getPreferences().edit().putBoolean(Keys.KEY_ALWAYS_SHOW_NAVIGATION_BAR, enable).apply();
+        put(Keys.KEY_ALWAYS_SHOW_NAVIGATION_BAR, enable);
     }
 
-    /**
-     * Whether long lists show the floating button that returns them to the top.
-     *
-     * On by default, so existing installs keep the button after updating.
-     */
     public static boolean getShowScrollToTop() {
-        return getPreferences().getBoolean(Keys.KEY_SHOW_SCROLL_TO_TOP, true);
+        return bool(Keys.KEY_SHOW_SCROLL_TO_TOP, true);
     }
 
     public static void setShowScrollToTop(boolean enable) {
-        getPreferences().edit().putBoolean(Keys.KEY_SHOW_SCROLL_TO_TOP, enable).apply();
+        put(Keys.KEY_SHOW_SCROLL_TO_TOP, enable);
     }
 
-    /**
-     * Whether quick tiles refuse changes while the keyguard is up.
-     *
-     * Off by default, so an existing phone behaves the same after updating. The tiles still
-     * read and show their state while locked; only the change is held back until the phone is
-     * unlocked.
-     */
+    /** Only changes are refused while locked; the tiles still show their state. */
     public static boolean getSecureQuickTiles() {
-        return getPreferences().getBoolean(Keys.KEY_SECURE_QUICK_TILES, false);
+        return bool(Keys.KEY_SECURE_QUICK_TILES, false);
     }
 
     public static void setSecureQuickTiles(boolean enable) {
-        getPreferences().edit().putBoolean(Keys.KEY_SECURE_QUICK_TILES, enable).apply();
+        put(Keys.KEY_SECURE_QUICK_TILES, enable);
     }
 
-    /**
-     * Whether creating a grant has to be confirmed with the device's authentication.
-     *
-     * Off by default, so an existing phone behaves the same after updating. Revoking never asks.
-     */
+    /** Revoking never asks. */
     public static boolean getRequireGrantAuthentication() {
-        return getPreferences().getBoolean(Keys.KEY_REQUIRE_GRANT_AUTHENTICATION, false);
+        return bool(Keys.KEY_REQUIRE_GRANT_AUTHENTICATION, false);
     }
 
     public static void setRequireGrantAuthentication(boolean enable) {
-        getPreferences().edit().putBoolean(Keys.KEY_REQUIRE_GRANT_AUTHENTICATION, enable).apply();
+        put(Keys.KEY_REQUIRE_GRANT_AUTHENTICATION, enable);
     }
 
     public static boolean isCheckForUpdatesEnabled() {
@@ -684,6 +533,6 @@ public class ShizukuSettings {
     }
 
     public static void setCheckForUpdatesEnabled(boolean enable) {
-        getPreferences().edit().putInt(Keys.KEY_UPDATE_MODE, enable ? UpdateMode.ON : UpdateMode.OFF).apply();
+        put(Keys.KEY_UPDATE_MODE, enable ? UpdateMode.ON : UpdateMode.OFF);
     }
 }

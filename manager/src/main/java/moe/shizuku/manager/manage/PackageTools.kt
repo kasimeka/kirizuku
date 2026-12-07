@@ -19,7 +19,6 @@ private const val TAG = "PackageTools"
 /** `PermissionInfo.PROTECTION_INTERNAL`, which the SDK only exposes from API 33. */
 private const val PROTECTION_INTERNAL = 4
 
-/** How much of the signing certificate's SHA-256 the detail screen shows, in hex digits. */
 private const val SIGNATURE_DIGITS = 32
 
 /** Protected enough that granting it hands the app real power over the device. */
@@ -36,19 +35,12 @@ private val DANGEROUS_GRANTS =
         "android.permission.PACKAGE_USAGE_STATS",
     )
 
-/** Which half of the detail screen a permission belongs to. */
 enum class PermissionKind {
     PRIVILEGED,
     RUNTIME,
 }
 
-/**
- * One permission an app declares.
- *
- * [changeable] is the honest part: adb (and so Shizuku) can only change a permission the platform marks as
- * *development* or *dangerous*. Everything else a plain `signature` permission, for instance is shown because the app
- * asked for it, but the switch is disabled rather than left to fail.
- */
+/** adb can only change *development* or *dangerous* permissions; the rest are shown with the switch disabled. */
 data class AppPermission(
     val name: String,
     val short: String,
@@ -72,28 +64,18 @@ enum class OpMode(val id: String) {
 
 data class AppOp(
     val name: String,
-    /** Already resolved: an op the app does not describe is named after the platform's name. */
     val label: String,
-    /** What it does, for the ops worth a sentence; null for the rest. */
     val note: String?,
     val mode: OpMode,
 )
 
-/** One curated app op that the batch editor can apply to selected apps. */
 data class AppOpChoice(
     val name: String,
     @param:StringRes val label: Int,
     @param:StringRes val note: Int,
 )
 
-/**
- * The app standby buckets, least to most restricted.
- *
- * [settable] marks the one bucket adb cannot assign: an app lands in "exempted" because the system put it there (it is
- * on the battery optimisation exemption list), so it is reported but never offered as a choice and `am
- * set-standby-bucket <pkg> exempted` silently does nothing, which is why it is worth saying so rather than letting a
- * switch lie.
- */
+/** Least to most restricted. "exempted" is only assigned by the system; `am set-standby-bucket` ignores it silently. */
 enum class StandbyBucket(
     val id: String,
     @param:StringRes val label: Int,
@@ -114,10 +96,7 @@ enum class StandbyBucket(
     NEVER("never", R.string.app_bucket_never, R.string.app_bucket_never_note);
 
     companion object {
-        /**
-         * `am get-standby-bucket` answers with the bucket number, and the names are accepted too both are read, because
-         * the answer has changed shape across releases.
-         */
+        /** Number or name: the answer has changed shape across releases. */
         fun from(raw: String?): StandbyBucket? =
             when (raw?.trim()?.lowercase()) {
                 "5",
@@ -141,7 +120,6 @@ enum class StandbyBucket(
     }
 }
 
-/** Everything the detail screen shows, read in one pass. */
 data class AppDetail(
     val packageName: String,
     val label: String,
@@ -168,36 +146,21 @@ data class AppDetail(
     val bucket: StandbyBucket?,
     val batteryUnrestricted: Boolean,
 
-    /**
-     * Whether the platform is dropping this app's traffic. Null when nothing could be asked: the answer needs a running
-     * server.
-     */
+    /** Null without a running server. */
     val networkBlocked: Boolean?,
 
-    /** The app's rotation mode. Null on a platform without the Android 16 rotation feature. */
+    /** Null before the Android 16 rotation feature. */
     val rotationMode: RotationMode?,
 )
 
 /**
- * The app ops worth exposing, in the order they are shown.
- *
- * Chosen rather than complete: the platform has hundreds and most of them are noise, or are the same switch as a
- * runtime permission that the permissions section above already offers. These are the ones with an effect somebody can
- * describe in a sentence and expect, and every one of them was measured changing through adb before it was listed.
- *
- * The camera and the microphone are here for a reason worth stating, since the permission section already covers both:
- * revoking a permission is visible to the app and makes it ask again, while denying the *op* underneath leaves the
- * permission granted and makes the data come back empty. That is the switch for an app that will not take no for an
- * answer.
+ * Curated, each measured changing through adb. Camera and microphone ops differ from their permissions: denying the op
+ * leaves the permission granted and the data empty, so the app does not ask again.
  */
 internal val APP_OPS =
     listOf(
         AppOpChoice("RUN_IN_BACKGROUND", R.string.app_op_background, R.string.app_op_background_note),
-        // The blunter half of the same question, and the one autostart managers reach for: it
-        // denies background execution whether or not the app is on screen, which takes its boot
-        // receivers with it. They are separate ops because the platform treats them that way, and
-        // the pairing is worth keeping visible: denying one is a decision about how an app may run,
-        // not a setting that quietly does the same thing twice.
+        // Denies background execution entirely, boot receivers included: what autostart managers use.
         AppOpChoice("RUN_ANY_IN_BACKGROUND", R.string.app_op_any_background, R.string.app_op_any_background_note),
         AppOpChoice("START_FOREGROUND", R.string.app_op_foreground, R.string.app_op_foreground_note),
         AppOpChoice("WAKE_LOCK", R.string.app_op_wake_lock, R.string.app_op_wake_lock_note),
@@ -214,35 +177,20 @@ internal val APP_OPS =
         AppOpChoice("PICTURE_IN_PICTURE", R.string.app_op_pip, R.string.app_op_pip_note),
     )
 
-/*
- * Not in that list, because the platform refuses to let adb change them measured, not
- * assumed: `cmd appops set ... allow` exits 0 and the op reads back unchanged for
- * SCHEDULE_EXACT_ALARM, WRITE_SETTINGS, MANAGE_EXTERNAL_STORAGE and GET_USAGE_STATS. They
- * are special access in system settings now, which is also where the user has to go for
- * them. Offering a switch that silently does nothing would be worse than not offering it,
- * and the App ops section says so instead.
- */
+// Left out: adb's `appops set` exits 0 but changes nothing for SCHEDULE_EXACT_ALARM, WRITE_SETTINGS,
+// MANAGE_EXTERNAL_STORAGE and GET_USAGE_STATS.
 
 object PackageTools {
 
-    // ---- reading -----------------------------------------------------------------
-
-    /**
-     * Reads one app. Local package-manager calls where they exist, because they do not need the server and cannot fail
-     * because it is down; the three facts that only shell can read (ops, bucket, battery exemption) come back empty
-     * when it is.
-     */
+    /** Local calls where possible; ops, bucket and battery exemption need the shell and come back empty without it. */
     fun loadDetail(context: Context, packageName: String): AppDetail? {
         val pm = context.packageManager
         val flags =
             PackageManager.GET_PERMISSIONS or
                 PackageManager.MATCH_UNINSTALLED_PACKAGES or
-                // Without it `signingInfo` comes back null and the signature reads as missing rather than as unread.
                 PackageManager.GET_SIGNING_CERTIFICATES
 
-        // Through [InstalledPackages], not this app's package manager: a package the shell listed
-        // may be one this app cannot look up, and a row that opens onto "not found" is worse than
-        // a row that was never there.
+        // The shell may have listed a package this app cannot look up.
         val info = InstalledPackages.one(context, packageName, flags) ?: return null
 
         val ai = info.applicationInfo
@@ -284,12 +232,7 @@ object PackageTools {
     private fun ApplicationInfo?.hasFlag(flag: Int): Boolean = this != null && (flags and flag) != 0
 
     /**
-     * Splits the declared permissions in two and works out what can be changed.
-     *
-     * The classification comes from the platform's own [PermissionInfo] rather than a list we maintain: a release that
-     * adds a permission should not need a release of ours. The curated names are only a fallback for permissions the
-     * package manager will not describe to us (some signature permissions of other packages are not readable from an
-     * app), so a known-important one is still shown instead of silently dropped.
+     * Classified by [PermissionInfo]; the curated names only cover permissions the package manager will not describe.
      */
     private fun permissionsOf(pm: PackageManager, info: PackageInfo): List<AppPermission> {
         val declared = info.requestedPermissions ?: return emptyList()
@@ -304,7 +247,6 @@ object PackageTools {
             .sortedWith(compareBy({ it.kind != PermissionKind.PRIVILEGED }, { it.short }))
     }
 
-    /** One declared permission, or null for one that is neither runtime nor privileged. */
     private fun permissionOf(pm: PackageManager, name: String, granted: Boolean): AppPermission? {
         val pi = runCatching { pm.getPermissionInfo(name, 0) }.getOrNull()
         val base = pi?.protection ?: 0
@@ -320,7 +262,6 @@ object PackageTools {
             when {
                 dangerous -> PermissionKind.RUNTIME
                 signature || privileged || internal || development -> PermissionKind.PRIVILEGED
-                // Nothing to go on, but we know this one matters.
                 known -> PermissionKind.PRIVILEGED
                 else -> null
             }
@@ -331,8 +272,6 @@ object PackageTools {
                 short = name.substringAfterLast('.'),
                 kind = it,
                 granted = granted,
-                // What adb is actually allowed to change. Everything else is shown
-                // read-only instead of pretending a toggle would work.
                 changeable = development || (dangerous && pi != null),
                 protection = protectionLabel(base, development, privileged, dangerous, pi),
                 dangerous = dangerous || known,
@@ -373,13 +312,7 @@ object PackageTools {
         }
     }
 
-    /**
-     * The ABI the app was installed for, taken from the directory its native libraries were unpacked into
-     * (`.../lib/arm64`). `ApplicationInfo.primaryCpuAbi` holds the same answer but is not part of the public SDK, and
-     * the APK path does not mention it on Android 11+ the libraries sit beside the APK rather than inside its path.
-     *
-     * Null means the app ships no native code, which the row shows as nothing to report.
-     */
+    /** From the native library dir (`.../lib/arm64`): `primaryCpuAbi` is not public SDK. Null without native code. */
     private fun abiOf(ai: ApplicationInfo?): String? =
         ai?.nativeLibraryDir?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
 
@@ -397,12 +330,9 @@ object PackageTools {
     private fun installerOf(context: Context, packageName: String): String? =
         runCatching { context.packageManager.getInstallSourceInfo(packageName).installingPackageName }.getOrNull()
 
-    /** The permission state as the platform reports it the only answer worth trusting. */
     private fun granted(context: Context, packageName: String, permission: String): Boolean? =
         runCatching {
-                // Read as the shell, like the list that named the app: a package this app cannot see
-                // is one whose declared permissions it cannot read either, and the answer would be a
-                // null that reads as "not granted" rather than as "could not tell".
+                // As the shell: for a package this app cannot see, null would read as "not granted".
                 val info =
                     InstalledPackages.one(context, packageName, PackageManager.GET_PERMISSIONS)
                         ?: return@runCatching null
@@ -414,16 +344,7 @@ object PackageTools {
             }
             .getOrNull()
 
-    // ---- writing -----------------------------------------------------------------
-
-    /**
-     * Grants or revokes one permission, and reports what actually happened.
-     *
-     * The IPC call is tried first because it is the same call `pm` makes, without the process. But it can land on a
-     * permission the platform refuses to change, and some releases answer a refused change with silence so the
-     * permission's own state is what decides the result, not the call's return, and the shell is tried as a second
-     * opinion before giving up.
-     */
+    /** IPC first (what `pm` calls), then the shell; some releases refuse silently, so the read-back decides. */
     fun setPermission(context: Context, packageName: String, permission: String, grant: Boolean): Boolean {
         if (!ShizukuStateMachine.isRunning()) return false
         val userId = UserHandleCompat.myUserId()
@@ -446,8 +367,6 @@ object PackageTools {
 
     fun setBatteryUnrestricted(packageName: String, unrestricted: Boolean): Boolean {
         val sign = if (unrestricted) "+" else "-"
-        // The two entry points that exist across the range we support; the second is the
-        // newer one and is where the first goes missing.
         val ran =
             shellOk("dumpsys deviceidle whitelist $sign$packageName") ||
                 shellOk("cmd deviceidle whitelist $sign$packageName")
@@ -463,10 +382,7 @@ object PackageTools {
         return shellOk("pm $verb --user ${UserHandleCompat.myUserId()} $packageName")
     }
 
-    /**
-     * Disabling is a state change the package manager reports back, so [setDisabled] can check it landed instead of
-     * trusting the command's exit code alone.
-     */
+    /** Checked against the package manager's state, not only the exit code. */
     fun setDisabled(context: Context, packageName: String, disabled: Boolean): Boolean {
         val userId = UserHandleCompat.myUserId()
         val verb = if (disabled) "disable-user" else "enable"
@@ -500,15 +416,7 @@ object PackageTools {
     }
 }
 
-// ---- shell plumbing ----------------------------------------------------------
-
-/**
- * Runs [cmd] and reports its exit code.
- *
- * [runShellCommand] returns the output, which is nothing at all for the commands that matter here `am force-stop`
- * prints nothing on success, so an empty answer cannot be told from a failure. Asking the shell for the status instead
- * makes success and failure distinguishable, which is what lets a row say "it did not work" honestly.
- */
+/** Commands like `am force-stop` print nothing either way, so the exit code is the only answer. */
 private fun shellExit(cmd: String): Int? =
     runShellCommand("{ $cmd ; } > /dev/null 2>&1; echo \$?")
         ?.lineSequence()

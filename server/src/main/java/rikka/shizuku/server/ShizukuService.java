@@ -56,10 +56,7 @@ import rikka.shizuku.server.util.UsersCompat;
 
 import static rikka.shizuku.protocol.BundlesKt.deliveryBundle;
 
-/**
- * kirizuku's server: [ShizukuServer] answers apps, and this decides what is kirizuku's - who the manager is, where
- * permissions are kept and how they are asked for, and the manager's own transactions.
- */
+/** The kirizuku side of [ShizukuServer]: who the manager is, where permissions live, the manager's transactions. */
 public final class ShizukuService implements ServerHost {
 
     private static final Logger LOGGER = new Logger("ShizukuService");
@@ -93,12 +90,10 @@ public final class ShizukuService implements ServerHost {
 
     private static final long UNLOCK_SWEEP_INTERVAL_MS = 1000;
 
-    /** A phone that is not unlocked within this is not going to be, as far as a boot start is concerned. */
     private static final long UNLOCK_SWEEP_GIVE_UP_MS = 30 * 60 * 1000;
 
     private static final long MANAGER_APK_SETTLE_MS = 1500;
 
-    /** How long to wait after force stopping the manager before handing it the binder again. */
     private static final long MANAGER_RESTART_WAIT_MS = 1000;
 
     private static final long POWER_SAVE_WHITELIST_MS = 30 * 1000;
@@ -109,8 +104,7 @@ public final class ShizukuService implements ServerHost {
     // app_process starts no main looper, and prepareMainLooper is the only way to make one.
     @SuppressWarnings("deprecation")
     public static void main(@NonNull String[] args) {
-        // First, and before anything can fail: from here on the manager can read what this
-        // process did, which it otherwise cannot tell apart from the server never running.
+        // First, so the manager can tell a server that failed from one that never ran.
         ServerLog.phase("main entered, uid=" + Process.myUid() + ", sdk=" + Build.VERSION.SDK_INT);
 
         try {
@@ -123,8 +117,6 @@ public final class ShizukuService implements ServerHost {
 
             Looper.loop();
         } catch (Throwable tr) {
-            // Nothing else can report this one: there is no manager connection to report it
-            // over yet, and the logcat is not readable by the app that is waiting.
             ServerLog.mark("startup failed: " + Log.getStackTraceString(tr));
             throw tr;
         }
@@ -150,20 +142,14 @@ public final class ShizukuService implements ServerHost {
     private final ShizukuConfigManager configManager = new ShizukuConfigManager();
     private final ShizukuServer server;
     private final Clients clients;
-    /**
-     * The manager's app id, read again whenever the manager may have been reinstalled: a manager uninstalled and
-     * installed again while the server keeps running comes back under a new uid. See [isManagerAppId].
-     */
+    /** Re-read whenever the manager may have been reinstalled under a new uid. */
     private volatile int managerAppId;
 
-    /** When each caller was last looked up because it did not match, for the rate limit. */
     private final Map<Integer, Long> managerRecheckedAt = new ConcurrentHashMap<>();
 
-    /** The listener on the manager's APK, kept so a moved watch leaves no stale listener behind. */
     private final ApkChangedListener managerApkListener = () ->
             mainHandler.postDelayed(this::onManagerApkChanged, MANAGER_APK_SETTLE_MS);
 
-    /** True while a watch that could not be registered is waiting to be retried. */
     private final AtomicBoolean managerApkRetryPending = new AtomicBoolean();
 
     private ShizukuService() {
@@ -191,16 +177,10 @@ public final class ShizukuService implements ServerHost {
 
         BinderSender.register(server);
 
-        // Before the hand-over below, not after: from that point on apps are waiting on this
-        // process, and a looper that stops answering while they wait is the case the manager's
-        // watchdog cannot see. What it needs is a binder death, which is what this produces.
+        // Before the hand-over: a hung looper is invisible to the manager's watchdog unless it becomes a binder death.
         ServerWatchdog.start(mainHandler);
 
-        // The manager first. It is the one waiting on the start screen, and the clients are only
-        // reached after listing every package that asks for the permission and starting the provider
-        // of each, which on a phone with many of them is the longer part. Nothing depends on the
-        // order: the two are independent hand-overs, and the manager is among the packages the
-        // clients' pass lists as well.
+        // The manager first: it is waiting on the start screen, and the clients' pass is the slow one.
         mainHandler.post(() -> {
             ServerLog.phase("handing the binder to the manager");
             sendBinderToManager();
@@ -213,22 +193,11 @@ public final class ShizukuService implements ServerHost {
     }
 
     /**
-     * When the user had not unlocked at start-up, hands the binder to the clients again once they
-     * do.
-     *
-     * Before the unlock the package manager lists only direct-boot aware apps, and the provider of
-     * an app that is not direct-boot aware cannot be started for a locked user, so the pass above
-     * reaches few of the apps that want the binder. The ones that start after the unlock are caught
-     * by [BinderSender] as they come up. An app that was already running before it - a launcher is
-     * - is not: the sender remembers having seen its uid, and it will not send again until the uid
-     * has gone. This is the pass for those, once, at the unlock.
-     *
-     * Polled, because a process with no context cannot hear the unlock broadcast, and it is a
-     * question of a second or two whether it is found at once or not; nothing is waiting on it.
+     * Before the unlock only direct-boot aware apps are listed, and [BinderSender] will not resend to a uid it has seen,
+     * so apps already running at the unlock get the binder again here. Polled: no context, so no unlock broadcast.
      */
     private void scheduleBinderSweepAfterUnlock() {
-        // Asked of what the listing saw, not of now: the unlock may have come while the passes above
-        // were running, with the partial list in them.
+        // Asked of the listing, not of now: the unlock may have come during the passes above.
         if (!configManager.wasListedWhileLocked()) {
             return;
         }
@@ -237,7 +206,6 @@ public final class ShizukuService implements ServerHost {
         mainHandler.postDelayed(() -> sweepAfterUnlock(giveUpAt), UNLOCK_SWEEP_INTERVAL_MS);
     }
 
-    /** One poll of [scheduleBinderSweepAfterUnlock]: the sweep once user 0 has unlocked, another poll until then. */
     private void sweepAfterUnlock(long giveUpAt) {
         if (Boolean.FALSE.equals(UsersCompat.isUserUnlocked(0))) {
             if (SystemClock.uptimeMillis() < giveUpAt) {
@@ -248,7 +216,6 @@ public final class ShizukuService implements ServerHost {
             return;
         }
         ServerLog.phase("user 0 unlocked: handing the binder to the clients again");
-        // Not the snapshot: it was taken while locked, which is the reason for this pass.
         for (int userId : UsersCompat.getUserIdsNoThrow()) {
             sendBinderToClient(server, userId, null);
         }
@@ -256,12 +223,8 @@ public final class ShizukuService implements ServerHost {
     }
 
     /**
-     * Watches the manager's APK, and keeps watching it.
-     *
-     * The observer fires once and stops, so it is armed again on the APK as it is now: an update
-     * moves the APK to a new folder, and an observer left on the old one would see nothing after
-     * that, so an uninstall that followed an update would go unnoticed. The look is delayed a little
-     * because the old APK goes before the package manager has finished recording the new one.
+     * The observer is one-shot and an update moves the APK, so it is re-armed on the current path. Delayed: the old APK
+     * goes before the package manager has recorded the new one.
      */
     private void watchManagerApk(String sourceDir) {
         linkStarter();
@@ -282,13 +245,11 @@ public final class ShizukuService implements ServerHost {
         }, MANAGER_APK_SETTLE_MS);
     }
 
-    /** Stops the old listener and arms [sourceDir], returning whether the folder was ready. */
     private boolean startManagerApkWatch(String sourceDir) {
         ApkChangedObservers.stop(managerApkListener);
         return ApkChangedObservers.start(sourceDir, managerApkListener);
     }
 
-    /** Retries a watch registration after the APK folder appears, without stacking retries. */
     private void retryManagerApkWatch() {
         if (!managerApkRetryPending.compareAndSet(false, true)) {
             return;
@@ -300,7 +261,6 @@ public final class ShizukuService implements ServerHost {
         }, MANAGER_APK_SETTLE_MS);
     }
 
-    /** Handles a one-shot APK change: refreshes the id and watches the current APK. */
     private void onManagerApkChanged() {
         ApplicationInfo now = getManagerApplicationInfo();
         if (now == null) {
@@ -311,18 +271,12 @@ public final class ShizukuService implements ServerHost {
         watchManagerApk(now.sourceDir);
     }
 
-    /** Leaves the server running only for an installed manager. */
     private static void exitManagerMissing() {
         LOGGER.w("manager app is uninstalled in user 0, exiting...");
         System.exit(ServerConstants.MANAGER_APP_NOT_FOUND);
     }
 
-    /**
-     * Points [ServerConstants.STARTER_LINK] at the installed manager's starter, so a start over USB after this one is
-     * a short command rather than a path through the APK's randomised folder. Done whenever the APK is watched anew,
-     * which is when its path may have changed; replaced in one rename, so adb never sees it missing. A server that
-     * cannot write there just goes without.
-     */
+    /** A short path for the USB start command instead of the APK's randomised folder; one rename, never missing. */
     private static synchronized void linkStarter() {
         ApplicationInfo ai = getManagerApplicationInfo();
         if (ai == null) {
@@ -340,11 +294,6 @@ public final class ShizukuService implements ServerHost {
         }
     }
 
-    /**
-     * Updates the stored manager app id from the package manager.
-     *
-     * Returns true when the id changed, so the caller can move the APK watch to the new path.
-     */
     private boolean updateManagerAppId(ApplicationInfo ai) {
         int appId = Uids.appId(ai.uid);
         if (appId == managerAppId) {
@@ -356,14 +305,7 @@ public final class ShizukuService implements ServerHost {
         return true;
     }
 
-    /**
-     * Whether a caller's uid is the manager's.
-     *
-     * A mismatch is checked against the package manager before it is believed, at most once per
-     * caller per [MANAGER_RECHECK_INTERVAL_MS]: the APK watch is what normally notices a reinstall,
-     * and this is what still answers correctly when it did not. The rate limit is there because
-     * every call from a client app that is not the manager passes through here.
-     */
+    /** A mismatch is rechecked (rate-limited: every client call passes here) in case the APK watch missed a reinstall. */
     private boolean isManagerAppId(int callingUid) {
         int appId = Uids.appId(callingUid);
         if (appId == managerAppId) {
@@ -385,13 +327,11 @@ public final class ShizukuService implements ServerHost {
         return appId == managerAppId;
     }
 
-    /** Whether [pi] is a package that asks for the API permission. */
     private static boolean requestsPermission(@Nullable PackageInfo pi) {
         return pi != null && pi.requestedPermissions != null
                 && ArraysKt.contains(pi.requestedPermissions, PERMISSION);
     }
 
-    /** The packages of [uid] that ask for the API permission. */
     private static List<String> packagesRequestingPermission(int uid) {
         int userId = Uids.userId(uid);
         return PackageManagerApis.getPackagesForUidNoThrow(uid).stream()
@@ -432,8 +372,6 @@ public final class ShizukuService implements ServerHost {
     @Override
     public void exit() {
         LOGGER.i("exit");
-        // An exit somebody asked for is not a hang, and the monitor would otherwise be free to
-        // report one in the moment between this call and the process going away.
         ServerWatchdog.stop();
         System.exit(0);
     }
@@ -444,13 +382,13 @@ public final class ShizukuService implements ServerHost {
         if (!client.getPackageName().equals(MANAGER_APPLICATION_ID)) {
             return;
         }
-        // Granted to itself so a fresh install can switch wireless debugging on without
-        // anyone at a computer. The compat layer says whether the platform was reached at
-        // all: a signature it could not match is not the same thing as a platform that
-        // refused, and either way this must not pass in silence.
-        if (!Android17Compat.grantRuntimePermission(MANAGER_APPLICATION_ID,
-                WRITE_SECURE_SETTINGS, Uids.userId(client.getId().getUid()))) {
-            LOGGER.w("could not grant WRITE_SECURE_SETTINGS to the manager");
+        // So a fresh install can switch wireless debugging on without a computer.
+        grantOrWarn(MANAGER_APPLICATION_ID, WRITE_SECURE_SETTINGS, Uids.userId(client.getId().getUid()));
+    }
+
+    private static void grantOrWarn(String packageName, String permission, int userId) {
+        if (!Android17Compat.grantRuntimePermission(packageName, permission, userId)) {
+            LOGGER.w("could not grant %s to %s", permission, packageName);
         }
     }
 
@@ -473,8 +411,7 @@ public final class ShizukuService implements ServerHost {
             return;
         }
 
-        // Both halves of this have to name the manager the way it is installed now: the package
-        // and the action the manifest declares under it. A hidden copy is a rename of both.
+        // A hidden copy renames both the package and the action.
         Intent intent = new Intent(ServerConstants.requestPermissionAction(MANAGER_APPLICATION_ID))
                 .setPackage(MANAGER_APPLICATION_ID)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
@@ -493,11 +430,7 @@ public final class ShizukuService implements ServerHost {
         }
         int userId = Uids.userId(uid);
         for (String packageName : packagesRequestingPermission(uid)) {
-            // The answer is reported rather than assumed: a permission that was asked for
-            // and never changed has to say so, or the app that asked is told it worked.
-            if (!Android17Compat.grantRuntimePermission(packageName, PERMISSION, userId)) {
-                LOGGER.w("could not grant %s to %s", PERMISSION, packageName);
-            }
+            grantOrWarn(packageName, PERMISSION, userId);
         }
     }
 
@@ -536,24 +469,14 @@ public final class ShizukuService implements ServerHost {
                 }
             }
 
-            // The record has to name the packages it covers: the app list and the start-up
-            // clean-up both read that list, and a record left empty takes a granted app off the
-            // list until the next server start.
+            // The app list and start-up clean-up read the record's packages; an empty one hides granted apps.
             packages = packagesRequestingPermission(uid);
             for (String packageName : packages) {
-                // Answered rather than assumed: a grant this could not make leaves the record
-                // saying allowed while the platform never heard about it, which is a permission
-                // that is there until the next restart and gone after it, with nothing said
-                // either way.
                 if (allowed) {
-                    if (!Android17Compat.grantRuntimePermission(packageName, PERMISSION, userId)) {
-                        LOGGER.w("could not grant %s to %s", PERMISSION, packageName);
-                    }
+                    grantOrWarn(packageName, PERMISSION, userId);
                 } else if (!Android17Compat.revokeRuntimePermission(packageName, PERMISSION, userId)) {
                     LOGGER.w("could not revoke %s from %s", PERMISSION, packageName);
                 }
-
-                // TODO kill user service using
             }
         }
 
@@ -561,7 +484,6 @@ public final class ShizukuService implements ServerHost {
     }
 
     private void onPermissionRevoked(String packageName) {
-        // TODO add runtime permission listener
         server.getUserServices().removeForPackage(packageName);
     }
 
@@ -581,15 +503,7 @@ public final class ShizukuService implements ServerHost {
         return new ParcelableListSlice<>(list);
     }
 
-    /**
-     * Whether [getApplications] lists [pi]: a package other than the manager that has a record naming it, or that is
-     * a client.
-     *
-     * A record that does not name this package says nothing about it rather than "no": the record written when the
-     * manager grants an app is keyed by UID and names the packages it covers separately, so a record that names none
-     * of them must not drop every app of that UID from the list. What decides for an unnamed package is whether it
-     * is a client at all.
-     */
+    /** Records are keyed by uid, so one that does not name [pi] says nothing about it; then being a client decides. */
     private boolean isListedApplication(PackageInfo pi) {
         if (Objects.equals(MANAGER_APPLICATION_ID, pi.packageName) || pi.applicationInfo == null) {
             return false;
@@ -607,10 +521,6 @@ public final class ShizukuService implements ServerHost {
         return recorded || client;
     }
 
-    /**
-     * The processes the manager may show under an app. These are the processes that actually
-     * attached to the service, not every process the package happens to have running.
-     */
     private ParcelableListSlice<Bundle> getClientProcesses(int[] uids) {
         List<Bundle> list = new ArrayList<>();
         for (int uid : uids) {
@@ -626,7 +536,6 @@ public final class ShizukuService implements ServerHost {
         return new ParcelableListSlice<>(list);
     }
 
-    /** Stops one attached client process. The app itself is not force-stopped. */
     private boolean stopClientProcess(int uid, int pid) {
         Client client = clients.find(uid, pid);
         if (client == null || pid == Process.myPid()) return false;
@@ -645,12 +554,7 @@ public final class ShizukuService implements ServerHost {
         if (code == ServerConstants.BINDER_TRANSACTION_getApplications) {
             data.enforceInterface(Protocol.DESCRIPTOR);
             int userId = data.readInt();
-            // The installed apps and what each may do are the manager's to know.
-            ParcelableListSlice<PackageInfo> result = isManagerAppId(Binder.getCallingUid())
-                    ? getApplications(userId)
-                    : new ParcelableListSlice<>(new ArrayList<>());
-            reply.writeNoException();
-            result.writeToParcel(reply, android.os.Parcelable.PARCELABLE_WRITE_RETURN_VALUE);
+            writeList(reply, isManagerAppId(Binder.getCallingUid()) ? getApplications(userId) : null);
             return true;
         }
         if (code == ServerConstants.BINDER_TRANSACTION_getClientProcesses) {
@@ -658,11 +562,7 @@ public final class ShizukuService implements ServerHost {
             int count = data.readInt();
             int[] uids = new int[count];
             data.readIntArray(uids);
-            ParcelableListSlice<Bundle> result = isManagerAppId(Binder.getCallingUid())
-                    ? getClientProcesses(uids)
-                    : new ParcelableListSlice<>(new ArrayList<>());
-            reply.writeNoException();
-            result.writeToParcel(reply, android.os.Parcelable.PARCELABLE_WRITE_RETURN_VALUE);
+            writeList(reply, isManagerAppId(Binder.getCallingUid()) ? getClientProcesses(uids) : null);
             return true;
         }
         if (code == ServerConstants.BINDER_TRANSACTION_stopClientProcess) {
@@ -678,9 +578,15 @@ public final class ShizukuService implements ServerHost {
         return false;
     }
 
+    /** Null writes an empty list: only the manager may see these. */
+    private static void writeList(Parcel reply, @Nullable ParcelableListSlice<?> result) {
+        reply.writeNoException();
+        (result != null ? result : new ParcelableListSlice<>(new ArrayList<>()))
+                .writeToParcel(reply, android.os.Parcelable.PARCELABLE_WRITE_RETURN_VALUE);
+    }
+
     private void sendBinderToClient() {
-        // The packages the config manager already listed, when it did: listing them is the slow part
-        // of this, and it was done a few milliseconds ago for the same flags.
+        // Reuses the config manager's listing from moments ago, the slow part.
         Map<Integer, List<PackageInfo>> snapshot = configManager.takeInstalledSnapshot();
         Collection<Integer> users = snapshot != null && !snapshot.isEmpty()
                 ? snapshot.keySet()
@@ -690,10 +596,7 @@ public final class ShizukuService implements ServerHost {
         }
     }
 
-    /**
-     * @param listed the packages of the user, when they are already at hand; null or empty lists
-     *     them again (an empty one is as likely an unreadable list as an empty phone).
-     */
+    /** @param listed null or empty lists again: empty is as likely unreadable as an empty phone. */
     private static void sendBinderToClient(Binder binder, int userId, @Nullable List<PackageInfo> listed) {
         try {
             List<PackageInfo> all = listed != null && !listed.isEmpty()
@@ -727,17 +630,13 @@ public final class ShizukuService implements ServerHost {
         if (success) {
             return;
         }
-        // Nothing to retry in a user the manager is not installed in, and the retry force
-        // stops it: on a device with a work profile that is a force stop, on every start,
-        // of an app that was never in that user. Only the missing app is skipped, which
-        // is exactly the case where the retry could not have worked anyway.
+        // The retry force stops the manager: pointless, and costly, in a work profile it is not installed in.
         if (!managerMayBeInstalled(userId)) {
             ServerLog.mark("not retrying in user " + userId + ": the manager is not installed there");
             return;
         }
 
-        // For unknown reason, sometimes this could happens
-        // Kill Shizuku app and try again could work
+        // Sometimes fails for unknown reasons; a force stop and retry works.
         try {
             LOGGER.e("kill %s in user %d and try again", MANAGER_APPLICATION_ID, userId);
             ActivityManagerApis.forceStopPackageNoThrow(MANAGER_APPLICATION_ID, userId);
@@ -754,13 +653,10 @@ public final class ShizukuService implements ServerHost {
         }
     }
 
-    /** Whether the manager is installed in [userId], or could not be ruled out. */
     private static boolean managerMayBeInstalled(int userId) {
         try {
             return Android17Compat.getApplicationInfo(MANAGER_APPLICATION_ID, 0, userId) != null;
         } catch (Throwable tr) {
-            // Not certain it is absent, so keep the retry rather than skip a user that
-            // needs it.
             return true;
         }
     }
@@ -776,16 +672,8 @@ public final class ShizukuService implements ServerHost {
         String name = packageName + ".shizuku";
         IContentProvider provider = null;
 
-        /*
-         When we pass IBinder through binder (and really crossed process), the receive side (here is system_server process)
-         will always get a new instance of android.os.BinderProxy.
-
-         In the implementation of getContentProviderExternal and removeContentProviderExternal, received
-         IBinder is used as the key of a HashMap. But hashCode() is not implemented by BinderProxy, so
-         removeContentProviderExternal will never work.
-
-         Luckily, we can pass null. When token is token, count will be used.
-         */
+        // system_server keys external providers by token in a HashMap, and BinderProxy has no hashCode, so removal
+        // would never match; a null token makes it use a count instead.
         IBinder token = null;
 
         try {

@@ -2,7 +2,6 @@ package moe.shizuku.manager.shell
 
 import android.content.pm.PackageManager
 
-/** What the shell offers for the token being typed. */
 enum class SuggestionKind {
     /** A command name: `du` offers `dumpsys`, `dumpstate`. */
     COMMAND,
@@ -14,7 +13,6 @@ enum class SuggestionKind {
     PERMISSION,
 }
 
-/** One thing the shell is offering, and what tapping it writes. */
 data class ShellSuggestion(
     val label: String,
     val detail: String,
@@ -22,26 +20,14 @@ data class ShellSuggestion(
     val kind: SuggestionKind,
 )
 
-/** Everything suggestions are drawn from, read once. */
 data class SuggestionSource(
-    /** Label to package name, for every installed app. */
     val packages: List<Pair<String, String>>,
-
-    /** The permissions apps on this device actually ask for. */
     val permissions: List<String>,
 )
 
 /**
- * What the shell suggests while a command is being typed.
- *
- * The kind is decided by the token itself rather than by the command before it: a dotted token starting with `android`
- * is a permission, any other dotted token is a package name, anything else is a command. Crude, and right nearly always
- * `pm grant com.foo android.permission.CAMERA` picks a package and then a permission, `dumpsys battery` picks none
- * without a table saying what each of the hundred-odd commands takes. A table would be wrong on the next release; this
- * cannot be.
- *
- * The package names are the user's own installed apps and the permissions are the ones their apps declare, both read
- * from the device rather than shipped in the APK.
+ * The token's shape decides its kind (dotted `android...` a permission, other dotted a package, else a command), not a
+ * table of what each command takes, which would go stale.
  */
 object ShellSuggestions {
 
@@ -49,16 +35,10 @@ object ShellSuggestions {
     private const val SUBCOMMANDS = "shell exec-out"
     private const val LIMIT = 12
 
-    /**
-     * `adb shell ls` is what you type on a computer, and it lands here out of habit. On the device the shell is already
-     * the shell, so the prefix is dropped rather than reported as a command that does not exist.
-     */
+    /** `adb shell ls` typed out of habit. */
     fun withoutAdbPrefix(input: String): String? {
         val trimmed = input.trim()
         return when {
-            // `shell ps` is the other half of the same habit: the whole thing is `adb shell ps`
-            // on a computer, and either half gets typed on its own often enough to be worth
-            // dropping rather than failing with "shell: not found".
             trimmed == "shell" || trimmed.startsWith("shell ") -> trimmed.removePrefix("shell").trimStart()
             trimmed.startsWith("adb ") -> withoutAdbSubcommand(trimmed.removePrefix("adb ").trimStart())
             else -> null
@@ -67,14 +47,10 @@ object ShellSuggestions {
 
     private fun withoutAdbSubcommand(rest: String): String {
         val sub = rest.substringBefore(' ')
-        // Not one of the subcommands that name the device's shell, so this is a device command
-        // after all, just typed with the computer's prefix: `adb reboot` is `reboot` here. The
-        // computer-only ones (install, push, devices) are answered before this by
-        // ShellHostCommands, so they never reach this line.
+        // `adb reboot` is `reboot` here; host-only ones are answered earlier by ShellHostCommands.
         return if (sub in SUBCOMMANDS) rest.removePrefix(sub).trimStart() else rest
     }
 
-    /** The token being typed, and what should be offered for it. */
     fun kindOfToken(token: String): SuggestionKind =
         when {
             token.startsWith("$ANDROID_NAMESPACE.") -> SuggestionKind.PERMISSION
@@ -82,35 +58,24 @@ object ShellSuggestions {
             else -> SuggestionKind.COMMAND
         }
 
-    /**
-     * The token at the end of the input what the next suggestion would replace and whether there is one at all. After a
-     * space there is not: the next word is a new token.
-     */
+    /** Empty after a space. */
     fun tokenAt(input: String): String {
         if (input.isEmpty() || input.endsWith(' ')) return ""
         return input.substringAfterLast(' ')
     }
 
-    /** What to offer for the end of [input]. */
     fun forInput(input: String, source: SuggestionSource, limit: Int = LIMIT): List<ShellSuggestion> {
         val token = tokenAt(input)
         if (token.isEmpty()) {
-            // Nothing typed yet: the commands this shell knows, so a first word can be picked
-            // instead of remembered.
             return COMMANDS.take(limit).map {
                 ShellSuggestion(it.first, it.second, it.first, SuggestionKind.COMMAND)
             }
         }
 
         return when (kindOfToken(token)) {
-            // A token with no dot in it is a command first but it can just as well be the
-            // beginning of an app's name, and `green` meaning Greenify is not something the
-            // shape of the word can tell us. So the apps whose names start with it come after
-            // the commands that do, and the card's second line says which is which.
+            // An undotted token may also start an app's label (`green` for Greenify), so those follow the commands.
             SuggestionKind.COMMAND ->
                 COMMANDS.filter { it.first.startsWith(token, ignoreCase = true) }
-                    // Shortest first, so the command being typed leads: `du` before `dumpsys`,
-                    // `ls` before `logcat`. The list order is by subject, which is no use here.
                     .sortedWith(compareBy({ it.first.length }, { it.first }))
                     .map { ShellSuggestion(it.first, it.second, it.first, SuggestionKind.COMMAND) } +
                     source.packages
@@ -124,9 +89,6 @@ object ShellSuggestions {
                     .filter { (label, packageName) ->
                         packageName.startsWith(token, ignoreCase = true) || label.contains(token, ignoreCase = true)
                     }
-                    // The ones whose package name starts with what was typed come first: those are
-                    // the ones being typed out by hand. Name order within each group, so the row is
-                    // the same every time the same thing is typed.
                     .sortedWith(
                         compareBy(
                             { (_, packageName) -> if (packageName.startsWith(token, true)) 0 else 1 },
@@ -146,21 +108,12 @@ object ShellSuggestions {
         }.take(limit)
     }
 
-    /**
-     * Puts [insert] where the token was and leaves the space the next one goes in, so a command can be built one tap
-     * per token: `pm grant ` then a package then a permission.
-     */
     fun insertInto(input: String, insert: String): String {
         val token = tokenAt(input)
         val head = if (token.isEmpty()) input else input.dropLast(token.length)
         return head + insert + " "
     }
 
-    /**
-     * Reads what the device has to offer from a list the caller already has: its apps, and the permissions they
-     * declare. Taking the list rather than fetching it means the same one serves the app picker, instead of every
-     * screen reading the package manager again.
-     */
     fun from(pm: PackageManager, installed: List<android.content.pm.PackageInfo>): SuggestionSource {
         val packages =
             installed
@@ -173,8 +126,6 @@ object ShellSuggestions {
                 }
                 .sortedBy { it.first.lowercase() }
 
-        // Every permission any app on this device declares, which is a shorter and far more
-        // useful list than every permission the platform defines.
         val permissions =
             installed
                 .flatMap { it.requestedPermissions?.asList() ?: emptyList() }
@@ -185,11 +136,6 @@ object ShellSuggestions {
         return SuggestionSource(packages, permissions)
     }
 
-    /**
-     * The commands worth offering, which are the ones this shell is actually used for: the package manager, the
-     * activity manager, `cmd`, `settings`, `dumpsys` and the file tools that are on every device. Names only a
-     * suggestion is for the first word, and the rest of the line is the user's.
-     */
     private val COMMANDS: List<Pair<String, String>> =
         listOf(
             "pm" to "packages: list, grant, revoke, suspend",

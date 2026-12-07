@@ -11,30 +11,15 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.util.ArrayList;
-import java.util.List;
 
 import rikka.hidden.compat.PackageManagerApis;
 import rikka.hidden.compat.PermissionManagerApis;
 import rikka.shizuku.server.ServerLog;
 
 /**
- * The hidden calls that Android 17 changed, with every signature we know of tried in turn.
- *
- * Android 17 inserted a device id into the permission manager's methods, and the platforms
- * since have not agreed on where: `revokeRuntimePermission` takes an int device id on one and a
- * string on the other, and `checkPermission` takes it before the uid or not at all. Guessing
- * one spelling and swallowing the failure is how a permission grant goes missing without a
- * word, which is the worst of the outcomes: the app is told the permission was granted, the
- * platform was never asked, and nothing anywhere says so.
- *
- * So each call is given a list of argument lists, most likely first, and the first that the
- * method accepts is used. A failure that is not a shape mismatch is reported instead of
- * retried, because a platform that refuses a call it understood is answering rather than
- * being asked wrongly. And when nothing matches, the server says so in the log the manager
- * shows, so the grant is not lost silently.
+ * Android 17 put a device id into the permission manager's methods, as an int on some builds and a string on others,
+ * so every known shape is tried; when none fits, the manager's log says so instead of a grant going missing silently.
  */
 public final class Android17Compat {
 
@@ -97,8 +82,8 @@ public final class Android17Compat {
         } catch (NoSuchMethodError e) {
             IPackageManager pm = packageManager();
             if (pm != null) {
-                for (Method method : overloads(IPackageManager.class, "getPackageInfo")) {
-                    Invocation outcome = invokeFirst(method, pm,
+                for (Method method : ShapedCalls.overloads(IPackageManager.class, "getPackageInfo")) {
+                    ShapedCalls.Invocation outcome = ShapedCalls.invokeFirst(TAG, method, pm,
                             new Object[]{packageName, flags, userId},
                             new Object[]{packageName, flags, DEVICE_ID_DEFAULT, userId});
                     if (outcome.ran) {
@@ -119,8 +104,8 @@ public final class Android17Compat {
         } catch (NoSuchMethodError e) {
             IPackageManager pm = packageManager();
             if (pm != null) {
-                for (Method method : overloads(IPackageManager.class, "getApplicationInfo")) {
-                    Invocation outcome = invokeFirst(method, pm,
+                for (Method method : ShapedCalls.overloads(IPackageManager.class, "getApplicationInfo")) {
+                    ShapedCalls.Invocation outcome = ShapedCalls.invokeFirst(TAG, method, pm,
                             new Object[]{packageName, flags, userId},
                             new Object[]{packageName, flags, DEVICE_ID_DEFAULT, userId});
                     if (outcome.ran) {
@@ -142,11 +127,8 @@ public final class Android17Compat {
             IPermissionManager pm = permissionManager();
             if (pm == null) return PackageManager.PERMISSION_DENIED;
 
-            // The permission manager spells this one checkPermission(permission, deviceId, uid)
-            // and the package manager spells it checkUidPermission(uid, permission); both are
-            // tried because the one that exists is the one that answers.
-            for (Method method : overloads(IPermissionManager.class, "checkPermission")) {
-                Invocation outcome = invokeFirst(method, pm,
+            for (Method method : ShapedCalls.overloads(IPermissionManager.class, "checkPermission")) {
+                ShapedCalls.Invocation outcome = ShapedCalls.invokeFirst(TAG, method, pm,
                         new Object[]{permissionName, DEVICE_ID_DEFAULT, uid},
                         new Object[]{permissionName, uid});
                 if (outcome.ran && outcome.result instanceof Integer) {
@@ -156,8 +138,8 @@ public final class Android17Compat {
 
             IPackageManager npm = packageManager();
             if (npm != null) {
-                for (Method method : overloads(IPackageManager.class, "checkUidPermission")) {
-                    Invocation outcome = invokeFirst(method, npm,
+                for (Method method : ShapedCalls.overloads(IPackageManager.class, "checkUidPermission")) {
+                    ShapedCalls.Invocation outcome = ShapedCalls.invokeFirst(TAG, method, npm,
                             new Object[]{uid, permissionName},
                             new Object[]{permissionName, uid});
                     if (outcome.ran && outcome.result instanceof Integer) {
@@ -182,8 +164,8 @@ public final class Android17Compat {
             IPermissionManager pm = permissionManager();
             if (pm == null) return false;
 
-            for (Method method : overloads(IPermissionManager.class, "grantRuntimePermission")) {
-                if (invokeFirst(method, pm,
+            for (Method method : ShapedCalls.overloads(IPermissionManager.class, "grantRuntimePermission")) {
+                if (ShapedCalls.invokeFirst(TAG, method, pm,
                         new Object[]{packageName, permissionName, DEVICE_ID_DEFAULT, userId},
                         new Object[]{packageName, permissionName, userId},
                         new Object[]{packageName, permissionName, DEVICE_ID_DEFAULT, userId, CALLER},
@@ -212,8 +194,8 @@ public final class Android17Compat {
             IPermissionManager pm = permissionManager();
             if (pm == null) return false;
 
-            for (Method method : overloads(IPermissionManager.class, "revokeRuntimePermission")) {
-                if (invokeFirst(method, pm,
+            for (Method method : ShapedCalls.overloads(IPermissionManager.class, "revokeRuntimePermission")) {
+                if (ShapedCalls.invokeFirst(TAG, method, pm,
                         new Object[]{packageName, permissionName, DEVICE_ID_DEFAULT, userId, CALLER},
                         new Object[]{packageName, permissionName, DEVICE_ID_DEFAULT_STRING, userId, CALLER},
                         new Object[]{packageName, permissionName, DEVICE_ID_DEFAULT, userId},
@@ -230,62 +212,5 @@ public final class Android17Compat {
             Log.w(TAG, "revokeRuntimePermission failed", tr);
             return false;
         }
-    }
-
-    /**
-     * Every overload of [name] on the interface [owner], whatever its parameters: the shapes are tried, not guessed.
-     *
-     * Looked up on the public interface rather than on the binder proxy, whose class is package-private: ART refuses
-     * to invoke a method found on the proxy class from here.
-     */
-    private static List<Method> overloads(Class<?> owner, String name) {
-        List<Method> found = new ArrayList<>();
-        for (Method method : owner.getMethods()) {
-            if (name.equals(method.getName())) found.add(method);
-        }
-        return found;
-    }
-
-    /**
-     * What came of trying a method with a list of argument shapes.
-     *
-     * [ran] rather than a null result, because a call that ran and returned null is an answer
-     * (a package that is not installed) and not the same thing as a call that was never made.
-     */
-    static final class Invocation {
-        boolean ran;
-        Object result;
-    }
-
-    /**
-     * Runs the first of [candidates] that the method accepts.
-     *
-     * IllegalArgumentException is how reflection reports a list that does not fit the method,
-     * and that is the only case worth trying another spelling for.
-     * InvocationTargetException means the call reached the platform and the platform refused
-     * it, which is an answer rather than a wrong guess, so it is not retried as one.
-     */
-    private static Invocation invokeFirst(Method method, Object target, Object[]... candidates) {
-        Invocation outcome = new Invocation();
-
-        for (Object[] args : candidates) {
-            if (method.getParameterTypes().length != args.length) continue;
-
-            try {
-                outcome.result = method.invoke(target, args);
-                outcome.ran = true;
-                return outcome;
-            } catch (IllegalArgumentException ex) {
-                // A shape this method does not take: the next candidate is for it.
-            } catch (InvocationTargetException ex) {
-                Log.w(TAG, method.getName() + " was refused by the platform", ex.getCause());
-                return outcome;
-            } catch (Throwable tr) {
-                Log.w(TAG, method.getName() + " could not be invoked", tr);
-                return outcome;
-            }
-        }
-
-        return outcome;
     }
 }

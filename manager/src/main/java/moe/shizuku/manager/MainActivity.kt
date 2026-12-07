@@ -1,7 +1,6 @@
 package moe.shizuku.manager
 
 import android.Manifest
-import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -22,6 +21,7 @@ import moe.shizuku.manager.ui.screen.SetupScreen
 import moe.shizuku.manager.ui.theme.ShizukuTheme
 import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.EnvironmentUtils
+import moe.shizuku.manager.utils.notificationManager
 
 class MainActivity : FragmentActivity() {
 
@@ -86,7 +86,7 @@ class MainActivity : FragmentActivity() {
         if (intent == null) return
 
         if (intent.getBooleanExtra(AppConstants.EXTRA_START_SERVICE_VIA_WADB, false)) {
-            getSystemService(NotificationManager::class.java).cancel(AdbPairingService.NOTIFICATION_ID)
+            notificationManager.cancel(AdbPairingService.NOTIFICATION_ID)
             ShizukuReceiverStarter.start(this, forceStart = true, userInitiated = true, reason = "wadb-intent")
         }
 

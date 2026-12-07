@@ -20,40 +20,22 @@ import rikka.shizuku.protocol.UserServiceLifetime
 import rikka.shizuku.protocol.UserServiceOptions
 
 /**
- * Files, opened as the shell.
- *
- * The app cannot open `Android/data/com.whatsapp` and a rooted phone is not a requirement, but the adb shell can - so
- * this asks Shizuku for a process of its own running as that shell, and does the work there. What comes back over the
- * binder is what matters: a real [ParcelFileDescriptor], seekable and readable by this process, rather than the bytes
- * of a file piped through a second shell command.
- *
- * The service is bound once and kept; the binder dying drops it, and the next call binds again. Every call here blocks
- * on a binder round trip and is meant to be made from a background dispatcher - [list] and [open] are the same shape as
- * any other IO.
- *
- * Nothing in here decides what may be reached. The uid decides, the platform refuses what it refuses, and a refusal
- * arrives as [IOException] carrying the platform's own words.
+ * Files as the shell, through a Shizuku user service that hands back real [ParcelFileDescriptor]s. Bound once, rebound
+ * after a death. Blocking: call off the main thread. Refusals arrive as [IOException].
  */
 object PrivilegedFiles {
 
     private const val TAG = "PrivilegedFiles"
 
-    /**
-     * The tag Shizuku files the service under, and the suffix its process is named with.
-     *
-     * Fixed strings rather than anything derived: the tag is what lets a later build find and replace the service an
-     * earlier one started, and the process suffix is what makes the process recognisable in a process list.
-     */
+    /** Fixed: a later build finds and replaces the service an earlier one started by this tag. */
     private const val SERVICE_TAG = "shizuku-next-files"
     private const val PROCESS_SUFFIX = "files"
 
-    /** How long a bind is given before the caller is told there is no service. */
     private const val BIND_TIMEOUT_SECONDS = 10L
 
-    /** Name, kind, size and modification time: what one record of [IPrivilegedFiles.list] holds. */
+    /** Name, kind, size and modification time. */
     private const val LISTING_FIELDS = 4
 
-    /** One entry of a directory, as the filesystem holds it. */
     data class Entry(
         val name: String,
         val directory: Boolean,
@@ -65,9 +47,7 @@ object PrivilegedFiles {
         UserServiceOptions(
             id =
                 UserServiceId(
-                    // The app's own package as it is *now*, not as it was built: Stealth mode renames the
-                    // package, and a component named by the build-time id then points at a package that no
-                    // longer exists. The service class keeps its name.
+                    // The installed package, not the build's: Stealth mode renames it.
                     ComponentName(
                         ShizukuApplication.appContext.packageName,
                         PrivilegedFilesService::class.java.name,
@@ -77,47 +57,35 @@ object PrivilegedFiles {
             processNameSuffix = PROCESS_SUFFIX,
             versionCode = BuildConfig.VERSION_CODE,
             debuggable = BuildConfig.DEBUG,
-            // Not a daemon: the service exists for this app's screens, and a process left running
-            // after the app is gone would be a thing the user never asked to keep.
             lifetime = UserServiceLifetime.WhileBound,
         )
     }
 
     private val connection = Connection()
 
-    /**
-     * True when there is a server to ask.
-     *
-     * Deliberately no permission check, which is what an ordinary client would need and this is not one: the server
-     * identifies the manager by its package name and allows it whatever the permission says, so asking for the
-     * permission here would report "not running" on a phone where the server is running and this app is the only thing
-     * on it that could use it. The state machine is the app's own answer to whether the binder is there.
-     */
+    /** No permission check: the server allows the manager by package name regardless. */
     fun isAvailable(): Boolean = ShizukuStateMachine.isRunning()
 
     @Throws(IOException::class) fun list(path: String): List<Entry> = call { it.list(path) }.let(::parse)
 
     @Throws(IOException::class) fun exec(command: String): String = call { it.exec(command) }
 
-    /** Whether anything is at [path]. A path that cannot be looked at reads as absent. */
+    /** An unreadable path reads as absent. */
     fun exists(path: String): Boolean = runCatching { call { it.exists(path) } }.getOrDefault(false)
 
-    /** Creates a directory, parents and all. Throws when it could not be made. */
     @Throws(IOException::class)
     fun mkdir(path: String) {
         if (!call { it.mkdir(path) }) throw IOException("cannot create $path")
     }
 
-    /** Renames within one filesystem. False means the caller has to copy instead. */
+    /** False means the caller has to copy instead. */
     @Throws(IOException::class) fun rename(from: String, to: String): Boolean = call { it.rename(from, to) }
 
-    /** Removes a file, or a whole tree. Throws when it is still there afterwards. */
     @Throws(IOException::class)
     fun delete(path: String, recursive: Boolean = true) {
         if (!call { it.delete(path, recursive) }) throw IOException("cannot remove $path")
     }
 
-    /** Writes a file, making its parent directory if that is what is missing. */
     @Throws(IOException::class)
     fun openWrite(path: String): ParcelFileDescriptor {
         File(path).parent?.let { parent ->
@@ -135,19 +103,15 @@ object PrivilegedFiles {
     private fun open(path: String, mode: Int): ParcelFileDescriptor =
         call { it.open(path, mode) } ?: throw IOException("no descriptor for $path")
 
-    /** Opens a file for reading, which is what every caller so far wants. */
     @Throws(IOException::class)
     fun openRead(path: String): ParcelFileDescriptor = open(path, ParcelFileDescriptor.MODE_READ_ONLY)
 
-    /** Runs [call] against the service, binding first if there is nothing to run it against. */
     private fun <T> call(call: (IPrivilegedFiles) -> T): T {
         val connected = connected()
         return try {
             call(connected)
         } catch (e: RemoteException) {
-            // The binder died mid-call. Forgotten so the next call binds a new one rather than
-            // replaying against a corpse; the call itself is not retried, because a retry of a
-            // command that already ran is how a write happens twice.
+            // Not retried: the command may already have run.
             connection.drop(connected.asBinder())
             throw IOException("the privileged file service disconnected", e)
         } catch (e: IllegalStateException) {
@@ -160,22 +124,18 @@ object PrivilegedFiles {
         return service ?: throw IOException("the privileged file service is not running")
     }
 
-    /** A bind in flight, and whether the caller that found it is the one that has to ask for it. */
     private class PendingBind(val latch: CountDownLatch, val starts: Boolean)
 
-    /** The bound service and the bind in flight, kept under one lock. */
     private class Connection : ServiceConnection {
         private val lock = Any()
         private var service: IPrivilegedFiles? = null
         private var binder: IBinder? = null
         private var deathRecipient: IBinder.DeathRecipient? = null
 
-        /** Set while a bind is in flight, so callers racing each other wait on the same one. */
         private var binding: CountDownLatch? = null
 
         fun alive(): IPrivilegedFiles? = service?.takeIf { it.asBinder().isBinderAlive }
 
-        /** Binds [options], or joins a bind already in flight, and answers the service once it is there. */
         fun connect(options: UserServiceOptions): IPrivilegedFiles? {
             val pending =
                 synchronized(lock) {
@@ -195,8 +155,7 @@ object PrivilegedFiles {
                     }
             }
 
-            // Shizuku delivers the connection callbacks on the main looper, so a caller on that
-            // thread would be waiting for the thread that has to end the wait.
+            // Callbacks arrive on the main looper, so waiting there would deadlock.
             return if (Looper.myLooper() == Looper.getMainLooper()) service else await(pending.latch)
         }
 
@@ -213,8 +172,6 @@ object PrivilegedFiles {
             val connected = IPrivilegedFiles.Stub.asInterface(newBinder)
             val recipient = IBinder.DeathRecipient { drop(newBinder) }
             if (runCatching { newBinder.linkToDeath(recipient, 0) }.isFailure) {
-                // Without the death watch a stale interface would be handed out after Shizuku's
-                // process is gone, so this connection is refused rather than kept.
                 complete(null)
                 return
             }
@@ -240,7 +197,6 @@ object PrivilegedFiles {
 
         override fun onBindingDied(name: ComponentName) = drop(null)
 
-        // A null binding can never answer a call; let whoever is waiting stop waiting.
         override fun onNullBinding(name: ComponentName) = drop(null)
 
         private fun complete(expected: CountDownLatch?) {
@@ -254,7 +210,7 @@ object PrivilegedFiles {
             latch?.countDown()
         }
 
-        /** Forgets the service, when [expected] is the binder it is on or null for whichever it is. */
+        /** [expected] null drops whichever is bound. */
         fun drop(expected: IBinder?) {
             val held: IBinder?
             val recipient: IBinder.DeathRecipient?
@@ -276,12 +232,6 @@ object PrivilegedFiles {
         }
     }
 
-    /**
-     * The records [IPrivilegedFiles.list] answers with, back into entries.
-     *
-     * A record that is not one is dropped rather than guessed at: the service writes these, so a malformed one means
-     * something is very wrong and inventing an entry from it would hide that.
-     */
     private fun parse(listing: String): List<Entry> =
         listing
             .lineSequence()
@@ -299,10 +249,6 @@ object PrivilegedFiles {
             }
             .toList()
 
-    /**
-     * Backslashes first, then the escapes: done the other way round, the backslash added for a tab would be taken as
-     * the start of another escape.
-     */
     private fun unescape(name: String): String {
         val out = StringBuilder(name.length)
         var index = 0

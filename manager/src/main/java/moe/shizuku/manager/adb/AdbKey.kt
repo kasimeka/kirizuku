@@ -35,10 +35,13 @@ import javax.net.ssl.X509ExtendedKeyManager
 import javax.net.ssl.X509ExtendedTrustManager
 import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.ShizukuApplication
+import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.SelfSignedX509
 import rikka.core.ktx.unsafeLazy
+
+fun appAdbKey(): AdbKey = AdbKey(PreferenceAdbKeyStore(ShizukuSettings.getPreferences()), "kirizuku")
 
 private const val TAG = "AdbKey"
 
@@ -50,7 +53,6 @@ class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
         private const val ENCRYPTION_KEY_ALIAS = "_adbkey_encryption_key_"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
 
-        /** Which side made the AES key that wraps the ADB private key. */
         private const val MODE_KEYSTORE = "keystore"
         private const val MODE_SOFTWARE = "software"
         private const val PREF_ENCRYPTION_MODE = "adbkey_encryption_mode"
@@ -62,11 +64,7 @@ class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
 
         private const val AES_KEY_BITS = 256
 
-        /**
-         * How many times the keystore is asked for its key. A KeyMint under load reports transient failures as the same
-         * exception, and a phone that answers this way three times is one to fall back on rather than to keep the user
-         * waiting on.
-         */
+        /** KeyMint under load fails transiently with the same exception. */
         private const val KEYSTORE_ATTEMPTS = 3
         private const val KEYSTORE_RETRY_DELAY_MS = 100L
 
@@ -75,10 +73,7 @@ class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
 
         private const val SHA1_SIZE_IN_BYTES = 20
 
-        /**
-         * The PKCS#1 v1.5 padding and SHA-1 DigestInfo that come before adbd's 20-byte token in the block it is signed
-         * as.
-         */
+        /** PKCS#1 v1.5 padding and SHA-1 DigestInfo before adbd's 20-byte token. */
         private val PADDING: ByteArray = run {
             val blockType = byteArrayOf(0x00, 0x01)
             val separator = byteArrayOf(0x00)
@@ -110,15 +105,8 @@ class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
     val adbPublicKey: ByteArray by unsafeLazy { publicKey.adbEncoded(name) }
 
     /**
-     * The key that encrypts the stored ADB private key.
-     *
-     * The Android Keystore is the one this app wants: the key never leaves the TEE, and a copy of the preferences
-     * cannot take it to another device. Some devices cannot create that key at all - a OnePlus Nord CE 5G on Android 13
-     * answers with `ProviderException: Keystore key generation failed` - and refusing to start there leaves Shizuku
-     * permanently broken over a KeyMint that will not make an AES key. So the failure is answered with a software key
-     * kept in this app's preferences, and the choice is written down so every later run uses the same one: a run that
-     * went back to the keystore would find the ADB key stored under the software key unreadable and replace it, losing
-     * the pairing.
+     * The Keystore, or a software key where it cannot make one (OnePlus Nord CE 5G, Android 13). The choice is stored:
+     * switching back would make the stored ADB key unreadable and lose the pairing.
      */
     private fun getOrCreateEncryptionKey(): Key {
         if (adbKeyStore.getString(PREF_ENCRYPTION_MODE) == MODE_SOFTWARE) {
@@ -136,13 +124,11 @@ class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
             return fromKeyStore
         }
 
-        // Written before the key is made: a process killed in between would otherwise come back
-        // to the keystore and generate a new ADB key over the one it left here.
+        // Before the key is made, in case the process dies in between.
         adbKeyStore.putString(PREF_ENCRYPTION_MODE, MODE_SOFTWARE)
         return softwareEncryptionKey()
     }
 
-    /** The keystore key, made when there is none. */
     private fun getOrCreateKeyStoreKey(): Key {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE)
         keyStore.load(null)
@@ -152,10 +138,7 @@ class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
     private tailrec fun generateKeyStoreKey(keyStore: KeyStore, attemptsLeft: Int): Key {
         val generated = runCatching { newKeyStoreKey() }
         val failure = generated.exceptionOrNull() ?: return generated.getOrThrow()
-        // An alias that exists but cannot be read looks the same as one that is not there from
-        // the keystore's answer, and generation then fails because the name is taken. Removing it
-        // is safe: a key that could not be read is not one this run can use, and the ciphertext it
-        // would have opened is unreadable either way.
+        // An unreadable alias looks absent but blocks generation; it is useless either way.
         runCatching { keyStore.deleteEntry(ENCRYPTION_KEY_ALIAS) }
         if (attemptsLeft <= 1) throw failure
         Thread.sleep(KEYSTORE_RETRY_DELAY_MS)
@@ -171,21 +154,14 @@ class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(AES_KEY_BITS)
-        // Naming the ordinary TEE rather than leaving it to a device that may report a StrongBox
-        // it cannot reach and fail the generation for that reason.
+        // Some devices report a StrongBox they cannot reach.
         parameterSpec.setIsStrongBoxBacked(false)
         val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         keyGenerator.init(parameterSpec.build())
         return keyGenerator.generateKey()
     }
 
-    /**
-     * A key this app can always make.
-     *
-     * It is not hardware-backed and it sits beside the ciphertext, so it is not the protection the keystore is. It is
-     * what keeps a phone whose keystore cannot make an AES key able to start Shizuku at all: the ADB private key is
-     * still not stored as plain text, and both halves stay inside this app's sandbox.
-     */
+    /** Not hardware-backed and stored beside the ciphertext, but the key is still not plain text. */
     private fun softwareEncryptionKey(): Key {
         adbKeyStore.getString(PREF_SOFTWARE_KEY)?.let { stored ->
             return SecretKeySpec(Base64.decode(stored, Base64.NO_WRAP), "AES")
@@ -227,25 +203,14 @@ class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
         return adbKeyStore.get()?.let { readPrivateKey(it, aad) } ?: createPrivateKey(aad)
     }
 
-    /**
-     * The stored key, or null when it cannot be decrypted and a new one has to take its place.
-     *
-     * Any exception counts: the keystore behind the cipher fails with vendor-specific runtime exceptions as well as
-     * security ones, and each of them means the same here.
-     */
+    /** Null when it cannot be decrypted. Keystores throw vendor-specific runtime exceptions too. */
     @Suppress("TooGenericExceptionCaught")
     private fun readPrivateKey(ciphertext: ByteArray, aad: ByteArray): RSAPrivateKey? =
         try {
             val plaintext = decrypt(ciphertext, aad)
             KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(plaintext)) as RSAPrivateKey
         } catch (e: Exception) {
-            // A key that cannot be read is not a key that does not exist, and before the first
-            // unlock the keystore may well not be able to read it yet. Generating a new one here
-            // would be saved over the good one, and the device that trusted it would no longer
-            // know this app: a pairing nobody asked to lose. So while the user is locked the
-            // failure is the answer, and the start reports it; the start made at the unlock
-            // reads the key properly. Unlocked, a key that cannot be decrypted really is gone
-            // (a restored backup, a reset keystore) and a new one is the only way forward.
+            // Before the unlock the keystore may not read it yet; a new key would overwrite the paired one.
             if (!ShizukuApplication.appContext.isUserUnlockedCompat()) {
                 throw IllegalStateException("The ADB key could not be read while the user is locked", e)
             }
@@ -307,10 +272,7 @@ class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
                 ): String? = null
             }
 
-    /**
-     * Accepts every certificate. adbd presents a self-signed one, and what makes the connection trusted is the other
-     * direction: adbd only accepts a client whose key it was paired with. adb's own client does the same.
-     */
+    /** Accepts adbd's self-signed certificate: trust is adbd accepting our paired key, as in adb's own client. */
     private val trustManager
         get() =
             @SuppressLint("CustomX509TrustManager")
@@ -378,7 +340,6 @@ interface AdbKeyStore {
 
     fun get(): ByteArray?
 
-    /** A value kept with the key, for the encryption mode and the software key itself. */
     fun getString(key: String): String?
 
     fun putString(key: String, value: String)
@@ -411,7 +372,6 @@ private const val RSA_PUBLIC_KEY_SIZE = 3 * Int.SIZE_BYTES + 2 * ANDROID_PUBKEY_
 
 private val WORD_MODULUS: BigInteger = BigInteger.ONE.shiftLeft(Int.SIZE_BITS)
 
-/** Little-endian 32-bit words, padded with zeros at the end. */
 private fun BigInteger.toAdbEncoded(): IntArray =
     IntArray(ANDROID_PUBKEY_MODULUS_SIZE_WORDS) { shiftRight(Int.SIZE_BITS * it).toInt() }
 

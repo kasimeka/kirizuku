@@ -15,21 +15,9 @@ import kotlinx.coroutines.launch
 import moe.shizuku.manager.R
 import moe.shizuku.manager.manage.LabSwitch
 import moe.shizuku.manager.manage.SwitchIcon
+import moe.shizuku.manager.utils.pendingBroadcast
 
-/**
- * One whole-feature switch as a home screen widget.
- *
- * The subclasses at the bottom are only which switch they are: the card, the reading, the click, and the redraw when
- * the matching tile changes something are here once, so twelve widgets cannot drift into twelve behaviours.
- *
- * The state is read when the widget is drawn, never kept, so what it shows is the feature's state rather than the last
- * thing this app did with it. Off is drawn as the icon dimmed and the word for it; whatever the feature keeps is
- * untouched, and comes back when it is switched on again.
- *
- * Everything is answered asynchronously. A widget provider that did its work on the main thread would be a launcher
- * waiting on a shell, and [goAsync] is how a broadcast says it is not finished yet without holding the thread it
- * arrived on.
- */
+/** A [LabSwitch] as a widget. State is read at each draw, never kept; work runs off the main thread via [goAsync]. */
 abstract class LabWidgetProvider(private val switch: LabSwitch) : AppWidgetProvider() {
 
     override fun onUpdate(
@@ -40,7 +28,6 @@ abstract class LabWidgetProvider(private val switch: LabSwitch) : AppWidgetProvi
         draw(context, appWidgetIds)
     }
 
-    /** A resize is a redraw: the card and the icon-only tile are two layouts, not one squeezed. */
     override fun onAppWidgetOptionsChanged(
         context: Context,
         appWidgetManager: AppWidgetManager,
@@ -64,18 +51,12 @@ abstract class LabWidgetProvider(private val switch: LabSwitch) : AppWidgetProvi
         }
     }
 
-    /** Switches the feature, then draws whatever it ended up as. */
     private fun toggle(context: Context) {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                // A state that cannot be read is taken as off, so the click still turns a redacted
-                // debug setting on while the server is stopped: a click that did nothing at all
-                // was the same bug the home screen's buttons had.
                 val changed = switch.toggle(context, readState())
 
-                // A read that still has no answer after the write keeps the card saying that it
-                // does not know, rather than naming a state the feature never reported.
                 val state = if (changed != null) readState() else null
                 drawNow(context, widgetIds(context), state)
                 switch.announce(context, state)
@@ -85,7 +66,6 @@ abstract class LabWidgetProvider(private val switch: LabSwitch) : AppWidgetProvi
         }
     }
 
-    /** Reads the state off the main thread, then draws every instance of this widget. */
     private fun draw(context: Context, ids: IntArray) {
         if (ids.isEmpty()) return
 
@@ -99,13 +79,7 @@ abstract class LabWidgetProvider(private val switch: LabSwitch) : AppWidgetProvi
         }
     }
 
-    /**
-     * The state, waited for a moment when it cannot be read yet.
-     *
-     * A process that has just been started - after an update, or after the launcher reclaimed it - has no binder in it
-     * for the first moment, and the server hands one over as soon as it sees the process. Saying Unavailable during
-     * that window would be true for a second and wrong for the rest of the day.
-     */
+    /** A fresh process gets the binder a moment after it starts. */
     private fun readState(): Boolean? {
         repeat(READ_ATTEMPTS) { attempt ->
             switch.isOn()?.let {
@@ -125,13 +99,6 @@ abstract class LabWidgetProvider(private val switch: LabSwitch) : AppWidgetProvi
         }
     }
 
-    /**
-     * Whether this instance has been shrunk past the size the row needs.
-     *
-     * A launcher reports the bounds an instance may occupy; when the narrow one no longer fits the title and the state
-     * beside the icon, the card is the wrong shape and the small layout - the mark alone - is the right one. Asked of
-     * the instance rather than of the screen, because two instances of the same switch can be different sizes.
-     */
     private fun isCompact(context: Context, id: Int): Boolean {
         val options = AppWidgetManager.getInstance(context).getAppWidgetOptions(id)
         return isCompact(options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH))
@@ -150,7 +117,6 @@ abstract class LabWidgetProvider(private val switch: LabSwitch) : AppWidgetProvi
             views.setTextViewText(R.id.widget_state, context.getString(look.label))
         }
 
-        // The very icon the Labs screen draws, at the size the layout reserves for it.
         val iconDp = if (compact) 28 else 26
         val size =
             TypedValue.applyDimension(
@@ -162,14 +128,7 @@ abstract class LabWidgetProvider(private val switch: LabSwitch) : AppWidgetProvi
                 .coerceAtLeast(1)
         views.setImageViewBitmap(R.id.widget_icon, SwitchIcon.bitmap(switch.image, size))
 
-        // Drawn rather than described: the same icon, dimmed when the feature is off, so the two
-        // states are told apart at a glance from across the room.
-        //
-        // The colour is the layout's job, not this one's. A tint applied here is resolved when the
-        // widget is drawn and then stored in the RemoteViews, so switching the system theme left
-        // a dark icon on a card that had just turned dark with it - the shield vanished. The
-        // layout carries `android:tint="@color/widget_icon_tint"`, which the launcher resolves
-        // again on every inflation, and only the alpha is set from here.
+        // Only alpha here: a tint set in RemoteViews is frozen across theme changes; the layout's tint is not.
         views.setFloat(R.id.widget_icon, "setAlpha", if (look == LabSwitch.Look.ON) 1f else OFF_ICON_ALPHA)
 
         views.setOnClickPendingIntent(R.id.widget_root, toggleIntent(context))
@@ -178,50 +137,29 @@ abstract class LabWidgetProvider(private val switch: LabSwitch) : AppWidgetProvi
 
     private fun toggleIntent(context: Context): PendingIntent {
         val intent = Intent(context, this::class.java).setAction(ACTION_TOGGLE)
-        return PendingIntent.getBroadcast(
-            context,
-            0,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        return context.pendingBroadcast(0, intent)
     }
 
     private fun widgetIds(context: Context): IntArray =
         AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, this::class.java))
 
     companion object {
-        /** A click, from any instance. */
         private const val ACTION_TOGGLE = "moe.shizuku.manager.action.LAB_WIDGET_TOGGLE"
 
-        /**
-         * Reads of a state that has no answer yet, and the wait between them: about a second for a binder to arrive.
-         */
         private const val READ_ATTEMPTS = 3
         private const val READ_RETRY_MS = 500L
 
         private const val OFF_ICON_ALPHA = 0.42f
 
-        /**
-         * Below this the row cannot hold the icon and its name: a one-cell widget is about 70dp wide, and two cells are
-         * about 140dp, so the line sits between them.
-         *
-         * The height is not asked: a one-row widget is about 40dp tall whether it is one cell wide or two, so it says
-         * nothing about which layout fits.
-         */
+        /** Between one cell (~70dp) and two (~140dp). */
         private const val COMPACT_WIDTH_DP = 100
 
-        /**
-         * Whether a widget [widthDp] wide is the small, icon-only one.
-         *
-         * A launcher that has not reported a size answers zero, which is not a one-cell widget: until it speaks, the
-         * card is the shape to draw.
-         */
+        /** 0 means no size reported yet, not a tiny widget. */
         internal fun isCompact(widthDp: Int): Boolean = widthDp in 1 until COMPACT_WIDTH_DP
     }
 }
 
-// One class per widget because an AppWidgetProvider is a component too: the receiver the launcher
-// binds is the one the user placed, and it has to know which switch it is.
+// One class per widget: each is its own manifest component.
 
 class ServiceWidgetProvider : LabWidgetProvider(LabSwitch.SERVICE)
 

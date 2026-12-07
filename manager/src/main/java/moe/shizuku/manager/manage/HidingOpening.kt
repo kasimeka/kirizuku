@@ -19,18 +19,7 @@ object HidingOpening {
 
     private const val PREF_RESTART_ON_OPEN = "hiding_restart_on_open"
 
-    /**
-     * Whether a listed app is closed and opened again the moment it starts.
-     *
-     * Off by default, because of what it costs: the app is force-stopped, so whatever it had open is gone. It exists
-     * because a hiding list cannot help an app that reads its settings during startup - the list is applied once the
-     * app is already in front, which is after its first read - and a process that has already looked has to be replaced
-     * to look again.
-     *
-     * This is the part of what Geto does by launching the app itself and what SU_IMD calls auto-hide, without either's
-     * detector: the watch already asks which app is in front, and a restart on the first pass that hides something for
-     * a newly opened app is the same answer from a poll.
-     */
+    /** Off by default: the force-stop loses the app's state. For apps that read the settings during startup. */
     fun isRestartOnOpenEnabled(): Boolean = ShizukuSettings.getPreferences().getBoolean(PREF_RESTART_ON_OPEN, false)
 
     fun setRestartOnOpen(enabled: Boolean) {
@@ -38,13 +27,8 @@ object HidingOpening {
     }
 
     /**
-     * Applies the hiding for one app and then opens it, which is the order that works.
-     *
-     * An app that reads the settings while it starts cannot be helped by a watch that reacts to it being in front -
-     * that is after its first read. Measured on a Nothing A065: YONO SBI crashed on every launch with the watch's write
-     * landing a second in, and started normally when the same write was made before the launch. So the write comes
-     * first, and the app is remembered as coming: without that the watch's next pass would see nothing in front and put
-     * it straight back, before the app had even drawn.
+     * Hides before the launch (YONO SBI crashed with the write a second after it, on a Nothing A065), and holds the
+     * hide so the next pass does not restore it before the app is in front.
      */
     fun openWithHiding(signal: Signal, packageName: String): Boolean {
         val hidden = Hiding.hide(signal)
@@ -54,8 +38,6 @@ object HidingOpening {
                 .getLaunchIntentForPackage(packageName)
                 ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (intent == null) {
-            // No way to open it: the hiding was asked for and stays, but nothing is coming for the
-            // hold to wait on.
             forgetOpening()
             return hidden
         }
@@ -69,13 +51,9 @@ object HidingOpening {
         return hidden
     }
 
-    /** Whether [packageName] is the app a hide-then-open is waiting for. */
     fun isOpening(packageName: String): Boolean = openingPackage() == packageName
 
-    /**
-     * Hides every signal whose list names [packageName], and takes the hold that keeps them hidden until the platform
-     * names the app in front. The first half of a hide-then-open; the caller does the opening.
-     */
+    /** The first half of a hide-then-open; the caller opens the app. */
     fun hideAllFor(packageName: String): Boolean {
         // One signal at a time: hiding one debugging switch changes whether the next carries the session.
         val hidden =
@@ -93,20 +71,8 @@ object HidingOpening {
     }
 
     /**
-     * Restarts [packageName] so it starts again with the hidden values.
-     *
-     * The app in front has already read the visible settings - it read them while starting, before the watch could see
-     * it - and only a new process can read the hidden ones.
-     *
-     * The order is the whole of this. Hiding first and then restarting through the shell cannot work for the transport
-     * Shizuku itself runs on: hiding wireless debugging kills adbd, adbd takes the shell with it, and the restart finds
-     * no shell. So the shell does only what must happen while it is alive: it stops the app and opens
-     * [HidingLaunchActivity]. That activity is in the foreground, so it may open another app under the platform's
-     * background-activity rules, and it writes the settings with this app's own WRITE_SECURE_SETTINGS - no shell
-     * needed - before it opens the app again. Whatever happens to the shell after that no longer matters.
-     *
-     * The same hold [openWithHiding] uses is taken first, so the pass after the kill keeps hiding instead of putting
-     * the settings back in the gap before the app is up again.
+     * Hiding Shizuku's own transport kills the shell, so the shell only stops the app and opens [HidingLaunchActivity],
+     * which, being in front, hides with this app's WRITE_SECURE_SETTINGS and reopens the app.
      */
     fun restartForLaunch(packageName: String): Boolean {
         if (!PACKAGE_NAME.matches(packageName)) {
@@ -124,15 +90,10 @@ object HidingOpening {
 
         openingRef.set(packageName to System.currentTimeMillis())
 
-        // Remembered so the exit this stop leaves behind is not read as the user closing the app.
-        // Before the call, so the time cannot be later than the exit record: a stop that took
-        // longer than the slack would otherwise have its own exit read as the user's.
+        // So its exit record is not read as the user's close; taken before the call, never after the record.
         val stopAt = System.currentTimeMillis()
         HidingCloses.managerStops.record(packageName, stopAt)
-        // No stop, no restart: reopening an app that is still running would only bring the
-        // process that already read the settings back to the front. The pass after this one
-        // hides for it in the ordinary way. A stop that did not happen leaves no exit, so its
-        // record goes too, or it would take the user's own close a moment later.
+        // Reopening a running app changes nothing. A stop that did not happen must not take the user's close.
         if (!PackageTools.forceStop(packageName)) {
             Diag.warn(TAG, "not restarting $packageName: the force-stop did not succeed")
             HidingCloses.managerStops.forget(packageName, stopAt)
@@ -143,8 +104,7 @@ object HidingOpening {
         val self = ShizukuApplication.appContext.packageName
         val trampoline = "$self/${HidingLaunchActivity::class.java.name}"
         val output = runShellCommand("am start -n $trampoline --es ${HidingLaunchActivity.EXTRA_PACKAGE} $packageName")
-        // No output is not a failure here: the trampoline may hide the shell's own transport
-        // before `am start` has finished answering.
+        // The trampoline may cut the shell's transport before `am start` answers.
         val started = output == null || !output.contains("Error")
 
         if (!started) {
@@ -160,53 +120,33 @@ object HidingOpening {
 
     private val PACKAGE_NAME = Regex("""[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+""")
 
-    /**
-     * The app a hide-then-open is waiting for, and when it was asked for.
-     *
-     * Atomic, because it is written from the launch activity's thread and the UI while the watch, the watchdog and the
-     * starter read it: a hold is only ever let go of by comparing it with the one that was read, so a newer hold
-     * written in between is never lost with it.
-     */
+    /** Released only by compare-and-set, so a newer hold written meanwhile is never lost. */
     private val openingRef = AtomicReference<Pair<String, Long>?>(null)
 
-    /** How long an app may take to appear before the hold lets go. */
     private const val OPENING_GRACE_MS = 15_000L
 
-    /** The live hold - the app and when it was taken - or null once it has run out. */
     private fun openingHold(): Pair<String, Long>? {
         while (true) {
             val hold = openingRef.get() ?: return null
             if (System.currentTimeMillis() - hold.second <= OPENING_GRACE_MS) return hold
-            // Only the hold that ran out; a newer one written meanwhile is read again.
             if (openingRef.compareAndSet(hold, null)) return null
         }
     }
 
-    /** Lets go of [hold], and only of it. */
     private fun releaseOpening(hold: Pair<String, Long>) {
         openingRef.compareAndSet(hold, null)
     }
 
     private fun openingPackage(): String? = openingHold()?.first
 
-    /**
-     * The app a hide-then-open is holding the settings hidden for, or null.
-     *
-     * Read by whatever would start the server: through the gap between the hide and the next pass of the watch, this
-     * hold is the only record that a debugging toggle is being held off.
-     */
+    /** Between the hide and the watch's next pass, the only record that a debugging toggle is held off. */
     fun pendingOpening(): String? = openingPackage()
 
     private fun forgetOpening() {
         openingRef.set(null)
     }
 
-    /**
-     * Whether the foreground report shows the app a hold is waiting for, come to the front after the hold was taken at
-     * [openingAt].
-     *
-     * [foregroundSince] null is a live read with no event behind it, which cannot be stale.
-     */
+    /** [foregroundSince] null is a live read, which cannot be stale. */
     internal fun openingSeen(
         opening: String,
         openingAt: Long,
@@ -214,14 +154,7 @@ object HidingOpening {
         foregroundSince: Long?,
     ): Boolean = foreground == opening && (foregroundSince == null || foregroundSince >= openingAt)
 
-    /**
-     * What the watch's restart marker becomes after a pass that saw [foreground].
-     *
-     * Kept while the restarted app is in front, while this app's own launch activity is (it is the step between the
-     * stop and the reopen), and while nothing is named. Dropped once another app is in front, which is the user
-     * leaving. Kept even when nothing could be hidden: the app is reopened either way, and dropping the marker then had
-     * it force-stopped again on every pass.
-     */
+    /** Dropped only when another app (not ours, not nothing) is in front, or the app is force-stopped every pass. */
     internal fun restartMarkerAfter(marker: String?, foreground: String?, self: String): String? =
         when (foreground) {
             null,
@@ -230,14 +163,7 @@ object HidingOpening {
             else -> null
         }
 
-    /**
-     * Lets go of the hold once the platform reports the app it waits for in front, after the hold was taken, and
-     * answers the app still being waited for.
-     *
-     * Only by a report newer than the hold: the top is remembered between passes, so right after a restart's force-stop
-     * the stopped app can still be named, and releasing on that would let the next pass see the launch activity in
-     * front and put everything back while it was still waiting to reopen the app.
-     */
+    /** Released only by a report newer than the hold: right after a restart's force-stop the old top is still named. */
     internal fun settle(foreground: String?, foregroundSince: Long?): String? {
         openingHold()?.let { hold ->
             if (openingSeen(hold.first, hold.second, foreground, foregroundSince)) releaseOpening(hold)

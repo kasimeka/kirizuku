@@ -23,13 +23,12 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.R
-import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.adb.AdbInvalidPairingCodeException
 import moe.shizuku.manager.adb.AdbKey
 import moe.shizuku.manager.adb.AdbKeyException
 import moe.shizuku.manager.adb.AdbMdns
 import moe.shizuku.manager.adb.AdbPairingClient
-import moe.shizuku.manager.adb.PreferenceAdbKeyStore
+import moe.shizuku.manager.adb.appAdbKey
 import moe.shizuku.manager.databinding.AdbPairDialogBinding
 import moe.shizuku.manager.utils.Logger.LOGGER
 import moe.shizuku.manager.utils.SettingsHelper
@@ -168,7 +167,7 @@ class ViewModel(application: Application) : AndroidViewModel(application) {
     @Suppress("TooGenericExceptionCaught")
     private fun loadKey(): AdbKey? =
         try {
-            AdbKey(PreferenceAdbKeyStore(ShizukuSettings.getPreferences()), "kirizuku")
+            appAdbKey()
         } catch (e: Exception) {
             LOGGER.w(e, "Could not load the ADB key")
             _result.postValue(AdbKeyException(e))

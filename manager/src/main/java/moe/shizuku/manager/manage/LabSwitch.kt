@@ -42,40 +42,20 @@ import moe.shizuku.manager.utils.runShellCommand
 import rikka.shizuku.Shizuku
 
 /**
- * Every switch in this app that is about a whole feature rather than one app.
- *
- * The Lab screen is built out of two kinds of thing: lists, where each row is an app, and modes, where there is one
- * state for the lot. The second kind is what this is: the firewall's chain, the autostart list's gate, each hiding
- * setting's mode, force dark, the watchdog, and the service itself. All of them exist as a single on or off, which is
- * what a tile in the shade and a widget on the home screen can offer without a screen of their own.
- *
- * The rules stay where they already were - [FirewallChain], [AutoStartGate], [Hiding], [ForceDark], [ShizukuSettings]
- * and the start and stop paths - and this is only the name and the two calls a tile and a widget need. That is
- * deliberate: a switch outside the app must do exactly what the switch inside it does, and the way to make that true is
- * to have one implementation.
- *
- * Nothing here remembers a state, with one exception: a write to a setting Android 17 redacts is the only evidence
- * there is, so that write is kept for this process. Every other read asks the thing that owns it: the platform for the
- * chain, this app's settings for the gates, the server for whether it is running. Anything else would describe the last
- * tap rather than the phone.
+ * Whole-feature switches for tiles and widgets, delegating to the owners so they act exactly like the in-app ones.
+ * States are read from their owners, except a write to an Android 17 redacted setting, kept for this process.
  */
 enum class LabSwitch(
     @param:StringRes val label: Int,
     val image: ImageVector,
-    /**
-     * The platform setting this switch is, for the three that are a setting rather than this app's own state. Null for
-     * everything else.
-     */
     private val settingKey: String? = null,
 ) {
 
-    /** The service itself: starting it, or stopping it the way the app's own stop does. */
     SERVICE(R.string.lab_switch_service, Icons.Outlined.PowerSettingsNew),
     FIREWALL(R.string.firewall, Icons.Outlined.Shield),
     AUTOSTART(R.string.tab_autostart, Icons.Outlined.RestartAlt),
 
-    // The three settings themselves, on and off, which is not the same question as hiding them
-    // from an app: these are the platform's own switches, and turning one off here turns it off.
+    // The platform switches themselves, not hiding them.
     DEVELOPER_OPTIONS(
         R.string.developer_options,
         Icons.Outlined.BugReport,
@@ -87,8 +67,6 @@ enum class LabSwitch(
         Icons.Outlined.Wifi,
         "adb_wifi_enabled",
     ),
-
-    /** All six hiding settings at once, for a phone that should stop hiding everything. */
     HIDING(R.string.hiding, Icons.Outlined.VisibilityOff),
     HIDE_DEVELOPER_OPTIONS(
         R.string.hide_developer_options,
@@ -105,15 +83,9 @@ enum class LabSwitch(
     FORCE_DARK(R.string.tab_force_dark, Icons.Outlined.DarkMode),
     WATCHDOG(R.string.watchdog, Icons.Outlined.MonitorHeart);
 
-    /**
-     * The last write this process made to a redacted setting, or null before one.
-     *
-     * Android 17 will not read the redacted debug settings back, and the shell that can needs a running server, so
-     * while it is stopped the write is the only evidence there is.
-     */
+    /** Android 17 will not read redacted settings back, and the shell needs a running server. */
     @Volatile private var redactedWrite: Boolean? = null
 
-    /** The one hiding setting this switch is, or null for every other kind of switch. */
     private val signal: Signal?
         get() =
             when (this) {
@@ -126,34 +98,22 @@ enum class LabSwitch(
                 else -> null
             }
 
-    /**
-     * Whether the feature is on, or null when nothing could be asked.
-     *
-     * A start that is under way reads as on and a stop that is under way reads as off: what the switch is showing is
-     * what the phone is doing about it, and a service caught mid-change is not in the state it is leaving.
-     */
+    /** Null when nothing could be asked. A change under way reads as the state it is heading for. */
     fun isOn(): Boolean? =
         when (this) {
-            // The binder first, because a process that has just started has not heard anything about
-            // the server yet and a tile in the shade must not say Off about one that is running. A
-            // start still under way counts as on, which is the state it is heading for.
+            // The binder first: a fresh process has not heard about the server yet.
             SERVICE -> Shizuku.pingBinder() || ShizukuStateMachine.get() == ShizukuStateMachine.State.STARTING
 
             FIREWALL -> FirewallChain.isOn()
 
             AUTOSTART -> AutoStartGate.isOn()
 
-            // Any of the six being on counts, because the switch is about the feature doing
-            // something: turning it off is how a phone stops hiding, and that is the direction
-            // somebody reaches for this in a hurry.
             HIDING -> Signal.entries.any { HidingLists.isSignalEnabled(it) }
 
             FORCE_DARK -> ForceDark.isEnabled()
 
             WATCHDOG -> ShizukuSettings.getWatchdog()
 
-            // The platform's own settings. Android 17 redacts the raw read, so ask the shell for
-            // the value it actually holds; where that cannot answer, the state is unknown.
             DEVELOPER_OPTIONS -> readPlatformSwitch(EnvironmentUtils.isDeveloperOptionsSwitchOn())
             USB_DEBUGGING -> readPlatformSwitch(EnvironmentUtils.isAdbEnabled())
             WIRELESS_DEBUGGING -> readPlatformSwitch(EnvironmentUtils.isWirelessDebuggingEnabled())
@@ -161,16 +121,9 @@ enum class LabSwitch(
             else -> signal?.let { HidingLists.isSignalEnabled(it) } ?: settingKey?.let { readGlobal(it) }
         }
 
-    /**
-     * Puts the feature in [on], answering the state to show afterwards, or null when it could not be told.
-     *
-     * Called off the main thread: the firewall and autostart switches run shell commands, and the service one can run a
-     * whole start.
-     */
+    /** The state to show afterwards, or null. Off the main thread: some run shell commands or a whole start. */
     fun apply(context: Context, on: Boolean): Boolean? =
         when (this) {
-            // The start is a request rather than a result: what it answers is the request, and the
-            // switch shows on as soon as the state machine does, which is inside this call.
             SERVICE ->
                 if (on) {
                     ShizukuReceiverStarter.start(context, userInitiated = true, reason = "switch")
@@ -193,13 +146,11 @@ enum class LabSwitch(
 
             FORCE_DARK -> {
                 ForceDark.setEnabled(on)
-                // The watch starts and stops with the mode, the same way it does from the screen.
                 HidingWatchService.refresh(context)
                 on
             }
 
             WATCHDOG -> {
-                // The setting starts and stops the service and arms the alarm that brings it back.
                 ShizukuSettings.setWatchdog(context, on)
                 on
             }
@@ -225,13 +176,7 @@ enum class LabSwitch(
         return result
     }
 
-    /**
-     * The switch's actual state.
-     *
-     * On Android 17 the three settings read as a redacted 0, so [read] is not an answer there. The shell can still read
-     * them, and the server is shell, so ask it; this process's last write stands in only when that fails, since the
-     * setting can change behind it. With neither, the state is unknown rather than assumed on.
-     */
+    /** On Android 17 [read] is a redacted 0: ask the shell, then this process's last write, else unknown. */
     private fun readPlatformSwitch(read: Boolean): Boolean? {
         val key = settingKey
         return if (key != null && EnvironmentUtils.isDebugSwitchReadRedacted(key)) {
@@ -241,9 +186,7 @@ enum class LabSwitch(
         }
     }
 
-    /** The real value of a redacted setting through the server, or null when it cannot be read. */
     private fun readFromShell(key: String): Boolean? {
-        // A shell call blocks until the server answers, so the main thread must not wait for it.
         if (Looper.myLooper() == Looper.getMainLooper()) return null
         val value = runCatching { runShellCommand("settings get global $key") }.getOrNull()?.trim()
         return when (value) {
@@ -253,7 +196,6 @@ enum class LabSwitch(
         }
     }
 
-    /** The platform setting [key], or null when it cannot be read. */
     private fun readGlobal(key: String): Boolean? =
         runCatching {
                 Settings.Global.getInt(ShizukuApplication.application.contentResolver, key, 0) != 0
@@ -261,16 +203,8 @@ enum class LabSwitch(
             .getOrNull()
 
     /**
-     * Writes the platform setting [key], answering the state it ended up in, or null when it could not be written.
-     *
-     * The app holds WRITE_SECURE_SETTINGS once it has attached to a running server, and that is the copy of the
-     * permission these settings need: with it, a tile works with the server stopped, which is the point of a switch
-     * that turns debugging off. A phone that has never run the server has no such grant, so the shell is tried as the
-     * fallback - and that one does need a server.
-     *
-     * Android 17 redacts the debug switches to 0, so no read on that platform can confirm an on write. There a direct
-     * write that did not throw is the answer; the shell fallback cannot be checked, so it is not used for those
-     * settings.
+     * Directly with WRITE_SECURE_SETTINGS (so it works with the server stopped), else through the shell. On Android 17
+     * an unthrown direct write is the answer, and the uncheckable shell fallback is not used.
      */
     private fun writeGlobal(context: Context, key: String, on: Boolean): Boolean? {
         val value = if (on) 1 else 0
@@ -290,7 +224,6 @@ enum class LabSwitch(
                 )
                 null
             }
-            // The same fallback the Labs switches use: the server is shell, and shell writes these.
             else -> {
                 runShellCommand("settings put global $key $value")
                 if (readGlobal(key) == on) on else null
@@ -298,25 +231,9 @@ enum class LabSwitch(
         }
     }
 
-    /**
-     * Switches the feature to its other state, answering the new one, or null when it could not be moved at all.
-     *
-     * [current] is what the surface knew when it was tapped: the state it read, or the one it was showing. A state that
-     * could not be read counts as off, which is what the home screen's buttons already do - Android 17 will not read
-     * the redacted settings back while the server is stopped, and a write to one still works there, so the tap turns it
-     * on where the old answer was a tap that did nothing. Off is also the direction that cannot cut debugging off under
-     * somebody who was using it.
-     */
     fun toggle(context: Context, current: Boolean?): Boolean? = apply(context, tapTurnsOn(current))
 
-    /**
-     * Says what the switch became, after a tap outside the app.
-     *
-     * A tile and a widget both answer on the control itself, which is fine when the control is in front of you and
-     * useless the moment the shade closes or the card is under a thumb. The toast is the same sentence for both:
-     * "Firewall is on". Null means the feature could not be moved at all - most often because the server is not
-     * running - and says that instead of naming a state that did not happen.
-     */
+    /** A toast, since the shade may close under the tap. Null says it could not be moved. */
     fun announce(context: Context, on: Boolean?) {
         val text =
             context.getString(
@@ -333,14 +250,7 @@ enum class LabSwitch(
         }
     }
 
-    /**
-     * What the two surfaces outside the app show for a state.
-     *
-     * One mapping rather than one per surface: the tile and the widget sit on the same screen a few inches apart, and
-     * the quickest way to make them contradict each other is to spell the three answers out twice. Unknown is the third
-     * answer, and it has a label of its own, because a state that could not be read is not the same thing as a feature
-     * that is off.
-     */
+    /** Shared by tile and widget so they cannot contradict each other. */
     enum class Look(@param:StringRes val label: Int) {
         ON(R.string.on),
         OFF(R.string.off),
@@ -357,24 +267,14 @@ enum class LabSwitch(
     }
 
     companion object {
-        /** Sent when a switch changed, so the widget for it shows what the tile just did. */
         const val ACTION_CHANGED = "moe.shizuku.manager.action.LAB_SWITCH_CHANGED"
 
-        /** Which switch changed, as [LabSwitch.name]. */
+        /** [LabSwitch.name]. */
         const val EXTRA_SWITCH = "moe.shizuku.manager.extra.LAB_SWITCH"
 
-        /**
-         * Whether a tap on a switch showing [current] turns it on.
-         *
-         * Anything but a known on counts as off: a redacted setting cannot be read back while the server is stopped,
-         * and the person tapping has already decided the state they see is not the one they want.
-         */
+        /** Unknown counts as off: a redacted setting is unreadable with the server stopped, but still writable. */
         internal fun tapTurnsOn(current: Boolean?): Boolean = current != true
 
-        /**
-         * Emits whenever one of the platform settings behind a switch changes, whoever changed it: a tile, the hiding
-         * watch, the platform dropping wireless debugging with the network, a start.
-         */
         fun platformSettingChanges(context: Context): Flow<Unit> =
             callbackFlow {
                     val observer =
@@ -393,7 +293,6 @@ enum class LabSwitch(
                 }
                 .conflate()
 
-        /** Tells the widget for [switch] that the tile changed it. */
         fun notifyChanged(context: Context, switch: LabSwitch) {
             context.sendBroadcast(
                 android.content

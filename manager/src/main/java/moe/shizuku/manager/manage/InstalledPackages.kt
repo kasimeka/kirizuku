@@ -10,33 +10,12 @@ import moe.shizuku.manager.utils.ShizukuSystemApis
 import moe.shizuku.manager.utils.UserHandleCompat
 import moe.shizuku.manager.utils.runShellCommand
 
-/**
- * Every installed package, asked of whichever side can answer.
- *
- * The app's own package manager is not a complete answer, and it fails quietly: from Android 11 a package this app has
- * not named in advance is invisible to it, so `getInstalledPackages` returns a list that simply does not contain some
- * of what is installed. On the device this was written for that was 39 user-installed apps missing while every system
- * package was present - a list that looks fine and is wrong, on a screen whose whole job is to enumerate what is
- * installed.
- *
- * The shell has no such filter, and this app is already holding one, so the list is asked for there first. That is the
- * same route the Apps tab takes for its own listing, and the same one [ShizukuSystemApis] uses to reach
- * `IPackageManager` at all.
- *
- * The local package manager is the fallback rather than the starting point: on a phone with no Shizuku running there is
- * nothing else, and a short list beats no list.
- */
+/** From the shell first: since Android 11 package visibility silently drops apps from the local list. */
 object InstalledPackages {
 
     private const val TAG = "InstalledPackages"
 
-    /**
-     * The installed packages matching [flags], from the shell when it is up.
-     *
-     * A shell that answers with nothing is treated as a shell that could not answer, not as a device with nothing
-     * installed, which is why the fallback looks at both - the two are the same answer from this side and only one of
-     * them is true.
-     */
+    /** An empty shell answer is a failed one. */
     // The local list is the fallback, and its blind spots are the reason the shell is asked first.
     @SuppressLint("QueryPermissionsNeeded")
     fun all(context: Context, flags: Int): List<PackageInfo> {
@@ -54,12 +33,7 @@ object InstalledPackages {
             .getOrDefault(emptyList())
     }
 
-    /**
-     * The installed packages for every Android user, from the shell.
-     *
-     * A work profile can hold the same package name as the main user, so the rows are keyed by the uid as well as the
-     * name. The current user's list is the fallback when the shell is not up, because there is nothing else to ask.
-     */
+    /** Keyed by uid too: a work profile can hold the same package name. */
     fun allUsers(context: Context, flags: Int): List<PackageInfo> {
         if (!ShizukuStateMachine.isRunning()) return all(context, flags)
 
@@ -74,12 +48,6 @@ object InstalledPackages {
         return packages.ifEmpty { all(context, flags) }
     }
 
-    /**
-     * One package, or null when neither side knows it.
-     *
-     * For the callers that already have a package name - the detail screens - and need its record rather than the whole
-     * list.
-     */
     fun one(context: Context, packageName: String, flags: Int): PackageInfo? {
         val fromShell =
             ShizukuSystemApis.getPackageInfoAsShell(
@@ -92,28 +60,13 @@ object InstalledPackages {
         return runCatching { context.packageManager.getPackageInfo(packageName, flags) }.getOrNull()
     }
 
-    /**
-     * The categories that count as something in the launcher.
-     *
-     * Leanback as well as the phone's own, because a television's list is empty without it and this app runs there too.
-     */
     private val LauncherCategories =
         listOf(
             "android.intent.category.LAUNCHER",
             "android.intent.category.LEANBACK_LAUNCHER",
         )
 
-    /**
-     * The packages with something in the launcher, or null when there is no shell to ask.
-     *
-     * The same visibility filter applies to this question as to the list itself, and it fails the same way:
-     * `getLaunchIntentForPackage` answers null for a package this app cannot see, so every app the shell handed over
-     * would be filed as one with no launcher icon - which is what "hidden" means in these lists. Forty apps wearing a
-     * label that is not true is worse than the list being short.
-     *
-     * One command for the whole device rather than a question per app, which is also the cheaper way round: the per-app
-     * version was two calls for each of eight hundred packages.
-     */
+    /** Null without a shell. `getLaunchIntentForPackage` is blind to invisible packages, which would read as hidden. */
     fun launchable(): Set<String>? {
         if (!ShizukuStateMachine.isRunning()) return null
 
@@ -125,8 +78,6 @@ object InstalledPackages {
             output
                 .lineSequence()
                 .map { it.trim() }
-                // The component lines are the ones with a slash in them; everything else is the
-                // command's own framing - the count on the first line, the matching on the rest.
                 .filter { it.contains('/') }
                 .map { it.substringBefore('/') }
                 .filter { it.isNotEmpty() }
@@ -136,12 +87,6 @@ object InstalledPackages {
         return found
     }
 
-    /**
-     * The packages of [apps] with nothing in the launcher.
-     *
-     * Asked of the shell where it can be, and one package at a time only when it cannot - the fallback is what this did
-     * everywhere before, and it is wrong in the same way for the same reason.
-     */
     fun launcherless(context: Context, apps: List<PackageInfo>): Set<String> {
         val launchable = launchable()
         if (launchable != null) {

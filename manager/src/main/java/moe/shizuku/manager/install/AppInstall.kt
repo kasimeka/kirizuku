@@ -8,47 +8,27 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.files.FileOperations
 import moe.shizuku.manager.files.PrivilegedFiles
+import moe.shizuku.manager.module.shellQuote
 import moe.shizuku.manager.utils.Diag
 
 /**
- * Installing an app, as a command line.
- *
- * The whole feature is this: `pm` is already a program that installs packages, the shell is already allowed to run it,
- * and this app already has a shell. So nothing here is a package installer - there is no session to babysit, no intent
- * the system asks the user about, and no claim to be the thing Android routes installs through. A screen collects the
- * flags and a button runs the command.
- *
- * What that buys is the part `pm` is ordinarily used for and a person on a phone cannot reach: the flags. Replacing an
- * older build, allowing a downgrade, granting every permission on the way in, naming a different installer so an app
- * believes it came from somewhere it did not, installing for every user at once. Without the shell those are a cable
- * and a terminal.
- *
- * Split packages are where the one command becomes several, and they are still shell commands: `pm install-create`, one
- * `install-write` per split, `install-commit`. The four are run as one script so the session id never has to travel
- * through this process.
+ * Installs through `pm` as the shell, for the flags a phone cannot otherwise reach. Splits run `install-create`,
+ * `install-write` per split and `install-commit` as one script, so the session id never leaves the shell.
  */
 object AppInstall {
 
     private const val TAG = "AppInstall"
 
-    /** Where the shell unpacks an APKS, and where a picked file is put for it to read. */
     private const val ShellWorkspace = "/data/local/tmp"
 
-    /** The marker the archive probe answers with, so its exit code survives being printed. */
     private const val CODE = "code="
 
-    /** How many zip entries are read before an unnamed file is treated as a plain apk. */
+    /** Zip entries read before an unnamed file is treated as a plain apk. */
     private const val MAX_PROBE_ENTRIES = 256
 
     private const val MAX_HEADLINE_CHARS = 200
 
-    /**
-     * The flags `pm install` takes, as the screen's switches.
-     *
-     * The defaults are the ones a person wants every time: replacing what is there, because updating an app is the
-     * ordinary case, and nothing else, because everything else is a decision about a package somebody specifically
-     * means to make.
-     */
+    /** Defaults: replace only. */
     data class Options(
         val replace: Boolean = true,
         val downgrade: Boolean = false,
@@ -61,28 +41,17 @@ object AppInstall {
         val user: String = "current",
         /** 0 auto, 1 internal, 2 the shared storage. */
         val location: Int = 0,
-        /** What the installed app is told installed it, or null for the truth. */
         val installerPackage: String? = null,
         /** An ephemeral install: no icon in the launcher, gone with the session. */
         val instant: Boolean = false,
-        /** Keep the previous version rollable-back to. */
         val rollback: Boolean = false,
-        /** Compile without the app's own dexopt profile, in- or out-of-band. */
         val ignoreDexoptProfile: Boolean = false,
-        /** A compiler filter for the install's own dexopt, or null for the platform's choice. */
         val dexoptFilter: String? = null,
-        /** The URI the app is told it was referred from, or null for nothing. */
         val referrer: String? = null,
     )
 
     sealed interface Outcome {
-        /**
-         * The words of the install's own command line, and the flags it actually ran with.
-         *
-         * The flags rather than the options as they were ticked: a switch can be on and still leave nothing behind -
-         * the target SDK bypass does not exist before Android 14, and a switch that changes nothing is worth being told
-         * about rather than silently ignored.
-         */
+        /** The flags actually used, not the ones ticked: some do not exist on older releases. */
         val flags: List<String>
 
         data class Done(override val flags: List<String>) : Outcome
@@ -90,11 +59,7 @@ object AppInstall {
         data class Failed(val message: String, override val flags: List<String> = emptyList()) : Outcome
     }
 
-    /**
-     * Installs [target], which is an apk, an apks/apkm/xapk holding one, or an apk already unpacked next to them.
-     *
-     * Runs on IO: every line of this goes through a binder call to the shell, and a package is tens of megabytes of it.
-     */
+    /** [target] is an apk, or an apks/apkm/xapk. */
     @Suppress("TooGenericExceptionCaught") // Binder calls to the shell can fail any way; a failure is an outcome.
     suspend fun install(
         target: String,
@@ -103,8 +68,6 @@ object AppInstall {
     ): Outcome =
         withContext(Dispatchers.IO) {
             try {
-                // One working directory per install, under the shell's own, because the package has to
-                // be installed from there and from nowhere else. See [single].
                 val work = "$ShellWorkspace/install-${System.currentTimeMillis()}"
                 val apks =
                     if (isContainer(target)) {
@@ -114,24 +77,15 @@ object AppInstall {
                     }
                 if (apks.isEmpty()) return@withContext Outcome.Failed("no apk in ${name(target)}")
 
-                // Before anything is handed to the installer: a package whose own archive cannot be
-                // read is refused by the platform too, and the reason it gives - "failed to extract
-                // native libraries" - describes the symptom rather than the cause. Saying which
-                // belongs to this app, because it is the one holding the file.
+                // The platform's refusal ("failed to extract native libraries") names the symptom, not the cause.
                 apks.forEach { apk ->
                     damage(apk)?.let { reason ->
                         val message = "${name(apk)} cannot be read: $reason"
                         Diag.warn(TAG, message)
-                        // Nothing was run, so there is nothing to add to the message: it is the whole
-                        // of what happened, and it is shown once.
                         return@withContext Outcome.Failed(message)
                     }
                 }
 
-                // Every install is written down, not only the ones that go wrong: a log that shows
-                // failures and says nothing about the rest cannot answer "did that work", which is
-                // the first thing anybody asks it. The flags are in here because they are the whole
-                // reason this screen exists, and "which options were on" is the next question.
                 Diag.info(TAG, "installing ${name(target)}: ${flags(options).joinToString(" ")}")
 
                 val script =
@@ -143,8 +97,7 @@ object AppInstall {
 
                 val output = PrivilegedFiles.exec(script)
                 onOutput(output)
-                // `pm` answers a refused install with a line starting "Failure" and still exits zero in
-                // some releases, so the output is read as well as the exit code.
+                // Some releases print "Failure..." and still exit zero.
                 val refusal = output.lineSequence().firstOrNull { it.trimStart().startsWith("Failure") }
                 if (refusal != null) {
                     Diag.warn(TAG, "${name(target)} was refused: ${refusal.trim()}")
@@ -159,28 +112,19 @@ object AppInstall {
             }
         }
 
-    /** The one line worth logging out of `pm`'s answer, which can run to a stack trace. */
     private fun headline(output: String): String =
         output.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }?.take(MAX_HEADLINE_CHARS) ?: "no output"
 
     /**
-     * Why a package cannot be installed, when its own archive is the reason.
-     *
-     * Nothing more than a listing, which is what makes it affordable: `unzip -v` prints the central directory and
-     * checks that each entry's header is where that directory says it is, without decompressing anything, so it costs
-     * the same on a two hundred megabyte package as on a small one - fifty milliseconds, measured. A file whose entry
-     * headers were written over - which is what a broken repack or a damaged download looks like - fails that walk, and
-     * the failure is the answer to why the install would not go.
-     *
-     * Null when the package looks readable, and also when there is no `unzip` to ask: a check that cannot be made is
-     * not a reason to refuse.
+     * Why the archive itself is broken, or null (also without `unzip`). `unzip -v` checks the entry headers without
+     * decompressing: ~50 ms even for 200 MB.
      */
     private fun damage(path: String): String? {
         val probe =
             runCatching {
                     PrivilegedFiles.exec(
                         "if command -v unzip >/dev/null 2>&1; then " +
-                            "unzip -v ${quoted(path)} >/dev/null 2>&1; echo code=\$?; else echo code=none; fi"
+                            "unzip -v ${shellQuote(path)} >/dev/null 2>&1; echo code=\$?; else echo code=none; fi"
                     )
                 }
                 .getOrNull()
@@ -189,14 +133,12 @@ object AppInstall {
                 ?.removePrefix(CODE)
                 ?.trim()
 
-        // Nothing asked, nothing found, or a clean listing.
         if (probe == null || probe == "none" || probe == "0") return null
 
-        // The listing again, this time keeping the complaint: its own output goes to /dev/null, so
-        // what comes back is the line unzip wrote to stderr.
+        // Again, keeping only stderr: the complaint.
         val detail =
             runCatching {
-                    PrivilegedFiles.exec("unzip -v ${quoted(path)} >/dev/null; exit 0")
+                    PrivilegedFiles.exec("unzip -v ${shellQuote(path)} >/dev/null; exit 0")
                 }
                 .getOrNull()
                 ?.lineSequence()
@@ -207,45 +149,31 @@ object AppInstall {
     }
 
     /**
-     * The command for a single apk, which is a copy and then the install.
-     *
-     * The copy is not tidiness, it is the whole thing working: an install whose source is on the shared storage is
-     * refused on this platform, and when it is not refused outright the native libraries fail to extract. The shell's
-     * own directory is the one the installer is written for - `pm` says so itself, in the error it gives for the other
-     * one - and the copy is removed whatever the install does.
-     *
-     * `-S` is deliberately not passed: with a path, `pm` reads the file itself, and a size would be a second thing to
-     * be wrong.
+     * Copied into the shell's directory first: from shared storage the install is refused or its native libraries fail
+     * to extract. No `-S`: with a path `pm` reads the size itself.
      */
     private fun single(apk: String, options: Options, work: String): String {
-        // A package already in the shell's directory - an unpacked bundle, or a file the screen
-        // staged - is not copied onto itself; its own caller is the one that removes it.
+        // Already staged: not copied onto itself, and its caller removes it.
         val staged = apk.startsWith("$ShellWorkspace/")
         val source = if (staged) apk else "$work/${name(apk)}"
 
         return buildString {
-            appendLine("W=${quoted(work)}")
+            appendLine("W=${shellQuote(work)}")
             appendLine("rm -rf \"\$W\"")
             appendLine("mkdir -p \"\$W\" || { echo 'Failure: no working directory under $ShellWorkspace'; exit 1; }")
             if (!staged) {
                 appendLine(
-                    "cp ${quoted(apk)} \"\$W\"/ || { echo 'Failure: could not copy the package'; rm -rf \"\$W\"; exit 1; }"
+                    "cp ${shellQuote(apk)} \"\$W\"/ || { echo 'Failure: could not copy the package'; rm -rf \"\$W\"; exit 1; }"
                 )
             }
-            appendLine("pm install ${flags(options).joinToString(" ")} ${quoted(source)}")
+            appendLine("pm install ${flags(options).joinToString(" ")} ${shellQuote(source)}")
             appendLine("rc=\$?")
             appendLine("rm -rf \"\$W\"")
             appendLine("exit \$rc")
         }
     }
 
-    /**
-     * The session, for a package that arrives as several apks.
-     *
-     * One script rather than three round trips, and `sed` rather than a parse here: the session id exists only inside
-     * this command, so nothing has to be remembered between calls - and a session that was created and never committed
-     * is a leak the platform cleans up on its own.
-     */
+    /** One script, `sed` for the session id; an uncommitted session is cleaned up by the platform. */
     private fun session(
         apks: List<String>,
         options: Options,
@@ -257,13 +185,13 @@ object AppInstall {
         val flagLine = flags(options).joinToString(" ")
 
         return buildString {
-                appendLine("W=${quoted(work)}")
+                appendLine("W=${shellQuote(work)}")
                 appendLine("S=\$(pm install-create $flagLine -S $total | sed -n 's/.*\\[\\([0-9]*\\)\\].*/\\1/p')")
                 appendLine(
                     "if [ -z \"\$S\" ]; then echo 'Failure: could not open an install session'; rm -rf \"\$W\"; exit 1; fi"
                 )
                 sizes.forEach { (path, size) ->
-                    appendLine("pm install-write -S $size \$S ${quoted(name(path))} ${quoted(path)}")
+                    appendLine("pm install-write -S $size \$S ${shellQuote(name(path))} ${shellQuote(path)}")
                 }
                 appendLine("pm install-commit \$S")
                 appendLine("rc=\$?")
@@ -281,17 +209,14 @@ object AppInstall {
             options.allowTest to "-t",
             options.keepRunning to "--dont-kill",
             options.skipVerification to "--skip-verification",
-            // Only where the platform has the switch; passing an unknown flag makes `pm` refuse the
-            // whole install, which would be a worse outcome than not bypassing anything.
+            // An unknown flag makes `pm` refuse the whole install.
             (options.bypassLowTargetSdk && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) to
                 "--bypass-low-target-sdk-block",
         ) +
             listOf("--user", options.user) +
             valued("--install-location", options.location.takeIf { it in 1..2 }?.toString()) +
             valued("-i", options.installerPackage?.trim()) +
-            // The rest of what this `pm` documents, in the order its own help lists them. Every one
-            // of these is a thing a terminal could do and a phone could not, which is the whole
-            // reason the screen exists.
+            // In the order `pm help` lists them.
             switches(
                 options.instant to "--instant",
                 options.rollback to "--enable-rollback",
@@ -303,18 +228,10 @@ object AppInstall {
     private fun switches(vararg flags: Pair<Boolean, String>): List<String> =
         flags.filter { it.first }.map { it.second }
 
-    /** [flag] followed by [value], or nothing when there is no value. */
     private fun valued(flag: String, value: String?): List<String> =
         value?.takeIf { it.isNotEmpty() }?.let { listOf(flag, it) }.orEmpty()
 
-    /**
-     * Puts [source] where the shell can read it, and answers that path.
-     *
-     * A package this app holds - a download, or a file somebody picked - is in a directory the shell cannot open, and
-     * `pm` is run by the shell: the package has to reach the one place both of them can, which is the shell's own
-     * directory under [ShellWorkspace]. The write goes through [PrivilegedFiles], so the file arrives with the shell's
-     * own permissions rather than this app's, and it is the caller's to remove afterwards.
-     */
+    /** Written through [PrivilegedFiles], so it has the shell's permissions; the caller removes it. */
     suspend fun stage(source: InputStream, name: String): String? =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -329,20 +246,12 @@ object AppInstall {
                 .getOrNull()
         }
 
-    /**
-     * The apks inside a packaged bundle, unpacked where the shell can read them.
-     *
-     * An APKS, an APKM and an XAPK are all a zip of apks, and `pm` cannot be pointed at a zip. The unpacking is this
-     * app's own, through the same descriptors everything else uses, and the result is left in the one directory both
-     * this app and the shell can be sure of.
-     */
+    /** APKS, APKM and XAPK are all zips of apks, which `pm` cannot read. */
     private fun isContainer(target: String): Boolean {
         if (listOf(".apks", ".apkm", ".xapk").any { target.endsWith(it, ignoreCase = true) }) {
             return true
         }
-        // A picked file gets the provider's display name, which is not always the extension the
-        // file had. A plain apk is cheap to rule out; anything else is read far enough to see
-        // whether it holds apks of its own.
+        // A picked file's display name may have lost its extension, so anything else is probed.
         if (target.endsWith(".apk", ignoreCase = true)) return false
 
         return runCatching {
@@ -370,7 +279,6 @@ object AppInstall {
         return found
     }
 
-    /** Every apk under a path, however the bundle nested them. */
     private fun collectApks(path: String, into: MutableList<String>) {
         val entries = runCatching { PrivilegedFiles.list(path) }.getOrNull() ?: return
         for (entry in entries) {
@@ -380,7 +288,6 @@ object AppInstall {
         }
     }
 
-    /** The size of a file, as its directory reports it. Zero when it cannot be looked at. */
     private fun sizeOf(path: String): Long {
         val parent = path.substringBeforeLast('/', "/")
         return runCatching {
@@ -388,9 +295,6 @@ object AppInstall {
             }
             .getOrDefault(0L)
     }
-
-    /** Single-quoted, with a quote inside closed and reopened, which is what a shell needs. */
-    private fun quoted(value: String): String = "'" + value.replace("'", "'\\''") + "'"
 
     private fun name(path: String): String = path.substringAfterLast('/')
 }

@@ -46,7 +46,6 @@ object UpdateHelper {
             fun parse(tag: String): Version? {
                 val match = PATTERN.find(tag) ?: return null
                 val (major, minor, patch) = match.destructured
-                // The last group is the optional commit count, empty when the tag has none.
                 val commit = match.groupValues.last().toIntOrNull() ?: 0
                 return Version(major.toInt(), minor.toInt(), patch.toInt(), commit)
             }
@@ -76,10 +75,6 @@ object UpdateHelper {
     private lateinit var latestRelease: Release
     private var fetchedAt = 0L
 
-    /**
-     * The outcome of one check. Keeping the failure separate from "nothing newer" is what lets the UI say why a check
-     * did not happen, such as a rate-limited or offline one.
-     */
     sealed interface CheckResult {
         data object UpToDate : CheckResult
 
@@ -88,7 +83,6 @@ object UpdateHelper {
         data class Failed(val message: String) : CheckResult
     }
 
-    /** A check that failed for a reason worth showing the user, unlike a plain [Exception]. */
     private class UpdateCheckException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
     private fun showToast(message: CharSequence, long: Boolean = false) =
@@ -109,7 +103,6 @@ object UpdateHelper {
 
     fun isCheckForUpdatesEnabled(): Boolean = ShizukuSettings.isCheckForUpdatesEnabled()
 
-    /** A background check: it reports through its result, so it never toasts on its own. */
     suspend fun isNewUpdateAvailable(): Boolean {
         val lastPromptedVersion =
             Version.parse(ShizukuSettings.getLastPromptedVersion()) ?: Version.parse(getVersionName()) ?: return false
@@ -117,16 +110,9 @@ object UpdateHelper {
         return result is CheckResult.Available && result.release.version > lastPromptedVersion
     }
 
-    /** A background check as well, used as [update]'s guard; failures are swallowed. */
     suspend fun isUpdateAvailable(): Boolean = check() is CheckResult.Available
 
-    /**
-     * Checks for a release and posts one notification about it.
-     *
-     * The home screen's prompt has its own record: opening the app and seeing that card must not count as having seen a
-     * notification, and a notification must not take the card away. The version is recorded only after the post
-     * succeeds, so a denied notification permission can be granted later and the next check will offer it again.
-     */
+    /** Recorded separately from the home card's prompt, and only after the post succeeds. */
     suspend fun checkAndNotify(): Boolean {
         if (!isCheckForUpdatesEnabled()) {
             UpdateNotifier.cancel(appContext)
@@ -152,10 +138,6 @@ object UpdateHelper {
         return posted
     }
 
-    /**
-     * Asks GitHub for the newest release and compares it with the running version. Every failure is turned into a
-     * message instead of an exception so callers can tell a real "up to date" apart from a check that never happened.
-     */
     // Every failure is a result here, by design: the cause of one worth showing is an UpdateCheckException.
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
     private suspend fun check(): CheckResult =
@@ -171,17 +153,8 @@ object UpdateHelper {
 
     fun updateLastPromptedVersion() = ShizukuSettings.setLastPromptedVersion(latestRelease.version.toString())
 
-    /**
-     * Forgets that this version has been offered, so the next check offers it again.
-     *
-     * The prompt is recorded the moment it is shown - that is what keeps it from nagging - and a failed attempt must
-     * not spend that record: a refused install (no permission to install unknown apps is the usual one) would otherwise
-     * leave the version marked as dealt with, and the update would never come back. Any failure on the way to an
-     * install hands the offer back.
-     */
+    /** A failed install must not spend the prompt, or the update never comes back. */
     fun clearPromptedVersion() {
-        // Said out loud because the symptom it answers is "the update disappeared" and nothing else
-        // on the phone would show why it is back.
         Diag.info(
             "UpdateHelper",
             "the update offer was handed back after an attempt that did not install",
@@ -197,10 +170,7 @@ object UpdateHelper {
         val apk = prepareApk()
         when {
             apk == null -> clearPromptedVersion()
-            // The server first: it installs the same file with no confirmation, because it runs as
-            // shell. The session installer below is what a phone without a running server gets, and
-            // for an app that cannot hold INSTALL_PACKAGES that one always stops at the system's
-            // dialog - there is no version of it that does not.
+            // The server installs without a dialog; the session installer always asks.
             installWithShizuku(apk) -> {
                 Diag.info("UpdateHelper", "the update was installed through the server, with no prompt")
                 UpdateNotifier.cancel(appContext)
@@ -210,14 +180,11 @@ object UpdateHelper {
                 appContext.installPackage(apk) { isSuccess, _ ->
                     showToast(appContext.getString(if (isSuccess) R.string.update_success else R.string.update_failed))
                     if (isSuccess) UpdateNotifier.cancel(appContext)
-                    // The card that offered this update is gone from the home screen either way, and on a
-                    // refusal the offer has to come back: see [clearPromptedVersion].
                     if (!isSuccess) clearPromptedVersion()
                 }
         }
     }
 
-    /** The release ready to install, or null after telling the user why there is none. */
     private suspend fun prepareApk(): File? {
         val downloaded =
             latestRelease.download()
@@ -232,10 +199,6 @@ object UpdateHelper {
             }
     }
 
-    /**
-     * The downloaded release under this app's package name, rebuilt when this copy is hidden under another one; null
-     * when the rebuild fails.
-     */
     // The repackaging libraries throw whatever their parsers meet; any failure means there is nothing to install.
     @Suppress("TooGenericExceptionCaught")
     private fun asThisPackage(apk: File): File? {
@@ -243,8 +206,7 @@ object UpdateHelper {
         val apkPackageName = pm.getPackageArchiveInfo(apk.path, 0)?.packageName
         if (app.packageName == apkPackageName) return apk
         return try {
-            // The name this copy is listed under goes with it: rebuilding the copy rebuilds the label too, and an
-            // update that quietly put this app's name back would undo what the user chose when they hid.
+            // Rebuilding resets the label, which would undo the name chosen when hiding.
             apk.changePackageName(
                 app.packageName,
                 displayName =
@@ -259,17 +221,7 @@ object UpdateHelper {
         }
     }
 
-    /**
-     * Installs [apk] through the server, answering whether it did.
-     *
-     * The APK goes to `pm install` over stdin (`-S` takes the byte count), which is the one way to hand it a file that
-     * leaves nothing behind: a copy in shared storage would be a second 36 MB of the same APK sitting in the app's
-     * directory after every update. `-d` is there because a downgrade is a legitimate update on a phone that has moved
-     * back to a release.
-     *
-     * False on any failure - no server, no permission, a refused install - and the caller falls back to the session
-     * installer, which asks the user instead.
-     */
+    /** Over stdin (`-S` size), leaving no copy behind; `-d` allows going back to a release. False on any failure. */
     // A remote process: its calls are binder calls, which rethrow whatever the server threw.
     @Suppress("TooGenericExceptionCaught")
     private suspend fun installWithShizuku(apk: File): Boolean =
@@ -297,20 +249,13 @@ object UpdateHelper {
             }
         }
 
-    /**
-     * How long a successful response is reused for. The home screen asks on every visit and GitHub allows 60
-     * unauthenticated requests an hour per address, so without this a handful of tab switches is enough to earn a rate
-     * limit.
-     */
+    /** GitHub allows 60 unauthenticated requests an hour, and the home screen asks on every visit. */
     private const val CACHE_TTL_MS = 5 * 60 * 1000L
 
-    /** How much of `pm install`'s output a refusal keeps in the log. */
     private const val INSTALL_OUTPUT_TAIL = 300
 
-    /** GitHub answers an exhausted rate limit with 403, or 429. */
     private const val HTTP_TOO_MANY_REQUESTS = 429
 
-    /** Beyond this the reset time is not worth telling. */
     private const val MAX_RATE_LIMIT_WAIT_MINUTES = 120L
 
     private const val RELEASES_URL = "https://api.github.com/repos/kasimeka/kirizuku/releases"
@@ -329,7 +274,6 @@ object UpdateHelper {
             } catch (e: UpdateCheckException) {
                 throw e
             } catch (e: IOException) {
-                // No network, DNS failure, TLS trouble: the check never reached GitHub.
                 throw UpdateCheckException(appContext.getString(R.string.update_check_offline), e)
             }
         }
@@ -344,8 +288,7 @@ object UpdateHelper {
 
     private fun releaseListBody(response: SimpleHttp.Response): String {
         if (response.isSuccessful) return response.string()
-        // An exhausted rate limit comes back with a JSON object describing the limit rather than the release list, so
-        // the body cannot be decoded as one. Say so instead of reporting a generic failure.
+        // A rate limit answers with an object instead of the release list.
         val message =
             if (response.code == HttpURLConnection.HTTP_FORBIDDEN || response.code == HTTP_TOO_MANY_REQUESTS) {
                 rateLimitMessage(response)
@@ -367,8 +310,7 @@ object UpdateHelper {
 
     private fun toRelease(release: GitHubRelease): Release? {
         val version = Version.parse(release.tagName) ?: return null
-        // Each release carries the debug APK as well, and the API lists it first, so prefer the one that is not debug:
-        // it is the only one signed with the release key and able to install over this build.
+        // The debug APK is listed first and is signed with a different key.
         val asset =
             release.assets.firstOrNull { it.name.endsWith(".apk") && !it.name.endsWith("-debug.apk") }
                 ?: release.assets.firstOrNull { it.name.endsWith(".apk") }
@@ -388,7 +330,7 @@ object UpdateHelper {
         }
     }
 
-    /** The downloaded APK, or null when it could not be fetched or does not match the digest GitHub reports. */
+    /** Null when the fetch fails or the digest does not match. */
     private suspend fun Release.download(): File? =
         withContext(Dispatchers.IO) {
             val apkFile = File(appContext.cacheDir, filename)

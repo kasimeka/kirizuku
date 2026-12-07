@@ -14,31 +14,14 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * Appends this server's own account of starting up to the file the manager reads.
- *
- * The manager cannot see this process. A start whose server never got going and one whose
- * server ran and then failed to hand the binder over are the same 60 second timeout from the
- * manager's side, and the logcat this process writes to needs a reader an app does not have.
- * The starter writes the same file just before it forks this process, so anything written
- * here lands after the line that says the server was started, and the two lines together say
- * which happened.
- *
- * Best effort throughout: this cannot be allowed to affect a start.
+ * The server's start-up account in the starter's log file, so the manager can tell a server that never ran from one
+ * that failed to hand over the binder. Best effort.
  */
 public final class ServerLog {
 
     private static final String TAG = "ShizukuServerLog";
 
-    /**
-     * Where `starter.log` lives, media first: it exists to be reachable from outside the app, so
-     * it is the one another process is allowed to write.
-     *
-     * Templates rather than bare directories, because the two are not the same shape: the data
-     * one keeps the file in `files`, which is the directory the starter writes to. Without that
-     * segment the lookup would miss the starter's file and make one under media instead - one
-     * start's account split across two files, which is exactly what the lookup below exists to
-     * prevent.
-     */
+    /** Media first, where another process may write; the data one includes `files`, as the starter writes. */
     private static final String[] DIRECTORIES = {
             "/storage/emulated/0/Android/media/%s",
             "/storage/emulated/0/Android/data/%s/files",
@@ -46,35 +29,19 @@ public final class ServerLog {
 
     private static File file;
 
-    /** Whether the last attempt to write the file failed, so that a failure is said once and not at every line. */
     private static boolean writeFailed;
 
-    /** When this class was first used, which is the first line of [main]: the zero of [phase]. */
     private static final long STARTED_AT = SystemClock.uptimeMillis();
 
     private ServerLog() {
     }
 
-    /**
-     * A line saying how far into start-up the server is, in milliseconds since it entered main.
-     *
-     * Where the eleven seconds from the starter's exec to the first binder go is a question about
-     * phases, and the manager's log only has wall-clock time for the lines it writes itself. One
-     * short line per phase is the measurement.
-     */
+    /** Milliseconds since main. */
     public static void phase(@NonNull String what) {
         mark("+" + (SystemClock.uptimeMillis() - STARTED_AT) + " ms " + what);
     }
 
-    /**
-     * Says [message] in the logcat, and appends it to the manager's file when the file can be
-     * reached.
-     *
-     * The logcat first and always: a server started before the first unlock cannot write the file
-     * (the storage it lives in is not there yet), and would otherwise leave no account of itself
-     * anywhere. The file is tried again at the next line rather than given up on, since the same
-     * server can reach it a minute later.
-     */
+    /** Logcat always: before the first unlock the file cannot be written, and is retried at the next line. */
     public static void mark(@NonNull String message) {
         Log.i(TAG, message);
 
@@ -97,14 +64,7 @@ public final class ServerLog {
         }
     }
 
-    /**
-     * The manager's log file, whichever of the two it was the starter managed to write, or null
-     * when neither can be reached yet.
-     *
-     * Only a file that was reached is remembered. A directory that cannot be made now (the storage
-     * is locked until the first unlock) is not a decision, and remembering it as one would leave a
-     * server started in that window without a file for the rest of its life.
-     */
+    /** Only a reached file is remembered: locked storage now may be unlocked later. */
     @Nullable
     private static synchronized File target() {
         if (file != null) {
@@ -116,8 +76,6 @@ public final class ServerLog {
             return null;
         }
 
-        // Whichever exists is the one the starter wrote, and appending to it keeps one
-        // account of the start in one place.
         for (String directory : DIRECTORIES) {
             File existing = new File(String.format(Locale.US, directory, pkg), "starter.log");
             if (existing.isFile()) {

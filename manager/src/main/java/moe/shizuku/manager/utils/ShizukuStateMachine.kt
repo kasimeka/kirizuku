@@ -42,15 +42,11 @@ object ShizukuStateMachine {
         CRASHED,
     }
 
-    /**
-     * How long a poll leaves STARTING alone. The same minute `Starter.waitForBinder` waits for the binder, so a start
-     * that is still being waited on is not contradicted by the poll that asks whether it has finished.
-     */
+    /** Matches `Starter.waitForBinder`, so a poll does not contradict a start still being waited on. */
     const val STARTING_GRACE_MS = 60_000L
 
     private var state = AtomicReference<State>(State.STOPPED)
 
-    /** When the state last became STARTING, on the elapsed-realtime clock. */
     @Volatile private var startingSince = 0L
     private val listeners = CopyOnWriteArrayList<(State) -> Unit>()
 
@@ -61,17 +57,7 @@ object ShizukuStateMachine {
 
     fun get(): State = state.get()
 
-    /**
-     * The same one-time handing over, for the two grants the hiding lists need.
-     *
-     * Only while a list is actually in use, which is where this deliberately differs from the permission granted beside
-     * it: that one is needed by the start flow itself, while these two are only ever read by the hiding watch - and
-     * usage access is a real special-access grant, not one of the harmless ones. Somebody who has never made a hiding
-     * list should not be handing it out.
-     *
-     * Granted on the server being seen running, because hiding's two have no better trigger: this is the moment the
-     * shell becomes available, and without a shell there is nothing to ask with.
-     */
+    /** Only while a list is in use: usage access is a real special-access grant. */
     private fun grantHidingAccessIfListsAreInUse() {
         if (!HidingLists.hasAnyApp()) return
         HidingGrants.ensureQuietly()
@@ -81,61 +67,33 @@ object ShizukuStateMachine {
         val oldState = state.getAndUpdate(transform)
         val newState = transform(oldState)
         if (oldState != newState) {
-            // Every transition, into the log the phone can read: "why did Shizuku stop" is
-            // usually answered by the sequence of these rather than by any one line.
             val stamp = if (newState == State.STARTING || newState == State.RUNNING) BootTimeline.suffix() else ""
             Diag.info("ShizukuStateMachine", "${oldState.name} -> ${newState.name}$stamp")
             // After the line, so the RUNNING that ends the first start is itself stamped.
             if (newState == State.RUNNING) BootTimeline.markRunning()
             if (newState == State.STARTING) startingSince = SystemClock.elapsedRealtime()
-            // A confirmed running server lifts manual-stop suppression, so a
-            // later crash is auto-restarted by the watchdog.
             if (newState == State.RUNNING) {
                 ShizukuSettings.setManuallyStopped(false)
-                // A server that is up is one the watchdog may keep up: the boot gate is over
-                // until the next reboot.
                 ShizukuSettings.setServerRanSinceBoot(true)
-                // The server is up, so it can hand us the ADB-only permission the wireless
-                // flow needs the user shouldn't have to reach for a computer for it.
                 grantWriteSecureSettingsIfNeeded()
-                // And the one the no-network start's hotspot needs, which Android 17 leaves
-                // ungranted on a fresh install because its own ask is for a different
-                // permission there - see [localHotspotPermission].
+                // Android 17 asks for a different permission, leaving this one ungranted on a fresh install.
                 grantLocalHotspotPermissionIfNeeded()
                 grantHidingAccessIfListsAreInUse()
-                // And whatever the platform has lost: a block is its state and goes with the
-                // framework - a full reboot or a soft one - while the list of what was blocked is
-                // this app's. This is the first moment there is a server to run the commands
-                // with, and the platform is asked what is still in place rather than a reboot
-                // being guessed at.
+                // Blocks are platform state lost with the framework; the lists are ours to put back.
                 LabsReapply.putBack()
-                // A start this app queued and is still waiting to make is answered by the server
-                // being up, whoever started it: the queued work goes, and with it the "Waiting for
-                // Wi-Fi" notification it left behind over a service that is already running. Left
-                // there, that work would have come due when a network appeared and started a
-                // second server on top of the one that is here now.
                 runCatching { ShizukuReceiverStarter.onServerRunning(appContext) }
                     .onFailure { Diag.warn("ShizukuStateMachine", "Could not drop the queued start", it) }
-                // Only a start that actually went through STARTING: a server that was already
-                // up when this process started is not a start, and applying the after-start
-                // toggles then would keep undoing the user's changes.
+                // Not for a server already up at process start: that would keep undoing the user's changes.
                 if (oldState == State.STARTING) {
                     disableDebuggingTogglesAfterStartIfAsked()
                 }
             }
-            // A deliberate stop (STOPPING -> STOPPED) is where the debugging toggles get
-            // switched off, if the settings ask for it.
             if (oldState == State.STOPPING && newState == State.STOPPED) {
                 disableDebuggingTogglesIfAsked()
             }
 
-            // The recorded transport is not cleared when the server stops: it describes how the
-            // server was launched, and a transient STOPPED while a start is still coming up would
-            // otherwise leave a running server reported as "Unknown".
-            //
-            // The broadcast goes out first, and the listeners are each guarded: this is the one
-            // piece of news that leaves the app (issue #80), and neither a listener's own failure
-            // nor its ordering gets to cancel it.
+            // The recorded transport is kept: a transient STOPPED mid-start would report a running server as Unknown.
+            // The broadcast goes first and listeners are guarded, so none can cancel it (#80).
             when (newState) {
                 State.RUNNING,
                 State.STOPPED,
@@ -149,23 +107,14 @@ object ShizukuStateMachine {
         }
     }
 
-    // Broadcast so automation apps (e.g. MacroDroid/Tasker) can react to
-    // Shizuku starting or stopping.
+    // For automation apps (MacroDroid, Tasker).
     private fun sendShizukuChangedBroadcast(newState: State) {
         val status = if (newState == State.RUNNING) 1 else 0
         val intent =
             Intent("${appContext.packageName}.SHIZUKU_CHANGED").apply {
                 putExtra("status", status)
-                addFlags(
-                    Intent.FLAG_INCLUDE_STOPPED_PACKAGES or
-                        // Sent urgently rather than as bookkeeping to catch up on: this is a status
-                        // change somebody's automation is waiting on.
-                        Intent.FLAG_RECEIVER_FOREGROUND
-                )
+                addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND)
             }
-        // Written down either way round: whether it went, and what it said. A send that fails is
-        // the one thing an automation author needs to know about, and without this line it looks
-        // exactly like nobody having registered for it.
         runCatching { appContext.sendBroadcast(intent) }
             .onSuccess { Diag.info("ShizukuStateMachine", "status broadcast sent: $status") }
             .onFailure { Diag.warn("ShizukuStateMachine", "Could not send the status broadcast", it) }
@@ -181,12 +130,7 @@ object ShizukuStateMachine {
         }
     }
 
-    /**
-     * Turns the debugging toggles off after a deliberate stop, when the user asked for that in settings.
-     *
-     * Called from the transition rather than from [setDead] because the binder dying can be noticed by [update] first,
-     * which reaches STOPPED from STOPPING just the same.
-     */
+    /** From the transition, not [setDead]: [update] may notice the death first. */
     private fun disableDebuggingTogglesIfAsked() {
         try {
             val granted = appContext.checkSelfPermission(WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
@@ -195,11 +139,7 @@ object ShizukuStateMachine {
             if (ShizukuSettings.getAutoDisableUsbDebugging()) {
                 Settings.Global.putInt(appContext.contentResolver, Settings.Global.ADB_ENABLED, 0)
             }
-            // Wireless debugging is kept on by default that is what lets Shizuku restart
-            // with no Wi-Fi so turning it off with Shizuku is opt-in. The opt-in is
-            // ignored while starts go without a network, which keep it on that way:
-            // stopping Shizuku would otherwise undo the state the whole trick exists to
-            // hold, and the next start would have to win it all over again.
+            // Ignored for Loopback, which would have to win the toggle all over again.
             if (ShizukuSettings.getAutoDisableWirelessDebugging() && !ShizukuSettings.startsOverLoopback()) {
                 Settings.Global.putInt(appContext.contentResolver, "adb_wifi_enabled", 0)
             }
@@ -208,12 +148,7 @@ object ShizukuStateMachine {
         }
     }
 
-    /**
-     * The opt-in half of the debugging rows: switch the settings off again after a real start.
-     *
-     * The writes run off the main thread because the ones the app may not make directly fall back to the server, which
-     * blocks on its answer.
-     */
+    /** Off the main thread: writes may fall back to the server, which blocks. */
     private fun disableDebuggingTogglesAfterStartIfAsked() {
         val norm =
             StartConfigPolicy.normalize(
@@ -235,14 +170,11 @@ object ShizukuStateMachine {
         afterStartScope.launch { disableDebuggingToggles(usb = usb, wireless = wireless, developer = developer) }
     }
 
-    // The writes fall back to the server, whose binder calls rethrow anything, and an escape here would take the
-    // process
-    // down: the scope has no handler.
+    // Server binder calls rethrow anything, and the scope has no handler.
     @Suppress("TooGenericExceptionCaught")
     private fun disableDebuggingToggles(usb: Boolean, wireless: Boolean, developer: Boolean) {
         try {
-            // Developer options first: turning them off keeps the active ADB transport(s)
-            // on, and the two below may then turn off any non-essential toggle.
+            // Developer options first: that keeps the active transports on for the two below to judge.
             if (developer && !applyAdbWithoutDeveloperOptions(appContext)) {
                 Diag.warn("ShizukuStateMachine", "Could not hide Developer options after the start")
             }
@@ -257,28 +189,16 @@ object ShizukuStateMachine {
         }
     }
 
-    /**
-     * How long the state has been STARTING, or null when it is something else.
-     *
-     * What lets a caller tell a start that is under way from one that was abandoned, which the state alone cannot: see
-     * [STARTING_GRACE_MS].
-     */
+    /** Null when not STARTING; tells a start under way from an abandoned one (see [STARTING_GRACE_MS]). */
     fun startingAgeMs(): Long? =
         if (state.get() == State.STARTING) SystemClock.elapsedRealtime() - startingSince else null
 
-    /**
-     * Brings the state in line with the binder.
-     *
-     * A failed ping does not end a start that is still inside [STARTING_GRACE_MS]: the server is expected to be
-     * unreachable then, and calling it STOPPED would announce a stop that has not happened. A start that really failed
-     * says so itself, through [markStartFailed].
-     */
+    /** A failed ping does not end a start within [STARTING_GRACE_MS]; a failed start calls [markStartFailed]. */
     fun update(): State {
         val alive = Shizuku.pingBinder()
         val state = resolvePolledState(get(), alive, startingAgeMs(), STARTING_GRACE_MS)
         if (state != get()) set(state)
-        // Also covers a server that was already running when this process started, or a
-        // permission that was revoked behind our back: there is no transition to hook then.
+        // Also for a server up before this process, or a revoked permission: no transition to hook.
         if (state == State.RUNNING) {
             grantWriteSecureSettingsIfNeeded()
             grantLocalHotspotPermissionIfNeeded()
@@ -287,12 +207,7 @@ object ShizukuStateMachine {
         return state
     }
 
-    /**
-     * A start that failed for real: STOPPED, unless the server turns out to be up after all.
-     *
-     * [update] does not turn a failed ping during STARTING into STOPPED, so the places that know a start is over say so
-     * here instead. Not for a cancelled start, which usually means another start took over the work.
-     */
+    /** STOPPED unless the server is up after all. Not for a cancelled start, which another usually took over. */
     fun markStartFailed(): State {
         val resolved = if (Shizuku.pingBinder()) State.RUNNING else State.STOPPED
         set(resolved)

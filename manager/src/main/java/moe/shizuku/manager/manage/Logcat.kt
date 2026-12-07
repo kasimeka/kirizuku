@@ -21,75 +21,42 @@ import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.newShellProcess
 
 /**
- * Reading the device's own log, which an app cannot do for itself.
- *
- * Since Android 4.1 `READ_LOGS` is signature|privileged, so no app can read another app's log and no user can grant it.
- * Every log reader on Android borrows the privilege from somewhere - root, or a shell - and this app is already holding
- * a shell, which is why this belongs here rather than in a log reader of its own.
- *
- * Two things are read at once and kept apart on purpose. The **screen** gets a ring of recent lines, because a list
- * that grew without bound would be a memory leak with a scrollbar. The **file** gets everything, because a capture
- * exists to be read afterwards and the line that mattered is usually the one that has just scrolled off.
- *
- * One capture at a time, and it says so: a second start while one is running is refused rather than quietly leaving a
- * second `logcat` behind with nothing reading it.
+ * The device log through the shell (`READ_LOGS` is signature|privileged since 4.1). The screen gets a bounded ring, the
+ * file gets everything. One capture at a time.
  */
 object Logcat {
 
     private const val TAG = "Logcat"
 
-    /** How many lines the screen holds. The file holds every line there is. */
     private const val MAX_LINES = 3000
 
-    /** How often the screen is handed the ring, rather than once per line. */
     private const val PUBLISH_MILLIS = 250L
 
-    /** What a capture will not grow past, whichever comes first. */
     private const val MAX_MILLIS = 60 * 60 * 1000L
     private const val MAX_BYTES = 24L * 1024 * 1024
     private const val BYTES_PER_KB = 1024
 
-    /** Under the app's own directory on shared storage, where a file manager can reach it. */
     private const val DIRECTORY = "logcat"
 
-    /** How much of the logcat buffer is picked up before the stream is followed. */
     private const val BACKFILL = 40
 
-    /**
-     * One line, as logcat's `threadtime` format says it.
-     *
-     * [id] exists for the list that draws these and for nothing else. A log is full of lines that are identical in
-     * every field - an app logging an empty message from three threads inside one millisecond - so "when, which
-     * process, which tag, what it said" does not identify a line, and Compose refuses a list whose keys repeat. It did:
-     * the whole-device capture crashed the app on the first frame it drew, on DMABUFHEAPS lines that say nothing at
-     * all.
-     */
+    /** [id] is the list key: lines identical in every field are common, and Compose rejects repeated keys. */
     data class Line(
         val at: Long,
         val level: Char,
         val pid: Int,
         val tag: String,
         val message: String,
-        /** A line that says something went wrong rather than that something happened. */
         val crash: Boolean = false,
         val id: Long = 0,
-        /**
-         * The line as logcat wrote it, which is what goes in the file.
-         *
-         * Kept and written rather than the line this app built out of it: logcat's own stamp carries the date, and one
-         * rebuilt from [at] carries only a time - so a capture written the other way reads back with every line at the
-         * instant the capture started, and the day it happened is gone.
-         */
+        /** What goes in the file: logcat's own stamp carries the date, [at] does not. */
         val raw: String = "",
     ) {
-        /** The shape a reader expects, for copying a line out of the list. */
         val text: String
             get() = "${Diag.stamp(at)} $level/$tag(${pid}): $message"
     }
 
-    /** What a capture is of. */
     sealed interface Scope {
-        /** The name a person would use for it, in a file name and on a row. */
         val label: String
 
         data class App(
@@ -103,7 +70,6 @@ object Logcat {
         }
     }
 
-    /** A capture that is on disk, running or finished. */
     data class Session(
         val file: File,
         val packageName: String,
@@ -114,14 +80,12 @@ object Logcat {
             get() = file.name
     }
 
-    /** Everything the screen draws, in one value so it cannot be read half-updated. */
     data class State(
         val running: Boolean = false,
         val scopeLabel: String = "",
         val lines: List<Line> = emptyList(),
         val bytes: Long = 0L,
         val file: File? = null,
-        /** Set when a capture stopped for a reason nobody asked for. */
         val stoppedBy: StopReason? = null,
     )
 
@@ -135,7 +99,6 @@ object Logcat {
     private var job: Job? = null
     private var process: Process? = null
 
-    /** Hands every line an identity, so two identical ones are still two lines. */
     private val ids = AtomicLong()
 
     internal fun nextId(): Long = ids.incrementAndGet()
@@ -151,12 +114,7 @@ object Logcat {
 
     fun isRunning(): Boolean = job != null
 
-    /**
-     * Starts reading [scope] into a new file, or says no.
-     *
-     * False means nothing was started - one is already running, or there is no shell to run it with - which is a thing
-     * the screen has to be able to say rather than show an empty list that looks like a quiet device.
-     */
+    /** False when one is already running or there is no shell. */
     fun start(context: Context, scope: Scope): Boolean {
         if (job != null) return false
         val process = newShellProcess(command(scope)) ?: return false
@@ -196,7 +154,6 @@ object Logcat {
                         stop(StopReason.TIME)
                     }
                 }
-                // The stream ended on its own, which happens when the shell goes away under it.
                 if (job != null) stop(StopReason.ENDED)
             } catch (tr: IOException) {
                 Diag.warn(TAG, "the capture stopped reading", tr)
@@ -209,7 +166,6 @@ object Logcat {
         return true
     }
 
-    /** Ends the capture, and says why if it was not the user. */
     fun stop(reason: StopReason? = null) {
         val stopped = job ?: return
         job = null
@@ -228,27 +184,15 @@ object Logcat {
             "stopped the capture after ${written / BYTES_PER_KB} kB" + (reason?.let { " ($it)" } ?: ""),
         )
 
-        // Nothing else uses the job; it ends when the process dies, which is what destroying it
-        // above does. Cancelled as well so a reader parked on a stream that never ends is not
-        // left holding a coroutine.
+        // Also for a reader parked on a stream that never ends.
         stopped.cancel()
     }
 
-    /** Forgets whatever the last capture had to say about stopping. */
     fun clearStopReason() {
         _state.value = _state.value.copy(stoppedBy = null)
     }
 
-    // ---- reading one line --------------------------------------------------------
-
-    /**
-     * `MM-DD HH:MM:SS.mmm PID TID LEVEL TAG: message`.
-     *
-     * Anything that is not that shape is kept as a line of its own rather than dropped: logcat prints separators
-     * between its buffers and crash handlers print lines of their own, and a reader that silently loses those is worse
-     * than one that shows them unparsed. The tag is taken up to the first ": " because that is what separates it from
-     * the message, and tags are padded with spaces rather than truncated.
-     */
+    // `MM-DD HH:MM:SS.mmm PID TID LEVEL TAG: message`; other lines (buffer separators, crash output) are kept unparsed.
     private const val PID_GROUP = 3
     private const val LEVEL_GROUP = 5
     private const val TAG_GROUP = 6
@@ -268,9 +212,7 @@ object Logcat {
             at = at,
             level = match.groupValues[LEVEL_GROUP].firstOrNull() ?: 'I',
             pid = match.groupValues[PID_GROUP].toIntOrNull() ?: 0,
-            // Trimmed because logcat pads a tag out to a fixed width before the colon, so
-            // "Tag" arrives as "Tag     " - and a tag with trailing spaces is a tag that will
-            // not match the filter somebody typed.
+            // logcat pads tags to a fixed width.
             tag = match.groupValues[TAG_GROUP].trim(),
             message = message,
             crash = isCrash(message),
@@ -278,13 +220,7 @@ object Logcat {
         )
     }
 
-    /**
-     * The time a saved line was written, from the stamp logcat gave it.
-     *
-     * That stamp is a month and a day rather than a year - `10-01 12:27:31.811` - so the year is taken from the capture
-     * it is in. Falls back to the capture's own start when the line has no stamp, which is the best that can be said
-     * about it.
-     */
+    /** The stamp has no year, so it comes from [fallback], the capture's start, which also stands in for no stamp. */
     private fun stampOf(raw: String, fallback: Long): Long {
         val parsed = runCatching { STAMP.parse(raw.take(18)) }.getOrNull() ?: return fallback
         return Calendar.getInstance()
@@ -295,13 +231,7 @@ object Logcat {
             .timeInMillis
     }
 
-    /**
-     * The lines that say something went wrong.
-     *
-     * A crash is not one line: `FATAL EXCEPTION` is followed by the stack, and a native one is a `Fatal signal` line
-     * with the frames after it. Flagging the line that announces it is what makes "jump to the next crash" possible
-     * without understanding the frames.
-     */
+    /** The line announcing a crash, so "jump to next crash" needs no stack parsing. */
     private val CRASH_MARKERS =
         listOf(
             "FATAL EXCEPTION",
@@ -315,24 +245,13 @@ object Logcat {
 
     fun isCrash(message: String): Boolean = CRASH_MARKERS.any { message.contains(it, ignoreCase = false) }
 
-    // ---- the capture itself ------------------------------------------------------
-
-    /**
-     * The command for [scope].
-     *
-     * `--uid` rather than `--pid`: an app's log is its processes', it usually has more than one, and its pid changes
-     * every time it restarts - which, while somebody is reproducing a crash, is often exactly what it just did.
-     *
-     * `-T` picks up the last few lines and then follows, so a capture starts with the context it needs rather than at a
-     * blank line.
-     */
+    /** `--uid`, not `--pid`: an app has several processes, and its pid changes each crash. `-T` adds some context. */
     private fun command(scope: Scope): String =
         when (scope) {
             is Scope.App -> "logcat -v threadtime --uid=${scope.uid} -T $BACKFILL"
             Scope.Device -> "logcat -v threadtime -T $BACKFILL"
         }
 
-    /** The first line of the file, so a capture read back says what it was of. */
     private fun header(scope: Scope, startedAt: Long): String {
         val packageName = (scope as? Scope.App)?.packageName.orEmpty()
         return "$MARK scope=${scope.label} package=$packageName started=$startedAt\n"
@@ -340,16 +259,12 @@ object Logcat {
 
     private const val MARK = "#shizuku-logcat"
 
-    /** The shape logcat stamps a line with, without the year - which comes from the capture. */
     private val STAMP = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
 
     private fun append(line: Line, writer: Writer?) {
         ring.addLast(line)
         while (ring.size > MAX_LINES) ring.removeFirst()
 
-        // The file gets the line as logcat wrote it, not as this app parsed it: whoever reads it
-        // afterwards may have a better parser, and its own stamp carries the date, which the one
-        // this app builds out of it does not.
         val text = (line.raw.ifEmpty { line.text }) + "\n"
         written += text.length
         runCatching {
@@ -370,14 +285,12 @@ object Logcat {
             )
     }
 
-    // ---- what is on disk ---------------------------------------------------------
-
     private fun directory(context: Context): File {
         val app = context.applicationContext
         return File(app.getExternalFilesDir(null) ?: app.filesDir, DIRECTORY)
     }
 
-    /** Every capture there is, newest first. */
+    /** Newest first. */
     fun sessions(context: Context): List<Session> {
         val dir = directory(context)
         val files = runCatching { dir.listFiles() }.getOrNull() ?: return emptyList()
@@ -404,12 +317,7 @@ object Logcat {
         return runCatching { session.file.delete() }.getOrDefault(false)
     }
 
-    /**
-     * A saved capture, read back as lines.
-     *
-     * The last [limit] of them, because the interesting end of a log is the end: a capture that ran for an hour is a
-     * hundred thousand lines and the screen can hold a few thousand.
-     */
+    /** The last [limit] lines. */
     fun read(session: Session, limit: Int = MAX_LINES): List<Line> {
         val lines = mutableListOf<Line>()
         val at = session.startedAt
@@ -419,7 +327,6 @@ object Logcat {
                 var id = 0L
                 reader.forEachLine { raw ->
                     if (first) {
-                        // The header, which is about the capture rather than in it.
                         first = false
                         if (raw.startsWith(MARK)) return@forEachLine
                     }

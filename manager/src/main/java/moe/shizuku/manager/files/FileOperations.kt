@@ -10,19 +10,11 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * The things done *to* files, as opposed to with them.
- *
- * All of it runs here rather than in the service, which is a decision worth stating: the service hands over descriptors
- * and nothing else, so a copy is one process reading and writing through two of them. That is what makes progress and
- * cancelling possible at all - the app knows how far along it is because it is the one moving the bytes - where a copy
- * implemented in the service would be a blocking call with nothing to report until it finished.
- *
- * Every operation stops at the first thing it cannot do and says which. A half-finished copy or a zip missing its last
- * entry is worse than a failure, because a failure is a thing a person can see and do something about.
+ * Runs here over the service's descriptors, not in the service, so progress and cancel are possible. Every operation
+ * stops at the first failure and names it.
  */
 object FileOperations {
 
-    /** How much is moved between the two descriptors at a time. */
     private const val CHUNK_BYTES = 64 * 1024
 
     enum class Stage {
@@ -33,14 +25,14 @@ object FileOperations {
         EXTRACTING,
     }
 
-    /** How far along an operation is, in bytes where bytes are being moved and in files where not. */
+    /** In bytes where bytes move, in files where not. */
     data class Progress(
         val stage: Stage,
         val name: String,
         val done: Long,
         val total: Long,
     ) {
-        /** 0f..1f, or null where nothing knows the total - a delete, and a walk not yet finished. */
+        /** Null where the total is unknown. */
         val fraction: Float?
             get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null
     }
@@ -71,12 +63,6 @@ object FileOperations {
             Outcome.Done
         }
 
-    /**
-     * Moves, by renaming where it can.
-     *
-     * A rename is instant and a copy is not, and the only thing that tells them apart is the filesystem: the service is
-     * asked first, and only when it says no does the slow path run.
-     */
     suspend fun move(
         paths: List<String>,
         into: String,
@@ -97,9 +83,7 @@ object FileOperations {
                     onProgress(Progress(Stage.MOVING, name(to), moved, total))
                     continue
                 }
-                // Another filesystem, or a rename the platform refused: same work as a copy, with the
-                // source taken away afterwards - and only afterwards, so a failed move leaves the
-                // file where it was.
+                // Copy, then delete the source only afterwards.
                 moved += transfer.copy(from, to, moved) ?: return@run Outcome.Cancelled
                 if (!runCatching { PrivilegedFiles.delete(from) }.isSuccess) {
                     return@run Outcome.Failed("copied, but could not remove $from")
@@ -119,12 +103,7 @@ object FileOperations {
             Outcome.Done
         }
 
-    /**
-     * Writes a zip of everything under [paths].
-     *
-     * Entry names are relative to each source's own parent, which is how a zip made from a folder unpacks into that
-     * folder rather than into a pile of loose files.
-     */
+    /** Names relative to each source's parent, so a folder unpacks as a folder. */
     suspend fun compress(
         paths: List<String>,
         target: String,
@@ -140,7 +119,6 @@ object FileOperations {
             }
         }
 
-    /** Unpacks [archive] into [into], refusing any entry that tries to escape it. */
     suspend fun extract(
         archive: String,
         into: String,
@@ -157,7 +135,6 @@ object FileOperations {
             }
         }
 
-    /** Where each source goes when copied into [into], named to avoid what is already there. */
     private fun plan(paths: List<String>, into: String): List<Pair<String, String>> {
         val taken = HashSet<String>()
         return paths.map { from ->
@@ -173,7 +150,6 @@ object FileOperations {
         }
     }
 
-    /** One copy or move under way: what it reports itself as, and how much it moves in all. */
     private class Transfer(
         val stage: Stage,
         val total: Long,
@@ -181,12 +157,7 @@ object FileOperations {
         val cancelled: () -> Boolean,
     )
 
-    /**
-     * Copies one path onto another, recursing into directories.
-     *
-     * Returns the bytes moved, or null if it was cancelled - a count rather than a flag because the caller is keeping
-     * the running total the progress bar reads.
-     */
+    /** Bytes moved, or null when cancelled. */
     private fun Transfer.copy(from: String, to: String, alreadyMoved: Long): Long? {
         val entry = entryOf(from) ?: return if (cancelled()) null else fail(from)
         return if (entry.directory) copyDirectory(from, to, alreadyMoved) else copyFile(from, to, alreadyMoved)
@@ -214,10 +185,8 @@ object FileOperations {
         return if (finished) moved else null
     }
 
-    /** One entry of a zip being written: the file it comes from, and the name it is filed under. */
     private class ZipSource(val path: String, val name: String, val directory: Boolean)
 
-    /** Everything under [source], named relative to its parent. */
     private fun zipSources(source: String, cancelled: () -> Boolean): List<ZipSource> {
         val root = File(source).parent.orEmpty()
         return buildList {
@@ -247,12 +216,10 @@ object FileOperations {
         return if (finished) Outcome.Done else Outcome.Cancelled
     }
 
-    /** Writes one entry into [zip], and answers the bytes it held, or null when it was cancelled. */
     private fun writeEntry(zip: ZipOutputStream, entry: ZipSource, cancelled: () -> Boolean): Long? =
         when {
             cancelled() -> null
             entry.directory -> {
-                // The trailing slash is what makes an unzipper see a directory rather than an empty file.
                 zip.putNextEntry(ZipEntry("${entry.name}/"))
                 zip.closeEntry()
                 0L
@@ -275,8 +242,7 @@ object FileOperations {
         val stopped =
             generateSequence { if (cancelled()) null else zip.nextEntry }
                 .firstNotNullOfOrNull { entry ->
-                    // Zip-slip: an archive may name `../../etc/passwd`, and following that name is how
-                    // extracting a harmless-looking zip writes outside the folder it was pointed at.
+                    // Zip-slip: an entry may name `../../etc/passwd`.
                     val target = join(into, entry.name)
                     if (!isInside(into, target)) {
                         return@firstNotNullOfOrNull Outcome.Failed("${entry.name} points outside ${name(into)}")
@@ -292,7 +258,6 @@ object FileOperations {
         return stopped ?: if (cancelled()) Outcome.Cancelled else Outcome.Done
     }
 
-    /** Writes the entry [zip] is at to [target], and answers the bytes it held, or null when it was cancelled. */
     private fun unzipEntry(zip: ZipInputStream, directory: Boolean, target: String, cancelled: () -> Boolean): Long? =
         if (directory) {
             runCatching { PrivilegedFiles.mkdir(target) }
@@ -303,17 +268,14 @@ object FileOperations {
             }
         }
 
-    /** What the parent believes is at [path], or null when the parent cannot say. */
     private fun entryOf(path: String): PrivilegedFiles.Entry? =
         runCatching {
                 PrivilegedFiles.list(File(path).parent ?: "/").firstOrNull { it.name == name(path) }
             }
             .getOrNull()
 
-    /** A file that vanished between the listing and the copy is a failure, not a silent skip. */
     private fun fail(path: String): Nothing = throw IOException("$path is no longer there")
 
-    /** How many bytes are under a path, counted so a progress bar has a denominator. */
     private fun weigh(path: String, cancelled: () -> Boolean): Long {
         if (cancelled()) return 0
         val entry = entryOf(path) ?: return 0
@@ -325,7 +287,6 @@ object FileOperations {
         }
     }
 
-    /** Every path under one, deepest last, with whether it is a directory. */
     private fun collect(path: String, cancelled: () -> Boolean, onEach: (String, Boolean) -> Unit) {
         if (cancelled()) return
         val entry = entryOf(path) ?: return
@@ -348,8 +309,7 @@ object FileOperations {
             Outcome.Failed(e.message ?: "could not $what")
         }
 
-    /** Moves bytes until the input ends, reporting how many, or null when it was cancelled. */
-    private fun pump(input: InputStream, output: OutputStream, cancelled: () -> Boolean): Long? {
+    internal fun pump(input: InputStream, output: OutputStream, cancelled: () -> Boolean): Long? {
         val buffer = ByteArray(CHUNK_BYTES)
         var moved = 0L
         while (true) {
@@ -359,8 +319,7 @@ object FileOperations {
             output.write(buffer, 0, read)
             moved += read
         }
-        // Flushed rather than left to close: a zip is finished by its own close, and a stream that
-        // is still holding the tail is how the last chunk goes missing.
+        // A zip is finished by its own close, not this stream's.
         output.flush()
         return moved
     }
@@ -375,6 +334,6 @@ object FileOperations {
 
     private fun name(path: String): String = path.substringAfterLast('/')
 
-    private fun join(parent: String, child: String): String =
+    internal fun join(parent: String, child: String): String =
         if (parent.endsWith("/")) parent + child else "$parent/$child"
 }

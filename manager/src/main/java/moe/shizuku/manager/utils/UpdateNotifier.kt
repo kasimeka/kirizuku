@@ -1,7 +1,6 @@
 package moe.shizuku.manager.utils
 
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
@@ -31,8 +30,7 @@ object UpdateNotifier {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
 
         val open =
-            PendingIntent.getActivity(
-                context,
+            context.pendingActivity(
                 0,
                 Intent(context, MainActivity::class.java).apply {
                     addFlags(
@@ -41,7 +39,6 @@ object UpdateNotifier {
                             Intent.FLAG_ACTIVITY_SINGLE_TOP
                     )
                 },
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
 
         val text = context.getString(R.string.update_notification_text, version)

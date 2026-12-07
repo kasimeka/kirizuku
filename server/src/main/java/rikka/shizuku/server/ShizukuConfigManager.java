@@ -105,14 +105,9 @@ public final class ShizukuConfigManager {
         write(config);
     }
 
-    /**
-     * What this device had installed when the config was read, handed on once to whoever lists the
-     * same packages next ([takeInstalledSnapshot]), so start-up does not list them a second time to
-     * find the apps to give the binder to.
-     */
+    /** Handed on once ([takeInstalledSnapshot]), so start-up lists packages only once. */
     private Map<Integer, List<PackageInfo>> installedSnapshot;
 
-    /** Whether user 0 had not unlocked when the packages were listed, so the list is the partial one. */
     private boolean listedWhileLocked;
 
     public ShizukuConfigManager() {
@@ -126,15 +121,9 @@ public final class ShizukuConfigManager {
             changed = true;
         }
 
-        // What this device has installed, read once, before a single record is removed: the loop
-        // below is the only place that takes grants away, and this is the evidence it needs. A user
-        // whose list cannot be read answers with an empty list, the same as a user with nothing
-        // installed, so only a non-empty one counts as having read anything.
+        // Only a non-empty list counts as read: an unreadable one also comes back empty.
         Map<Integer, List<PackageInfo>> installed = new LinkedHashMap<>();
-        // Each user's unlock state is sampled immediately before its own listing, and what was
-        // seen then is what the cleanup below uses. Asked again later, a user that unlocked in
-        // between would read as unlocked while the list it gave was the direct-boot-only one, and
-        // the cleanup would take the grant away from every app that is not direct-boot aware.
+        // Sampled just before each listing: an unlock in between would make a partial list look complete.
         Boolean user0Unlocked = UsersCompat.isUserUnlocked(0);
         listedWhileLocked = Boolean.FALSE.equals(user0Unlocked);
         Map<Integer, Boolean> unlockedAtListing = new LinkedHashMap<>();
@@ -150,13 +139,8 @@ public final class ShizukuConfigManager {
         }
         installedSnapshot = installed;
 
-        // Which users can be believed about what they have installed. Before a user's first unlock
-        // the package manager lists only the apps that are direct-boot aware, and every other app
-        // reads as not installed - which is exactly what the loop below acts on by removing the
-        // record, and the record is the grant. A server started before the unlock (the manager
-        // starts it there, to have it up when the PIN is typed) would have taken the permission away
-        // from every app that is not direct-boot aware. So no record of a user that is not known to
-        // be unlocked is removed; the next start, after the unlock, does the clean-up.
+        // Before a user's first unlock only direct-boot aware apps are listed, so removing records (grants) then
+        // would revoke every other app. Those users are cleaned up by the next start.
         Map<Integer, Boolean> believable = new LinkedHashMap<>();
 
         for (ShizukuConfig.PackageEntry entry : new ArrayList<>(config.packages)) {
@@ -167,8 +151,6 @@ public final class ShizukuConfigManager {
             int entryUser = Uids.userId(entry.uid);
             Boolean believed = believable.get(entryUser);
             if (believed == null) {
-                // The state that was true when this user's packages were listed, not the state
-                // now: an unlock in between makes the partial list look complete.
                 Boolean unlocked = unlockedAtListing.get(entryUser);
                 believed = Boolean.TRUE.equals(unlocked);
                 believable.put(entryUser, believed);
@@ -184,9 +166,6 @@ public final class ShizukuConfigManager {
 
             Set<String> packages = packagesStillThere(entry.uid, installed);
             if (packages == null) {
-                // Nothing could be read for this UID, which is not the same as reading that it is
-                // gone: dropping the record here would revoke its apps over a question that was
-                // never answered.
                 LOGGER.w("cannot tell whether uid %d still has packages; keeping its config", entry.uid);
                 continue;
             }
@@ -242,14 +221,7 @@ public final class ShizukuConfigManager {
                 }
 
                 if (!allowed) {
-                    // The platform not holding the permission is not the user having taken it
-                    // away. This file is the copy that decides whether a client is allowed, and
-                    // it is what the manager writes when somebody allows an app; overwriting it
-                    // with the platform's answer here would take the permission from a granted
-                    // app at every restart whose platform grant went missing (issue #145).
-                    // A record that is there - allowed or denied - is a decision somebody made,
-                    // so it is kept. A grant that the platform lost is put back below, and a
-                    // record that has nothing to say about the app stays out of the way.
+                    // A record is a decision and outranks the platform's state, which can lose grants (#145).
                     ShizukuConfig.PackageEntry recorded = find(uid);
                     if (recorded == null || !recorded.isAllowed()) {
                         continue;
@@ -274,15 +246,11 @@ public final class ShizukuConfigManager {
         ServerLog.phase("ShizukuConfigManager: done");
     }
 
-    /** Whether the packages were listed before user 0 had unlocked, which makes the list a partial one. */
     public boolean wasListedWhileLocked() {
         return listedWhileLocked;
     }
 
-    /**
-     * The installed packages read when the config was loaded, once; null if there are none or they
-     * were already taken. Per user, and an empty list for a user means it could not be read.
-     */
+    /** Once; null afterwards. An empty list for a user means it could not be read. */
     @Nullable
     public synchronized Map<Integer, List<PackageInfo>> takeInstalledSnapshot() {
         Map<Integer, List<PackageInfo>> snapshot = installedSnapshot;
@@ -290,16 +258,7 @@ public final class ShizukuConfigManager {
         return snapshot;
     }
 
-    /**
-     * The packages a UID still has, or null when nothing could be read about it.
-     *
-     * The compat library's no-throw packages-for-UID answers a lookup that never got through with an
-     * empty list, which would remove the record - and the record is the grant. The platform is asked
-     * in its throwing spelling instead, so a call that throws is an answer about the reading rather
-     * than about the UID, and the installed list of the UID's own user is read alongside it: the two
-     * together are what [UidPackages] is handed to decide, and it hands back null when neither of
-     * them spoke.
-     */
+    /** Null when nothing could be read: the no-throw lookup answers a failure with an empty list, which revokes. */
     @Nullable
     private static Set<String> packagesStillThere(int uid, Map<Integer, List<PackageInfo>> installed) {
         String[] lookup = null;
@@ -311,9 +270,6 @@ public final class ShizukuConfigManager {
 
         List<PackageInfo> forUser = installed.get(Uids.userId(uid));
 
-        // Null rather than an empty list when the user's list could not be read: an empty
-        // enumeration and a user with nothing installed look the same, and the difference is what
-        // decides whether a record may be removed.
         List<String> named = null;
         if (forUser != null && !forUser.isEmpty()) {
             named = new ArrayList<>();

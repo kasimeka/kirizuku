@@ -2,15 +2,12 @@ package moe.shizuku.manager.service
 
 import android.app.Notification
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ServiceInfo
 import android.media.AudioManager
-import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -30,6 +27,9 @@ import moe.shizuku.manager.ktx.registerNotExportedReceiver
 import moe.shizuku.manager.manage.RingerLock
 import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.createChannelCompat
+import moe.shizuku.manager.utils.notificationManager
+import moe.shizuku.manager.utils.pendingActivity
+import moe.shizuku.manager.utils.startForegroundSpecialUse
 
 /**
  * Holds the ringer mode while the keyguard is up.
@@ -92,15 +92,7 @@ class RingerLockService : Service() {
         channel()
 
         val notification = notification(RingerLock.NO_MODE)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
-        }
+        startForegroundSpecialUse(NOTIFICATION_ID, notification)
 
         registerNotExportedReceiver(
             receiver,
@@ -176,13 +168,12 @@ class RingerLockService : Service() {
     }
 
     private fun channel() {
-        getSystemService(NotificationManager::class.java)
-            .createChannelCompat(
-                CHANNEL_ID,
-                getString(R.string.sound_lock),
-                NotificationManager.IMPORTANCE_LOW,
-                showBadge = false,
-            )
+        notificationManager.createChannelCompat(
+            CHANNEL_ID,
+            getString(R.string.sound_lock),
+            NotificationManager.IMPORTANCE_LOW,
+            showBadge = false,
+        )
     }
 
     private fun notify(mode: Int) {
@@ -194,13 +185,7 @@ class RingerLockService : Service() {
     }
 
     private fun notification(mode: Int): Notification {
-        val open =
-            PendingIntent.getActivity(
-                this,
-                0,
-                Intent(this, MainActivity::class.java),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
+        val open = pendingActivity(0, Intent(this, MainActivity::class.java))
 
         val text =
             if (mode == RingerLock.NO_MODE) {

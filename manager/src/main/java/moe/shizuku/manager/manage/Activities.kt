@@ -13,46 +13,25 @@ import android.provider.Settings
 import androidx.core.content.edit
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.module.shellQuote
 import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.runShellCommand
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 
 /**
- * Every activity an app declares, and how to start the ones it keeps to itself.
- *
- * Two thirds of what is interesting in an installed app is not on its launcher icon: settings screens, debug screens,
- * internal editors, the activity a deep link lands on. They are declared in the manifest and this app can list them,
- * because the manifest is public - and most of them carry `android:exported="false"`, which is a statement that only
- * the app itself, the system, or the shell may start them.
- *
- * So there are two ways in, and which one applies is the export flag:
- *
- *     exported or launcher    the platform starts it, the same way one app starts another. No
- *                             privilege, no assistant, nothing to put back afterwards.
- *     everything else         the system starts it on our behalf, by way of the assistant.
- *
- * The second is the trick, and it is worth writing down plainly because every line of it looks wrong: the `assistant`
- * secure setting is pointed at the component, `voice_interaction_service` is blanked so nothing else answers, and then
- * a real `KEYCODE_ASSIST` is pressed. The system reads the setting it owns and starts the activity, as the system, with
- * no export check to fail. The original values are written down before the swap and put back the moment the activity
- * has been given its two seconds - and because they are written to disk rather than held in memory, a process that died
- * in the middle is fixed by [restorePending] on the next start. Leaving somebody with no assistant would be a much
- * worse bug than not having the feature.
- *
- * `KEYCODE_ASSIST` has no app-facing API to trigger - firing `ACTION_ASSIST` only opens a chooser
- * - so it is pressed through the shell, which needs nothing beyond the `WRITE_SECURE_SETTINGS` this app already holds
- *   for hiding. `SearchManager` has hidden entry points for the same thing, and they are the fallback for a phone with
- *   no Shizuku running at all.
+ * Every activity an app declares. Exported ones start normally; the rest are started by the system through the
+ * assistant: `assistant` is pointed at the component, `voice_interaction_service` blanked, and `KEYCODE_ASSIST` pressed
+ * (via the shell, or SearchManager's hidden entry points without Shizuku). The originals are saved to disk first, so
+ * [restorePending] repairs a process that died mid-swap.
  */
 object Activities {
 
     private const val TAG = "Activities"
 
-    /** `KeyEvent.KEYCODE_ASSIST`. Spelled out, because the constant lives in a framework class. */
+    /** `KeyEvent.KEYCODE_ASSIST`. */
     private const val ASSIST_KEYCODE = 219
 
-    /** How long the system is given to read the swapped setting and start the activity. */
     private const val ASSIST_WINDOW_MS = 2000L
 
     private const val KEY_ASSISTANT = "assistant"
@@ -64,11 +43,10 @@ object Activities {
     private const val FIELD = "\u001F"
     private const val NOTHING = "\u0000"
 
-    /** One activity of an app, as its manifest declares it. */
     data class Activity(
         val packageName: String,
         val name: String,
-        /** What the app calls it in its own manifest, or null when it just uses the app's name. */
+        /** Null when it just uses the app's name. */
         val label: String?,
         val exported: Boolean,
         val launcher: Boolean,
@@ -76,11 +54,9 @@ object Activities {
         val component: ComponentName
             get() = ComponentName(packageName, name)
 
-        /** What identifies this activity on its own, for a list that outlives the screen. */
         val key: String
             get() = packageName + "/" + name
 
-        /** The last part of the class name, which is what a person recognises. */
         val shortName: String
             get() = name.substringAfterLast('.')
 
@@ -88,7 +64,6 @@ object Activities {
             get() = label ?: shortName
     }
 
-    /** How a launch went, so the screen can say the true thing rather than "done". */
     enum class Outcome {
         STARTED,
         ELEVATED,
@@ -96,14 +71,7 @@ object Activities {
         REFUSED,
     }
 
-    // ---- the list ----------------------------------------------------------------
-
-    /**
-     * The activities of a package that has already been read with `GET_ACTIVITIES`.
-     *
-     * Passed in rather than re-read so that the app list, which needs every package anyway, does not pay for a second
-     * round of package manager calls.
-     */
+    /** [info] must have been read with `GET_ACTIVITIES`. */
     private fun of(packageManager: PackageManager, info: PackageInfo): List<Activity> {
         val launcher =
             runCatching {
@@ -111,9 +79,7 @@ object Activities {
                 }
                 .getOrNull()
 
-        // What the app calls itself. An activity with no label of its own is given the app's, and
-        // inside one app's list a row headed by the app's own name says nothing at all, so that
-        // label is dropped and the row is headed by the class name instead.
+        // An inherited app label says nothing inside the app's own list; the class name heads the row instead.
         val appLabel =
             runCatching {
                     info.applicationInfo?.let { packageManager.getApplicationLabel(it)?.toString() }
@@ -127,10 +93,7 @@ object Activities {
         )
     }
 
-    /**
-     * Most reachable first: the launcher entry, then anything another app may start, then the ones only this trick can
-     * reach - which are the reason somebody opened the list at all.
-     */
+    /** Launcher entry, then exported, then the rest. */
     internal fun order(activities: List<Activity>): List<Activity> =
         activities.sortedWith(
             compareByDescending<Activity> { it.launcher }
@@ -138,25 +101,14 @@ object Activities {
                 .thenBy { it.name.lowercase() }
         )
 
-    /**
-     * The activities of one app, read as the shell where it can be.
-     *
-     * The manifest of a package this app cannot see is not readable either, so the list would come back empty for the
-     * same apps the package list used to leave out - and an app that is in the list but opens onto no activities reads
-     * as an app that has none.
-     */
+    /** Read as the shell where possible: packages this app cannot see have unreadable manifests too. */
     fun of(context: Context, packageName: String): List<Activity> {
         val packageManager = context.packageManager
         val info = InstalledPackages.one(context, packageName, PackageManager.GET_ACTIVITIES) ?: return emptyList()
         return of(packageManager, info)
     }
 
-    /**
-     * One activity of an app, by name, or null when the app no longer declares it.
-     *
-     * Read through the same path the list is, because what is saved is a component name and the app it belongs to can
-     * be one this app cannot see without the shell.
-     */
+    /** Null when the app no longer declares it. */
     fun one(context: Context, packageName: String, name: String): Activity? =
         of(context, packageName).firstOrNull { it.name == name }
 
@@ -169,8 +121,7 @@ object Activities {
         Activity(
             packageName = declared.packageName ?: "",
             name = declared.name ?: "",
-            // Only a label the activity declares for itself: one that repeats the class name or the
-            // app name is not a name, it is the absence of one.
+            // A label repeating the class or app name is no label.
             label =
                 runCatching { declared.loadLabel(packageManager)?.toString() }
                     .getOrNull()
@@ -179,13 +130,9 @@ object Activities {
             launcher = declared.name == launcher,
         )
 
-    // ---- starting one ------------------------------------------------------------
-
     fun launch(context: Context, activity: Activity): Outcome {
         val intent = Intent().setComponent(activity.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        // An exported activity can still refuse - a signature permission in the manifest does
-        // not show in the export flag - so this falls through to the elevated route rather
-        // than reporting a failure the user has no way to act on.
+        // A signature permission does not show in the export flag, so a refusal falls through to the elevated route.
         val started =
             (activity.exported || activity.launcher) && runCatching { context.startActivity(intent) }.isSuccess
         return if (started) {
@@ -200,23 +147,12 @@ object Activities {
         when {
             !holdsWriteSecureSettings() -> Outcome.REFUSED
             elevate(component) -> Outcome.ELEVATED
-            // Neither route worked. Say which half was missing rather than a flat refusal, because
-            // "start Shizuku" is something the user can act on.
             ShizukuStateMachine.isRunning() -> Outcome.REFUSED
             else -> Outcome.NO_SHELL
         }
 
-    /**
-     * Starts an intent, with the same two routes an activity row gets.
-     *
-     * The builder can name a component that is not exported as easily as one that is - a class name is a class name -
-     * and a builder that could describe an activity it could not open would be a strange thing to hand somebody. So a
-     * refused start falls through to the same swap rather than reporting the refusal the platform gave.
-     */
+    /** A refused start falls through to the assistant swap, as for an activity row. */
     fun launch(context: Context, intent: Intent): Outcome {
-        // Nothing here is an activity, so there is no task to join: without this the platform
-        // refuses the start outright with "Calling startActivity() from outside of an Activity
-        // context requires the FLAG_ACTIVITY_NEW_TASK flag".
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         if (runCatching { context.startActivity(intent) }.isSuccess) {
@@ -227,18 +163,7 @@ object Activities {
         return intent.component?.let(::launchElevated) ?: Outcome.REFUSED
     }
 
-    /**
-     * Sends [intent] as a broadcast.
-     *
-     * The shell first, and for a different reason than an activity gets: a broadcast worth sending by hand is usually
-     * addressed at a receiver that is *not* exported, because those are the ones an app cannot reach and the ones a
-     * tool like this is for. An app may not send to them at all, so `am broadcast` is the route that works and the
-     * in-process call is only what covers a phone with no Shizuku running - where the exported receivers are still
-     * reachable, which is more than nothing.
-     *
-     * There is no elevated route here the way an activity has one. The assistant swap points the system at a component
-     * to *start*; nothing about it sends a broadcast.
-     */
+    /** The shell first: unexported receivers, the usual target, are unreachable from an app. */
     fun broadcast(context: Context, intent: Intent): Outcome {
         if (ShizukuStateMachine.isRunning() && broadcastAsShell(intent)) {
             Diag.info(TAG, "broadcast as the shell: ${intent.action ?: intent.component}")
@@ -253,39 +178,24 @@ object Activities {
         }
     }
 
-    /**
-     * `am broadcast`, with the whole intent written out as its command line.
-     *
-     * The marker after it, because the command answers with nothing and an empty answer is how this app spells "the
-     * shell did not run" - the same trade the assist key press makes.
-     */
+    /** A marker follows: the command prints nothing, and empty output means the shell did not run. */
     private fun broadcastAsShell(intent: Intent): Boolean {
         val arguments = intentArguments(intent).joinToString(" ") { it }
-        // Written down before it runs: a broadcast that does not arrive leaves nothing else
-        // behind, and the command is the only record of what was actually sent.
+        // A broadcast that does not arrive leaves no other record of what was sent.
         Diag.info(TAG, "am broadcast $arguments")
         return runShellCommand("am broadcast $arguments; echo broadcast") != null
     }
 
-    /**
-     * The `am` command line for an intent.
-     *
-     * `am` is the one place the whole of an intent can be written down: every part of it is an argument, including each
-     * extra with its type - `--es` for a string and `--ed` for a double, which is why the six types the builder offers
-     * can all be sent this way and none of them have to be dropped.
-     *
-     * Every value is quoted, because a value with a space in it is otherwise two arguments.
-     */
     private fun intentArguments(intent: Intent): List<String> = buildList {
         fun pair(flag: String, value: String) {
             add(flag)
-            add(quoted(value))
+            add(shellQuote(value))
         }
 
         fun triple(flag: String, key: String, value: String) {
             add(flag)
-            add(quoted(key))
-            add(quoted(value))
+            add(shellQuote(key))
+            add(shellQuote(value))
         }
 
         intent.action?.takeIf { it.isNotEmpty() }?.let { pair("-a", it) }
@@ -297,7 +207,7 @@ object Activities {
 
         intent.extras?.let { extras ->
             extras.keySet().forEach { key ->
-                // The type is what is being found out here, and only the untyped getter answers that.
+                // Only the untyped getter tells the type.
                 @Suppress("DEPRECATION") val value = extras.get(key)
                 when (value) {
                     is String -> triple("--es", key, value)
@@ -311,19 +221,9 @@ object Activities {
         }
     }
 
-    /** Single-quoted, with a quote inside closed and reopened, which is what a shell needs. */
-    private fun quoted(value: String): String = "'" + value.replace("'", "'\\''") + "'"
-
-    /** One of the things an intent would reach, for naming it before anything is sent. */
     data class Target(val label: String, val packageName: String)
 
-    /**
-     * What [intent] reaches on this device.
-     *
-     * An empty answer is the interesting one: it is the difference between an intent that will do something and one
-     * that will disappear, which an app is never told when it sends a broadcast and is only told after the fact when it
-     * starts an activity. So the builder asks this before sending rather than reporting the silence afterwards.
-     */
+    /** Empty means the intent will vanish, which a broadcast sender is otherwise never told. */
     fun targets(context: Context, intent: Intent, broadcast: Boolean): List<Target> =
         runCatching {
                 val pm = context.packageManager
@@ -352,22 +252,15 @@ object Activities {
             }
             .getOrDefault(false)
 
-    /**
-     * Starts [component] through the assistant, and puts the assistant back before returning.
-     *
-     * Write down, then swap, then press, then wait, then restore - in that order, and the restore is in a `finally`.
-     * The only way this leaves the phone as it found it is if every step is unconditional.
-     */
-    // The settings provider can throw anything back across the binder, and a launch button has
-    // to get an answer either way.
+    /** Save, swap, press, wait, restore (in a `finally`). */
+    // The settings provider can throw anything across the binder; a launch button needs an answer either way.
     @Suppress("TooGenericExceptionCaught")
     private fun elevate(component: ComponentName): Boolean {
         val resolver = ShizukuApplication.application.contentResolver
         val assistant = Settings.Secure.getString(resolver, KEY_ASSISTANT)
         val voice = Settings.Secure.getString(resolver, KEY_VOICE_INTERACTION)
 
-        // Committed rather than applied: this has to be on disk before the setting it describes
-        // is changed, because the process dying between the two is exactly the case it is for.
+        // Committed, not applied: it must be on disk before the setting changes.
         val written =
             ShizukuSettings.getPreferences().edit().putString(PREF_BACKUP, backupLine(assistant, voice)).commit()
         if (!written) {
@@ -379,11 +272,7 @@ object Activities {
             Settings.Secure.putString(resolver, KEY_ASSISTANT, component.flattenToString())
             Settings.Secure.putString(resolver, KEY_VOICE_INTERACTION, "")
 
-            // The shell first, and deliberately: a real injected key event either fires or the
-            // command does not run, while the in-process call can return having done nothing at
-            // all - a hidden method that answers is not the same as an assist that happened. So
-            // the route whose outcome is legible is the one used whenever it is available, and
-            // the in-process call is what covers a phone with no Shizuku running.
+            // The shell first: the hidden in-process call can return having done nothing.
             val asked = pressAssistKey() || askInProcess()
             if (asked) Thread.sleep(ASSIST_WINDOW_MS)
 
@@ -400,13 +289,7 @@ object Activities {
         }
     }
 
-    /**
-     * Asks the system for an assist without leaving the process.
-     *
-     * `SearchManager` has the two hidden entry points for it - `launchAssist` and `startAssist` - which is how the
-     * Shizuku plugin for Activity Launcher asks for the same assist. Reached only when the shell is not there to press
-     * the key, so a phone without Shizuku running can still open a hidden screen.
-     */
+    /** SearchManager's hidden `launchAssist`/`startAssist`, as the Activity Launcher Shizuku plugin uses. */
     private fun askInProcess(): Boolean {
         val search =
             runCatching {
@@ -433,11 +316,9 @@ object Activities {
         return started
     }
 
-    /** A real assist key press, which only the shell may make. */
     private fun pressAssistKey(): Boolean {
         if (!ShizukuStateMachine.isRunning()) return false
-        // A marker after the key event, because the command answers with nothing and an empty
-        // answer is how this app spells "the shell did not run".
+        // The marker tells a silent success from a shell that did not run.
         val pressed = runShellCommand("input keyevent $ASSIST_KEYCODE; echo pressed") != null
         if (pressed) Diag.info(TAG, "asked the system for an assist through the shell")
         return pressed
@@ -446,13 +327,7 @@ object Activities {
     internal fun backupLine(assistant: String?, voice: String?): String =
         (assistant ?: NOTHING) + FIELD + (voice ?: NOTHING)
 
-    /**
-     * The saved pair, or null when the line is not one.
-     *
-     * A value that was not set has to come back as null rather than as an empty string: writing "" back over an
-     * assistant that was never set is a different setting than the one that was there, and this line is the only record
-     * of which it was.
-     */
+    /** An unset value comes back null, not "": writing "" is a different setting. */
     internal fun parseBackup(line: String?): Pair<String?, String?>? {
         if (line == null) return null
         val parts = line.split(FIELD)
@@ -461,11 +336,10 @@ object Activities {
         return value(parts[0]) to value(parts[1])
     }
 
-    /** The saved pair, or null when nothing was ever swapped. */
     private fun backup(): Pair<String?, String?>? =
         parseBackup(ShizukuSettings.getPreferences().getString(PREF_BACKUP, null))
 
-    /** Puts the assistant back, and forgets the backup only once it is really back. */
+    /** The backup is forgotten only once the assistant is really back. */
     private fun restoreAssistant() {
         val backup = backup() ?: return
         if (!holdsWriteSecureSettings()) return
@@ -485,12 +359,7 @@ object Activities {
         }
     }
 
-    /**
-     * Puts the assistant back after a launch that did not finish.
-     *
-     * Called when the app starts, and the reason the backup is a preference: the one failure this feature must not have
-     * is a phone left with no assistant because a process died holding the name of the one it replaced.
-     */
+    /** Called at app start, for a launch whose process died mid-swap. */
     fun restorePending() {
         if (backup() == null) return
         Diag.warn(TAG, "an activity launch did not finish: putting the assistant back")

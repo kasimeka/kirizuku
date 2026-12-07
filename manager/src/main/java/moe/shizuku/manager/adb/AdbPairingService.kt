@@ -25,7 +25,8 @@ import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
-import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.utils.notificationManager
+import moe.shizuku.manager.utils.pendingActivity
 import rikka.core.ktx.unsafeLazy
 
 /**
@@ -76,25 +77,24 @@ class AdbPairingService : Service() {
             // we need to put the host and port into Intent
             val notification = createInputNotification(host, port)
 
-            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+            notificationManager.notify(NOTIFICATION_ID, notification)
         }
 
     override fun onCreate() {
         super.onCreate()
 
-        getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(
-                NotificationChannel(
-                        NOTIFICATION_CHANNEL,
-                        getString(R.string.notification_channel_adb_pairing),
-                        NotificationManager.IMPORTANCE_HIGH,
-                    )
-                    .apply {
-                        setSound(null, null)
-                        setShowBadge(false)
-                        setAllowBubbles(false)
-                    }
-            )
+        notificationManager.createNotificationChannel(
+            NotificationChannel(
+                    NOTIFICATION_CHANNEL,
+                    getString(R.string.notification_channel_adb_pairing),
+                    NotificationManager.IMPORTANCE_HIGH,
+                )
+                .apply {
+                    setSound(null, null)
+                    setShowBadge(false)
+                    setAllowBubbles(false)
+                }
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -143,7 +143,7 @@ class AdbPairingService : Service() {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST)
         } catch (e: ForegroundServiceStartNotAllowedException) {
             Log.e(TAG, "startForeground failed", e)
-            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+            notificationManager.notify(NOTIFICATION_ID, notification)
         }
     }
 
@@ -178,7 +178,7 @@ class AdbPairingService : Service() {
     private fun onInput(code: String, host: String, port: Int): Notification {
         GlobalScope.launch(Dispatchers.IO) {
             val key =
-                runCatching { AdbKey(PreferenceAdbKeyStore(ShizukuSettings.getPreferences()), "kirizuku") }
+                runCatching { appAdbKey() }
                     .getOrElse {
                         Log.w(TAG, "Failed to load adb key", it)
                         return@launch
@@ -214,25 +214,24 @@ class AdbPairingService : Service() {
                 }
         }
 
-        getSystemService(NotificationManager::class.java)
-            .notify(
-                NOTIFICATION_ID,
-                Notification.Builder(this, NOTIFICATION_CHANNEL)
-                    .setColor(getColor(R.color.notification))
-                    .setSmallIcon(R.drawable.ic_system_icon)
-                    .setContentTitle(title)
-                    .setContentText(text)
-                    .apply {
-                        if (success) {
-                            setContentIntent(launchPendingIntent)
-                            addAction(startNotificationAction)
-                            setAutoCancel(true)
-                        } else {
-                            addAction(retryNotificationAction)
-                        }
+        notificationManager.notify(
+            NOTIFICATION_ID,
+            Notification.Builder(this, NOTIFICATION_CHANNEL)
+                .setColor(getColor(R.color.notification))
+                .setSmallIcon(R.drawable.ic_system_icon)
+                .setContentTitle(title)
+                .setContentText(text)
+                .apply {
+                    if (success) {
+                        setContentIntent(launchPendingIntent)
+                        addAction(startNotificationAction)
+                        setAutoCancel(true)
+                    } else {
+                        addAction(retryNotificationAction)
                     }
-                    .build(),
-            )
+                }
+                .build(),
+        )
         stopSelf()
     }
 
@@ -243,24 +242,13 @@ class AdbPairingService : Service() {
     }
 
     private val launchPendingIntent by unsafeLazy {
-        PendingIntent.getActivity(
-            this,
-            LAUNCH_REQUEST_ID,
-            launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        pendingActivity(LAUNCH_REQUEST_ID, launchIntent)
     }
 
     private val startNotificationAction by unsafeLazy {
         val startIntent = Intent(launchIntent).putExtra(AppConstants.EXTRA_START_SERVICE_VIA_WADB, true)
 
-        val pendingIntent =
-            PendingIntent.getActivity(
-                this,
-                START_REQUEST_ID,
-                startIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
+        val pendingIntent = pendingActivity(START_REQUEST_ID, startIntent)
 
         Notification.Action.Builder(
                 null,

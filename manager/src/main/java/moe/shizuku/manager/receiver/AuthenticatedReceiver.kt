@@ -1,7 +1,6 @@
 package moe.shizuku.manager.receiver
 
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -10,6 +9,8 @@ import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.utils.createChannelCompat
+import moe.shizuku.manager.utils.notificationManager
+import moe.shizuku.manager.utils.pendingActivity
 
 abstract class AuthenticatedReceiver : BroadcastReceiver() {
 
@@ -50,7 +51,7 @@ abstract class AuthenticatedReceiver : BroadcastReceiver() {
         val titleStr = getString(title)
         val messageStr = getString(message)
 
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val nm = notificationManager
         nm.createChannelCompat(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_HIGH)
 
         val launchIntent =
@@ -59,13 +60,7 @@ abstract class AuthenticatedReceiver : BroadcastReceiver() {
                     Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 )
             }
-        val launchPendingIntent =
-            PendingIntent.getActivity(
-                this,
-                0,
-                launchIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
+        val launchPendingIntent = pendingActivity(0, launchIntent)
 
         val notification =
             NotificationCompat.Builder(this, CHANNEL_ID)

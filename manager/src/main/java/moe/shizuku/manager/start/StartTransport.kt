@@ -1,50 +1,14 @@
 package moe.shizuku.manager.start
 
-/**
- * Which transport a start will use, as a decision that can be reasoned about without a device.
- *
- * Two of them carry a start: the wireless (TLS) port, which is found over mDNS and so needs a network interface, and
- * the TCP port, which is a number that is already known and needs nothing at all. TCP mode is what keeps the TCP port
- * open, so once it is on and the port is there a start does not need Wi-Fi which is the point of the mode, and what
- * makes a restart after a reboot work on a device with no network.
- *
- * The two questions here have to be answered together, and for a while they were not: a start that was told it needed
- * no network still went looking for a wireless port over mDNS - which needs exactly the network that was just declared
- * unnecessary - and reached the port it already had only after that search timed out, two minutes later for the
- * forced-wireless method. On a phone whose wireless debugging TCP mode itself had switched away, the search could not
- * succeed at all.
- */
+/** The wireless (TLS) port needs mDNS and so a network; the TCP port kept by TCP mode needs none. Decided together. */
 object StartTransport {
 
-    /**
-     * Whether a start has to wait for a network before it can reach the TLS port.
-     *
-     * [overLoopback] is a start over the Without Wi-Fi method, which asks for wireless debugging without a network at
-     * all: waiting for one would gate the exact start it exists to make possible, which is why it overrides everything
-     * else here.
-     */
     fun wifiRequired(tcpPort: Int, tcpMode: Boolean, overLoopback: Boolean = false): Boolean =
         !overLoopback && (tcpPort <= 0 || !tcpMode)
 
     /**
-     * Whether a start should go over the TCP port rather than look for a wireless one.
-     *
-     * The USB method is that port, and a platform without wireless debugging has no other; what is added here is the
-     * port TCP mode is keeping open, which is the one that mode exists to provide. [wifiRequired] has already promised
-     * that a start in this state needs no network, and this is the answer that makes the promise hold.
-     *
-     * On Android 17 a port is not merely the faster answer, it is the only one: the platform now refuses to run adbd's
-     * wireless server without a wireless network at all - "Not connected to any wireless network. Not enabling
-     * adbwifi.", measured with a local-only hotspot up and a wireless network absent - so searching for a wireless port
-     * there is asking for a port that cannot exist, and the search is what a networkless start spends its whole window
-     * on.
-     *
-     * [portListening] is the answer only the caller can give, because it is about the phone rather than about the
-     * request: `service.adb.tcp.port` outlives adbd, so a number in it is not a port that is there. A phone whose
-     * debugging toggles were turned off when Shizuku stopped still reads the port the daemon was using, and taking that
-     * number sent a wireless start to a socket nothing was listening on - while skipping the mDNS search that is the
-     * only thing which turns wireless debugging back on, which is what the start after that stop has to do. Issue #71:
-     * a start there failed with the toggles still off, and needed the toggle switched on by hand.
+     * Keeps [wifiRequired]'s promise. On Android 17 adbd refuses its wireless server without a wireless network ("Not
+     * enabling adbwifi."), so the port is the only way. [portListening]: `service.adb.tcp.port` outlives adbd (#71).
      */
     fun tcpPortInUse(
         usbMethod: Boolean,
@@ -54,13 +18,8 @@ object StartTransport {
         portListening: Boolean,
     ): Boolean = usbMethod || !tlsSupported || (tcpMode && tcpPortFallback(tcpPort) != null && portListening)
 
-    /** The port to use when discovery over mDNS has found nothing, or null when there is nothing to fall back to. */
     fun tcpPortFallback(tcpPort: Int): Int? = tcpPort.takeIf { it > 0 }
 
-    /**
-     * Where a candidate port came from, for the log: a port that fails is only useful to read about when the line also
-     * says which of the guesses it was.
-     */
     enum class PortSource(val label: String) {
         TCP_PORT_PROPERTY("TCP port property"),
         TLS_PROPERTY("service.adb.tls.port"),
@@ -69,35 +28,18 @@ object StartTransport {
         MDNS("mDNS"),
     }
 
-    /** One port worth asking, and the guess that named it. */
     data class PortCandidate(val port: Int, val source: PortSource)
 
-    /** What [rememberedPortVerdict] makes of the port the last start recorded. */
     enum class RememberedPort {
-        /** Worth asking. */
         USABLE,
-
-        /** Nothing was recorded. */
         NONE,
-
-        /** A wireless port, recorded in an earlier boot than this one. */
         OTHER_BOOT,
-
-        /** A wireless port, and either boot is unknown, so it cannot be told to be this one's. */
         UNKNOWN_BOOT,
     }
 
     /**
-     * Whether the port the last start reached adbd on can still be the port adbd listens on.
-     *
-     * A TCP port is a number the app or the user chose, and it comes back with TCP mode on every boot, so it stays a
-     * candidate. A wireless (TLS) port is drawn at random whenever adbd brings its wireless server up, and that happens
-     * at every boot: one recorded in an earlier boot is stale by definition, and the log of the phone that reported
-     * this showed exactly that, a first attempt on port 36371 that the new boot had never opened. It is judged by the
-     * boot it was recorded in rather than by asking it, because a stale port can be taken by anything else.
-     *
-     * [lastBoot] and [currentBoot] are the platform's boot counts, -1 where unknown. A wireless port with no recorded
-     * boot (one saved by a version before this existed) is not trusted either.
+     * A wireless port is random per boot, so one from another (or an unknown, -1) boot is stale; judged by boot, not by
+     * probing, since anything may listen there now. A TCP port stays a candidate.
      */
     fun rememberedPortVerdict(
         lastPort: Int,
@@ -115,12 +57,7 @@ object StartTransport {
         }
 
     /**
-     * The ports a start asks before it searches, in order, each with the guess that named it.
-     *
-     * The platform's TCP port first, then the TLS port it names itself ([tlsProperty], current by construction: it is
-     * cleared with the daemon), the last port used ([remembered], already judged by [rememberedPortVerdict]; null when
-     * it was not usable) and the app's own. Ports that are not positive are dropped, and a port that two guesses agree
-     * on is asked once, under the first.
+     * In order: TCP property, TLS property (cleared with adbd), [remembered], the app's port; positive, deduplicated.
      */
     fun candidatePorts(
         configured: Int,

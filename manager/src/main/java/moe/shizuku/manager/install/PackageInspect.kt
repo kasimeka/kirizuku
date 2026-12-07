@@ -11,6 +11,7 @@ import java.util.zip.ZipFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.files.PrivilegedFiles
+import moe.shizuku.manager.module.shellQuote
 import moe.shizuku.manager.utils.Diag
 
 /**
@@ -61,7 +62,7 @@ object PackageInspect {
             val output =
                 runCatching {
                         PrivilegedFiles.exec(
-                            "dumpsys package ${quoted(packageName)} 2>/dev/null | " +
+                            "dumpsys package ${shellQuote(packageName)} 2>/dev/null | " +
                                 "grep -E 'versionName=|versionCode=' | head -2"
                         )
                     }
@@ -71,9 +72,6 @@ object PackageInspect {
             val name = Regex("versionName=(\\S+)").find(output)?.groupValues?.get(1)
             if (code == null && name == null) null else Installed(name, code)
         }
-
-    /** Single-quoted, with a quote inside closed and reopened, which is what a shell needs. */
-    private fun quoted(value: String): String = "'" + value.replace("'", "'\\''") + "'"
 
     /** Reads [path], or null when it cannot be read as a package at all. */
     @Suppress("TooGenericExceptionCaught") // A binder copy and a parse of an untrusted file can fail any way.

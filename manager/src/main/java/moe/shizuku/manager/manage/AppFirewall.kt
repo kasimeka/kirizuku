@@ -7,24 +7,13 @@ import moe.shizuku.manager.utils.ShizukuSystemApis
 import moe.shizuku.manager.utils.UserHandleCompat
 import moe.shizuku.manager.utils.runShellCommand
 
-/**
- * One app's firewall rule, as the platform holds it: read, set, moved between chains, and put back after the framework
- * lost it.
- */
 object AppFirewall {
 
     private const val TAG = "PackageTools"
 
-    /** Whether the metered deny chain exists on this platform. */
     fun supportsMobileOnly(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
-    /**
-     * Moves a blocked app between the all-network chain and the metered chain.
-     *
-     * The rule is cleared on the old chain before it is set on the new one, because a uid can be denied by both. If the
-     * new rule cannot be set, the old one is put back so the switch does not leave an app unblocked. An app that is not
-     * currently blocked only changes its preference.
-     */
+    /** Cleared on the old chain first (a uid can be in both); restored if the new one will not take. */
     fun setFirewallMobileOnly(context: Context, key: String, mobileOnly: Boolean): Boolean {
         if (!supportsMobileOnly()) return false
 
@@ -36,9 +25,6 @@ object AppFirewall {
         return moved
     }
 
-    /**
-     * Moves a blocked app's rule to the chain [mobileOnly] names, putting the old one back when the new will not take.
-     */
     private fun moveChain(context: Context, key: String, mobileOnly: Boolean): Boolean {
         val uid = uidOf(context, FirewallKey.packageOf(key), FirewallKey.userIdOf(key)) ?: return false
         val oldChain = if (mobileOnly) FirewallApi.CHAIN else FirewallApi.CHAIN_METERED
@@ -54,27 +40,19 @@ object AppFirewall {
         }
     }
 
-    /**
-     * Whether the platform's firewall is dropping this app's traffic.
-     *
-     * Asked rather than remembered: the bit belongs to the platform, another app can set it (ShizuWall does exactly
-     * this for a living), and a switch has to show what is true now rather than what this app last asked for. The
-     * command answers `package:deny` or `package:allow` on stdout.
-     */
+    /** Asked, not remembered: other apps (ShizuWall) set it too. */
     private fun readNetworkBlocked(context: Context, key: String): Boolean? {
 
         val packageName = FirewallKey.packageOf(key)
         val userId = FirewallKey.userIdOf(key)
         val chain = firewallChain(key)
 
-        // The command only knows this user's packages, so another profile is asked through the
-        // uid the firewall actually holds. The metered chain is not the command's either.
+        // The command knows only this user's packages and not the metered chain.
         val fromCommand =
             if (chain == FirewallApi.CHAIN && userId == UserHandleCompat.myUserId()) commandBlocked(packageName)
             else null
 
-        // The command could not say - it is missing on some ROMs, which is the whole reason for the
-        // fallback - so the platform is asked through the interface the command is a front end for.
+        // Some ROMs lack the command.
         return fromCommand
             ?: uidOf(context, packageName, userId)?.let { FirewallApi.isBlocked(FirewallApi.blockedRule(it, chain)) }
     }
@@ -88,13 +66,7 @@ object AppFirewall {
         }
     }
 
-    /**
-     * The state the app's own page shows.
-     *
-     * Android 13 can set a rule but not read it back, so the platform's answer is null there. This app's record is then
-     * the only state available; it is not the platform's, but it is the state this app wrote and the switch can still
-     * change it.
-     */
+    /** Android 13 cannot read a rule back, so this app's record stands in. */
     internal fun readNetworkBlockedForDisplay(context: Context, key: String): Boolean? =
         readNetworkBlocked(context, key) ?: (key in FirewallList.readFirewallBlocked())
 
@@ -110,7 +82,6 @@ object AppFirewall {
         }
     }
 
-    /** This app's own answer, which only knows the user it runs as. */
     private fun localUid(context: Context, packageName: String, userId: Int): Int? =
         if (userId == UserHandleCompat.myUserId()) {
             runCatching { context.packageManager.getPackageInfo(packageName, 0)?.applicationInfo?.uid }.getOrNull()
@@ -118,24 +89,14 @@ object AppFirewall {
             null
         }
 
-    /**
-     * The uid the platform's firewall knows a package by.
-     *
-     * Asked of the shell when running so apps hidden by package visibility or belonging to another user still resolve.
-     */
+    /** Through the shell, so hidden and other-user packages resolve. */
     private fun uidOf(context: Context, packageName: String, userId: Int): Int? =
         lookupUid(context, packageName, userId).uid
 
-    /**
-     * Whether unblocking a key with no uid should be treated as done.
-     *
-     * Only when the shell lookup itself succeeded and confirmed the package is absent: a failed lookup or stopped shell
-     * must keep the record so a still-blocked app is not silently dropped.
-     */
+    /** Only when the lookup confirmed the package is gone; a failed lookup keeps the record. */
     internal fun unblockMissingUidApplied(blocked: Boolean, confirmedAbsent: Boolean): Boolean =
         !blocked && confirmedAbsent
 
-    /** The chain this app belongs to: the metered one when it is marked mobile-only. */
     private fun firewallChain(key: String): Int =
         if (supportsMobileOnly() && key in FirewallList.readFirewallMobileOnly()) {
             FirewallApi.CHAIN_METERED
@@ -143,14 +104,7 @@ object AppFirewall {
             FirewallApi.CHAIN
         }
 
-    /**
-     * Blocks or allows this app's traffic with the platform's own firewall, no VPN involved.
-     *
-     * The bit lives in a chain that is off by default and does nothing until it is on, so the chain is switched on
-     * first. It is left on afterwards on purpose: switching it off would allow every app anything else has blocked
-     * through it, which is not this switch's business. Android's own description of the chain calls it one for
-     * debugging, which is why the row says what it is rather than pretending it is a documented feature.
-     */
+    /** The chain is switched on first and left on: turning it off would unblock what others blocked through it. */
     fun setNetworkBlocked(context: Context, key: String, blocked: Boolean): Boolean {
 
         if (FirewallChain.isOn() != true) {
@@ -163,8 +117,6 @@ object AppFirewall {
         val uid = lookup.uid
         return when {
             uid == null -> dropMissing(key, blocked, lookup.confirmedAbsent)
-            // The command only names this user's packages on the all-network chain; another user
-            // and the metered chain go straight to the interface.
             chain == FirewallApi.CHAIN &&
                 userId == UserHandleCompat.myUserId() &&
                 blockByCommand(context, key, blocked) -> true
@@ -172,7 +124,6 @@ object AppFirewall {
         }
     }
 
-    /** A key with no uid: an unblock of a package that is confirmed gone is done, anything else is not. */
     private fun dropMissing(key: String, blocked: Boolean, confirmedAbsent: Boolean): Boolean {
         val dropped = unblockMissingUidApplied(blocked, confirmedAbsent)
         if (dropped) {
@@ -184,11 +135,7 @@ object AppFirewall {
         return dropped
     }
 
-    /**
-     * The command first, but its exit code is not the answer: a ROM can accept the verb and leave the rule where it
-     * was. What it did is read back, and the caller sets the same rule through the interface behind the command when
-     * the answer is not the one asked for.
-     */
+    /** Read back: a ROM can accept the verb and change nothing. */
     private fun blockByCommand(context: Context, key: String, blocked: Boolean): Boolean {
         val value = if (blocked) "false" else "true"
         val commandWrote =
@@ -200,10 +147,6 @@ object AppFirewall {
         return applied
     }
 
-    /**
-     * The rule through the interface the command is a front end for, for a ROM whose connectivity command has no such
-     * verb or has one that does not take.
-     */
     private fun blockByInterface(key: String, uid: Int, chain: Int, blocked: Boolean): Boolean {
         val wrote = FirewallApi.setBlocked(uid, blocked, chain)
         if (!wrote) Diag.warn(TAG, "Firewall $key: the interface refused the rule")
@@ -211,19 +154,11 @@ object AppFirewall {
         val applied = FirewallApi.writeApplied(wrote = wrote, requested = blocked, observed = observed)
         if (wrote) Diag.info(TAG, "Firewall $key via the interface: read=$observed")
 
-        // Recorded only once the platform agreed, because this is what the Firewall list shows
-        // and a list that says a package is blocked when it is not is worse than no list.
         if (applied) FirewallList.rememberFirewallBlocked(key, blocked)
         return applied
     }
 
-    /**
-     * The blocked packages the platform no longer has blocked.
-     *
-     * Recorded by this app, still installed, and not blocked where the platform was asked - the platform is the
-     * authority, so a block that is still in place needs nothing done to it. Split out from the shell work so the
-     * decision can be reasoned about without a device: the answering lambda is the only part of it that needs one.
-     */
+    /** Recorded, still installed, and not blocked now. */
     internal fun toReapply(
         recorded: Set<String>,
         installed: Set<String>,
@@ -231,23 +166,14 @@ object AppFirewall {
     ): Set<String> = (recorded intersect installed).filterNot(blockedNow).toSet()
 
     /**
-     * Puts back the blocks that are no longer in place, and returns how many took.
-     *
-     * A block is `cmd connectivity` state, which belongs to the framework and goes with it: a full reboot clears it,
-     * and so does a soft one, where the kernel keeps running and only the framework restarts. That is why this asks the
-     * platform what is still blocked rather than trying to work out whether a reboot happened - what matters is the
-     * state, not the cause. It also covers a change made by something else in the same session.
-     *
-     * Only packages the device still has are asked about: an app uninstalled since is not one to reach for behind the
-     * user's back, and blocking a package name nobody has installed is a command with nothing to do.
+     * Framework state, lost on a soft reboot too, so the platform is asked what is still blocked. Returns how many
+     * took.
      */
     fun reapplyNetworkBlocked(context: Context): Int {
         val recorded = FirewallList.readFirewallBlocked()
         if (recorded.isEmpty()) return 0
 
-        // Android 13 has no reader, so its record is the only evidence there is: the list is put
-        // back rather than assumed to have survived. Everywhere else a failed read still counts
-        // as blocked, because blocking it again would fail for the same reason.
+        // Android 13 cannot read, so everything is put back; elsewhere a failed read counts as blocked.
         val canRead = FirewallChain.canReadRule()
         val gone =
             toReapply(recorded, installedFirewallKeys(context)) { key ->
@@ -256,7 +182,7 @@ object AppFirewall {
         return gone.count { setNetworkBlocked(context, it, true) }
     }
 
-    /** The firewall keys the device still has, including work profiles and clones. */
+    /** Including work profiles and clones. */
     private fun installedFirewallKeys(context: Context): Set<String> =
         InstalledPackages.allUsers(context, 0)
             .mapNotNull { pi ->

@@ -9,7 +9,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -25,14 +24,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The two pieces of an app's data that the shell can reach, as one archive.
- *
- * Android/data holds an app's external files and Android/obb its expansion files. Both are readable and writable by the
- * adb shell, which is the uid [PrivilegedFiles] runs under. Internal app data is deliberately absent: the shell is
- * denied on /data/user/0, so an archive that claimed to contain it would be lying.
- *
- * The archive has a manifest, then one top-level directory per section. Import only replaces the sections the manifest
- * names: an archive made when an app had no OBB does not delete an OBB that exists on the device now.
+ * An app's Android/data and Android/obb, the parts the shell can reach (it is denied /data/user/0). Import replaces
+ * only the sections the manifest names, so an archive without OBB leaves the device's OBB alone.
  */
 object AppDataArchive {
 
@@ -68,10 +61,8 @@ object AppDataArchive {
         var touched: Boolean = false
     }
 
-    /** What an export or import reports to, and asks whether to stop. */
     private class Task(val onProgress: (FileOperations.Progress) -> Unit, val cancelled: () -> Boolean)
 
-    /** Where an import stages the archive and unpacks it, named by one id so a backup is recognisable as its own. */
     private class ImportPaths(val id: String) {
         val staging = "$WORKSPACE/shizuku-appdata-$id.zip"
         val work = "$WORKSPACE/shizuku-appdata-$id"
@@ -85,26 +76,19 @@ object AppDataArchive {
         data object Cancelled : Outcome
     }
 
-    /** A name that says whose data it is and when it was taken. */
     fun fileName(packageName: String): String {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
         return "kirizuku-$packageName-data-$stamp.zip"
     }
 
-    /** The sections this app has right now. Empty when Shizuku is not available. */
+    /** Empty when Shizuku is not available. */
     fun availableSections(packageName: String): List<String> =
         runCatching {
                 SECTIONS.filter { PrivilegedFiles.exists(pathFor(packageName, it)) }.map { it.key }
             }
             .getOrDefault(emptyList())
 
-    /**
-     * Writes the app's OBB and external data to [uri].
-     *
-     * The app is stopped first so the archive is a snapshot rather than a copy of files that are being changed
-     * underneath it. The user picked [uri] through CreateDocument, so a failed or cancelled export removes the partial
-     * file instead of leaving something that looks usable.
-     */
+    /** Stops the app first, for a snapshot. A failed or cancelled export deletes the partial document. */
     @Suppress("TooGenericExceptionCaught") // Whatever stops an export is shown as its outcome.
     suspend fun export(
         context: Context,
@@ -166,7 +150,7 @@ object AppDataArchive {
         return if (finished) Outcome.Done else Outcome.Cancelled
     }
 
-    /** Writes everything under [root] as the section [key], and answers the bytes it held, or null when cancelled. */
+    /** The bytes written, or null when cancelled. */
     private fun Task.writeSection(
         zip: ZipOutputStream,
         root: String,
@@ -202,7 +186,6 @@ object AppDataArchive {
         return if (finished) done else null
     }
 
-    /** Writes one entry into [zip], and answers the bytes it held, or null when it was cancelled. */
     private fun Task.writeEntry(zip: ZipOutputStream, entryName: String, path: String, directory: Boolean): Long? =
         when {
             cancelled() -> null
@@ -214,18 +197,14 @@ object AppDataArchive {
             else -> {
                 zip.putNextEntry(ZipEntry(entryName))
                 ParcelFileDescriptor.AutoCloseInputStream(PrivilegedFiles.openRead(path))
-                    .use { input -> pump(input, zip, cancelled) }
+                    .use { input -> FileOperations.pump(input, zip, cancelled) }
                     ?.also { zip.closeEntry() }
             }
         }
 
     /**
-     * Replaces the sections named by an archive.
-     *
-     * Everything is unpacked under the shell's own directory and checked there before the target is touched. Existing
-     * directories are renamed aside rather than deleted first, so a failed copy can put the old data back. The app is
-     * stopped before that rename and is left stopped: starting it while its files are being replaced is how a game
-     * writes over the restore.
+     * Unpacked and checked in the shell's directory first; existing targets are renamed aside so a failure can roll
+     * back. The app is left stopped: started during the replace, a game writes over the restore.
      */
     @Suppress("TooGenericExceptionCaught") // Whatever stops an import is rolled back and shown as its outcome.
     suspend fun import(
@@ -248,12 +227,13 @@ object AppDataArchive {
                 rollback(targets)
                 Outcome.Failed(e.message ?: "could not import app data")
             } finally {
-                runCatching { if (PrivilegedFiles.exists(paths.work)) PrivilegedFiles.delete(paths.work) }
-                runCatching { if (PrivilegedFiles.exists(paths.staging)) PrivilegedFiles.delete(paths.staging) }
+                listOf(paths.work, paths.staging).forEach { path ->
+                    runCatching { if (PrivilegedFiles.exists(path)) PrivilegedFiles.delete(path) }
+                }
             }
         }
 
-    /** The import itself; [targets] is filled in as soon as there are any, so a failure can put them back. */
+    /** [targets] is filled as soon as there are any, so a failure can put them back. */
     private suspend fun Task.importNow(
         context: Context,
         packageName: String,
@@ -274,12 +254,18 @@ object AppDataArchive {
         }
     }
 
-    /** Unpacks the staged archive and checks it holds what its manifest says; null when it does. */
+    /** Null when the archive unpacked and holds what its manifest says. */
     private suspend fun Task.unpack(sections: List<String>, paths: ImportPaths): Outcome? =
-        when (val extracted = FileOperations.extract(paths.staging, paths.work, onProgress, cancelled)) {
-            FileOperations.Outcome.Done -> mismatch(sections, paths.work)
+        FileOperations.extract(paths.staging, paths.work, onProgress, cancelled).orStop {
+            mismatch(sections, paths.work)
+        }
+
+    /** Null to go on, or the outcome that stops. */
+    private inline fun FileOperations.Outcome.orStop(onDone: () -> Outcome?): Outcome? =
+        when (this) {
+            FileOperations.Outcome.Done -> onDone()
             FileOperations.Outcome.Cancelled -> Outcome.Cancelled
-            is FileOperations.Outcome.Failed -> Outcome.Failed(extracted.message)
+            is FileOperations.Outcome.Failed -> Outcome.Failed(message)
         }
 
     private fun mismatch(sections: List<String>, work: String): Outcome? {
@@ -304,15 +290,13 @@ object AppDataArchive {
     ): Outcome {
         sections.mapTo(targets) { key -> Target(key, targetFor(packageName, key)) }
 
-        // Rename every existing target before copying anything. If one cannot be moved, put back
-        // the ones that already were and leave the device exactly as it was.
+        // Everything is moved aside before anything is copied, so a failure leaves the device as it was.
         val stopped = moveAside(targets, paths.id) ?: copyIn(targets, paths.work)
         if (stopped != null) {
             rollback(targets)
             return stopped
         }
 
-        // The new data is in place. The old copies are no longer needed.
         targets.forEach { target -> target.backup?.let { backup -> runCatching { PrivilegedFiles.delete(backup) } } }
         return Outcome.Done
     }
@@ -342,11 +326,7 @@ object AppDataArchive {
             target.touched = true
         }
         val children = PrivilegedFiles.list(source).map { "$source/${it.name}" }
-        return when (val copied = FileOperations.copy(children, target.path, onProgress, cancelled)) {
-            FileOperations.Outcome.Done -> null
-            FileOperations.Outcome.Cancelled -> Outcome.Cancelled
-            is FileOperations.Outcome.Failed -> Outcome.Failed(copied.message)
-        }
+        return FileOperations.copy(children, target.path, onProgress, cancelled).orStop { null }
     }
 
     private fun stage(context: Context, uri: Uri, target: String) {
@@ -358,7 +338,7 @@ object AppDataArchive {
         }
     }
 
-    /** The archive's manifest, or null when it has none, has two, or holds anything outside its sections. */
+    /** Null when there is no manifest, two, or anything outside the sections. */
     private fun readManifest(path: String): Manifest? =
         ZipInputStream(ParcelFileDescriptor.AutoCloseInputStream(PrivilegedFiles.openRead(path))).use { zip ->
             var manifest: Manifest? = null
@@ -424,7 +404,7 @@ object AppDataArchive {
 
         for (child in PrivilegedFiles.list(path)) {
             if (cancelled()) return
-            collect(join(path, child.name), cancelled, onEach)
+            collect(FileOperations.join(path, child.name), cancelled, onEach)
         }
     }
 
@@ -435,7 +415,7 @@ object AppDataArchive {
             PrivilegedFiles.list(path)
                 .asSequence()
                 .takeWhile { !cancelled() }
-                .sumOf { weigh(join(path, it.name), cancelled) }
+                .sumOf { weigh(FileOperations.join(path, it.name), cancelled) }
         } else {
             entry.size
         }
@@ -446,20 +426,6 @@ object AppDataArchive {
                 PrivilegedFiles.list(File(path).parent ?: "/").firstOrNull { it.name == File(path).name }
             }
             .getOrNull()
-
-    private fun pump(input: InputStream, output: OutputStream, cancelled: () -> Boolean): Long? {
-        val buffer = ByteArray(CHUNK)
-        var moved = 0L
-        while (true) {
-            if (cancelled()) return null
-            val read = input.read(buffer)
-            if (read <= 0) break
-            output.write(buffer, 0, read)
-            moved += read
-        }
-        output.flush()
-        return moved
-    }
 
     private fun rollback(targets: List<Target>) {
         for (target in targets.asReversed()) {
@@ -489,7 +455,4 @@ object AppDataArchive {
         val section = SECTIONS.first { it.key == key }
         return pathFor(packageName, section)
     }
-
-    private fun join(parent: String, child: String): String =
-        if (parent.endsWith("/")) parent + child else "$parent/$child"
 }

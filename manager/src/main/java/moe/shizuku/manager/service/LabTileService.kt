@@ -2,7 +2,6 @@ package moe.shizuku.manager.service
 
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
@@ -21,6 +20,7 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.manage.LabSwitch
 import moe.shizuku.manager.manage.SwitchIcon
+import moe.shizuku.manager.utils.pendingActivity
 
 /**
  * One whole-feature switch as a tile in the shade.
@@ -126,14 +126,7 @@ abstract class LabTileService(private val switch: LabSwitch) : TileService() {
         val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startActivityAndCollapse(
-                PendingIntent.getActivity(
-                    this,
-                    0,
-                    intent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
-            )
+            startActivityAndCollapse(pendingActivity(0, intent))
         } else {
             @Suppress("DEPRECATION") startActivityAndCollapse(intent)
         }

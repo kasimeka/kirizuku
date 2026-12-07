@@ -25,14 +25,7 @@ private inline fun logProgress(message: () -> String) {
 
 const val ORIGINAL_PACKAGE_NAME = "moe.shizuku.privileged.api"
 
-/**
- * The version code the stub is installed with.
- *
- * Above every version of the original app there can ever be, which is the point: the stub exists to hold the original
- * package name while the real app is hidden under another one, and anything the store could publish above it would be
- * offered as an update for a package it does not own. Being over Google Play's own limit (2,100,000,000) is what makes
- * that permanently true.
- */
+/** Above Google Play's ceiling (2,100,000,000), so the store never offers its version over the stub (#73). */
 private const val STUB_VERSION_CODE = Int.MAX_VALUE
 
 private val app = ShizukuApplication.application
@@ -52,34 +45,22 @@ fun File.changePackageName(
 ): File {
     logProgress { "Loading APK" }
     val module = ApkModule.loadApkFile(this)
-    // A module whose manifest could not be parsed comes back with none, and passing that on ends
-    // in an NPE from somewhere inside the library rather than in a sentence the screen can show.
     val manifest = checkNotNull(module.androidManifest) { "The APK's manifest could not be read" }
 
     logProgress { "Changing package name" }
     val oldPkgName = checkNotNull(manifest.packageName) { "The APK's manifest has no package name" }
 
-    // Renaming the package renames the app but not everything it is called by. Intent filter
-    // actions (`<pkg>.START`, `.STOP`, the watchdog actions, the two request actions), the
-    // non-exported-receiver permission and provider authorities are all strings in this same
-    // manifest that carry the old name, and leaving them is what makes a hidden copy unreachable:
-    // its own actions match no filter, and the actions that do match are rejected by code that
-    // compares against the runtime package name (issue #86). The walk below does all of them, and
-    // is what makes the copy whole. The new name goes on in [renamePackage], after that walk, and
-    // not here before it (issue #94).
+    // Actions, permissions and authorities carry the name too (#86); see [renamePackage] for the order (#94).
     logProgress { "Rewriting what the package name is written into" }
     val rewritten = manifest.renamePackage(oldPkgName, newPkgName)
     logProgress { "Rewrote $rewritten manifest values that carried $oldPkgName" }
 
-    // The name the copy is listed under, when the user asked for one - and after the rewrite, not
-    // before it: whatever they typed is theirs, and a name that happens to begin with the old
-    // package name is not something to rewrite a second time.
+    // After the rewrite, so a typed name beginning with the old package is not rewritten.
     if (manifest.renameHiddenCopy(displayName)) {
         logProgress { "The copy is called $displayName in the launcher" }
     }
 
     logProgress { "Inserting signing key" }
-    // Made here when missing, because the keystore file has to exist before it is added below.
     ApkSigner.getSigningKey(maybeCreateSigningKey)
     val keystore = ApkSigner.keystoreFile
     val keyInputSource = FileInputSource(keystore, "assets/${keystore.name}")
@@ -89,16 +70,7 @@ fun File.changePackageName(
     return module.buildAndSign(outFile)
 }
 
-/**
- * The APK installed at [pkgName] while the app is hidden, which passes on what clients that still name the app by that
- * package ask for.
- *
- * [targetPackage] is the running copy and is written into the stub, so [pkgName] must be a name other than the app's
- * own - the stub has nothing to pass anything to otherwise, and says so.
- *
- * The contents are built in [stubApkModule] and only signed here, because the signing key and the file to write live on
- * the device and the manifest does not: see that function for what the stub declares and why it declares so little.
- */
+/** Holds [pkgName] while hidden, forwarding to [targetPackage]. Built in [stubApkModule], signed here. */
 fun createStubApk(pkgName: String, targetPackage: String): File {
     logProgress { "Assembling the stub APK for $targetPackage" }
     val outFile = File(appContext.filesDir, "stub.apk")
@@ -112,15 +84,7 @@ fun createStubApk(pkgName: String, targetPackage: String): File {
             targetPackage = targetPackage,
             label = "${getAppLabel()} Stub",
             iconReference = R.drawable.ic_launcher,
-            // The most this package can ever claim. The stub carries the original package name, so
-            // Google Play sees that app installed and offers the store's version over it - which
-            // is what issue #73 reports: an update that cannot work, and that would take the
-            // stub's place if it did. A code above the store's own ceiling (2,100,000,000) is the
-            // one no release can outrank, so nothing is ever offered for it again.
             versionCode = STUB_VERSION_CODE,
-            // The fork's own version name rather than a made-up one: this is what the app-info
-            // page and the store's row show, and a stub reading "1.0.0" is what made it look like
-            // an outdated copy of the original.
             versionName = getVersionName(),
             targetSdk = app.applicationInfo.targetSdkVersion,
             minSdk = app.applicationInfo.minSdkVersion,
@@ -160,11 +124,7 @@ fun Context.installPackage(
 ) {
     val installer = appContext.packageManager.packageInstaller
 
-    // Asked for the install the platform can make without a dialog: an update of this app, or of
-    // an app this one installed, from an app holding UPDATE_PACKAGES_WITHOUT_USER_ACTION. When the
-    // platform will not do that - a fresh install, another installer's app, a throttled repeat - it
-    // refuses the session outright or answers PENDING_USER_ACTION, and both are handled: the first
-    // by creating it again in the shape that asks, the second by the receiver opening the dialog.
+    // Silent where allowed; a refused session is recreated in the asking shape, PENDING_USER_ACTION opens the dialog.
     val sessionId =
         runCatching { installer.createSession(silentSessionParams(apk)) }
             .getOrElse { installer.createSession(plainSessionParams(apk)) }
@@ -183,15 +143,7 @@ fun Context.installPackage(
     session.close()
 }
 
-/**
- * A session that asks the platform to install without a dialog, where it can.
- *
- * `USER_ACTION_NOT_REQUIRED` needs `UPDATE_PACKAGES_WITHOUT_USER_ACTION`, which is a normal permission and is in the
- * manifest; on its own that is not enough for the platform to be silent - it also wants the install to be a self update
- * or one by the app that installed the package, and falls back to the dialog otherwise. `setRequestUpdateOwnership` is
- * the same request in the newer spelling: on Android 14 and up it asks to be the owner of the update, which keeps a
- * later update of the same app silent as well.
- */
+/** Silent only for a self update or the installer's own app; update ownership (14+) keeps later ones silent too. */
 private fun silentSessionParams(apk: File): PackageInstaller.SessionParams =
     plainSessionParams(apk).apply {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -202,22 +154,12 @@ private fun silentSessionParams(apk: File): PackageInstaller.SessionParams =
         }
     }
 
-/** A session in the platform's default shape, which asks the user. */
 private fun plainSessionParams(apk: File): PackageInstaller.SessionParams =
     PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
         setSize(apk.length())
     }
 
-/**
- * Wakes the stub the moment it is installed.
- *
- * A package that has never been started is in the platform's "stopped" state, and a broadcast to a stopped package is
- * dropped unless the sender asked for stopped packages as well. kish does ask, which is why the binder request works
- * straight away, but an automation app does not - so a stub that nothing had woken would sit there answering nothing,
- * silently, until something else happened to start it. One broadcast is enough: the platform clears the state as it
- * delivers it. The status question is the one action here that changes nothing, and its answer is thrown away - the
- * state change is the point, not the reply.
- */
+/** Clears the "stopped" state, which drops automation apps' broadcasts; the harmless status query is enough. */
 fun wakeStub(context: Context, stubPackage: String) {
     val intent =
         Intent("$stubPackage.WATCHDOG_STATUS").setPackage(stubPackage).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)

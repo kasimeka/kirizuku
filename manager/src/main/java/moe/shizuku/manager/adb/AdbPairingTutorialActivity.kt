@@ -24,6 +24,7 @@ import moe.shizuku.manager.start.localNetworkPermission
 import moe.shizuku.manager.start.needsLocalHotspotPermissionFor
 import moe.shizuku.manager.utils.SettingsHelper
 import moe.shizuku.manager.utils.SettingsPage
+import moe.shizuku.manager.utils.notificationManager
 import rikka.compatibility.DeviceCompatibility
 
 class AdbPairingTutorialActivity : AppBarActivity() {
@@ -97,7 +98,7 @@ class AdbPairingTutorialActivity : AppBarActivity() {
     private fun isNotificationEnabled(): Boolean {
         val context = this
 
-        val nm = context.getSystemService(NotificationManager::class.java)
+        val nm = context.notificationManager
         val channel = nm.getNotificationChannel(AdbPairingService.NOTIFICATION_CHANNEL)
         return nm.areNotificationsEnabled() &&
             (channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE)
