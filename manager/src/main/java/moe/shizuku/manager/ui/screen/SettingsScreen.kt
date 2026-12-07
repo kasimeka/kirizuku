@@ -129,6 +129,7 @@ import moe.shizuku.manager.ui.component.SectionHeader
 import moe.shizuku.manager.ui.component.SegmentedColumn
 import moe.shizuku.manager.ui.component.SegmentedColumnScope
 import moe.shizuku.manager.ui.component.SegmentedListItem
+import moe.shizuku.manager.ui.component.stopWarning
 import moe.shizuku.manager.ui.component.stripHtmlTags
 import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.ui.component.watchWindowHeight
@@ -1463,7 +1464,7 @@ private fun CloseTcpDialog(state: SettingsState, @StringRes message: Int) {
         AppAlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text(stringResource(android.R.string.dialog_alert_title)) },
-            text = { Text(stringResource(message)) },
+            text = { Text(stopWarning(stringResource(message))) },
             confirmButton = {
                 PillButton(
                     onClick = {

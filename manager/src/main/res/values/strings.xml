@@ -1087,8 +1087,9 @@
 
     <string name="debug_switch_off_title">Turn off %1$s?</string>
     <string name="debug_switch_off_stops_shizuku">This is the only debugging switch keeping Shizuku running, so Shizuku will stop.</string>
-    <string name="debug_switch_off_closes_port" tools:ignore="PluralsCandidate">ADB will stop, closing its TCP port %1$d and disconnecting anything using it, such as a computer.</string>
-    <string name="debug_switch_off_stops_both" tools:ignore="PluralsCandidate">This is the only debugging switch keeping Shizuku running, so Shizuku will stop, and ADB’s TCP port %1$d will close, disconnecting anything using it, such as a computer.</string>
+    <string name="debug_switch_off_closes_port" tools:ignore="PluralsCandidate">ADB will stop, disconnecting anything on its TCP port %1$d, such as a computer. TCP mode stays on, so the port comes back with ADB.</string>
+    <string name="debug_switch_off_stops_both" tools:ignore="PluralsCandidate">This is the only debugging switch keeping Shizuku running, so Shizuku will stop, and ADB will disconnect anything on its TCP port %1$d, such as a computer. TCP mode stays on, so the port comes back with ADB.</string>
+    <string name="stop_warning_watchdog">Watchdog is on and will turn Shizuku back on.</string>
 
     <string name="lab_widget_description">Switch this feature on or off.</string>
 

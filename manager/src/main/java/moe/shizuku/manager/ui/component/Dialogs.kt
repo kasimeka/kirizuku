@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import moe.shizuku.manager.R
+import moe.shizuku.manager.ShizukuSettings
 
 /** A question with a yes: [message] under [title], [confirmLabel] (OK by default) and Cancel. */
 @Composable
@@ -120,3 +121,8 @@ internal fun DoneDialog(title: String, onDismiss: () -> Unit, content: @Composab
         confirmButton = { PillButton(onClick = onDismiss) { Text(stringResource(R.string.done)) } },
     )
 }
+
+/** [warning] about Shizuku stopping, with the watchdog's answer to it when the watchdog is on. */
+@Composable
+internal fun stopWarning(warning: String): String =
+    if (ShizukuSettings.getWatchdog()) "$warning\n\n${stringResource(R.string.stop_warning_watchdog)}" else warning

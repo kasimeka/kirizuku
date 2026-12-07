@@ -132,6 +132,7 @@ import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.ui.component.ScrollToTopButton
 import moe.shizuku.manager.ui.component.SegmentedColumn
 import moe.shizuku.manager.ui.component.SegmentedListItem
+import moe.shizuku.manager.ui.component.stopWarning
 import moe.shizuku.manager.ui.component.stripHtmlTags
 import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.ui.theme.LocalAmoledTheme
@@ -871,7 +872,7 @@ private fun StopToggleDialog(
         }
     ConfirmDialog(
         title = stringResource(R.string.debug_switch_off_title, stringResource(switch.label)),
-        message = message,
+        message = if (stopsShizuku) stopWarning(message) else message,
         onDismiss = onDismiss,
         onConfirm = onConfirm,
         confirmLabel = stringResource(R.string.turn_off),
