@@ -862,6 +862,12 @@ private fun StopToggleDialog(
     onDismiss: () -> Unit,
 ) {
     val stopsShizuku = AdbEnvironment.Loss.ShizukuStops in losses
+    val turnedOff =
+        when (switch) {
+            LabSwitch.USB_DEBUGGING -> StartConfigPolicy.Restorable.USB_DEBUGGING
+            LabSwitch.WIRELESS_DEBUGGING -> StartConfigPolicy.Restorable.WIRELESS_DEBUGGING
+            else -> null
+        }
     val closedPort = losses.firstNotNullOfOrNull { (it as? AdbEnvironment.Loss.TcpPortCloses)?.port }
     // One sentence for what is lost, whichever of the two it is, rather than a paragraph each.
     val message =
@@ -872,7 +878,7 @@ private fun StopToggleDialog(
         }
     ConfirmDialog(
         title = stringResource(R.string.debug_switch_off_title, stringResource(switch.label)),
-        message = if (stopsShizuku) stopWarning(message) else message,
+        message = turnedOff?.takeIf { stopsShizuku }?.let { stopWarning(message, it) } ?: message,
         onDismiss = onDismiss,
         onConfirm = onConfirm,
         confirmLabel = stringResource(R.string.turn_off),

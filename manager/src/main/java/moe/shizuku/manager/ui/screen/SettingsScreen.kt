@@ -1464,7 +1464,7 @@ private fun CloseTcpDialog(state: SettingsState, @StringRes message: Int) {
         AppAlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text(stringResource(android.R.string.dialog_alert_title)) },
-            text = { Text(stopWarning(stringResource(message))) },
+            text = { Text(stopWarning(stringResource(message), StartConfigPolicy.Restorable.TCP_MODE)) },
             confirmButton = {
                 PillButton(
                     onClick = {

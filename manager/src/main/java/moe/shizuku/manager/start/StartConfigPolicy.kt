@@ -79,6 +79,21 @@ object StartConfigPolicy {
      */
     fun serverKind(running: Boolean): ServerKind = if (running) ServerKind.ADB else ServerKind.NOT_RUNNING
 
+    /** What a stop warning offers to turn off that a start may turn back on. */
+    enum class Restorable {
+        WIRELESS_DEBUGGING,
+        USB_DEBUGGING,
+        TCP_MODE,
+    }
+
+    /** Whether a start over [method] turns [thing] back on. */
+    fun startTurnsBackOn(thing: Restorable, method: TransportMethod): Boolean =
+        when (thing) {
+            Restorable.WIRELESS_DEBUGGING -> method != TransportMethod.USB
+            Restorable.USB_DEBUGGING -> method == TransportMethod.USB
+            Restorable.TCP_MODE -> tcpModeRule(method) == Rule.REQUIRED
+        }
+
     fun tcpModeRule(method: TransportMethod): Rule =
         when (method) {
             TransportMethod.WIRELESS -> Rule.ALLOWED

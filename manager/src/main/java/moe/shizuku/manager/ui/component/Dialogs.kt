@@ -20,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.start.StartConfigPolicy
 
 /** A question with a yes: [message] under [title], [confirmLabel] (OK by default) and Cancel. */
 @Composable
@@ -122,7 +123,20 @@ internal fun DoneDialog(title: String, onDismiss: () -> Unit, content: @Composab
     )
 }
 
-/** [warning] about Shizuku stopping, with the watchdog's answer to it when the watchdog is on. */
+/**
+ * [warning] about Shizuku stopping, with the watchdog's answer when it is on and its restart turns [turnedOff] back on.
+ */
 @Composable
-internal fun stopWarning(warning: String): String =
-    if (ShizukuSettings.getWatchdog()) "$warning\n\n${stringResource(R.string.stop_warning_watchdog)}" else warning
+internal fun stopWarning(warning: String, turnedOff: StartConfigPolicy.Restorable): String {
+    val method = StartConfigPolicy.TransportMethod.fromInt(ShizukuSettings.getStartMethod())
+    if (!ShizukuSettings.getWatchdog() || !StartConfigPolicy.startTurnsBackOn(turnedOff, method)) return warning
+    val line =
+        stringResource(
+            when (turnedOff) {
+                StartConfigPolicy.Restorable.WIRELESS_DEBUGGING -> R.string.stop_warning_watchdog_wireless
+                StartConfigPolicy.Restorable.USB_DEBUGGING -> R.string.stop_warning_watchdog_usb
+                StartConfigPolicy.Restorable.TCP_MODE -> R.string.stop_warning_watchdog_tcp_mode
+            }
+        )
+    return "$warning\n\n$line"
+}

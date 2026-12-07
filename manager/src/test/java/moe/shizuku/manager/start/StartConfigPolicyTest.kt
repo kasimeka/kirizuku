@@ -62,4 +62,21 @@ class StartConfigPolicyTest {
         assertEquals(ServerKind.NOT_RUNNING, StartConfigPolicy.serverKind(running = false))
         assertEquals(ServerKind.ADB, StartConfigPolicy.serverKind(running = true))
     }
+
+    @Test
+    fun `a start turns back on only the switch its method uses`() {
+        val turnsBackOn =
+            StartConfigPolicy.Restorable.entries.associateWith { thing ->
+                TransportMethod.entries.filter { StartConfigPolicy.startTurnsBackOn(thing, it) }.toSet()
+            }
+        assertEquals(
+            mapOf(
+                StartConfigPolicy.Restorable.WIRELESS_DEBUGGING to
+                    setOf(TransportMethod.WIRELESS, TransportMethod.LOOPBACK),
+                StartConfigPolicy.Restorable.USB_DEBUGGING to setOf(TransportMethod.USB),
+                StartConfigPolicy.Restorable.TCP_MODE to setOf(TransportMethod.LOOPBACK),
+            ),
+            turnsBackOn,
+        )
+    }
 }
