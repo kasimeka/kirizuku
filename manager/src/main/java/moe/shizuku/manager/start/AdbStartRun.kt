@@ -196,22 +196,13 @@ class AdbStartRun(
         // From here the USB method always has a TCP port to use.
 
         // The search for a wireless port, kept for the whole attempt rather than for the first
-        // answer: for Loopback it is also the requesting that keeps wireless debugging alive, and
-        // that has to last until the connection is made (or, in TCP mode, until the TCP port is
-        // open). Nothing in it runs until a port is asked for. Closed below once the connection is
-        // made, and by [startServer] for every other way out.
-        val hunt =
-            WirelessPortHunt(
-                    applicationContext,
-                    requesting = method.requestingWireless,
-                    promoteForHotspot = { promoteForHotspot() },
-                    onForcing = { notify(WorkerState.REQUESTING_WIRELESS) },
-                    onWaitingForUnlock = { waitForUnlockInForeground() },
-                    failFastOnHotspot = lockedStart,
-                )
-                .also(onHunt)
-
-        val choice = choosePort(method, tcpPort, hunt)
+        // answer: for Loopback it is also what requests wireless debugging and so keeps adbd up,
+        // and that has to last until the connection is made (or, in TCP mode, until the TCP port is
+        // open). Closed below once the connection is made, and by [startServer] for every other
+        // way out.
+        val found = findPort(method, tcpPort, onHunt)
+        val hunt = found.hunt
+        val choice = found.port
         if (method.overLoopback) keepKeyIfTcpPortFallback()
 
         val wanted = ShizukuSettings.getTcpPort()
@@ -361,6 +352,42 @@ class AdbStartRun(
      * A candidate that answered is used as it is, except for the USB method: that one is the TCP port by promise, and a
      * remembered wireless port is not it. Where nothing answered, the search takes over.
      */
+    /** The port to start over, and the search that found it, which the rest of the attempt goes on using. */
+    private class PortFound(val hunt: WirelessPortHunt, val port: StartTransport.PortCandidate)
+
+    /**
+     * Finds the port to start over. When Loopback loses adbd the moment it stops requesting wireless debugging, it
+     * requests it again at once, with a fresh search, up to [LOST_ADBD_ROUNDS] times: ending the attempt instead hands
+     * the retry to the worker, whose backoff is a minute.
+     */
+    private suspend fun findPort(
+        method: MethodFacts,
+        tcpPort: Int,
+        onHunt: (WirelessPortHunt) -> Unit,
+    ): PortFound {
+        repeat(LOST_ADBD_ROUNDS - 1) { round ->
+            val hunt = newHunt(method).also(onHunt)
+            try {
+                return PortFound(hunt, choosePort(method, tcpPort, hunt))
+            } catch (e: AdbdLostException) {
+                hunt.close()
+                Diag.info(AppConstants.TAG, "${e.message}; requesting it again (${round + 2} of $LOST_ADBD_ROUNDS)")
+            }
+        }
+        val hunt = newHunt(method).also(onHunt)
+        return PortFound(hunt, choosePort(method, tcpPort, hunt))
+    }
+
+    private fun newHunt(method: MethodFacts): WirelessPortHunt =
+        WirelessPortHunt(
+            applicationContext,
+            requesting = method.requestingWireless,
+            promoteForHotspot = { promoteForHotspot() },
+            onForcing = { notify(WorkerState.REQUESTING_WIRELESS) },
+            onWaitingForUnlock = { waitForUnlockInForeground() },
+            failFastOnHotspot = lockedStart,
+        )
+
     private suspend fun choosePort(
         method: MethodFacts,
         tcpPort: Int,
@@ -700,6 +727,8 @@ class AdbStartRun(
             is AdbPairingRequiredException ->
                 applicationContext.getString(R.string.start_failed_pairing_required) to StartFailureKind.PAIRING
             is TimeoutException -> timeoutMessage()
+            is AdbdLostException ->
+                applicationContext.getString(R.string.start_failed_adbd_lost) to StartFailureKind.GENERIC
             is SecurityException ->
                 applicationContext.getString(R.string.start_failed_no_auth) to StartFailureKind.GENERIC
             // A bare "Socket closed" (or any other IO failure) tells the user nothing: the
@@ -959,8 +988,8 @@ class AdbStartRun(
 
     /**
      * Drives [LoopbackPortSearch] for [port]: the port once adbd keeps answering on it. Throws [AdbdLostException] when
-     * adbd went away once the requesting stopped: the requesting is over with the hunt, so nothing would bring adbd
-     * back within this attempt, and the next attempt asks again.
+     * adbd went away once kirizuku stopped requesting wireless debugging: that request ends with [hunt], so nothing in
+     * it would bring adbd back, and [findPort] requests it again with a fresh search.
      */
     private suspend fun searchTcpPort(hunt: WirelessPortHunt, port: Int): StartTransport.PortCandidate {
         var state = LoopbackPortSearch.start
@@ -1077,8 +1106,8 @@ class AdbStartRun(
         private const val SETTLE_RECHECK_MS = 1_000L
 
         /**
-         * Longer than Loopback's own requesting window, so the asking and the interface both see it through rather than
-         * being cut off with the attempt.
+         * Longer than the window in which Loopback requests wireless debugging, so the request and the interface both
+         * see it through rather than being cut off with the attempt.
          */
         private const val LOOPBACK_DISCOVERY_TIMEOUT_MS = 130_000L
 
@@ -1099,6 +1128,11 @@ class AdbStartRun(
 
         /** How long wireless debugging is left off when it is bounced. */
         private const val BOUNCE_MS = 200L
+
+        /**
+         * How many times one attempt requests wireless debugging again after losing adbd, the first request included.
+         */
+        private const val LOST_ADBD_ROUNDS = 5
 
         /** The setting that keeps an authorized ADB key from expiring. */
         private const val ADB_ALLOWED_CONNECTION_TIME = "adb_allowed_connection_time"

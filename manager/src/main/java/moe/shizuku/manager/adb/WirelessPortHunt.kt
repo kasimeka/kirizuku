@@ -251,9 +251,9 @@ class WirelessPortHunt(
     }
 
     /**
-     * Starts the search again over whatever interface there is now. The requesting start gives its hotspot up for
-     * Wi-Fi, and takes it again, on a device where the two cannot coexist; a search that began over the other one may
-     * never be sent a query on this one.
+     * Starts the search again over whatever interface there is now. A start that requests wireless debugging gives its
+     * hotspot up for Wi-Fi, and takes it again, on a device where the two cannot coexist; a search that began over the
+     * other one may never be sent a query on this one.
      */
     private fun restartDiscovery() {
         // Stop and start under the lock close() uses, so cleanup cannot run between them and see
@@ -329,7 +329,7 @@ class WirelessPortHunt(
     }
 
     private companion object {
-        /** How often the requesting search looks at the wireless port's property. */
+        /** How often a search that requests wireless debugging looks at the wireless port's property. */
         const val TLS_PROPERTY_POLL_MS = 1_000L
     }
 }

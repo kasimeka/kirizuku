@@ -557,6 +557,7 @@
     <string name="connect">Connect</string>
     <string name="action_pair">Pair</string>
     <string name="start_failed_pairing_required">This device is not paired for wireless debugging. Pair it again.</string>
+    <string name="start_failed_adbd_lost">ADB kept stopping right after it started, so Shizuku could not connect. Try again, or connect to Wi-Fi.</string>
     <string name="start_failed_connection_lost">The ADB connection closed while starting. Try again.</string>
     <string name="start_failed_usb_no_port" tools:ignore="PluralsCandidate">No TCP port is open: Android clears it on every reboot, and reopening it needs a connection to borrow. Connect to Wi-Fi and Shizuku will reopen it over wireless debugging, run <b>adb tcpip %1$d</b> from a computer, or choose <b>Loopback</b> as the start method to start over wireless debugging instead.</string>
     <string name="settings_section_startup">Startup</string>
