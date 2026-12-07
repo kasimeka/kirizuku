@@ -31,7 +31,7 @@ Losing Wi-Fi interrupts the server, and it recovers by itself. Android turns wir
 
 **Hiding** turns off Developer options, USB debugging, wireless debugging, and other configured signals right as a listed app launches (event-driven via `IActivityController`, with no idle polling), keeps them hidden across overlays like biometric prompts, and only restores keys it actually hid.
 
-The debugging toggles on the home screen mirror system settings and warn before an action would kill a running server or close the ADB TCP port.
+kirizuku tells you upfront what each change will do. The debugging switches on the home screen show the system's real settings, and turning one off asks first only when it would actually stop Shizuku or disconnect something from ADB, in one plain sentence. If the watchdog would turn that switch back on, the warning says so too. Settings that can't work with how Shizuku is running right now are greyed out with the reason, and choosing Loopback tells you it turns TCP mode on.
 
 ## `kish` and `kirizuku-api`
 
