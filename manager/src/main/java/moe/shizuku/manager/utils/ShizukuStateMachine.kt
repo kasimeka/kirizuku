@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.manage.HidingGrants
 import moe.shizuku.manager.manage.HidingLists
 import moe.shizuku.manager.manage.LabsReapply
@@ -25,6 +26,7 @@ import moe.shizuku.manager.start.StartConfigPolicy
 import moe.shizuku.manager.start.applyAdbWithoutDeveloperOptions
 import moe.shizuku.manager.start.grantLocalHotspotPermissionIfNeeded
 import moe.shizuku.manager.start.grantWriteSecureSettingsIfNeeded
+import moe.shizuku.manager.start.liveAdbEnvironment
 import moe.shizuku.manager.start.writeGlobalSetting
 import rikka.shizuku.Delivery
 import rikka.shizuku.Shizuku
@@ -161,7 +163,7 @@ object ShizukuStateMachine {
                     autoDisableWirelessAfterStart = ShizukuSettings.getAutoDisableWirelessDebuggingAfterStart(),
                 )
             )
-        val usb = norm.autoDisableUsb && norm.autoDisableUsbAfterStart
+        val usb = usbOffAfterStart(norm)
         val wireless = norm.autoDisableWireless && norm.autoDisableWirelessAfterStart
         val developer =
             ShizukuSettings.getAdbWithoutDeveloperOptions() && ShizukuSettings.getAdbWithoutDeveloperOptionsAfterStart()
@@ -169,6 +171,25 @@ object ShizukuStateMachine {
 
         afterStartScope.launch { disableDebuggingToggles(usb = usb, wireless = wireless, developer = developer) }
     }
+
+    private fun usbOffAfterStart(norm: StartConfigPolicy.Config): Boolean =
+        when (
+            StartConfigPolicy.usbAfterStart(norm, appContext.liveAdbEnvironment(), appContext.isUserUnlockedCompat())
+        ) {
+            StartConfigPolicy.UsbAfterStart.LEAVE -> false
+            StartConfigPolicy.UsbAfterStart.TURN_OFF -> true
+            StartConfigPolicy.UsbAfterStart.KEEP_ONLY_SWITCH -> {
+                Diag.info("ShizukuStateMachine", "USB debugging left on: it is the only switch keeping Shizuku running")
+                false
+            }
+            StartConfigPolicy.UsbAfterStart.KEEP_UNTIL_UNLOCK -> {
+                Diag.info(
+                    "ShizukuStateMachine",
+                    "USB debugging left on: before the unlock Android drops wireless debugging without a network",
+                )
+                false
+            }
+        }
 
     // Server binder calls rethrow anything, and the scope has no handler.
     @Suppress("TooGenericExceptionCaught")

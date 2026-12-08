@@ -79,4 +79,40 @@ class StartConfigPolicyTest {
             turnsBackOn,
         )
     }
+
+    private val usbOffLoopback =
+        Config(
+            method = TransportMethod.LOOPBACK,
+            tcpMode = true,
+            autoDisableUsb = true,
+            autoDisableUsbAfterStart = true,
+        )
+
+    @Test
+    fun `a start turns USB debugging off only when asked, on, not the only switch, and after the unlock`() {
+        fun decide(
+            config: Config = usbOffLoopback,
+            usbOn: Boolean = true,
+            wirelessOn: Boolean = true,
+            unlocked: Boolean = true,
+        ) =
+            StartConfigPolicy.usbAfterStart(
+                config,
+                AdbEnvironment(usbOn, wirelessOn, AdbEnvironment.TcpPort.Set(54321), ServerKind.ADB),
+                userUnlocked = unlocked,
+            )
+
+        assertEquals(StartConfigPolicy.UsbAfterStart.TURN_OFF, decide())
+        assertEquals(StartConfigPolicy.UsbAfterStart.KEEP_ONLY_SWITCH, decide(wirelessOn = false))
+        assertEquals(StartConfigPolicy.UsbAfterStart.KEEP_UNTIL_UNLOCK, decide(unlocked = false))
+        assertEquals(StartConfigPolicy.UsbAfterStart.LEAVE, decide(usbOn = false))
+        assertEquals(
+            StartConfigPolicy.UsbAfterStart.LEAVE,
+            decide(config = usbOffLoopback.copy(autoDisableUsbAfterStart = false)),
+        )
+        assertEquals(
+            StartConfigPolicy.UsbAfterStart.LEAVE,
+            decide(config = usbOffLoopback.copy(method = TransportMethod.USB)),
+        )
+    }
 }

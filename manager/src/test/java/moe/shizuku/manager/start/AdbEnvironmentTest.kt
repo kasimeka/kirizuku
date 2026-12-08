@@ -40,6 +40,10 @@ class AdbEnvironmentTest {
         )
         assertTrue(env(usb = true).lossesFrom(Event.WirelessDebugging(on = false)).isEmpty())
         assertTrue(env(usb = true).lossesFrom(Event.UsbDebugging(on = false)).isEmpty())
+        assertEquals(
+            listOf(Loss.ShizukuStops, Loss.TcpPortCloses(54321)),
+            env(usb = true, wireless = false).lossesFrom(Event.UsbDebugging(on = false)),
+        )
     }
 
     @Test

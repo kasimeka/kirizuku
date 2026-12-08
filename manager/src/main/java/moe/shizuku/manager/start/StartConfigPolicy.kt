@@ -198,4 +198,27 @@ object StartConfigPolicy {
                 )
         }
     }
+
+    /** What a finished start does with USB debugging, which [Config.autoDisableUsbAfterStart] asks to have off. */
+    enum class UsbAfterStart {
+        LEAVE,
+        TURN_OFF,
+
+        /** It is the only switch keeping adbd, and the server with it, up. */
+        KEEP_ONLY_SWITCH,
+
+        /** Android drops wireless debugging without a network before the first unlock, leaving it the only switch. */
+        KEEP_UNTIL_UNLOCK,
+    }
+
+    fun usbAfterStart(config: Config, environment: AdbEnvironment, userUnlocked: Boolean): UsbAfterStart {
+        val norm = normalize(config)
+        val off = AdbEnvironment.Event.UsbDebugging(on = false)
+        return when {
+            !(norm.autoDisableUsb && norm.autoDisableUsbAfterStart) || !environment.usbDebugging -> UsbAfterStart.LEAVE
+            AdbEnvironment.Loss.ShizukuStops in environment.lossesFrom(off) -> UsbAfterStart.KEEP_ONLY_SWITCH
+            !userUnlocked -> UsbAfterStart.KEEP_UNTIL_UNLOCK
+            else -> UsbAfterStart.TURN_OFF
+        }
+    }
 }
