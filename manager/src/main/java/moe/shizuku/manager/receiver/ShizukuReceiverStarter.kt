@@ -47,6 +47,7 @@ object ShizukuReceiverStarter {
         CONNECTING,
         WAITING_FOR_UNLOCK,
         REQUESTING_WIRELESS,
+        WATCHING_UNTIL_UNLOCK,
         RUNNING,
         STOPPED,
     }
@@ -324,6 +325,7 @@ object ShizukuReceiverStarter {
                 WorkerState.CONNECTING -> R.string.wadb_notification_connecting
                 WorkerState.WAITING_FOR_UNLOCK -> R.string.wadb_notification_waiting_for_unlock
                 WorkerState.REQUESTING_WIRELESS -> R.string.wadb_notification_forcing_wireless
+                WorkerState.WATCHING_UNTIL_UNLOCK -> R.string.wadb_notification_watching_until_unlock
                 else -> null
             }
         val msg = if (msgId != null) context.getString(msgId) else null

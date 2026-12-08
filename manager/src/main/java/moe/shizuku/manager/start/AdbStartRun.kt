@@ -51,7 +51,7 @@ import rikka.shizuku.Shizuku
 class AdbStartRun(
     context: Context,
     private val host: Host,
-    /** Begun before the first unlock: gives up at the first refusal, logs instead of notifying, and is not retried. */
+    /** Begun before the first unlock: gives up at the first refusal and logs instead of notifying. */
     private val lockedStart: Boolean = false,
 ) {
 

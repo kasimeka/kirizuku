@@ -857,6 +857,7 @@
     <string name="wadb_notification_connecting">Starting Shizuku over wireless debugging</string>
     <string name="wadb_notification_waiting_for_unlock">Unlock the device to continue</string>
     <string name="wadb_notification_forcing_wireless">Keeping wireless debugging on</string>
+    <string name="wadb_notification_watching_until_unlock">Running. Starts again if it stops before you unlock</string>
     <string name="wadb_error_title">Could not start after reboot</string>
     <string name="wadb_error_notify_dev">Tap to report this to the developer.</string>
     <string name="wadb_permission_error_notification_title">Permission error</string>

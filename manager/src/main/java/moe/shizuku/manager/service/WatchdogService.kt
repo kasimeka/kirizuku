@@ -521,12 +521,12 @@ class WatchdogService : Service() {
         private const val RECOVERY_POLL_MS = 30_000L
 
         /** Failed starts inside [BREAKER_WINDOW_MS] that mean the start itself is broken; as in ReShizukuX. */
-        private const val BREAKER_MAX_ATTEMPTS = 5
+        internal const val BREAKER_MAX_ATTEMPTS = 5
 
         /**
          * Must fit five of the slowest attempts: forced Loopback is ~3.5 min each (hotspot, 130 s search, poll). #302
          */
-        private const val BREAKER_WINDOW_MS = 20 * 60_000L
+        internal const val BREAKER_WINDOW_MS = 20 * 60_000L
 
         private const val NOTIFICATION_ID_WATCHDOG = 1001
         private const val NOTIFICATION_ID_CRASH = 1002

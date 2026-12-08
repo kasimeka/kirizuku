@@ -4,7 +4,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -12,6 +14,7 @@ import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.ShizukuSettings
@@ -20,11 +23,13 @@ import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter.WorkerState
 import moe.shizuku.manager.start.AdbStartRun
 import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.startForegroundSpecialUse
 
 /**
- * [AdbStartRun] before the first unlock, when WorkManager's credential-encrypted database is unreadable. One attempt;
- * the unlock's start is the retry. LOCKED_BOOT_COMPLETED is exempt from the foreground-start restrictions, and
+ * [AdbStartRun] before the first unlock, when WorkManager's credential-encrypted database is unreadable. With the
+ * watchdog on it also stands in for the watchdog until the unlock ([decideLockedBootNext]); otherwise it is one attempt
+ * and the unlock's start is the retry. LOCKED_BOOT_COMPLETED is exempt from the foreground-start restrictions, and
  * `specialUse` is not a type Android 15 refuses to boot receivers.
  */
 class LockedBootStartService : Service() {
@@ -77,8 +82,7 @@ class LockedBootStartService : Service() {
             }
 
         try {
-            val outcome = AdbStartRun(applicationContext, host, lockedStart = true).execute(method, reserved = true)
-            if (outcome != AdbStartRun.Outcome.SUCCESS) afterFailure()
+            startUntilDone(method, host)
         } catch (e: CancellationException) {
             Diag.info(AppConstants.TAG, "Start before the unlock was cancelled")
             throw e
@@ -88,6 +92,54 @@ class LockedBootStartService : Service() {
             // After the follow-up: the service keeps the process in the foreground until it is handed over.
             stopSelf()
         }
+    }
+
+    private suspend fun startUntilDone(method: Int, host: AdbStartRun.Host) {
+        val breaker = StartCircuitBreaker(WatchdogService.BREAKER_MAX_ATTEMPTS, WatchdogService.BREAKER_WINDOW_MS)
+        // The first run was reserved by [start].
+        var next = runAndWatch(method, host, breaker)
+        while (next == LockedBootNext.START_AGAIN) {
+            Diag.info(AppConstants.TAG, "Shizuku is down before the unlock; starting it again")
+            val until = SystemClock.elapsedRealtime() + RETRY_DELAY_MS
+            waitWhileLocked { SystemClock.elapsedRealtime() < until }
+            next =
+                if (applicationContext.isUserUnlockedCompat()) {
+                    LockedBootNext.HAND_OVER
+                } else {
+                    AdbStartRun.reserveAttempt()
+                    runAndWatch(method, host, breaker)
+                }
+        }
+        when (next) {
+            LockedBootNext.STOP,
+            LockedBootNext.HAND_OVER -> if (!ShizukuStateMachine.isRunning()) afterFailure()
+            LockedBootNext.GIVE_UP ->
+                Diag.warn(
+                    AppConstants.TAG,
+                    "Start before the unlock gave up: ${WatchdogService.BREAKER_MAX_ATTEMPTS} starts in under " +
+                        "${WatchdogService.BREAKER_WINDOW_MS.milliseconds.inWholeMinutes} min; the unlock will start it",
+                )
+            LockedBootNext.START_AGAIN -> Unit // The loop above ends only on another.
+        }
+    }
+
+    private suspend fun runAndWatch(method: Int, host: AdbStartRun.Host, breaker: StartCircuitBreaker): LockedBootNext {
+        val outcome = AdbStartRun(applicationContext, host, lockedStart = true).execute(method, reserved = true)
+        val watchdog = ShizukuSettings.getWatchdog()
+        if (outcome == AdbStartRun.Outcome.SUCCESS && watchdog) {
+            host.notify(WorkerState.WATCHING_UNTIL_UNLOCK)
+            waitWhileLocked { ShizukuStateMachine.isRunning() }
+        }
+        val running = ShizukuStateMachine.isRunning()
+        return decideLockedBootNext(
+            watchdog = watchdog,
+            userUnlocked = applicationContext.isUserUnlockedCompat(),
+            breakerOpened = !running && breaker.record(SystemClock.elapsedRealtime()),
+        )
+    }
+
+    private suspend fun waitWhileLocked(condition: () -> Boolean) {
+        while (condition() && !applicationContext.isUserUnlockedCompat()) delay(LOCKED_POLL_MS)
     }
 
     /** After the unlock nobody else will ask again. */
@@ -124,6 +176,12 @@ class LockedBootStartService : Service() {
 
     companion object {
         private const val EXTRA_START_METHOD = "start_method"
+
+        /** The watchdog's cooldown between restarts. */
+        private const val RETRY_DELAY_MS = 15_000L
+
+        /** How soon the unlock hands over to the watchdog. */
+        private const val LOCKED_POLL_MS = 1_000L
 
         private val lock = Any()
 
