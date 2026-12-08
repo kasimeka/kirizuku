@@ -1,24 +1,32 @@
 package moe.shizuku.manager.service
 
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
+import moe.shizuku.manager.ktx.registerNotExportedReceiver
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter.WorkerState
 import moe.shizuku.manager.start.AdbStartRun
@@ -36,6 +44,14 @@ class LockedBootStartService : Service() {
 
     private val supervisor = SupervisorJob()
     private val scope = CoroutineScope(supervisor + Dispatchers.IO)
+
+    private val unlocked = CompletableDeferred<Unit>()
+    private val unlockReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == Intent.ACTION_USER_UNLOCKED) unlocked.complete(Unit)
+            }
+        }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -100,8 +116,7 @@ class LockedBootStartService : Service() {
         var next = runAndWatch(method, host, breaker)
         while (next == LockedBootNext.START_AGAIN) {
             Diag.info(AppConstants.TAG, "Shizuku is down before the unlock; starting it again")
-            val until = SystemClock.elapsedRealtime() + RETRY_DELAY_MS
-            waitWhileLocked { SystemClock.elapsedRealtime() < until }
+            untilUnlockedOr { delay(RETRY_DELAY_MS) }
             next =
                 if (applicationContext.isUserUnlockedCompat()) {
                     LockedBootNext.HAND_OVER
@@ -113,6 +128,8 @@ class LockedBootStartService : Service() {
         when (next) {
             LockedBootNext.STOP,
             LockedBootNext.HAND_OVER -> if (!ShizukuStateMachine.isRunning()) afterFailure()
+            LockedBootNext.STOPPED_DELIBERATELY ->
+                Diag.info(AppConstants.TAG, "Shizuku was stopped deliberately before the unlock; not starting it again")
             LockedBootNext.GIVE_UP ->
                 Diag.warn(
                     AppConstants.TAG,
@@ -128,18 +145,24 @@ class LockedBootStartService : Service() {
         val watchdog = ShizukuSettings.getWatchdog()
         if (outcome == AdbStartRun.Outcome.SUCCESS && watchdog) {
             host.notify(WorkerState.WATCHING_UNTIL_UNLOCK)
-            waitWhileLocked { ShizukuStateMachine.isRunning() }
+            untilUnlockedOr { ShizukuStateMachine.asFlow().first { it != ShizukuStateMachine.State.RUNNING } }
         }
         val running = ShizukuStateMachine.isRunning()
         return decideLockedBootNext(
             watchdog = watchdog,
+            manuallyStopped = ShizukuSettings.getManuallyStopped(),
             userUnlocked = applicationContext.isUserUnlockedCompat(),
             breakerOpened = !running && breaker.record(SystemClock.elapsedRealtime()),
         )
     }
 
-    private suspend fun waitWhileLocked(condition: () -> Boolean) {
-        while (condition() && !applicationContext.isUserUnlockedCompat()) delay(LOCKED_POLL_MS)
+    private suspend fun untilUnlockedOr(other: suspend () -> Unit) = coroutineScope {
+        val otherDone = launch { other() }
+        select {
+            unlocked.onAwait {}
+            otherDone.onJoin {}
+        }
+        coroutineContext.cancelChildren()
     }
 
     /** After the unlock nobody else will ask again. */
@@ -168,7 +191,15 @@ class LockedBootStartService : Service() {
             false
         }
 
+    override fun onCreate() {
+        super.onCreate()
+        registerNotExportedReceiver(unlockReceiver, IntentFilter(Intent.ACTION_USER_UNLOCKED))
+        // Unlocked before the registration: the broadcast has already gone.
+        if (isUserUnlockedCompat()) unlocked.complete(Unit)
+    }
+
     override fun onDestroy() {
+        runCatching { unregisterReceiver(unlockReceiver) }
         supervisor.cancel()
         synchronized(lock) { job = null }
         super.onDestroy()
@@ -179,9 +210,6 @@ class LockedBootStartService : Service() {
 
         /** The watchdog's cooldown between restarts. */
         private const val RETRY_DELAY_MS = 15_000L
-
-        /** How soon the unlock hands over to the watchdog. */
-        private const val LOCKED_POLL_MS = 1_000L
 
         private val lock = Any()
 

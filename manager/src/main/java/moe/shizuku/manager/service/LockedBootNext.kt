@@ -5,6 +5,9 @@ enum class LockedBootNext {
     /** The watchdog is off: one attempt, and the unlock's start is the retry. */
     STOP,
 
+    /** Stopped on purpose (an app's stop intent): nothing starts it again, as with the watchdog. */
+    STOPPED_DELIBERATELY,
+
     /** The user has unlocked: the watchdog and the unlock's start take over. */
     HAND_OVER,
 
@@ -19,8 +22,14 @@ enum class LockedBootNext {
  * The watchdog is not direct-boot aware, so before the unlock this stands in for it, with the same breaker: Android
  * drops wireless debugging without a network then, and a server that dies with it would otherwise wait for the unlock.
  */
-internal fun decideLockedBootNext(watchdog: Boolean, userUnlocked: Boolean, breakerOpened: Boolean): LockedBootNext =
+internal fun decideLockedBootNext(
+    watchdog: Boolean,
+    manuallyStopped: Boolean,
+    userUnlocked: Boolean,
+    breakerOpened: Boolean,
+): LockedBootNext =
     when {
+        manuallyStopped -> LockedBootNext.STOPPED_DELIBERATELY
         !watchdog -> LockedBootNext.STOP
         userUnlocked -> LockedBootNext.HAND_OVER
         breakerOpened -> LockedBootNext.GIVE_UP
