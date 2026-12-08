@@ -28,9 +28,7 @@ class BinderRequestReceiver : BroadcastReceiver() {
         // Start it in the background, but only when the user enabled start on
         // boot and did not deliberately stop Shizuku.
         if (
-            !ShizukuStateMachine.isRunning() &&
-                !ShizukuSettings.getManuallyStopped() &&
-                ShizukuSettings.getStartOnBoot()
+            !ShizukuStateMachine.isRunning() && !ShizukuSettings.getManuallyStopped() && ShizukuSettings.startsOnBoot()
         ) {
             ShizukuReceiverStarter.start(context, reason = "binder-request")
         } else if (!ShizukuStateMachine.isRunning()) {

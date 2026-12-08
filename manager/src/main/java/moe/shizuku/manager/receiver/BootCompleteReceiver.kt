@@ -41,7 +41,7 @@ class BootCompleteReceiver : BroadcastReceiver() {
         // depend on the unlock, and the toggles they put back are what a start needs first.
         reapplyAdbWithoutDeveloperOptionsIfEnabled(context)
 
-        val startOnBoot = ShizukuSettings.getStartOnBoot()
+        val startOnBoot = ShizukuSettings.startsOnBoot()
         when (
             decideStartNow(
                 userUnlocked = context.isUserUnlockedCompat(),
@@ -80,7 +80,7 @@ class BootCompleteReceiver : BroadcastReceiver() {
 
         // The receiver is enabled by either start on boot or ADB without Developer options,
         // so its presence says nothing about this setting; ask the setting itself.
-        if (ShizukuSettings.getStartOnBoot()) ShizukuReceiverStarter.start(context, reason = "boot")
+        if (ShizukuSettings.startsOnBoot()) ShizukuReceiverStarter.start(context, reason = "boot")
         if (ShizukuSettings.getWatchdog()) WatchdogService.start(context)
         // A backstop for the unlock hook: a process woken before the unlock may have missed it.
         // Starting a watch that is already running only delivers it another start command.

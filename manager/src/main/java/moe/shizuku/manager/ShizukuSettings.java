@@ -29,6 +29,7 @@ public class ShizukuSettings {
         public static final String KEY_ADB_WITHOUT_DEVELOPER_OPTIONS_AFTER_START = "adb_without_developer_options_after_start";
         public static final String KEY_WATCHDOG = "watchdog";
         public static final String KEY_SERVER_RAN_SINCE_BOOT = "server_ran_since_boot";
+        public static final String KEY_SERVER_EVER_RAN = "server_ever_ran";
         public static final String KEY_BOOT_COUNT = "boot_count";
         public static final String KEY_TCP_MODE = "tcp_mode";
         public static final String KEY_TCP_PORT = "tcp_port";
@@ -193,7 +194,7 @@ public class ShizukuSettings {
             return method;
         }
 
-        @StartMethod int method = StartMethod.WIRELESS;
+        @StartMethod int method = StartMethod.LOOPBACK;
         put(Keys.KEY_START_METHOD, method);
         return method;
     }
@@ -207,11 +208,11 @@ public class ShizukuSettings {
     }
 
     public static boolean getAutoDisableUsbDebugging() {
-        return bool(Keys.KEY_AUTO_DISABLE_USB_DEBUGGING, false);
+        return bool(Keys.KEY_AUTO_DISABLE_USB_DEBUGGING, true);
     }
 
     public static boolean getAutoDisableUsbDebuggingAfterStart() {
-        return bool(Keys.KEY_AUTO_DISABLE_USB_DEBUGGING_AFTER_START, false);
+        return bool(Keys.KEY_AUTO_DISABLE_USB_DEBUGGING_AFTER_START, true);
     }
 
     /** Opt-in: wireless debugging left on is what lets Shizuku restart with no Wi-Fi and USB debugging off. */
@@ -282,7 +283,17 @@ public class ShizukuSettings {
 
     /** The stored setting, not the receiver's state: the receiver is shared with ADB without Developer options. */
     public static boolean getStartOnBoot() {
-        return bool(Keys.KEY_START_ON_BOOT, false);
+        return bool(Keys.KEY_START_ON_BOOT, true);
+    }
+
+    /** The setting, held back until a start has worked once: on by default, before pairing it could only fail. */
+    public static boolean startsOnBoot() {
+        return getStartOnBoot() && getServerEverRan();
+    }
+
+    /** An install from before this was recorded has a remembered port only if a start reached the server. */
+    public static boolean getServerEverRan() {
+        return bool(Keys.KEY_SERVER_EVER_RAN, getLastAdbPort() > 0);
     }
 
     public static void setStartOnBoot(@NonNull Context context, boolean enable) {
@@ -290,12 +301,18 @@ public class ShizukuSettings {
         updateBootReceiver(context);
     }
 
+    /** Off until the first start ({@link #adbWithoutDeveloperOptionsUnset}): on, it blocks the pairing screens. */
     public static boolean getAdbWithoutDeveloperOptions() {
         return bool(Keys.KEY_ADB_WITHOUT_DEVELOPER_OPTIONS, false);
     }
 
+    /** Never set either way: the first start turns it on. */
+    public static boolean adbWithoutDeveloperOptionsUnset() {
+        return !getPreferences().contains(Keys.KEY_ADB_WITHOUT_DEVELOPER_OPTIONS);
+    }
+
     public static boolean getAdbWithoutDeveloperOptionsAfterStart() {
-        return bool(Keys.KEY_ADB_WITHOUT_DEVELOPER_OPTIONS_AFTER_START, false);
+        return bool(Keys.KEY_ADB_WITHOUT_DEVELOPER_OPTIONS_AFTER_START, true);
     }
 
     public static void setAdbWithoutDeveloperOptions(@NonNull Context context, boolean enable) {
@@ -315,7 +332,7 @@ public class ShizukuSettings {
     }
 
     public static boolean getWatchdog() {
-        return bool(Keys.KEY_WATCHDOG, false);
+        return bool(Keys.KEY_WATCHDOG, true);
     }
 
     /** The last stop was the user's. Cleared by any start request and by a confirmed RUNNING. */
@@ -334,10 +351,11 @@ public class ShizukuSettings {
 
     public static void setServerRanSinceBoot(boolean ran) {
         put(Keys.KEY_SERVER_RAN_SINCE_BOOT, ran);
+        if (ran) put(Keys.KEY_SERVER_EVER_RAN, true);
     }
 
     public static boolean isWatchdogStartAllowed() {
-        return bool(Keys.KEY_START_ON_BOOT, false) || getServerRanSinceBoot();
+        return startsOnBoot() || getServerRanSinceBoot();
     }
 
     /** BOOT_COUNT needs no clock, and WorkManager starts the app at boot even with the boot receiver disabled. */

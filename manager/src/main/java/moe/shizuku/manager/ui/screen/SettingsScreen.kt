@@ -640,8 +640,6 @@ private fun StartupSection(state: SettingsState) {
                     watchdog = checked
                 }
             }
-            UsbDebuggingRows(state)
-            WirelessDebuggingRows(state)
             LinkItem(
                 Icons.Outlined.RocketLaunch,
                 R.string.settings_start_method,
@@ -649,6 +647,8 @@ private fun StartupSection(state: SettingsState) {
             ) {
                 dialog = SettingsDialog.StartMethod
             }
+            UsbDebuggingRows(state)
+            WirelessDebuggingRows(state)
             DeveloperOptionsRows(state)
             SwitchItem(
                 Icons.Outlined.NetworkCheck,

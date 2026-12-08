@@ -152,6 +152,10 @@ object ShizukuStateMachine {
 
     /** Off the main thread: writes may fall back to the server, which blocks. */
     private fun disableDebuggingTogglesAfterStartIfAsked() {
+        // Its default, held back until a start shows pairing no longer needs Developer options.
+        if (ShizukuSettings.adbWithoutDeveloperOptionsUnset()) {
+            ShizukuSettings.setAdbWithoutDeveloperOptions(appContext, true)
+        }
         val norm =
             StartConfigPolicy.normalize(
                 StartConfigPolicy.Config(

@@ -29,6 +29,10 @@ Wireless debugging normally stops serving when Wi-Fi disconnects, and most banki
 
 Losing Wi-Fi interrupts the server, and it recovers by itself. Android turns wireless debugging off when Wi-Fi disconnects or is switched off, which stops `adbd` and the server with it; Loopback then starts the server again within seconds, finding `adbd` on the ADB TCP port, which is why it requires TCP mode. If wireless debugging is stuck on while `adbd` is down, kirizuku cycles the toggle to recover. When Wi-Fi is connected, Loopback starts the same way as regular wireless debugging. Tested against apps like CIB Pay that refuse to run with USB debugging enabled.
 
+**Starting before the unlock:** after a reboot, kirizuku starts Shizuku before you unlock the phone, so it's already running when you do. With the watchdog on, it also starts Shizuku again if it stops before the unlock.
+
+Loopback, start on boot, the watchdog, turning USB debugging off after a start, and ADB without Developer options are on by default. Nothing starts on its own until Shizuku has started once, and Developer options are hidden only after that first start, so pairing still works.
+
 **Hiding** turns off Developer options, USB debugging, wireless debugging, and other configured signals right as a listed app launches (event-driven via `IActivityController`, with no idle polling), keeps them hidden across overlays like biometric prompts, and only restores keys it actually hid.
 
 kirizuku tells you upfront what each change will do. The debugging switches on the home screen show the system's real settings, and turning one off asks first only when it would actually stop Shizuku or disconnect something from ADB, in one plain sentence. If the watchdog would turn that switch back on, the warning says so too. Settings that can't work with how Shizuku is running right now are greyed out with the reason, and choosing Loopback tells you it turns TCP mode on.

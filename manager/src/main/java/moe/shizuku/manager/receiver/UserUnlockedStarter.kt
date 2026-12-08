@@ -67,7 +67,7 @@ object UserUnlockedStarter {
     }
 
     private fun wantsTheUnlock(): Boolean =
-        ShizukuSettings.getStartOnBoot() ||
+        ShizukuSettings.startsOnBoot() ||
             ShizukuSettings.getWatchdog() ||
             HidingWatchService.isArmed() ||
             RingerLock.hasWorkToDo()
@@ -87,7 +87,7 @@ object UserUnlockedStarter {
         // while the process was running without credential storage.
         context.ensureWorkManager()
 
-        val startOnBoot = ShizukuSettings.getStartOnBoot()
+        val startOnBoot = ShizukuSettings.startsOnBoot()
         when (decideStartNow(true, startOnBoot, ShizukuSettings.getManuallyStopped())) {
             StartNowDecision.START -> ShizukuReceiverStarter.start(context, reason = "user-unlocked")
 
