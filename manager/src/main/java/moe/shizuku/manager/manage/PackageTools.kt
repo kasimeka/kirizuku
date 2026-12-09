@@ -349,7 +349,7 @@ object PackageTools {
         if (!ShizukuStateMachine.isRunning()) return false
         val userId = UserHandleCompat.myUserId()
 
-        runCatching {
+        val _ = runCatching {
             if (grant) ShizukuSystemApis.grantRuntimePermission(packageName, permission, userId)
             else ShizukuSystemApis.revokeRuntimePermission(packageName, permission, userId)
         }

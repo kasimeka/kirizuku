@@ -112,7 +112,6 @@ class StealthTutorialViewModel(application: Application) : AndroidViewModel(appl
     }
 
     override fun onCleared() {
-        super.onCleared()
         workDir.deleteRecursively()
     }
 }

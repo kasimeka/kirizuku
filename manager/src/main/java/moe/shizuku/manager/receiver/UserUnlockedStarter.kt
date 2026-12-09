@@ -77,7 +77,7 @@ object UserUnlockedStarter {
     internal fun finish(context: Context) {
         val receiver = registered ?: return
         registered = null
-        runCatching { context.unregisterReceiver(receiver) }
+        val _ = runCatching { context.unregisterReceiver(receiver) }
         onUnlocked(context)
     }
 

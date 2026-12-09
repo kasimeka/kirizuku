@@ -69,7 +69,7 @@ class HidingActivityWatcherService() : IHidingActivityWatcher.Stub() {
         }
         val pkg = data.readString()
         if (pkg != null && pkg in packages.get()) {
-            runCatching { callbackRef.get()?.onListedActivityStarting(pkg) }
+            val _ = runCatching { callbackRef.get()?.onListedActivityStarting(pkg) }
         }
     }
 

@@ -95,7 +95,7 @@ class HidingWatchService : Service() {
                 Hiding.restoreAll(HidingEnd.LISTS_CHANGED)
                 ForceDarkHold.restore()
                 RotationLock.restore()
-                runCatching { context.stopService(intent) }
+                val _ = runCatching { context.stopService(intent) }
                 return
             }
 
@@ -196,9 +196,9 @@ class HidingWatchService : Service() {
         running.set(false)
         hidingFor.set(emptySet())
         showHolds(GraceState.EMPTY)
-        runCatching { HidingActivityWatcher.detach() }
+        val _ = runCatching { HidingActivityWatcher.detach() }
         // Device-wide; without a shell restore keeps its saved base for the next watch.
-        runCatching { RotationLock.restore() }
+        val _ = runCatching { RotationLock.restore() }
         scope.cancel()
         super.onDestroy()
     }
@@ -352,7 +352,7 @@ class HidingWatchService : Service() {
         if (notice == shownNotice) return
         shownNotice = notice
         if (notice == null) {
-            runCatching { notificationManager.cancel(HOLD_NOTIFICATION_ID) }
+            val _ = runCatching { notificationManager.cancel(HOLD_NOTIFICATION_ID) }
         } else {
             notify(HOLD_NOTIFICATION_ID, holdNotification(notice))
         }
@@ -452,7 +452,7 @@ class HidingWatchService : Service() {
     private fun notify(notification: Notification) = notify(NOTIFICATION_ID, notification)
 
     private fun notify(id: Int, notification: Notification) {
-        runCatching { notificationManager.notify(id, notification) }
+        val _ = runCatching { notificationManager.notify(id, notification) }
     }
 
     private fun channel() {

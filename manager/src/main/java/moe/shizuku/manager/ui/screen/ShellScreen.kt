@@ -373,7 +373,11 @@ fun ShellScreen(bottomPadding: Dp = 0.dp, onBack: (() -> Unit)? = null) {
     val listState = rememberLazyListState()
     val lines = state.lines
 
-    LaunchedEffect(state.searching) { if (state.searching) runCatching { state.searchFocus.requestFocus() } }
+    LaunchedEffect(state.searching) {
+        if (state.searching) {
+            val _ = runCatching { state.searchFocus.requestFocus() }
+        }
+    }
 
     val printed = remember(lines.size) { lines.map { it.text } }
     val matches = remember(lines.size, state.searchQuery) { ShellOutput.matchingLines(printed, state.searchQuery) }

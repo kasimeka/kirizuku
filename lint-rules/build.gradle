@@ -4,13 +4,13 @@ plugins {
 }
 
 java {
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
 }
 
 dependencies {
-    // Lint's version is AGP's plus 23 (settings.gradle pins AGP 9.2.1).
-    compileOnly "com.android.tools.lint:lint-api:32.2.1"
+    // The lint that runs these checks: gradle.properties' android.experimental.lint.version (9.5.3) plus 23.
+    compileOnly "com.android.tools.lint:lint-api:32.5.3"
 }
 
 jar {

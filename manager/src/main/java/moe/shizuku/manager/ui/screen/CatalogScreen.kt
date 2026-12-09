@@ -196,7 +196,7 @@ private suspend fun installApk(context: Context, repo: ModuleRepo, url: String):
             }
             .getOrElse { AppInstall.Outcome.Failed(it.message ?: context.getString(R.string.catalog_install_failed)) }
 
-    staged?.let { path -> runCatching { PrivilegedFiles.delete(path) } }
+    val _ = staged?.let { path -> runCatching { PrivilegedFiles.delete(path) } }
 
     return when (outcome) {
         is AppInstall.Outcome.Done -> context.getString(R.string.catalog_apk_installed, repo.name)

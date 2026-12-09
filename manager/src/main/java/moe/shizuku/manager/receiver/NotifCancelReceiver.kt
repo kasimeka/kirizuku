@@ -20,7 +20,7 @@ class NotifCancelReceiver : BroadcastReceiver() {
         // A cancel is best effort: there may be no WorkManager to cancel anything in, and a stop
         // the user asked for must still happen when there is none.
         if (context.ensureWorkManager()) {
-            runCatching {
+            val _ = runCatching {
                 WorkManager.getInstance(context).cancelUniqueWork(AdbStartWorker.UNIQUE_WORK_NAME)
             }
         }

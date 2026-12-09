@@ -307,13 +307,13 @@ private class HomeState(private val context: Context, private val scope: Corouti
             runCatching { UpdateHelper.isCheckForUpdatesEnabled() && UpdateHelper.isNewUpdateAvailable() }
                 .getOrDefault(false)
         if (updateAvailable) {
-            runCatching { UpdateHelper.updateLastPromptedVersion() }
+            val _ = runCatching { UpdateHelper.updateLastPromptedVersion() }
         }
     }
 
     fun update() {
         scope.launch {
-            runCatching { UpdateHelper.update() }
+            val _ = runCatching { UpdateHelper.update() }
             updateAvailable = false
         }
     }
@@ -726,15 +726,17 @@ private fun StartFailureAction(kind: StartFailureKind, onOpenAdbPort: () -> Unit
     when (kind) {
         StartFailureKind.WIFI ->
             ErrorActionButton(R.string.connect) {
-                runCatching { context.startActivity(SettingsPage.InternetPanel.buildIntent(context)) }
+                val _ = runCatching { context.startActivity(SettingsPage.InternetPanel.buildIntent(context)) }
             }
         StartFailureKind.PORT -> ErrorActionButton(R.string.action_open_adb_port, onOpenAdbPort)
         StartFailureKind.SETTINGS ->
             ErrorActionButton(R.string.wireless_debugging) {
-                runCatching { SettingsPage.Developer.HighlightWirelessDebugging.launch(context) }
+                val _ = runCatching { SettingsPage.Developer.HighlightWirelessDebugging.launch(context) }
             }
         StartFailureKind.PAIRING ->
-            ErrorActionButton(R.string.action_pair) { runCatching { context.showAccessibilityDialog() } }
+            ErrorActionButton(R.string.action_pair) {
+                val _ = runCatching { context.showAccessibilityDialog() }
+            }
         StartFailureKind.GENERIC -> Unit
     }
 }

@@ -52,7 +52,7 @@ class RingerLockService : Service() {
             val intent = Intent(context, RingerLockService::class.java)
             if (!RingerLock.hasWorkToDo()) {
                 ShizukuSettings.setRingerLockMode(RingerLock.NO_MODE)
-                runCatching { context.stopService(intent) }
+                val _ = runCatching { context.stopService(intent) }
                 return
             }
             if (!context.isUserUnlockedCompat()) return
@@ -116,7 +116,7 @@ class RingerLockService : Service() {
     }
 
     override fun onDestroy() {
-        runCatching { unregisterReceiver(receiver) }
+        val _ = runCatching { unregisterReceiver(receiver) }
         events.close()
         scope.cancel()
         super.onDestroy()
@@ -177,7 +177,7 @@ class RingerLockService : Service() {
     private fun notify(mode: Int) {
         if (mode == shownMode) return
         shownMode = mode
-        runCatching {
+        val _ = runCatching {
             getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification(mode))
         }
     }

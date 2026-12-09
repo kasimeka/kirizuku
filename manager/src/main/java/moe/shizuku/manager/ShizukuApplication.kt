@@ -48,8 +48,8 @@ class ShizukuApplication : Application() {
         // created on first use: create both now, so the paths exist before anything tries to
         // write to them. The media directory matters most, since that is the one another
         // process is allowed to write.
-        runCatching { getExternalFilesDir(null)?.mkdirs() }
-        runCatching { getExternalMediaDirs()?.firstOrNull()?.mkdirs() }
+        val _ = runCatching { getExternalFilesDir(null)?.mkdirs() }
+        val _ = runCatching { getExternalMediaDirs()?.firstOrNull()?.mkdirs() }
         // The preference is the source of truth, so re-apply it to the boot receiver here: the
         // component can be left disabled with start on boot switched on.
         ShizukuSettings.updateBootReceiver(context)
@@ -103,7 +103,7 @@ class ShizukuApplication : Application() {
     private fun recordCrashes() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            runCatching {
+            val _ = runCatching {
                 val causes = generateSequence(error.cause) { it.cause }.take(Crash.MAX_CAUSES)
                 Log.event(
                     Crash(

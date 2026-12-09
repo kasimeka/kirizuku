@@ -122,8 +122,8 @@ object PackageInspect {
             } finally {
                 // The copies exist to be parsed and nothing else; a cache full of other people's
                 // packages is a cache that is never cleaned by anybody.
-                runCatching { copy.delete() }
-                runCatching { base.delete() }
+                val _ = runCatching { copy.delete() }
+                val _ = runCatching { base.delete() }
             }
         }
 

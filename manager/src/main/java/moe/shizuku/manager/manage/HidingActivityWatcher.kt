@@ -155,11 +155,11 @@ object HidingActivityWatcher {
         }
         attached.set(false)
         if (oldBinder != null && oldRecipient != null) {
-            runCatching { oldBinder.unlinkToDeath(oldRecipient, 0) }
+            val _ = runCatching { oldBinder.unlinkToDeath(oldRecipient, 0) }
         }
         if (current != null) {
-            runCatching { current.stop() }
-            runCatching { UserServices.remove(args.id) }
+            val _ = runCatching { current.stop() }
+            val _ = runCatching { UserServices.remove(args.id) }
         }
     }
 

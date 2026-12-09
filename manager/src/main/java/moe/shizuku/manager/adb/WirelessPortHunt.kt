@@ -124,7 +124,7 @@ class WirelessPortHunt(
         appContext.writeGlobalSetting("adb_wifi_enabled", 1)
         cr.registerContentObserver(Settings.Global.getUriFor("adb_wifi_enabled"), false, watcher)
         if (closed) {
-            runCatching { cr.unregisterContentObserver(watcher) }
+            val _ = runCatching { cr.unregisterContentObserver(watcher) }
             return
         }
 
@@ -217,7 +217,7 @@ class WirelessPortHunt(
                         override fun onReceive(context: Context, intent: Intent) {
                             if (intent.action != Intent.ACTION_USER_PRESENT) return
                             synchronized(lock) {
-                                runCatching { appContext.unregisterReceiver(this) }
+                                val _ = runCatching { appContext.unregisterReceiver(this) }
                                 unlockReceiver = null
                             }
                             appContext.writeGlobalSetting("adb_wifi_enabled", 1)
@@ -249,9 +249,9 @@ class WirelessPortHunt(
             toUnregister = unlockReceiver
             unlockReceiver = null
         }
-        runCatching { toStop?.stop() }
-        toUnobserve?.let { runCatching { cr.unregisterContentObserver(it) } }
-        toUnregister?.let { runCatching { appContext.unregisterReceiver(it) } }
+        val _ = runCatching { toStop?.stop() }
+        val _ = toUnobserve?.let { runCatching { cr.unregisterContentObserver(it) } }
+        val _ = toUnregister?.let { runCatching { appContext.unregisterReceiver(it) } }
         scope.cancel()
     }
 

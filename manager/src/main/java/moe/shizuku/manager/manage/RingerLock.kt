@@ -73,7 +73,7 @@ object RingerLock {
             Log.event(RingerLockEvent(RingerLockWhat.SET_FAILED, error = ErrorClass.of(e)))
             false
         } finally {
-            runCatching { process.destroy() }
+            val _ = runCatching { process.destroy() }
         }
     }
 }

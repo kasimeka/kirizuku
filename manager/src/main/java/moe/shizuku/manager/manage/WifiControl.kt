@@ -103,7 +103,9 @@ object WifiControl {
 
     /** How many the phone has now, from one listing after the whole file. */
     suspend fun importAll(networks: List<WifiBackup.Network>): Int {
-        networks.forEach { network -> runCatching { add(network) } }
+        networks.forEach { network ->
+            val _ = runCatching { add(network) }
+        }
 
         val names = saved().orEmpty().map { it.ssid.lowercase() }.toSet()
         val present = networks.count { it.ssid.lowercase() in names }

@@ -260,7 +260,7 @@ object FileOperations {
 
     private fun unzipEntry(zip: ZipInputStream, directory: Boolean, target: String, cancelled: () -> Boolean): Long? =
         if (directory) {
-            runCatching { PrivilegedFiles.mkdir(target) }
+            val _ = runCatching { PrivilegedFiles.mkdir(target) }
             0L
         } else {
             ParcelFileDescriptor.AutoCloseOutputStream(PrivilegedFiles.openWrite(target)).use { out ->
@@ -293,7 +293,7 @@ object FileOperations {
         onEach(path, entry.directory)
         if (!entry.directory) return
 
-        runCatching {
+        val _ = runCatching {
             PrivilegedFiles.list(path).forEach { child ->
                 if (cancelled()) return@forEach
                 collect(join(path, child.name), cancelled, onEach)

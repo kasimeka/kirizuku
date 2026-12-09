@@ -75,7 +75,7 @@ class WatchdogAlarmReceiver : BroadcastReceiver() {
                 )
                 .setAutoCancel(true)
                 .build()
-        runCatching { manager.notify(WatchdogService.NOTIFICATION_ID_NOT_RUNNING, notification) }
+        val _ = runCatching { manager.notify(WatchdogService.NOTIFICATION_ID_NOT_RUNNING, notification) }
     }
 
     companion object {

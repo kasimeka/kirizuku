@@ -86,12 +86,11 @@ object AdbPortPersistence {
             if (!ShizukuStateMachine.isRunning()) return@withContext null
 
             val printed = StringBuilder()
-            runCatching {
-                    ShellSession().run("getprop $KEY") { line ->
-                        if (line.text.isNotBlank()) printed.append(line.text.trim())
-                    }
+            val _ = runCatching {
+                ShellSession().run("getprop $KEY") { line ->
+                    if (line.text.isNotBlank()) printed.append(line.text.trim())
                 }
-                .getOrNull()
+            }
 
             printed.toString().trim().toIntOrNull()
         }

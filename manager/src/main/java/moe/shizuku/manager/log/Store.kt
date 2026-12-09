@@ -141,7 +141,7 @@ internal class RecordStore(
         val lines = runCatching { files.legacy() }.getOrNull() ?: return false
         entries.replaceWith((entries + legacyRecords(lines)).sortedBy { it.timeMs })
         persist { files.replace(entries.map(::fileLine)) }
-        runCatching { files.removeLegacy() }
+        val _ = runCatching { files.removeLegacy() }
         return true
     }
 

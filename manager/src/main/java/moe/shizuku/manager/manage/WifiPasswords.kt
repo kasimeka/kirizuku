@@ -169,7 +169,7 @@ object WifiPasswords {
 
     /** WEP sets the same key-management bit as an open network, so its keys decide. */
     private fun security(config: WifiConfiguration): String {
-        val allowed = config.allowedKeyManagement ?: return "Open"
+        val allowed = config.allowedKeyManagement
 
         return when {
             allowed[WifiConfiguration.KeyMgmt.SAE] -> "WPA3"

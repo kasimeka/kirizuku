@@ -1,6 +1,9 @@
 plugins {
     id "idea"
     id "com.android.library" apply false
+    // On the root classpath so every module's built-in Kotlin aligns to settings.gradle's Kotlin, not AGP's 2.2.10.
+    id "org.jetbrains.kotlin.plugin.compose" apply false
+    id "org.jetbrains.kotlin.plugin.serialization" apply false
 }
 
 idea.module {

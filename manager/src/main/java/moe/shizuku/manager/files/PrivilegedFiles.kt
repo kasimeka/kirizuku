@@ -90,7 +90,9 @@ object PrivilegedFiles {
     @Throws(IOException::class)
     fun openWrite(path: String): ParcelFileDescriptor {
         File(path).parent?.let { parent ->
-            if (!exists(parent)) runCatching { mkdir(parent) }
+            if (!exists(parent)) {
+                val _ = runCatching { mkdir(parent) }
+            }
         }
         return open(
             path,
@@ -187,7 +189,7 @@ object PrivilegedFiles {
                     val pending = binding
                     binding = null
                     if (previousBinder != null && previousRecipient != null && previousBinder !== newBinder) {
-                        runCatching { previousBinder.unlinkToDeath(previousRecipient, 0) }
+                        val _ = runCatching { previousBinder.unlinkToDeath(previousRecipient, 0) }
                     }
                     pending
                 }
@@ -227,7 +229,7 @@ object PrivilegedFiles {
                 binding = null
             }
             if (held != null && recipient != null) {
-                runCatching { held.unlinkToDeath(recipient, 0) }
+                val _ = runCatching { held.unlinkToDeath(recipient, 0) }
             }
             latch?.countDown()
         }

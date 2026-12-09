@@ -146,7 +146,7 @@ fun wakeStub(context: Context, stubPackage: String) {
     val intent =
         Intent("$stubPackage.WATCHDOG_STATUS").setPackage(stubPackage).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
 
-    runCatching {
+    val _ = runCatching {
         context.sendOrderedBroadcast(intent, null, null, null, 0, null, null)
     }
 }

@@ -145,7 +145,7 @@ private fun deviceLines(context: Context, input: DiagnosticsInput): List<Diagnos
 
 /** The non-loopback IPv4 address, preferring the active network. */
 private fun currentLocalIp(context: Context): String? {
-    runCatching {
+    val _ = runCatching {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val linkProps = cm?.getLinkProperties(cm.activeNetwork)
         linkProps

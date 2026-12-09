@@ -103,7 +103,7 @@ object AdbModuleManager {
         }
 
         val result = runCommand(command, onOutput, moduleId = module.id)
-        runCatching {
+        val _ = runCatching {
             module.lastActionLog.parentFile?.mkdirs()
             module.lastActionLog.writeText(result.combinedOutput)
         }
@@ -169,7 +169,7 @@ object AdbModuleManager {
                     val exitCode = awaitExit(process, timeoutSeconds * 1000L)
                     if (exitCode == null) {
                         // The format's own exit code for a timeout.
-                        runCatching { process.destroy() }
+                        val _ = runCatching { process.destroy() }
                         readers.joinAll()
                         ModuleActionResult(ModuleRunLimits.TIMEOUT_EXIT_CODE, stdout.toString(), stderr.toString())
                     } else {
@@ -228,7 +228,7 @@ internal fun readCapped(
         }
     }
 
-    runCatching {
+    val _ = runCatching {
         var total = 0
         val drained = ByteArray(READ_BUFFER_BYTES)
 

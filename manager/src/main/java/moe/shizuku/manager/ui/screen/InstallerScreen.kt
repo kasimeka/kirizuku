@@ -288,7 +288,10 @@ fun InstallerScreen(path: String?, bottomPadding: Dp, onBack: () -> Unit) {
             val leftover = state.staged
             if (leftover != null) {
                 // Not the screen's scope: it is cancelled on the way out, exactly when this runs.
-                Thread { runCatching { PrivilegedFiles.delete(leftover) } }.start()
+                Thread {
+                        val _ = runCatching { PrivilegedFiles.delete(leftover) }
+                    }
+                    .start()
             }
         }
     }

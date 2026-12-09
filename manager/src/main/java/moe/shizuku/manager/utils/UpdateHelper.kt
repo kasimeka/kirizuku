@@ -241,7 +241,7 @@ object UpdateHelper {
                 Log.event(UpdateEvent(UpdateWhat.SERVER_FAILED, ErrorClass.of(e)))
                 false
             } finally {
-                runCatching { process.destroy() }
+                val _ = runCatching { process.destroy() }
             }
         }
 

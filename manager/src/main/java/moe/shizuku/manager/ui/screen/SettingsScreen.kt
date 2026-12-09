@@ -1066,7 +1066,11 @@ private fun AboutSection(state: SettingsState) {
                     state.checkForUpdates = enabled
                     UpdateCheckWorker.schedule(context)
                 },
-                onClick = { state.scope.launch { runCatching { UpdateHelper.checkAndInstallUpdates() } } },
+                onClick = {
+                    state.scope.launch {
+                        val _ = runCatching { UpdateHelper.checkAndInstallUpdates() }
+                    }
+                },
             )
         }
         LinkItem(Icons.Outlined.MenuBook, R.string.settings_help, null) {

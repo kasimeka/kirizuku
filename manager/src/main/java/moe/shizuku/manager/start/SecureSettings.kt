@@ -65,7 +65,7 @@ private fun writeRedactedThroughShell(key: String, value: String): Boolean {
 }
 
 private fun Context.writeThroughShell(key: String, value: String): Boolean {
-    runCatching { runShellCommand("settings put global $key $value") }
+    val _ = runCatching { runShellCommand("settings put global $key $value") }
     val written = readGlobalSetting(key) == value
     if (!written) Log.event(SettingsWrite(SettingsWriteWhat.FAILED, key))
     return written

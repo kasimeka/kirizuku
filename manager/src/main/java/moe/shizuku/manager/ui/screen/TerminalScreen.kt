@@ -154,7 +154,7 @@ private fun writeKish(context: Context, tree: Uri) {
     val doc = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
     val child = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
 
-    runCatching {
+    val _ = runCatching {
         cr.query(
                 child,
                 arrayOf(
@@ -170,7 +170,7 @@ private fun writeKish(context: Context, tree: Uri) {
                     val id = cursor.getString(0)
                     val name = cursor.getString(1)
                     if (name == SH_NAME || name == DEX_NAME) {
-                        runCatching {
+                        val _ = runCatching {
                             DocumentsContract.deleteDocument(
                                 cr,
                                 DocumentsContract.buildDocumentUriUsingTree(tree, id),
@@ -182,7 +182,7 @@ private fun writeKish(context: Context, tree: Uri) {
     }
 
     fun writeToDocument(name: String) {
-        runCatching {
+        val _ = runCatching {
             val created = DocumentsContract.createDocument(cr, doc, "application/octet-stream", name) ?: return
             cr.openOutputStream(created)?.use { output ->
                 context.assets.open(name).use { input ->

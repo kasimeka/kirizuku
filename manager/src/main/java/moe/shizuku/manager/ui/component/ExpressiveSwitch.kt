@@ -41,7 +41,7 @@ fun ExpressiveSwitch(
                     interactionSource = interactions,
                     indication = ripple(),
                     role = Role.Switch,
-                    onValueChange = { if (enabled) onCheckedChange?.invoke(it) },
+                    onValueChange = { if (enabled) onCheckedChange(it) },
                 )
                 .semantics { if (!enabled) disabled() }
         } else {

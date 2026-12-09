@@ -442,7 +442,7 @@ class AdbPairingAccessibilityService : AccessibilityService() {
     }
 
     private fun onPaired() {
-        runCatching { startService(AdbPairingService.stopIntent(this)) }
+        val _ = runCatching { startService(AdbPairingService.stopIntent(this)) }
 
         StartStatusReporter.clear()
         toast(getString(R.string.notification_adb_pairing_succeed_text))

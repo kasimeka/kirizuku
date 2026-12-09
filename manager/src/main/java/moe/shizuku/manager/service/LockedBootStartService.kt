@@ -214,7 +214,7 @@ class LockedBootStartService : Service() {
     }
 
     override fun onDestroy() {
-        runCatching { unregisterReceiver(unlockReceiver) }
+        val _ = runCatching { unregisterReceiver(unlockReceiver) }
         supervisor.cancel()
         synchronized(lock) { job = null }
         super.onDestroy()

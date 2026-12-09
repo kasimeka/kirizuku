@@ -42,7 +42,7 @@ class ShellSession {
     @Volatile private var running: Process? = null
 
     fun stop() {
-        runCatching { running?.destroy() }
+        val _ = runCatching { running?.destroy() }
     }
 
     private fun script(command: String): String = buildString {
@@ -79,7 +79,7 @@ class ShellSession {
             out.join()
             err.join()
             val stopped = runCatching { process.exitValue() }.isFailure
-            runCatching { process.destroy() }
+            val _ = runCatching { process.destroy() }
             running = null
             if (stopped) -1 else code
         } catch (e: Exception) {

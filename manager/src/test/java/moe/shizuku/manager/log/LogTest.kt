@@ -63,7 +63,7 @@ class LogTest {
     @Test
     fun `a cancelled unit of work is written as cancelled, not as an error`() {
         val record = Start(StartMethod.WIRELESS, StartTrigger.BOOT)
-        runCatching { Log.work(record) { throw CancellationException("replaced") } }
+        val _ = runCatching { Log.work(record) { throw CancellationException("replaced") } }
         assertEquals(1, sink.written.size)
         assertNull(record.error)
         assertEquals(StartOutcome.CANCELLED, record.outcome)

@@ -121,13 +121,13 @@ object Logcat {
         val process = newShellProcess(command(scope)) ?: return false
 
         val dir = directory(context)
-        runCatching { dir.mkdirs() }
+        val _ = runCatching { dir.mkdirs() }
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         val file = File(dir, "$stamp-${scope.label}.log")
         val started = System.currentTimeMillis()
 
         if (!runCatching { file.writeText(header(scope, started)) }.isSuccess) {
-            runCatching { process.destroy() }
+            val _ = runCatching { process.destroy() }
             return false
         }
 
@@ -160,7 +160,7 @@ object Logcat {
                 Log.event(CaptureEvent(CaptureWhat.READ_FAILED, error = ErrorClass.of(tr)))
                 if (job != null) stop(StopReason.ENDED)
             } finally {
-                runCatching { writer?.close() }
+                val _ = runCatching { writer?.close() }
             }
         }
 
@@ -171,7 +171,7 @@ object Logcat {
         val stopped = job ?: return
         job = null
 
-        runCatching { process?.destroy() }
+        val _ = runCatching { process?.destroy() }
         process = null
 
         _state.value =
@@ -272,7 +272,7 @@ object Logcat {
 
         val text = (line.raw.ifEmpty { line.text }) + "\n"
         written += text.length
-        runCatching {
+        val _ = runCatching {
             writer?.write(text)
             writer?.flush()
         }
@@ -326,7 +326,7 @@ object Logcat {
     fun read(session: Session, limit: Int = MAX_LINES): List<Line> {
         val lines = mutableListOf<Line>()
         val at = session.startedAt
-        runCatching {
+        val _ = runCatching {
             session.file.bufferedReader().use { reader ->
                 var first = true
                 var id = 0L

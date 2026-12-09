@@ -433,8 +433,8 @@ class WatchdogService : Service() {
         serviceJob.cancel()
         pendingRestart = false
         ShizukuStateMachine.removeListener(stateListener)
-        runCatching { unregisterReceiver(screenOnReceiver) }
-        runCatching { unregisterReceiver(shutdownReceiver) }
+        val _ = runCatching { unregisterReceiver(screenOnReceiver) }
+        val _ = runCatching { unregisterReceiver(shutdownReceiver) }
         isRunning.set(false)
         sendWatchdogChangedBroadcast(applicationContext, false)
         // Not persisted here: a manual stop of Shizuku also lands here and is temporary.

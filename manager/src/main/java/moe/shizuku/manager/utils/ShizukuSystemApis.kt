@@ -57,6 +57,8 @@ object ShizukuSystemApis {
             return Result.failure(IllegalStateException("Shizuku is not running"))
         }
         return runCatching {
+            // The compat library says @NonNull, but IUserManager returns null for a user that does not exist.
+            @Suppress("UNNECESSARY_SAFE_CALL")
             UserManagerApis.getUserInfo(userId)?.let { UserInfoCompat(it.id, it.name) }
         }
     }

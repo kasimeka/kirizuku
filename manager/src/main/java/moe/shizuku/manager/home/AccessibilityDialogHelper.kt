@@ -165,13 +165,13 @@ private fun Context.startAutomaticPairing() {
 private fun Context.startManualPairing() {
     if (ShizukuSettings.getLegacyPairing()) {
         // The tutorial asks for discovery's permissions first.
-        runCatching {
+        val _ = runCatching {
             startActivity(AdbPairingTutorialActivity.inAppPairingIntent(this))
         }
         return
     }
 
-    runCatching {
+    val _ = runCatching {
         startActivity(Intent(this, AdbPairingTutorialActivity::class.java))
     }
 }

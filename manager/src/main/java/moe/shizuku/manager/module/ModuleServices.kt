@@ -68,7 +68,7 @@ object ModuleServices {
         scope.launch {
             val output = StringBuilder()
             readCapped(process.inputStream, output)
-            runCatching {
+            val _ = runCatching {
                 module.lastServiceLog.parentFile?.mkdirs()
                 module.lastServiceLog.writeText(output.toString())
             }

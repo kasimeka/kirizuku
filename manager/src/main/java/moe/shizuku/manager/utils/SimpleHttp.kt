@@ -46,8 +46,8 @@ internal object SimpleHttp {
         fun bytes(): ByteArray = byteStream().use { it.readBytes() }
 
         override fun close() {
-            runCatching { connection.inputStream?.close() }
-            runCatching { connection.errorStream?.close() }
+            val _ = runCatching { connection.inputStream?.close() }
+            val _ = runCatching { connection.errorStream?.close() }
             connection.disconnect()
         }
     }

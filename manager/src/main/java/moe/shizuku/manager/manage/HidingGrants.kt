@@ -95,7 +95,9 @@ object HidingGrants {
      * a thread that may block: the state machine is read from wherever a state is needed, including composition.
      */
     fun ensureQuietly() {
-        scope.launch { runCatching { ensure() } }
+        scope.launch {
+            val _ = runCatching { ensure() }
+        }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

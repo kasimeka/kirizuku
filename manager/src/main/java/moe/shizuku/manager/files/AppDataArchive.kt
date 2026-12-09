@@ -228,7 +228,7 @@ object AppDataArchive {
                 Outcome.Failed(e.message ?: "could not import app data")
             } finally {
                 listOf(paths.work, paths.staging).forEach { path ->
-                    runCatching { if (PrivilegedFiles.exists(path)) PrivilegedFiles.delete(path) }
+                    val _ = runCatching { if (PrivilegedFiles.exists(path)) PrivilegedFiles.delete(path) }
                 }
             }
         }
@@ -297,7 +297,9 @@ object AppDataArchive {
             return stopped
         }
 
-        targets.forEach { target -> target.backup?.let { backup -> runCatching { PrivilegedFiles.delete(backup) } } }
+        targets.forEach { target ->
+            val _ = target.backup?.let { backup -> runCatching { PrivilegedFiles.delete(backup) } }
+        }
         return Outcome.Done
     }
 
@@ -431,17 +433,17 @@ object AppDataArchive {
         for (target in targets.asReversed()) {
             val backup = target.backup
             if (backup != null) {
-                runCatching { PrivilegedFiles.delete(target.path) }
-                runCatching { PrivilegedFiles.rename(backup, target.path) }
+                val _ = runCatching { PrivilegedFiles.delete(target.path) }
+                val _ = runCatching { PrivilegedFiles.rename(backup, target.path) }
             } else if (target.touched) {
-                runCatching { PrivilegedFiles.delete(target.path) }
+                val _ = runCatching { PrivilegedFiles.delete(target.path) }
             }
         }
     }
 
     private fun deleteDocument(context: Context, uri: Uri) {
-        runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
-        runCatching { context.contentResolver.delete(uri, null, null) }
+        val _ = runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+        val _ = runCatching { context.contentResolver.delete(uri, null, null) }
     }
 
     private fun pathFor(packageName: String, section: Section): String {

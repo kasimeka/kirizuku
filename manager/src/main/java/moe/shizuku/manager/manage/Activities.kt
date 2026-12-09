@@ -83,7 +83,7 @@ object Activities {
         // An inherited app label says nothing inside the app's own list; the class name heads the row instead.
         val appLabel =
             runCatching {
-                    info.applicationInfo?.let { packageManager.getApplicationLabel(it)?.toString() }
+                    info.applicationInfo?.let { packageManager.getApplicationLabel(it).toString() }
                 }
                 .getOrNull()
 
@@ -124,7 +124,7 @@ object Activities {
             name = declared.name ?: "",
             // A label repeating the class or app name is no label.
             label =
-                runCatching { declared.loadLabel(packageManager)?.toString() }
+                runCatching { declared.loadLabel(packageManager).toString() }
                     .getOrNull()
                     ?.takeIf { it.isNotBlank() && it != declared.name && it != appLabel },
             exported = declared.exported,

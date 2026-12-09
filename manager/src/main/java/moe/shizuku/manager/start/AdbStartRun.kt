@@ -492,7 +492,7 @@ class AdbStartRun(
             }
 
             // The server went away again within START_SETTLE_MS: once more.
-            runCatching {
+            val _ = runCatching {
                 Log.work(again, request) {
                     AdbStarter.startAdb(applicationContext, started, again, openTcpPort = usbMethod)
                     Starter.waitForBinder()

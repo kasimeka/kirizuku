@@ -59,7 +59,7 @@ class AccessibilityKeepAliveService : Service() {
         fun refresh(context: Context) {
             val intent = Intent(context, AccessibilityKeepAliveService::class.java)
             if (!AccessibilityKeepAlive.isEnabled(context) || AccessibilityKeepAlive.pinned(context).isEmpty()) {
-                runCatching { context.stopService(intent) }
+                val _ = runCatching { context.stopService(intent) }
                 return
             }
             runCatching { ContextCompat.startForegroundService(context, intent) }
@@ -69,7 +69,7 @@ class AccessibilityKeepAliveService : Service() {
         }
 
         fun stop(context: Context) {
-            runCatching { context.stopService(Intent(context, AccessibilityKeepAliveService::class.java)) }
+            val _ = runCatching { context.stopService(Intent(context, AccessibilityKeepAliveService::class.java)) }
         }
     }
 
@@ -122,7 +122,7 @@ class AccessibilityKeepAliveService : Service() {
     override fun onDestroy() {
         observer?.let { contentResolver.unregisterContentObserver(it) }
         observer = null
-        runCatching { unregisterReceiver(screenOn) }
+        val _ = runCatching { unregisterReceiver(screenOn) }
         scope.cancel()
         super.onDestroy()
     }

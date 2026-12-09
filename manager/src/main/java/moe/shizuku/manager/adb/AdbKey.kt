@@ -135,7 +135,7 @@ class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
         val generated = runCatching { newKeyStoreKey() }
         val failure = generated.exceptionOrNull() ?: return generated.getOrThrow()
         // An unreadable alias looks absent but blocks generation; it is useless either way.
-        runCatching { keyStore.deleteEntry(ENCRYPTION_KEY_ALIAS) }
+        val _ = runCatching { keyStore.deleteEntry(ENCRYPTION_KEY_ALIAS) }
         if (attemptsLeft <= 1) throw failure
         Thread.sleep(KEYSTORE_RETRY_DELAY_MS)
         return generateKeyStoreKey(keyStore, attemptsLeft - 1)

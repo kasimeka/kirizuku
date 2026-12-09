@@ -24,7 +24,7 @@ fun runShellCommand(cmd: String): String? {
         Log.event(ShellEvent(ShellWhat.COMMAND_FAILED, error = ErrorClass.of(e)))
         null
     } finally {
-        runCatching { process.destroy() }
+        val _ = runCatching { process.destroy() }
     }
 }
 

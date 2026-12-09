@@ -390,16 +390,26 @@ private fun LoopbackPage() {
                         ) {
                             Text(stringResource(R.string.setup_loopback_start_wireless))
                         }
-                        PillButtonQuiet(onClick = { runCatching { context.showAccessibilityDialog() } }) {
+                        PillButtonQuiet(
+                            onClick = {
+                                val _ = runCatching { context.showAccessibilityDialog() }
+                            }
+                        ) {
                             Text(stringResource(R.string.action_pair))
                         }
                     } else {
-                        PillButton(onClick = { runCatching { context.showAccessibilityDialog() } }) {
+                        PillButton(
+                            onClick = {
+                                val _ = runCatching { context.showAccessibilityDialog() }
+                            }
+                        ) {
                             Text(stringResource(R.string.action_pair))
                         }
                         PillButtonQuiet(
                             onClick = {
-                                runCatching { SettingsPage.Developer.HighlightWirelessDebugging.launch(context) }
+                                val _ = runCatching {
+                                    SettingsPage.Developer.HighlightWirelessDebugging.launch(context)
+                                }
                             }
                         ) {
                             Text(stringResource(R.string.wireless_debugging))
@@ -446,7 +456,7 @@ private fun LoopbackPage() {
                 StartFailureKind.SETTINGS ->
                     PillButtonQuiet(
                         onClick = {
-                            runCatching { SettingsPage.Developer.HighlightWirelessDebugging.launch(context) }
+                            val _ = runCatching { SettingsPage.Developer.HighlightWirelessDebugging.launch(context) }
                         }
                     ) {
                         Text(stringResource(R.string.wireless_debugging))
@@ -454,13 +464,19 @@ private fun LoopbackPage() {
                 StartFailureKind.WIFI ->
                     PillButtonQuiet(
                         onClick = {
-                            runCatching { context.startActivity(SettingsPage.InternetPanel.buildIntent(context)) }
+                            val _ = runCatching {
+                                context.startActivity(SettingsPage.InternetPanel.buildIntent(context))
+                            }
                         }
                     ) {
                         Text(stringResource(R.string.connect))
                     }
                 StartFailureKind.PAIRING ->
-                    PillButtonQuiet(onClick = { runCatching { context.showAccessibilityDialog() } }) {
+                    PillButtonQuiet(
+                        onClick = {
+                            val _ = runCatching { context.showAccessibilityDialog() }
+                        }
+                    ) {
                         Text(stringResource(R.string.action_pair))
                     }
                 StartFailureKind.PORT,

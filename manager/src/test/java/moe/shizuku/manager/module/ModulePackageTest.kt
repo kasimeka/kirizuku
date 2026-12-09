@@ -95,7 +95,7 @@ class ModulePackageTest {
         val outside = File(root.parentFile, "escaped.txt")
         outside.delete()
 
-        runCatching { installIn(moduleZip("../escaped.txt" to "x".toByteArray()), root) }
+        val _ = runCatching { installIn(moduleZip("../escaped.txt" to "x".toByteArray()), root) }
 
         assertFalse(outside.exists())
     }
