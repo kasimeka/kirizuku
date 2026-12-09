@@ -187,8 +187,8 @@ def kishDex = moduleDex("kishDex", ":kish-loader", "kish.dex")
 tasks.withType(Test).configureEach {
     def stubDexDir = stubDex.flatMap { it.outputDir }
     inputs.dir(stubDexDir)
-    // SchemaTest compares it with the record types.
-    inputs.files(rootProject.file("docs/log-schema.json"))
+    // SchemaTest compares it with the record types; KishRecordsTest reads kish's sample records against it.
+    inputs.files(rootProject.file("docs/log-schema.json"), rootProject.file("api/kish/src/main/rust/kish-records.jsonl"))
     doFirst { systemProperty "kirizuku.stubDex", new File(stubDexDir.get().asFile, "stub_shizuku.dex").path }
 }
 

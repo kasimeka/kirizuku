@@ -152,6 +152,7 @@ internal fun samples(): List<Record> =
             apkPath = "/data/app/moe.shizuku.privileged.api-1/base.apk",
             stdoutLog = "/storage/emulated/0/Android/media/moe.shizuku.privileged.api/starter.log",
         ),
+        KishEvent(WINDOW_SIZE_NOT_SET, "TIOCSWINSZ: EBADF"),
         LogCleared,
         Crash(
             "main",

@@ -74,7 +74,7 @@
               pkgs.gradle_9
               pkgs.ninja
               pkgs.git
-              # The Rust natives (manager/src/main/rust), built by AGP's CMake through Corrosion
+              # The Rust natives (manager/src/main/rust, and api/'s), built by AGP's CMake through Corrosion
               rust
               pkgs.corrosion
               pkgs.cargo-deny

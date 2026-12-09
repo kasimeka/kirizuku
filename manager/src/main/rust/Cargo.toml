@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["log", "starter"]
+members = ["starter"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,7 +14,8 @@ publish = false
 
 [workspace.dependencies]
 libc = { version = "0.2.191", default-features = false }
-log = { path = "log", version = "0.1.0" }
+# The shared logger, beside the server's Kotlin log in kirizuku-api (the api submodule), which kish uses too.
+log = { path = "../../../../api/log/src/main/rust", version = "0.1.0" }
 serde_json = "1.0.157"
 
 [workspace.lints.clippy]

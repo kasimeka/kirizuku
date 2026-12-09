@@ -20,6 +20,7 @@
             "hiding",
             "hiding_event",
             "install",
+            "kish",
             "labs",
             "legacy",
             "locked_boot",
@@ -669,6 +670,22 @@
             "error": {
                 "type": "string",
                 "required": false
+            }
+        },
+        "kish": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "window_size_not_set",
+                    "window_size_not_read",
+                    "terminal_not_restored",
+                    "panicked"
+                ],
+                "required": true
+            },
+            "error": {
+                "type": "string",
+                "required": true
             }
         },
         "labs": {
