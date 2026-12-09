@@ -475,7 +475,7 @@ private fun ResultCard(state: InstallerState) {
     // Keyed on the details too: the outcome and the package name can arrive in either order.
     val openIntent =
         remember(state.result, state.details) {
-            (state.result as? AppInstall.Outcome.Done)?.let {
+            (state.result as? Done)?.let {
                 state.details?.packageName?.let { packageName -> launcherIntent(context, packageName) }
             }
         }
@@ -485,14 +485,14 @@ private fun ResultCard(state: InstallerState) {
                 Text(
                     text =
                         when (outcome) {
-                            is AppInstall.Outcome.Done -> stringResource(R.string.install_done)
-                            is AppInstall.Outcome.Failed -> stringResource(R.string.install_failed, outcome.message)
+                            is Done -> stringResource(R.string.install_done)
+                            is Failed -> stringResource(R.string.install_failed, outcome.message)
                         },
                     style = MaterialTheme.typography.titleSmall,
                     color =
                         when (outcome) {
-                            is AppInstall.Outcome.Done -> MaterialTheme.colorScheme.primary
-                            is AppInstall.Outcome.Failed -> MaterialTheme.colorScheme.error
+                            is Done -> MaterialTheme.colorScheme.primary
+                            is Failed -> MaterialTheme.colorScheme.error
                         },
                 )
 

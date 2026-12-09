@@ -34,9 +34,6 @@ import moe.shizuku.manager.databinding.AdbPairDialogBinding
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.Pairing
-import moe.shizuku.manager.log.PairingOutcome
-import moe.shizuku.manager.log.PairingRoute
-import moe.shizuku.manager.log.PairingStep
 import moe.shizuku.manager.utils.SettingsHelper
 
 class AdbPairDialogFragment : DialogFragment() {
@@ -150,11 +147,11 @@ class ViewModel(application: Application) : AndroidViewModel(application) {
 
     fun run(port: Int, password: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val record = Pairing(PairingRoute.DIALOG)
+            val record = Pairing(DIALOG)
             Log.work(record) {
                 val host = resolvedHost
                 val key = loadKey(record) ?: return@launch
-                record.steps.add(PairingStep.KEY_LOADED)
+                record.steps.add(KEY_LOADED)
 
                 AdbPairingClient(host, port, password, key)
                     .use { it.runCatching { start() } }
@@ -164,9 +161,9 @@ class ViewModel(application: Application) : AndroidViewModel(application) {
                         _result.postValue(it)
                     }
                     .onSuccess {
-                        record.outcome = if (it) PairingOutcome.PAIRED else PairingOutcome.FAILED
+                        record.outcome = if (it) PAIRED else FAILED
                         if (it) {
-                            record.steps.add(PairingStep.PAIRED)
+                            record.steps.add(PAIRED)
                             _result.postValue(null)
                         }
                     }
@@ -180,7 +177,7 @@ class ViewModel(application: Application) : AndroidViewModel(application) {
         try {
             appAdbKey()
         } catch (e: Exception) {
-            record.outcome = PairingOutcome.KEY_STORE
+            record.outcome = KEY_STORE
             record.error = ErrorClass.of(e)
             _result.postValue(AdbKeyException(e))
             null

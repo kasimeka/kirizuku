@@ -10,7 +10,6 @@ import java.security.MessageDigest
 import moe.shizuku.manager.R
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.ShellEvent
-import moe.shizuku.manager.log.ShellWhat
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.ShizukuSystemApis
 import moe.shizuku.manager.utils.UserHandleCompat
@@ -244,7 +243,7 @@ object PackageTools {
                     permissionOf(pm, it, flags.getOrElse(i) { 0 } and PackageInfo.REQUESTED_PERMISSION_GRANTED != 0)
                 }
             }
-            .sortedWith(compareBy({ it.kind != PermissionKind.PRIVILEGED }, { it.short }))
+            .sortedWith(compareBy({ it.kind != PRIVILEGED }, { it.short }))
     }
 
     private fun permissionOf(pm: PackageManager, name: String, granted: Boolean): AppPermission? {
@@ -426,6 +425,6 @@ private fun shellExit(cmd: String): Int? =
 
 internal fun shellOk(cmd: String): Boolean {
     val code = shellExit(cmd)
-    if (code != 0) Log.event(ShellEvent(ShellWhat.COMMAND_FAILED, exitCode = code))
+    if (code != 0) Log.event(ShellEvent(COMMAND_FAILED, exitCode = code))
     return code == 0
 }

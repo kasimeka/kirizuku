@@ -89,7 +89,7 @@ private fun serviceLines(context: Context, input: DiagnosticsInput): List<Diagno
         if (input.running) runCatching { Shizuku.requireServer().seLinuxContext }.getOrNull() ?: "-" else "-"
     val kind = StartConfigPolicy.serverKind(input.running)
     val startedWith = kind.labelRes()?.let(context::getString) ?: none
-    val transport = if (kind == StartConfigPolicy.ServerKind.ADB) context.liveAdbTransports() else none
+    val transport = if (kind == ADB) context.liveAdbTransports() else none
     val uidText =
         if (input.running && input.uid != null) {
             input.uid.toString() + (uidName(context, input.uid)?.let { " $it" } ?: "")

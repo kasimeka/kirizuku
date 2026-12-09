@@ -94,11 +94,11 @@ import moe.shizuku.manager.ui.theme.LocalWatch
 
 private fun ManageFilter.next(): ManageFilter =
     when (this) {
-        ManageFilter.ALL -> ManageFilter.USER
-        ManageFilter.USER -> ManageFilter.SYSTEM
-        ManageFilter.SYSTEM -> ManageFilter.DISABLED
-        ManageFilter.DISABLED -> ManageFilter.HIDDEN
-        ManageFilter.HIDDEN -> ManageFilter.ALL
+        ALL -> USER
+        USER -> SYSTEM
+        SYSTEM -> DISABLED
+        DISABLED -> HIDDEN
+        HIDDEN -> ALL
     }
 
 private data class BulkTarget(
@@ -353,15 +353,15 @@ fun ManageScreen(
     }
 
     when (val bulk = state.bulkState) {
-        is BulkState.Confirm ->
+        is Confirm ->
             BulkConfirmDialog(
                 request = bulk.request,
                 onDismiss = { state.bulkState = null },
                 onConfirm = { state.applyBulk(bulk.request) },
             )
 
-        is BulkState.Running -> BulkProgressDialog(bulk)
-        is BulkState.Finished ->
+        is Running -> BulkProgressDialog(bulk)
+        is Finished ->
             BulkResultDialog(
                 report = bulk.report,
                 onDismiss = { state.bulkState = null },
@@ -529,7 +529,7 @@ private fun ManageRow(state: ManageState, pi: PackageInfo, removed: Boolean, onO
 private fun emptyManageRes(state: ManageState): Int =
     when {
         state.query.isNotBlank() -> R.string.apps_no_match
-        state.filter != ManageFilter.ALL -> R.string.manage_filter_empty
+        state.filter != ALL -> R.string.manage_filter_empty
         else -> R.string.manage_empty
     }
 
@@ -831,9 +831,9 @@ private fun BulkResultDialog(report: BulkReport, onDismiss: () -> Unit) {
 private fun opModeLabel(mode: OpMode): String =
     stringResource(
         when (mode) {
-            OpMode.DEFAULT -> R.string.default_label
-            OpMode.ALLOW -> R.string.allow
-            OpMode.IGNORE -> R.string.app_op_mode_ignore
-            OpMode.DENY -> R.string.deny
+            DEFAULT -> R.string.default_label
+            ALLOW -> R.string.allow
+            IGNORE -> R.string.app_op_mode_ignore
+            DENY -> R.string.deny
         }
     )

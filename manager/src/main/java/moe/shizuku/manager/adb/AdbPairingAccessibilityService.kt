@@ -24,13 +24,7 @@ import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.Pairing
 import moe.shizuku.manager.log.PairingEvent
-import moe.shizuku.manager.log.PairingOutcome
-import moe.shizuku.manager.log.PairingRoute
-import moe.shizuku.manager.log.PairingStep
-import moe.shizuku.manager.log.PairingWhat
-import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
-import moe.shizuku.manager.start.StartFailureKind
 import moe.shizuku.manager.start.StartStatusReporter
 import moe.shizuku.manager.utils.EnvironmentUtils
 
@@ -87,11 +81,7 @@ class AdbPairingAccessibilityService : AccessibilityService() {
         lastDriveTarget = null
         instance = this
 
-        Log.event(
-            PairingEvent(
-                if (isTelevision) PairingWhat.ACCESSIBILITY_CONNECTED_TV else PairingWhat.ACCESSIBILITY_CONNECTED
-            )
-        )
+        Log.event(PairingEvent(if (isTelevision) ACCESSIBILITY_CONNECTED_TV else ACCESSIBILITY_CONNECTED))
 
         if (isTelevision) {
             // When the app enabled us it has just opened Developer options; bringing the app up would cover it.
@@ -107,7 +97,7 @@ class AdbPairingAccessibilityService : AccessibilityService() {
                         putExtra(AppConstants.EXTRA_SHOW_PAIRING_DIALOG, true)
                     }
                 runCatching { startActivity(intent) }
-                    .onFailure { Log.event(PairingEvent(PairingWhat.BRING_UP_FAILED, ErrorClass.of(it))) }
+                    .onFailure { Log.event(PairingEvent(BRING_UP_FAILED, ErrorClass.of(it))) }
             }
 
             handler.postDelayed(
@@ -176,37 +166,37 @@ class AdbPairingAccessibilityService : AccessibilityService() {
 
         val outcome = settingsRoot()?.let { tapTowardDialog(it) } ?: DriveOutcome.CONTINUE
         when (outcome) {
-            DriveOutcome.DONE -> {
+            DONE -> {
                 driveDone = true
                 return
             }
-            DriveOutcome.WAIT -> {
+            WAIT -> {
                 handler.postDelayed(driveAgain, DRIVE_INTERVAL_MS)
                 return
             }
-            DriveOutcome.CONTINUE -> Unit
+            CONTINUE -> Unit
         }
 
         if (++driveAttempts < DRIVE_ATTEMPTS) {
             handler.postDelayed(driveAgain, DRIVE_INTERVAL_MS)
         } else {
             // Tells a Settings that names the rows differently from one the service never saw.
-            Log.event(PairingEvent(PairingWhat.NO_PAIRING_ROW))
+            Log.event(PairingEvent(NO_PAIRING_ROW))
         }
     }
 
     private fun tapTowardDialog(root: AccessibilityNodeInfo): DriveOutcome {
-        if (isAllowNetworkDialog(root)) return DriveOutcome.WAIT
+        if (isAllowNetworkDialog(root)) return WAIT
         val pairRow = findText(root, if (isWatch) PAIR_CODE_TEXTS else setOf(PAIR_CODE_TEXT))?.takeIf(::isActionable)
         return when {
-            pairRow != null -> if (clickRow(pairRow, PAIR_CODE_TARGET)) DriveOutcome.DONE else DriveOutcome.CONTINUE
+            pairRow != null -> if (clickRow(pairRow, PAIR_CODE_TARGET)) DONE else CONTINUE
             onWirelessDebuggingPage(root) -> {
                 stepOnWirelessDebuggingPage(root)
-                DriveOutcome.CONTINUE
+                CONTINUE
             }
             else -> {
                 openWirelessDebugging(root)
-                DriveOutcome.CONTINUE
+                CONTINUE
             }
         }
     }
@@ -382,8 +372,8 @@ class AdbPairingAccessibilityService : AccessibilityService() {
         pairing = true
 
         GlobalScope.launch(Dispatchers.IO) {
-            val record = Pairing(PairingRoute.ACCESSIBILITY)
-            record.steps.add(PairingStep.DIALOG_READ)
+            val record = Pairing(ACCESSIBILITY)
+            record.steps.add(DIALOG_READ)
             Log.work(record) { pairFromDialog(dialog, record) }
         }
     }
@@ -391,13 +381,13 @@ class AdbPairingAccessibilityService : AccessibilityService() {
     private suspend fun pairFromDialog(dialog: PairingDialog, record: Pairing) {
         val endpoint =
             if (dialog.host != null && dialog.port != null) {
-                record.steps.add(PairingStep.ADDRESS_FROM_DIALOG)
+                record.steps.add(ADDRESS_FROM_DIALOG)
                 dialog.host to dialog.port
             } else {
-                discoverPairingEndpoint()?.also { record.steps.add(PairingStep.ADDRESS_DISCOVERED) }
+                discoverPairingEndpoint()?.also { record.steps.add(ADDRESS_DISCOVERED) }
             }
         if (endpoint == null) {
-            record.outcome = PairingOutcome.NO_ENDPOINT
+            record.outcome = NO_ENDPOINT
             finish(getString(R.string.cannot_connect_port))
             return
         }
@@ -406,12 +396,12 @@ class AdbPairingAccessibilityService : AccessibilityService() {
         val key =
             runCatching { appAdbKey() }
                 .getOrElse { e ->
-                    record.outcome = PairingOutcome.KEY_STORE
+                    record.outcome = KEY_STORE
                     record.error = ErrorClass.of(e)
                     finish(getString(R.string.adb_error_key_store))
                     return
                 }
-        record.steps.add(PairingStep.KEY_LOADED)
+        record.steps.add(KEY_LOADED)
 
         AdbPairingClient(host, port, dialog.code, key)
             .use { it.runCatching { start() } }
@@ -429,14 +419,14 @@ class AdbPairingAccessibilityService : AccessibilityService() {
             }
             .onSuccess { success ->
                 if (!success) {
-                    record.outcome = PairingOutcome.FAILED
+                    record.outcome = FAILED
                     finish(getString(R.string.notification_adb_pairing_failed_title))
                     return@onSuccess
                 }
 
-                record.outcome = PairingOutcome.PAIRED
-                record.steps.add(PairingStep.PAIRED)
-                record.steps.add(PairingStep.START_ASKED)
+                record.outcome = PAIRED
+                record.steps.add(PAIRED)
+                record.steps.add(START_ASKED)
                 onPaired()
             }
     }
@@ -449,7 +439,7 @@ class AdbPairingAccessibilityService : AccessibilityService() {
         // Replaces an attempt in flight: it may have been searching since before the phone was paired.
         ShizukuReceiverStarter.start(
             this,
-            trigger = StartTrigger.PAIRING_ACCESSIBILITY,
+            trigger = PAIRING_ACCESSIBILITY,
             replaceInFlight = true,
         )
 
@@ -461,7 +451,7 @@ class AdbPairingAccessibilityService : AccessibilityService() {
 
     private fun finish(message: String) {
         pairing = false
-        StartStatusReporter.failed(message, StartFailureKind.PAIRING)
+        StartStatusReporter.failed(message, PAIRING)
         toast(message)
     }
 
@@ -490,9 +480,7 @@ class AdbPairingAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         // Tells a service switched off (this line) from one whose process died (a crash entry instead).
-        Log.event(
-            PairingEvent(if (paired) PairingWhat.ACCESSIBILITY_UNBOUND_PAIRED else PairingWhat.ACCESSIBILITY_UNBOUND)
-        )
+        Log.event(PairingEvent(if (paired) ACCESSIBILITY_UNBOUND_PAIRED else ACCESSIBILITY_UNBOUND))
         if (instance === this) instance = null
         handler.removeCallbacksAndMessages(null)
         return super.onUnbind(intent)

@@ -7,7 +7,6 @@ import androidx.core.content.edit
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.log.HidingEvent
-import moe.shizuku.manager.log.HidingWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.PackageName
 import moe.shizuku.manager.utils.runShellCommand
@@ -76,7 +75,7 @@ object HidingVpn {
                 // device without the VPN it had and with one it did not ask for.
                 val candidates = vpnCandidates()
                 candidates.singleOrNull().also {
-                    if (it == null) Log.event(HidingEvent(HidingWhat.VPN_CLIENT_AMBIGUOUS, count = candidates.size))
+                    if (it == null) Log.event(HidingEvent(VPN_CLIENT_AMBIGUOUS, count = candidates.size))
                 }
             }
 
@@ -114,7 +113,7 @@ object HidingVpn {
 
         val client = vpnClientPackage()
         if (client == null) {
-            Log.event(HidingEvent(HidingWhat.VPN_CLIENT_UNKNOWN))
+            Log.event(HidingEvent(VPN_CLIENT_UNKNOWN))
             return false
         }
 
@@ -144,7 +143,7 @@ object HidingVpn {
         if (!Hiding.shellAvailable()) return false
 
         val command = VPN_START[client] ?: "monkey -p $client -c android.intent.category.LAUNCHER 1"
-        Log.event(HidingEvent(HidingWhat.VPN_ASKED_BACK, app = PackageName(client)))
+        Log.event(HidingEvent(VPN_ASKED_BACK, app = PackageName(client)))
         runShellCommand(command)
         forgetVpnClient()
         return true

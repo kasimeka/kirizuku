@@ -43,8 +43,8 @@ internal fun decideLockedRunAtUnlock(
     graceMs: Long = LOCKED_RUN_GRACE_MS,
 ): LockedRunAtUnlock =
     when {
-        !runInFlight -> LockedRunAtUnlock.NONE
-        reachedStarting -> LockedRunAtUnlock.KEEP
-        msSinceUnlock < graceMs -> LockedRunAtUnlock.WAIT
-        else -> LockedRunAtUnlock.REPLACE
+        !runInFlight -> NONE
+        reachedStarting -> KEEP
+        msSinceUnlock < graceMs -> WAIT
+        else -> REPLACE
     }

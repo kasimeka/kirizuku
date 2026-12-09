@@ -13,7 +13,7 @@ class StartConfigPolicyTest {
 
     @Test
     fun `wireless without tcp allows usb after start but forbids wireless after start`() {
-        val c = StartConfigPolicy.evaluate(Config(method = TransportMethod.WIRELESS, tcpMode = false))
+        val c = StartConfigPolicy.evaluate(Config(method = WIRELESS, tcpMode = false))
         assertEquals(Rule.ALLOWED, c.tcpMode)
         assertEquals(Rule.ALLOWED, c.waitForWifi)
         assertEquals(Rule.ALLOWED, c.autoDisableUsbAfterStart)
@@ -22,7 +22,7 @@ class StartConfigPolicyTest {
 
     @Test
     fun `wireless with tcp forbids usb after start but allows wireless after start`() {
-        val c = StartConfigPolicy.evaluate(Config(method = TransportMethod.WIRELESS, tcpMode = true))
+        val c = StartConfigPolicy.evaluate(Config(method = WIRELESS, tcpMode = true))
         assertEquals(Rule.IMPOSSIBLE, c.autoDisableUsbAfterStart)
         assertEquals(Rule.ALLOWED, c.autoDisableWirelessAfterStart)
     }
@@ -30,29 +30,27 @@ class StartConfigPolicyTest {
     @Test
     fun `loopback requires tcp mode, forbids waitForWifi and wireless after start, and allows usb after start`() {
         listOf(false, true).forEach { tcp ->
-            val c = StartConfigPolicy.evaluate(Config(method = TransportMethod.LOOPBACK, tcpMode = tcp))
+            val c = StartConfigPolicy.evaluate(Config(method = LOOPBACK, tcpMode = tcp))
             assertEquals(Rule.IMPOSSIBLE, c.waitForWifi)
             assertEquals(Rule.ALLOWED, c.autoDisableUsbAfterStart)
             assertEquals(Rule.IMPOSSIBLE, c.autoDisableWirelessAfterStart)
             assertEquals(Rule.REQUIRED, c.tcpMode)
-            assertEquals(Rule.REQUIRED, StartConfigPolicy.tcpModeRule(TransportMethod.LOOPBACK))
-            assertTrue(StartConfigPolicy.normalize(Config(TransportMethod.LOOPBACK, tcpMode = tcp)).tcpMode)
+            assertEquals(Rule.REQUIRED, StartConfigPolicy.tcpModeRule(LOOPBACK))
+            assertTrue(StartConfigPolicy.normalize(Config(LOOPBACK, tcpMode = tcp)).tcpMode)
         }
     }
 
     @Test
     fun `required transports match method and tcp mode`() {
-        val wirelessNoTcp =
-            StartConfigPolicy.requiredActiveTransports(Config(method = TransportMethod.WIRELESS, tcpMode = false))
+        val wirelessNoTcp = StartConfigPolicy.requiredActiveTransports(Config(method = WIRELESS, tcpMode = false))
         assertFalse(wirelessNoTcp.keepUsb)
         assertTrue(wirelessNoTcp.keepWireless)
 
-        val wirelessTcp =
-            StartConfigPolicy.requiredActiveTransports(Config(method = TransportMethod.WIRELESS, tcpMode = true))
+        val wirelessTcp = StartConfigPolicy.requiredActiveTransports(Config(method = WIRELESS, tcpMode = true))
         assertTrue(wirelessTcp.keepUsb)
         assertTrue(wirelessTcp.keepWireless)
 
-        val usb = StartConfigPolicy.requiredActiveTransports(Config(method = TransportMethod.USB, tcpMode = false))
+        val usb = StartConfigPolicy.requiredActiveTransports(Config(method = USB, tcpMode = false))
         assertTrue(usb.keepUsb)
         assertFalse(usb.keepWireless)
     }
@@ -82,7 +80,7 @@ class StartConfigPolicyTest {
 
     private val usbOffLoopback =
         Config(
-            method = TransportMethod.LOOPBACK,
+            method = LOOPBACK,
             tcpMode = true,
             autoDisableUsb = true,
             autoDisableUsbAfterStart = true,
@@ -98,7 +96,7 @@ class StartConfigPolicyTest {
         ) =
             StartConfigPolicy.usbAfterStart(
                 config,
-                AdbEnvironment(usbOn, wirelessOn, AdbEnvironment.TcpPort.Set(54321), ServerKind.ADB),
+                AdbEnvironment(usbOn, wirelessOn, AdbEnvironment.TcpPort.Set(54321), ADB),
                 userUnlocked = unlocked,
             )
 
@@ -112,7 +110,7 @@ class StartConfigPolicyTest {
         )
         assertEquals(
             StartConfigPolicy.UsbAfterStart.LEAVE,
-            decide(config = usbOffLoopback.copy(method = TransportMethod.USB)),
+            decide(config = usbOffLoopback.copy(method = USB)),
         )
     }
 }

@@ -50,7 +50,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 import moe.shizuku.manager.log.LabsEvent
-import moe.shizuku.manager.log.LabsWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.PackageName
 import moe.shizuku.manager.manage.AppFirewall
@@ -163,13 +162,12 @@ private class ToggleListState(
     private fun readGate(): Boolean =
         feature.signal?.let { HidingLists.isSignalEnabled(it) } ?: BlockedGates.isEnabled(feature.name)
 
-    fun slotKey(pi: PackageInfo): String =
-        if (feature == AppToggleFeature.FIREWALL) pi.firewallKey() else pi.packageName
+    fun slotKey(pi: PackageInfo): String = if (feature == FIREWALL) pi.firewallKey() else pi.packageName
 
     private suspend fun writeBlocked(packageName: String, shouldBlock: Boolean): Boolean =
         when {
             feature.signal != null -> HidingLists.setOnList(feature.signal, packageName, shouldBlock)
-            feature == AppToggleFeature.AUTOSTART -> AppOps.setOpBlocked(packageName, feature.op, shouldBlock)
+            feature == AUTOSTART -> AppOps.setOpBlocked(packageName, feature.op, shouldBlock)
             else -> AppFirewall.setNetworkBlocked(context, packageName, shouldBlock)
         }
 
@@ -180,7 +178,7 @@ private class ToggleListState(
 
         apps =
             withContext(Dispatchers.IO) {
-                if (feature == AppToggleFeature.FIREWALL) {
+                if (feature == FIREWALL) {
                     InstalledPackages.allUsers(context, 0)
                 } else {
                     InstalledPackages.all(context, 0)
@@ -189,7 +187,7 @@ private class ToggleListState(
         blocked = readBlockedOffMain()
         mobileOnly =
             withContext(Dispatchers.IO) {
-                if (feature == AppToggleFeature.FIREWALL) FirewallList.readFirewallMobileOnly() else emptySet()
+                if (feature == FIREWALL) FirewallList.readFirewallMobileOnly() else emptySet()
             }
         running = ShizukuStateMachine.isRunning()
         // The watch may have stood down while Shizuku was away, and the hiding grants are first needed here.
@@ -227,7 +225,7 @@ private class ToggleListState(
                     }
                 }
             if (!applied) {
-                Log.event(LabsEvent(LabsWhat.TOGGLE_FAILED, feature.name))
+                Log.event(LabsEvent(TOGGLE_FAILED, feature.name))
                 Toast.makeText(context, R.string.app_action_failed, Toast.LENGTH_SHORT).show()
             }
             if (feature.signal != null) {
@@ -252,7 +250,7 @@ private class ToggleListState(
                     when {
                         signal != null -> HidingLists.setSignalEnabled(signal, checked)
                         // Shared with the tile and widget, so all of them agree.
-                        feature == AppToggleFeature.AUTOSTART -> refused = !AutoStartGate.setOn(checked)
+                        feature == AUTOSTART -> refused = !AutoStartGate.setOn(checked)
                         else -> refused = !setFirewallGate(checked)
                     }
                     HidingWatchService.refresh(context)
@@ -319,7 +317,7 @@ private class ToggleListState(
                         }
                     if (!applied) {
                         failed++
-                        Log.event(LabsEvent(LabsWhat.BULK_TOGGLE_FAILED, feature.name, PackageName(packageName)))
+                        Log.event(LabsEvent(BULK_TOGGLE_FAILED, feature.name, PackageName(packageName)))
                     }
                     bulkToggle = BulkToggleState.Running(request, index + 1, failed)
                 }
@@ -362,9 +360,9 @@ private fun shownApps(
     val byKind = kinds.select(state.kind, state.launcherless)
     val byState =
         when (state.filter) {
-            ToggleFilter.ALL -> byKind
-            ToggleFilter.BLOCKED -> byKind.filter { state.slotKey(it) in state.blocked }
-            ToggleFilter.ALLOWED -> byKind.filter { state.slotKey(it) !in state.blocked }
+            ALL -> byKind
+            BLOCKED -> byKind.filter { state.slotKey(it) in state.blocked }
+            ALLOWED -> byKind.filter { state.slotKey(it) !in state.blocked }
         }
     val trimmed = state.query.trim()
     val searched =
@@ -425,7 +423,7 @@ fun LabsToggleScreen(
         ToggleTopBar(state, sort, onBack, bulkActions)
 
         // A tunnel does not say whose it is, so the VPN list is told which client to stop.
-        if (feature.signal == Signal.VPN) VpnClientCard(state)
+        if (feature.signal == VPN) VpnClientCard(state)
 
         // Two chip rows would leave a watch no list, so it keeps only the state row.
         if (!LocalWatch.current) KindChips(state, kinds, Modifier.alpha(contentAlpha))
@@ -464,7 +462,7 @@ fun LabsToggleScreen(
     }
 
     when (val bulk = state.bulkToggle) {
-        is BulkToggleState.Confirm ->
+        is Confirm ->
             BulkConfirmDialog(
                 feature = feature,
                 request = bulk.request,
@@ -472,8 +470,8 @@ fun LabsToggleScreen(
                 onConfirm = { state.applyBulk(bulk.request) },
             )
 
-        is BulkToggleState.Running -> BulkProgressDialog(feature, bulk)
-        is BulkToggleState.Finished ->
+        is Running -> BulkProgressDialog(feature, bulk)
+        is Finished ->
             BulkResultDialog(
                 feature = feature,
                 state = bulk,
@@ -644,17 +642,17 @@ private fun StateChips(state: ToggleListState, modifier: Modifier, bulkActions: 
             modifier = Modifier.weight(1f),
             label = stringResource(state.feature.offLabelRes),
             count = state.apps.count { state.slotKey(it) !in state.blocked },
-            selected = state.filter == ToggleFilter.ALLOWED,
+            selected = state.filter == ALLOWED,
             enabled = state.gateOn,
-            onClick = { state.filter = toggled(state.filter, ToggleFilter.ALLOWED) },
+            onClick = { state.filter = toggled(state.filter, ALLOWED) },
         )
         AppFilterChip(
             modifier = Modifier.weight(1f),
             label = stringResource(state.feature.onLabelRes),
             count = state.apps.count { state.slotKey(it) in state.blocked },
-            selected = state.filter == ToggleFilter.BLOCKED,
+            selected = state.filter == BLOCKED,
             enabled = state.gateOn,
-            onClick = { state.filter = toggled(state.filter, ToggleFilter.BLOCKED) },
+            onClick = { state.filter = toggled(state.filter, BLOCKED) },
         )
         if (LocalWatch.current) {
             SearchToggleButton(
@@ -670,8 +668,7 @@ private fun StateChips(state: ToggleListState, modifier: Modifier, bulkActions: 
     }
 }
 
-private fun toggled(current: ToggleFilter, tapped: ToggleFilter): ToggleFilter =
-    if (current == tapped) ToggleFilter.ALL else tapped
+private fun toggled(current: ToggleFilter, tapped: ToggleFilter): ToggleFilter = if (current == tapped) ALL else tapped
 
 private fun LazyListScope.listNotes(state: ToggleListState) {
     if (state.carriesSession) {
@@ -679,7 +676,7 @@ private fun LazyListScope.listNotes(state: ToggleListState) {
             Text(
                 text =
                     stringResource(
-                        if (state.feature == AppToggleFeature.HIDE_WIRELESS_DEBUGGING) {
+                        if (state.feature == HIDE_WIRELESS_DEBUGGING) {
                             R.string.hiding_carries_session_wireless
                         } else {
                             R.string.hiding_carries_session_usb
@@ -745,7 +742,7 @@ private fun RowExtras(state: ToggleListState, pi: PackageInfo, slot: String, isB
         pi,
         hidden = FirewallKey.userIdOf(slot) == UserHandleCompat.myUserId() && pi.packageName in state.launcherless,
     )
-    if (state.feature == AppToggleFeature.FIREWALL && AppFirewall.supportsMobileOnly()) {
+    if (state.feature == FIREWALL && AppFirewall.supportsMobileOnly()) {
         MobileOnlyButton(state, slot)
     }
     val isPinned = pi.packageName in state.pinned
@@ -779,8 +776,8 @@ private fun emptyListRes(state: ToggleListState): Int =
     when {
         !state.running && state.feature.needsShell -> R.string.apps_needs_shizuku
         state.query.isNotBlank() -> R.string.apps_no_match
-        state.filter == ToggleFilter.BLOCKED -> state.feature.emptyRes
-        state.kind != ManageFilter.ALL -> R.string.apps_filter_empty
+        state.filter == BLOCKED -> state.feature.emptyRes
+        state.kind != ALL -> R.string.apps_filter_empty
         else -> R.string.apps_empty
     }
 
@@ -876,7 +873,7 @@ internal suspend fun readBlocked(feature: AppToggleFeature): Set<String> =
 
         !BlockedGates.isEnabled(feature.name) -> BlockedGates.kept(feature.name)
 
-        feature == AppToggleFeature.AUTOSTART -> AppOps.readOpDeniedInstalled(feature.op)
+        feature == AUTOSTART -> AppOps.readOpDeniedInstalled(feature.op)
 
         else -> FirewallList.readFirewallBlockedInstalled()
     }

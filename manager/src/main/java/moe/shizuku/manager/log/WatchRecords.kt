@@ -157,7 +157,7 @@ data class LockedBoot(
         get() = level(error != null || end?.failed == true)
 
     override fun cancelled() {
-        end = LockedBootEnd.CANCELLED
+        end = CANCELLED
     }
 
     override fun readable() =

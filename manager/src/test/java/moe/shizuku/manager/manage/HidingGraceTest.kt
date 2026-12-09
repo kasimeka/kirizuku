@@ -126,7 +126,7 @@ class HidingGraceTest {
         watch.advance(1)
         val expired = watch.pass(upi)
         assertEquals(emptySet<String>(), expired.hideFor)
-        assertEquals(listOf(HoldChange.Ended(bank, HoldEnd.EXPIRED)), expired.changes)
+        assertEquals(listOf(HoldChange.Ended(bank, EXPIRED)), expired.changes)
         assertEquals(WatchDelay.WaitForEvent, expired.next)
     }
 
@@ -146,7 +146,7 @@ class HidingGraceTest {
         watch.pass(upi)
         val closed = watch.pass(upi, closed = setOf(bank))
         assertEquals(emptySet<String>(), closed.hideFor)
-        assertEquals(listOf(HoldChange.Ended(bank, HoldEnd.CLOSED_BY_USER)), closed.changes)
+        assertEquals(listOf(HoldChange.Ended(bank, CLOSED_BY_USER)), closed.changes)
     }
 
     @Test
@@ -158,7 +158,7 @@ class HidingGraceTest {
         val restored = watch.pass(upi, requests = setOf(GraceRequest.RESTORE_NOW))
         assertEquals(emptySet<String>(), restored.hideFor)
         assertEquals(
-            setOf(HoldChange.Ended(bank, HoldEnd.RESTORED_NOW), HoldChange.Ended(shop, HoldEnd.RESTORED_NOW)),
+            setOf(HoldChange.Ended(bank, RESTORED_NOW), HoldChange.Ended(shop, RESTORED_NOW)),
             restored.changes.toSet(),
         )
     }
@@ -171,7 +171,7 @@ class HidingGraceTest {
         watch.listed = mapOf(shop to Grace.DEFAULT)
         val dropped = watch.pass(upi)
         assertEquals(emptySet<String>(), dropped.hideFor)
-        assertEquals(listOf(HoldChange.Ended(bank, HoldEnd.UNLISTED)), dropped.changes)
+        assertEquals(listOf(HoldChange.Ended(bank, UNLISTED)), dropped.changes)
     }
 
     @Test

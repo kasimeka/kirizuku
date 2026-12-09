@@ -48,15 +48,15 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 applicationContext,
                 this,
                 requestedMethod,
-                trigger ?: StartTrigger.UNSPECIFIED,
+                trigger ?: UNSPECIFIED,
                 request,
                 attempt = attempt,
                 lastAttempt = !StartRetryRule.shouldRetry(forced(), attempt),
             )
         return when (run.execute()) {
-            AdbStartRun.Outcome.SUCCESS -> Result.success()
-            AdbStartRun.Outcome.FAILURE -> Result.failure()
-            AdbStartRun.Outcome.RETRY -> retryOrGiveUp()
+            SUCCESS -> Result.success()
+            FAILURE -> Result.failure()
+            RETRY -> retryOrGiveUp()
         }
     }
 
@@ -89,12 +89,12 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     override fun stoppedState(): WorkerState =
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            WorkerState.AWAITING_RETRY
+            AWAITING_RETRY
         } else {
             when (stopReason) {
-                WorkInfo.STOP_REASON_CONSTRAINT_CONNECTIVITY -> WorkerState.AWAITING_WIFI
-                WorkInfo.STOP_REASON_CANCELLED_BY_APP -> WorkerState.STOPPED
-                else -> WorkerState.AWAITING_RETRY
+                WorkInfo.STOP_REASON_CONSTRAINT_CONNECTIVITY -> AWAITING_WIFI
+                WorkInfo.STOP_REASON_CANCELLED_BY_APP -> STOPPED
+                else -> AWAITING_RETRY
             }
         }
 
@@ -163,7 +163,7 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
             val workRequest = requestBuilder.build()
 
-            if (!context.ensureWorkManager()) return RequestHandling.QUEUE_FAILED
+            if (!context.ensureWorkManager()) return QUEUE_FAILED
             return runCatching {
                     WorkManager.getInstance(context)
                         .enqueueUniqueWork(

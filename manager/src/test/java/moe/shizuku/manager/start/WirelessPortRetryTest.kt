@@ -7,7 +7,6 @@ import javax.net.ssl.SSLException
 import moe.shizuku.manager.adb.AdbEndpoint
 import moe.shizuku.manager.adb.AdbEndpointRefusedException
 import moe.shizuku.manager.adb.AdbPairingRequiredException
-import moe.shizuku.manager.adb.HandshakeRefusal
 import moe.shizuku.manager.adb.Port
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -59,11 +58,11 @@ class WirelessPortRetryTest {
         for (used in 0 until MAX_FRESH_PORT_SEARCHES) {
             assertEquals(
                 PortRetryDecision.SEARCH_AGAIN,
-                decideAfterConnectFailure(true, false, ConnectFailureKind.REFUSED_OR_CLOSED, used),
+                decideAfterConnectFailure(true, false, REFUSED_OR_CLOSED, used),
             )
             assertEquals(
                 PortRetryDecision.SEARCH_AGAIN,
-                decideAfterConnectFailure(true, false, ConnectFailureKind.TLS, used),
+                decideAfterConnectFailure(true, false, TLS, used),
             )
         }
         assertEquals(
@@ -71,7 +70,7 @@ class WirelessPortRetryTest {
             decideAfterConnectFailure(
                 true,
                 false,
-                ConnectFailureKind.REFUSED_OR_CLOSED,
+                REFUSED_OR_CLOSED,
                 MAX_FRESH_PORT_SEARCHES,
             ),
         )
@@ -81,7 +80,7 @@ class WirelessPortRetryTest {
     fun `nothing is retried once the starter has gone out`() {
         assertEquals(
             PortRetryDecision.GIVE_UP,
-            decideAfterConnectFailure(true, true, ConnectFailureKind.REFUSED_OR_CLOSED, 0),
+            decideAfterConnectFailure(true, true, REFUSED_OR_CLOSED, 0),
         )
     }
 
@@ -89,11 +88,11 @@ class WirelessPortRetryTest {
     fun `a rejected key is not a reason to look for another port`() {
         assertEquals(
             PortRetryDecision.GIVE_UP,
-            decideAfterConnectFailure(true, false, ConnectFailureKind.PAIRING, 0),
+            decideAfterConnectFailure(true, false, PAIRING, 0),
         )
         assertEquals(
             PortRetryDecision.GIVE_UP,
-            decideAfterConnectFailure(true, false, ConnectFailureKind.OTHER, 0),
+            decideAfterConnectFailure(true, false, OTHER, 0),
         )
     }
 
@@ -101,7 +100,7 @@ class WirelessPortRetryTest {
     fun `a TCP port has no other port to find`() {
         assertEquals(
             PortRetryDecision.GIVE_UP,
-            decideAfterConnectFailure(false, false, ConnectFailureKind.REFUSED_OR_CLOSED, 0),
+            decideAfterConnectFailure(false, false, REFUSED_OR_CLOSED, 0),
         )
     }
 
@@ -117,8 +116,7 @@ class WirelessPortRetryTest {
     @Test
     fun `a refused endpoint fails like a closed port, so the search tries the next one`() {
         val port = checkNotNull(Port.of(37_727))
-        val refused =
-            AdbEndpointRefusedException(AdbEndpoint.WirelessDebugging(port), HandshakeRefusal.AUTH_ON_WIRELESS)
+        val refused = AdbEndpointRefusedException(AdbEndpoint.WirelessDebugging(port), AUTH_ON_WIRELESS)
         assertEquals(ConnectFailureKind.REFUSED_OR_CLOSED, classifyConnectFailure(refused))
         assertEquals(
             PortRetryDecision.SEARCH_AGAIN,

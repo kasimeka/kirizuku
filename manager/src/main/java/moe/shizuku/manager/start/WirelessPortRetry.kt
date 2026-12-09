@@ -37,15 +37,15 @@ internal fun classifyConnectFailure(e: Throwable): ConnectFailureKind =
     when {
         e is AdbPairingRequiredException ->
             if (isPairingRejection(e.message) || isPairingRejection(e.cause?.message)) {
-                ConnectFailureKind.PAIRING
+                PAIRING
             } else {
-                ConnectFailureKind.TLS
+                TLS
             }
-        e is SSLException -> ConnectFailureKind.TLS
+        e is SSLException -> TLS
         // EOFException, ConnectException and a timed out connect are all IOExceptions or
         // SocketExceptions; what they share is that no handshake completed.
-        e is SocketException || e is IOException -> ConnectFailureKind.REFUSED_OR_CLOSED
-        else -> ConnectFailureKind.OTHER
+        e is SocketException || e is IOException -> REFUSED_OR_CLOSED
+        else -> OTHER
     }
 
 /** What to do about a wireless port before connecting to it, or after failing to. */
@@ -77,9 +77,9 @@ internal fun decideBeforeConnect(
     maxSearches: Int = MAX_FRESH_PORT_SEARCHES,
 ): PortRetryDecision =
     when {
-        !wireless || listening -> PortRetryDecision.USE_AS_IS
-        searchesUsed < maxSearches -> PortRetryDecision.SEARCH_AGAIN
-        else -> PortRetryDecision.USE_AS_IS
+        !wireless || listening -> USE_AS_IS
+        searchesUsed < maxSearches -> SEARCH_AGAIN
+        else -> USE_AS_IS
     }
 
 /**
@@ -96,8 +96,8 @@ internal fun decideAfterConnectFailure(
     maxSearches: Int = MAX_FRESH_PORT_SEARCHES,
 ): PortRetryDecision =
     when {
-        !wireless || commandSent -> PortRetryDecision.GIVE_UP
-        failure == ConnectFailureKind.PAIRING || failure == ConnectFailureKind.OTHER -> PortRetryDecision.GIVE_UP
-        searchesUsed >= maxSearches -> PortRetryDecision.GIVE_UP
-        else -> PortRetryDecision.SEARCH_AGAIN
+        !wireless || commandSent -> GIVE_UP
+        failure == PAIRING || failure == OTHER -> GIVE_UP
+        searchesUsed >= maxSearches -> GIVE_UP
+        else -> SEARCH_AGAIN
     }

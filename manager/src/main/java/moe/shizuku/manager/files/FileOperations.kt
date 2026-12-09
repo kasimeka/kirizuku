@@ -53,14 +53,13 @@ object FileOperations {
     ): Outcome =
         run("copy") {
             val jobs = plan(paths, into)
-            val transfer =
-                Transfer(Stage.COPYING, jobs.sumOf { (from, _) -> weigh(from, cancelled) }, onProgress, cancelled)
+            val transfer = Transfer(COPYING, jobs.sumOf { (from, _) -> weigh(from, cancelled) }, onProgress, cancelled)
             var moved = 0L
             for ((from, to) in jobs) {
-                if (cancelled()) return@run Outcome.Cancelled
-                moved += transfer.copy(from, to, moved) ?: return@run Outcome.Cancelled
+                if (cancelled()) return@run Cancelled
+                moved += transfer.copy(from, to, moved) ?: return@run Cancelled
             }
-            Outcome.Done
+            Done
         }
 
     suspend fun move(
@@ -72,35 +71,35 @@ object FileOperations {
         run("move") {
             val jobs = plan(paths, into)
             val total = jobs.sumOf { (from, _) -> weigh(from, cancelled) }
-            val transfer = Transfer(Stage.MOVING, total, onProgress, cancelled)
+            val transfer = Transfer(MOVING, total, onProgress, cancelled)
             var moved = 0L
 
             for ((from, to) in jobs) {
-                if (cancelled()) return@run Outcome.Cancelled
+                if (cancelled()) return@run Cancelled
                 val renamed = runCatching { PrivilegedFiles.rename(from, to) }.getOrDefault(false)
                 if (renamed) {
                     moved += weigh(from, cancelled)
-                    onProgress(Progress(Stage.MOVING, name(to), moved, total))
+                    onProgress(Progress(MOVING, name(to), moved, total))
                     continue
                 }
                 // Copy, then delete the source only afterwards.
-                moved += transfer.copy(from, to, moved) ?: return@run Outcome.Cancelled
+                moved += transfer.copy(from, to, moved) ?: return@run Cancelled
                 if (!runCatching { PrivilegedFiles.delete(from) }.isSuccess) {
                     return@run Outcome.Failed("copied, but could not remove $from")
                 }
             }
-            Outcome.Done
+            Done
         }
 
     suspend fun remove(paths: List<String>, onProgress: (Progress) -> Unit): Outcome =
         run("remove") {
             paths.forEachIndexed { index, path ->
-                onProgress(Progress(Stage.DELETING, name(path), index.toLong(), paths.size.toLong()))
+                onProgress(Progress(DELETING, name(path), index.toLong(), paths.size.toLong()))
                 if (!runCatching { PrivilegedFiles.delete(path) }.isSuccess) {
                     return@run Outcome.Failed("could not remove ${name(path)}")
                 }
             }
-            Outcome.Done
+            Done
         }
 
     /** Names relative to each source's parent, so a folder unpacks as a folder. */
@@ -209,11 +208,11 @@ object FileOperations {
             val bytes = writeEntry(zip, entry, cancelled)
             if (bytes != null) {
                 written += bytes
-                if (!entry.directory) onProgress(Progress(Stage.COMPRESSING, name(entry.path), written, total))
+                if (!entry.directory) onProgress(Progress(COMPRESSING, name(entry.path), written, total))
             }
             bytes != null
         }
-        return if (finished) Outcome.Done else Outcome.Cancelled
+        return if (finished) Done else Cancelled
     }
 
     private fun writeEntry(zip: ZipOutputStream, entry: ZipSource, cancelled: () -> Boolean): Long? =
@@ -252,10 +251,10 @@ object FileOperations {
                         unzipEntry(zip, entry.isDirectory, target, cancelled)
                             ?: return@firstNotNullOfOrNull Outcome.Cancelled
                     zip.closeEntry()
-                    onProgress(Progress(Stage.EXTRACTING, name(entry.name), done, entry.size.coerceAtLeast(0)))
+                    onProgress(Progress(EXTRACTING, name(entry.name), done, entry.size.coerceAtLeast(0)))
                     null
                 }
-        return stopped ?: if (cancelled()) Outcome.Cancelled else Outcome.Done
+        return stopped ?: if (cancelled()) Cancelled else Done
     }
 
     private fun unzipEntry(zip: ZipInputStream, directory: Boolean, target: String, cancelled: () -> Boolean): Long? =

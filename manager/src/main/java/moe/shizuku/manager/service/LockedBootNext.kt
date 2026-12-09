@@ -29,9 +29,9 @@ internal fun decideLockedBootNext(
     breakerOpened: Boolean,
 ): LockedBootNext =
     when {
-        manuallyStopped -> LockedBootNext.STOPPED_DELIBERATELY
-        !watchdog -> LockedBootNext.STOP
-        userUnlocked -> LockedBootNext.HAND_OVER
-        breakerOpened -> LockedBootNext.GIVE_UP
-        else -> LockedBootNext.START_AGAIN
+        manuallyStopped -> STOPPED_DELIBERATELY
+        !watchdog -> STOP
+        userUnlocked -> HAND_OVER
+        breakerOpened -> GIVE_UP
+        else -> START_AGAIN
     }

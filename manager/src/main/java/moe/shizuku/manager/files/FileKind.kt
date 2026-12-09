@@ -38,20 +38,20 @@ enum class FileKind {
 val FileKind.icon: ImageVector
     get() =
         when (this) {
-            FileKind.FOLDER -> Icons.Outlined.Folder
-            FileKind.IMAGE -> Icons.Outlined.Image
-            FileKind.VIDEO -> Icons.Outlined.Movie
-            FileKind.AUDIO -> Icons.Outlined.MusicNote
-            FileKind.ARCHIVE -> Icons.Outlined.FolderZip
-            FileKind.PACKAGE -> Icons.Outlined.Android
-            FileKind.DOCUMENT -> Icons.Outlined.Description
-            FileKind.CODE -> Icons.Outlined.Code
-            FileKind.FONT -> Icons.Outlined.TextFields
-            FileKind.OTHER -> Icons.Outlined.InsertDriveFile
+            FOLDER -> Icons.Outlined.Folder
+            IMAGE -> Icons.Outlined.Image
+            VIDEO -> Icons.Outlined.Movie
+            AUDIO -> Icons.Outlined.MusicNote
+            ARCHIVE -> Icons.Outlined.FolderZip
+            PACKAGE -> Icons.Outlined.Android
+            DOCUMENT -> Icons.Outlined.Description
+            CODE -> Icons.Outlined.Code
+            FONT -> Icons.Outlined.TextFields
+            OTHER -> Icons.Outlined.InsertDriveFile
         }
 
 fun kindOf(name: String, directory: Boolean): FileKind {
-    if (directory) return FileKind.FOLDER
+    if (directory) return FOLDER
     return when (extension(name)) {
         "jpg",
         "jpeg",
@@ -63,7 +63,7 @@ fun kindOf(name: String, directory: Boolean): FileKind {
         "heif",
         "dng",
         "svg",
-        "avif" -> FileKind.IMAGE
+        "avif" -> IMAGE
 
         "mp4",
         "mkv",
@@ -73,7 +73,7 @@ fun kindOf(name: String, directory: Boolean): FileKind {
         "avi",
         "m4v",
         "ts",
-        "flv" -> FileKind.VIDEO
+        "flv" -> VIDEO
         "mp3",
         "m4a",
         "aac",
@@ -83,7 +83,7 @@ fun kindOf(name: String, directory: Boolean): FileKind {
         "wav",
         "amr",
         "mid",
-        "mka" -> FileKind.AUDIO
+        "mka" -> AUDIO
 
         "zip",
         "rar",
@@ -94,7 +94,7 @@ fun kindOf(name: String, directory: Boolean): FileKind {
         "xz",
         "tgz",
         "zst",
-        "lz4" -> FileKind.ARCHIVE
+        "lz4" -> ARCHIVE
         // Kept apart from the other archives because these are the ones the app can *do*
         // something with rather than only list.
         "apk",
@@ -102,7 +102,7 @@ fun kindOf(name: String, directory: Boolean): FileKind {
         "apkm",
         "xapk",
         "aab",
-        "jar" -> FileKind.PACKAGE
+        "jar" -> PACKAGE
 
         "pdf",
         "doc",
@@ -115,7 +115,7 @@ fun kindOf(name: String, directory: Boolean): FileKind {
         "epub",
         "csv",
         "txt",
-        "md" -> FileKind.DOCUMENT
+        "md" -> DOCUMENT
 
         "kt",
         "java",
@@ -138,13 +138,13 @@ fun kindOf(name: String, directory: Boolean): FileKind {
         "cpp",
         "h",
         "gradle",
-        "kts" -> FileKind.CODE
+        "kts" -> CODE
 
         "ttf",
         "otf",
         "woff",
-        "woff2" -> FileKind.FONT
-        else -> FileKind.OTHER
+        "woff2" -> FONT
+        else -> OTHER
     }
 }
 

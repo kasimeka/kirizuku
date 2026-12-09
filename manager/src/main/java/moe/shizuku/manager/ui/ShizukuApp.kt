@@ -232,7 +232,7 @@ private val WatchBarClearance = 72.dp
 
 @Composable
 private fun TabBadge(page: Page, grantedCount: Int) {
-    if (page == Page.APPS && grantedCount > 0) {
+    if (page == APPS && grantedCount > 0) {
         // Not the default error red: a count of granted apps is not a problem.
         Badge(containerColor = MaterialTheme.colorScheme.primaryContainer) { Text(grantedCount.toString()) }
     }
@@ -328,35 +328,35 @@ fun ShizukuApp(onRunSetup: () -> Unit) {
 @Composable
 private fun DetailScreen(detail: Detail, closeDetail: () -> Unit) {
     when (detail) {
-        Detail.APP_OPS -> ManageScreen(bottomPadding = 0.dp, onBack = closeDetail)
-        Detail.SHELL -> ShellScreen(bottomPadding = 0.dp, onBack = closeDetail)
-        Detail.FIREWALL,
-        Detail.AUTOSTART,
-        Detail.HIDE_DEVELOPER_OPTIONS,
-        Detail.HIDE_USB_DEBUGGING,
-        Detail.HIDE_WIRELESS_DEBUGGING,
-        Detail.HIDE_ACCESSIBILITY,
-        Detail.HIDE_PRIVATE_DNS,
-        Detail.HIDE_VPN ->
+        APP_OPS -> ManageScreen(bottomPadding = 0.dp, onBack = closeDetail)
+        SHELL -> ShellScreen(bottomPadding = 0.dp, onBack = closeDetail)
+        FIREWALL,
+        AUTOSTART,
+        HIDE_DEVELOPER_OPTIONS,
+        HIDE_USB_DEBUGGING,
+        HIDE_WIRELESS_DEBUGGING,
+        HIDE_ACCESSIBILITY,
+        HIDE_PRIVATE_DNS,
+        HIDE_VPN ->
             LabsToggleScreen(feature = requireNotNull(detail.feature), bottomPadding = 0.dp, onBack = closeDetail)
-        Detail.DEVICE_INFO -> DeviceInfoScreen(bottomPadding = 0.dp, onBack = closeDetail)
-        Detail.FORCE_DARK -> ForceDarkScreen(bottomPadding = 0.dp, onBack = closeDetail)
-        Detail.RINGER_LOCK -> RingerLockScreen(bottomPadding = 0.dp, onBack = closeDetail)
-        Detail.ACTIVITIES -> ActivitiesScreen(bottomPadding = 0.dp, onBack = closeDetail)
-        Detail.QUICK_TILES -> QuickTilesScreen(bottomPadding = 0.dp, onBack = closeDetail)
-        Detail.WIFI_PASSWORDS -> WifiPasswordsScreen(bottomPadding = 0.dp, onBack = closeDetail)
-        Detail.FILES -> FilesScreen(bottomPadding = 0.dp, onBack = closeDetail)
-        Detail.INSTALL -> InstallerScreen(path = null, bottomPadding = 0.dp, onBack = closeDetail)
-        Detail.DISPLAY -> DisplayScreen(bottomPadding = 0.dp, onBack = closeDetail)
-        Detail.ROTATION -> RotationScreen(bottomPadding = 0.dp, onBack = closeDetail)
-        Detail.POWER -> PowerScreen(bottomPadding = 0.dp, onBack = closeDetail)
-        Detail.LOG -> LogScreen(bottomPadding = 0.dp, onBack = closeDetail)
-        Detail.MORE_APPS -> CatalogScreen(onBack = closeDetail)
-        Detail.STEALTH -> StealthScreen(onBack = closeDetail)
-        Detail.TERMINAL -> TerminalScreen(onBack = closeDetail)
-        Detail.INTENTS -> IntentsScreen(onBack = closeDetail)
-        Detail.PERMISSIONS -> PermissionsScreen(onBack = closeDetail)
-        Detail.ACCESSIBILITY -> AccessibilityScreen(bottomPadding = 0.dp, onBack = closeDetail)
+        DEVICE_INFO -> DeviceInfoScreen(bottomPadding = 0.dp, onBack = closeDetail)
+        FORCE_DARK -> ForceDarkScreen(bottomPadding = 0.dp, onBack = closeDetail)
+        RINGER_LOCK -> RingerLockScreen(bottomPadding = 0.dp, onBack = closeDetail)
+        ACTIVITIES -> ActivitiesScreen(bottomPadding = 0.dp, onBack = closeDetail)
+        QUICK_TILES -> QuickTilesScreen(bottomPadding = 0.dp, onBack = closeDetail)
+        WIFI_PASSWORDS -> WifiPasswordsScreen(bottomPadding = 0.dp, onBack = closeDetail)
+        FILES -> FilesScreen(bottomPadding = 0.dp, onBack = closeDetail)
+        INSTALL -> InstallerScreen(path = null, bottomPadding = 0.dp, onBack = closeDetail)
+        DISPLAY -> DisplayScreen(bottomPadding = 0.dp, onBack = closeDetail)
+        ROTATION -> RotationScreen(bottomPadding = 0.dp, onBack = closeDetail)
+        POWER -> PowerScreen(bottomPadding = 0.dp, onBack = closeDetail)
+        LOG -> LogScreen(bottomPadding = 0.dp, onBack = closeDetail)
+        MORE_APPS -> CatalogScreen(onBack = closeDetail)
+        STEALTH -> StealthScreen(onBack = closeDetail)
+        TERMINAL -> TerminalScreen(onBack = closeDetail)
+        INTENTS -> IntentsScreen(onBack = closeDetail)
+        PERMISSIONS -> PermissionsScreen(onBack = closeDetail)
+        ACCESSIBILITY -> AccessibilityScreen(bottomPadding = 0.dp, onBack = closeDetail)
     }
 }
 
@@ -396,9 +396,9 @@ internal fun backAction(
     windowMs: Long = 2_000L,
 ): BackAction =
     when {
-        page != 0 -> BackAction.GO_HOME
-        lastBackAt != 0L && now - lastBackAt in 0L..windowMs -> BackAction.EXIT
-        else -> BackAction.SHOW_HINT
+        page != 0 -> GO_HOME
+        lastBackAt != 0L && now - lastBackAt in 0L..windowMs -> EXIT
+        else -> SHOW_HINT
     }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -524,12 +524,12 @@ private fun MainBackHandler(pagerState: PagerState) {
         }
         val now = SystemClock.elapsedRealtime()
         when (backAction(pagerState.currentPage, lastBackAt, now)) {
-            BackAction.GO_HOME -> {
+            GO_HOME -> {
                 lastBackAt = 0L
                 scope.launch { pagerState.animateScrollToPage(Page.HOME.ordinal) }
             }
-            BackAction.EXIT -> activity?.finish()
-            BackAction.SHOW_HINT -> {
+            EXIT -> activity?.finish()
+            SHOW_HINT -> {
                 lastBackAt = now
                 Toast.makeText(context, R.string.toast_press_back_again, Toast.LENGTH_SHORT).show()
             }
@@ -552,22 +552,22 @@ private fun PhonePage(
     onAlwaysShowNavigationBarChange: (Boolean) -> Unit,
 ) {
     when (page) {
-        Page.HOME -> HomeScreen(bottomPadding = bottomPadding)
-        Page.APPS ->
+        HOME -> HomeScreen(bottomPadding = bottomPadding)
+        APPS ->
             AppsScreen(
                 bottomPadding = bottomPadding,
                 active = active,
                 warmUp = warmUp,
                 onGrantedCount = onGrantedCount,
             )
-        Page.MODULES ->
+        MODULES ->
             ModulesScreen(
                 bottomPadding = bottomPadding,
                 active = active,
                 onFullscreenChange = onModulesFullscreenChange,
             )
-        Page.LABS -> LabsScreen(bottomPadding = bottomPadding, active = active, onOpenDetail = onOpenDetail)
-        Page.SETTINGS ->
+        LABS -> LabsScreen(bottomPadding = bottomPadding, active = active, onOpenDetail = onOpenDetail)
+        SETTINGS ->
             SettingsScreen(
                 bottomPadding = bottomPadding,
                 onOpenDetail = onOpenDetail,
@@ -969,8 +969,8 @@ private fun TelevisionPage(
     onRunSetup: () -> Unit,
 ) {
     when (page) {
-        Page.HOME -> HomeScreen(bottomPadding = 0.dp)
-        Page.APPS ->
+        HOME -> HomeScreen(bottomPadding = 0.dp)
+        APPS ->
             AppsScreen(
                 bottomPadding = 0.dp,
                 active = appsActive,
@@ -978,9 +978,9 @@ private fun TelevisionPage(
                 onGrantedCount = onGrantedCount,
             )
         // The rail stays over a module's full screen: it covers nothing of it.
-        Page.MODULES -> ModulesScreen(bottomPadding = 0.dp, active = true, onFullscreenChange = {})
-        Page.LABS -> LabsScreen(bottomPadding = 0.dp, onOpenDetail = onOpenDetail)
-        Page.SETTINGS -> SettingsScreen(bottomPadding = 0.dp, onOpenDetail = onOpenDetail, onRunSetup = onRunSetup)
+        MODULES -> ModulesScreen(bottomPadding = 0.dp, active = true, onFullscreenChange = {})
+        LABS -> LabsScreen(bottomPadding = 0.dp, onOpenDetail = onOpenDetail)
+        SETTINGS -> SettingsScreen(bottomPadding = 0.dp, onOpenDetail = onOpenDetail, onRunSetup = onRunSetup)
     }
 }
 

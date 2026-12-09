@@ -8,7 +8,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.ModuleEvent
-import moe.shizuku.manager.log.ModuleWhat
 import moe.shizuku.manager.utils.newShellProcess
 
 /** A module's service: the script it leaves running in the background, started and stopped from its card. */
@@ -63,7 +62,7 @@ object ModuleServices {
         val process = newShellProcess(command) ?: return failure("Shizuku is not running.")
 
         services[module.id] = process
-        Log.event(ModuleEvent(ModuleWhat.SERVICE_STARTED, module.id))
+        Log.event(ModuleEvent(SERVICE_STARTED, module.id))
 
         scope.launch {
             val output = StringBuilder()
@@ -73,7 +72,7 @@ object ModuleServices {
                 module.lastServiceLog.writeText(output.toString())
             }
             services.remove(module.id)
-            Log.event(ModuleEvent(ModuleWhat.SERVICE_EXITED, module.id))
+            Log.event(ModuleEvent(SERVICE_EXITED, module.id))
         }
 
         return ModuleActionResult(0, "Started.", "")

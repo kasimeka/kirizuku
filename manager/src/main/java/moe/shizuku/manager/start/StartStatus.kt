@@ -39,7 +39,7 @@ sealed interface StartStatus {
 
     data class Failed(
         val message: String,
-        val kind: StartFailureKind = StartFailureKind.GENERIC,
+        val kind: StartFailureKind = GENERIC,
     ) : StartStatus
 }
 
@@ -77,30 +77,30 @@ fun StartFailureKind.stillInTheWay(
     adbPort: Int,
 ): Boolean =
     when (this) {
-        StartFailureKind.WIFI -> !wifiConnected
-        StartFailureKind.SETTINGS -> !wirelessDebuggingOn
-        StartFailureKind.PORT -> adbPort <= 0
-        StartFailureKind.PAIRING,
-        StartFailureKind.GENERIC -> true
+        WIFI -> !wifiConnected
+        SETTINGS -> !wirelessDebuggingOn
+        PORT -> adbPort <= 0
+        PAIRING,
+        GENERIC -> true
     }
 
 object StartStatusReporter {
-    private val _status = MutableStateFlow<StartStatus>(StartStatus.Idle)
+    private val _status = MutableStateFlow<StartStatus>(Idle)
     val status: StateFlow<StartStatus> = _status.asStateFlow()
 
     fun starting() {
-        _status.value = StartStatus.Starting
+        _status.value = Starting
     }
 
     fun succeeded() {
-        _status.value = StartStatus.Succeeded
+        _status.value = Succeeded
     }
 
-    fun failed(message: String, kind: StartFailureKind = StartFailureKind.GENERIC) {
+    fun failed(message: String, kind: StartFailureKind = GENERIC) {
         _status.value = StartStatus.Failed(message, kind)
     }
 
     fun clear() {
-        _status.value = StartStatus.Idle
+        _status.value = Idle
     }
 }

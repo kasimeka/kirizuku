@@ -5,7 +5,6 @@ import kirizuku.log.Spool
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.ShellEvent
-import moe.shizuku.manager.log.ShellWhat
 import rikka.shizuku.Shizuku
 
 /**
@@ -21,7 +20,7 @@ fun runShellCommand(cmd: String): String? {
     return try {
         process.inputStream.bufferedReader().use { it.readText() }.trim().ifEmpty { null }
     } catch (e: IOException) {
-        Log.event(ShellEvent(ShellWhat.COMMAND_FAILED, error = ErrorClass.of(e)))
+        Log.event(ShellEvent(COMMAND_FAILED, error = ErrorClass.of(e)))
         null
     } finally {
         val _ = runCatching { process.destroy() }
@@ -51,7 +50,7 @@ fun newShellProcess(cmd: String): Process? {
     return try {
         Shizuku.newProcess(listOf("sh", "-c", cmd))
     } catch (e: RuntimeException) {
-        Log.event(ShellEvent(ShellWhat.PROCESS_FAILED, error = ErrorClass.of(e)))
+        Log.event(ShellEvent(PROCESS_FAILED, error = ErrorClass.of(e)))
         null
     }
 }

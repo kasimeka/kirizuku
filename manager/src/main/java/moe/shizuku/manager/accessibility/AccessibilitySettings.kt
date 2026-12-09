@@ -8,11 +8,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import moe.shizuku.manager.log.AccessibilityListEvent
-import moe.shizuku.manager.log.AccessibilityWhat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.manage.Hiding
-import moe.shizuku.manager.manage.Signal
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.utils.newShellProcess
 
@@ -89,7 +87,7 @@ object AccessibilitySettings {
         // repeats a second later - a fight that leaves the master switch wherever the last write
         // landed. Only a running watch can be holding the list down, so a stale hide left by a
         // dead process still gets its services put back here.
-        if (HidingWatchService.isRunning() && Hiding.isHeld(Signal.ACCESSIBILITY)) return false
+        if (HidingWatchService.isRunning() && Hiding.isHeld(ACCESSIBILITY)) return false
 
         val current = enabled(context)
         val missing = AccessibilityKeepAlive.pinned(context) - current
@@ -134,7 +132,7 @@ object AccessibilitySettings {
         return try {
             process.waitFor() == 0
         } catch (e: Exception) {
-            Log.event(AccessibilityListEvent(AccessibilityWhat.LIST_WRITE_FAILED, ErrorClass.of(e)))
+            Log.event(AccessibilityListEvent(LIST_WRITE_FAILED, ErrorClass.of(e)))
             false
         }
     }

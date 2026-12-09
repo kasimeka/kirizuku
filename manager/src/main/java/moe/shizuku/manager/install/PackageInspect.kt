@@ -13,7 +13,6 @@ import kotlinx.coroutines.withContext
 import moe.shizuku.manager.files.PrivilegedFiles
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.InstallEvent
-import moe.shizuku.manager.log.InstallWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.module.shellQuote
 
@@ -117,7 +116,7 @@ object PackageInspect {
                     permissions = info.requestedPermissions?.toList().orEmpty(),
                 )
             } catch (t: Exception) {
-                Log.event(InstallEvent(InstallWhat.INSPECT_FAILED, error = ErrorClass.of(t)))
+                Log.event(InstallEvent(INSPECT_FAILED, error = ErrorClass.of(t)))
                 null
             } finally {
                 // The copies exist to be parsed and nothing else; a cache full of other people's

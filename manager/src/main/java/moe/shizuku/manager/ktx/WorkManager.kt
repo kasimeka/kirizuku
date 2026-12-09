@@ -11,7 +11,6 @@ import java.util.concurrent.Callable
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import moe.shizuku.manager.log.AppEvent
-import moe.shizuku.manager.log.AppWhat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 
@@ -45,7 +44,7 @@ fun Context.ensureWorkManager(): Boolean {
             true
         }
         .getOrElse {
-            Log.event(AppEvent(AppWhat.WORK_MANAGER_MISSING, ErrorClass.of(it)))
+            Log.event(AppEvent(WORK_MANAGER_MISSING, ErrorClass.of(it)))
             false
         }
 }

@@ -89,7 +89,7 @@ object ModulePackage {
                 val installed = File(root, prop.id)
                 installed.deleteRecursively()
 
-                if (!staging.renameTo(installed)) refuse(ModuleInstallProblem.NOT_A_MODULE)
+                if (!staging.renameTo(installed)) refuse(NOT_A_MODULE)
 
                 AdbModule(prop, installed)
             }
@@ -111,8 +111,8 @@ object ModulePackage {
         ZipInputStream(zip.buffered()).use { stream ->
             generateSequence { stream.nextEntry }
                 .forEachIndexed { index, entry ->
-                    if (!isSafeEntry(entry.name)) refuse(ModuleInstallProblem.UNSAFE_PATH)
-                    if (index >= MAX_ENTRIES) refuse(ModuleInstallProblem.TOO_MANY_ENTRIES)
+                    if (!isSafeEntry(entry.name)) refuse(UNSAFE_PATH)
+                    if (index >= MAX_ENTRIES) refuse(TOO_MANY_ENTRIES)
 
                     val target = File(dest, entry.name)
                     if (entry.isDirectory) {
@@ -124,7 +124,7 @@ object ModulePackage {
                 }
         }
 
-        return propText?.let { ModuleProp.parse(it) } ?: refuse(ModuleInstallProblem.NOT_A_MODULE)
+        return propText?.let { ModuleProp.parse(it) } ?: refuse(NOT_A_MODULE)
     }
 
     /**
@@ -143,8 +143,8 @@ object ModulePackage {
             generateSequence { stream.read(buffer).takeIf { it > 0 } }
                 .forEach { read ->
                     written += read
-                    if (written > limit) refuse(ModuleInstallProblem.SCRIPT_TOO_LARGE)
-                    if (unpackedBefore + written > MAX_TOTAL_BYTES) refuse(ModuleInstallProblem.TOO_LARGE)
+                    if (written > limit) refuse(SCRIPT_TOO_LARGE)
+                    if (unpackedBefore + written > MAX_TOTAL_BYTES) refuse(TOO_LARGE)
                     output.write(buffer, 0, read)
                 }
         }

@@ -60,8 +60,7 @@ class AdbHandshakeTest {
             handshakeStep(classic, FIRST_REPLY, frame(A_AUTH, ADB_AUTH_TOKEN, ByteArray(AuthToken.SIZE - 1))),
         )
         assertTrue(
-            handshakeStep(classic, FIRST_REPLY, frame(A_AUTH, ADB_AUTH_TOKEN, ByteArray(AuthToken.SIZE)))
-                is HandshakeStep.Sign
+            handshakeStep(classic, FIRST_REPLY, frame(A_AUTH, ADB_AUTH_TOKEN, ByteArray(AuthToken.SIZE))) is Sign
         )
         assertEquals(
             refused(BAD_TOKEN),

@@ -58,7 +58,6 @@ import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.WifiEvent
-import moe.shizuku.manager.log.WifiWhat
 import moe.shizuku.manager.manage.WifiBackup
 import moe.shizuku.manager.manage.WifiCli
 import moe.shizuku.manager.manage.WifiControl
@@ -138,7 +137,7 @@ fun WifiPasswordsScreen(bottomPadding: Dp, onBack: () -> Unit) {
     }
 
     fun importFailed() {
-        Log.event(WifiEvent(WifiWhat.BACKUP_UNREADABLE))
+        Log.event(WifiEvent(BACKUP_UNREADABLE))
         toast(context, resources.getString(R.string.wifi_backup_unreadable))
     }
 
@@ -188,11 +187,11 @@ fun WifiPasswordsScreen(bottomPadding: Dp, onBack: () -> Unit) {
             onExport = {
                 exportRows = readable.map { WifiBackup.Network(it.ssid, it.password, it.security) }
                 exportPassword = ""
-                dialog = WifiDialog.Export
+                dialog = Export
             },
             // Any type: some phones classify a .json as nothing in particular.
             onImport = { openFile.launch(arrayOf("*/*")) },
-            onForgetAll = { dialog = WifiDialog.ForgetAll },
+            onForgetAll = { dialog = ForgetAll },
         )
 
         when (val current = outcome) {
@@ -231,7 +230,7 @@ fun WifiPasswordsScreen(bottomPadding: Dp, onBack: () -> Unit) {
 
     when (val open = dialog) {
         null -> Unit
-        is WifiDialog.Forget ->
+        is Forget ->
             ConfirmDialog(
                 title = stringResource(R.string.wifi_passwords_forget),
                 message = stringResource(R.string.wifi_passwords_forget_message, open.network.ssid),
@@ -243,7 +242,7 @@ fun WifiPasswordsScreen(bottomPadding: Dp, onBack: () -> Unit) {
                 },
             )
 
-        WifiDialog.ForgetAll ->
+        ForgetAll ->
             ConfirmDialog(
                 title = stringResource(R.string.wifi_passwords_forget_all),
                 message = stringResource(R.string.wifi_passwords_forget_all_message),
@@ -257,7 +256,7 @@ fun WifiPasswordsScreen(bottomPadding: Dp, onBack: () -> Unit) {
                 },
             )
 
-        WifiDialog.Export ->
+        Export ->
             ExportDialog(
                 format = exportFormat,
                 onFormat = { exportFormat = it },
@@ -271,7 +270,7 @@ fun WifiPasswordsScreen(bottomPadding: Dp, onBack: () -> Unit) {
                 },
             )
 
-        is WifiDialog.ImportPassword ->
+        is ImportPassword ->
             ImportPasswordDialog(
                 password = importPassword,
                 onPassword = { importPassword = it },
@@ -329,9 +328,9 @@ private fun toggled(revealed: Set<String>, ssid: String): Set<String> =
 
 private fun connectMessage(resources: Resources, network: WifiRow, joined: WifiControl.Join): String =
     when (joined) {
-        WifiControl.Join.CONNECTED -> resources.getString(R.string.wifi_passwords_connected_toast, network.ssid)
-        WifiControl.Join.RADIO_OFF -> resources.getString(R.string.wifi_passwords_wifi_off)
-        WifiControl.Join.FAILED -> resources.getString(R.string.wifi_passwords_action_failed)
+        CONNECTED -> resources.getString(R.string.wifi_passwords_connected_toast, network.ssid)
+        RADIO_OFF -> resources.getString(R.string.wifi_passwords_wifi_off)
+        FAILED -> resources.getString(R.string.wifi_passwords_action_failed)
     }
 
 /** Matching rows, the joined network first, then by name. */
@@ -571,7 +570,7 @@ private fun ExportDialog(
                     RadioButton(selected = format == entry, onClick = { onFormat(entry) })
                     Text(
                         stringResource(
-                            if (entry == WifiBackup.Format.PLAIN) {
+                            if (entry == PLAIN) {
                                 R.string.wifi_backup_format_plain
                             } else {
                                 R.string.wifi_backup_format_compressed

@@ -48,11 +48,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import java.io.File
 import moe.shizuku.manager.R
 import moe.shizuku.manager.log.AppEvent
-import moe.shizuku.manager.log.AppWhat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.stealth.Action
-import moe.shizuku.manager.stealth.ApkType
 import moe.shizuku.manager.stealth.MAX_DISPLAY_NAME_LENGTH
 import moe.shizuku.manager.stealth.StealthTutorialViewModel
 import moe.shizuku.manager.stealth.UiState
@@ -95,7 +93,7 @@ fun Context.getShizukuPackageName() =
 fun StealthScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val vm: StealthTutorialViewModel = viewModel()
-    val state by vm.uiState.observeAsState(UiState.Idle(Action.HIDE))
+    val state by vm.uiState.observeAsState(UiState.Idle(HIDE))
 
     var packageName by remember { mutableStateOf("") }
     var displayName by remember { mutableStateOf("") }
@@ -107,7 +105,7 @@ fun StealthScreen(onBack: () -> Unit) {
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
             if (tree != null) {
                 outDir = tree
-                vm.createApk(ApkType.CLONE)
+                vm.createApk(CLONE)
             }
         }
 
@@ -119,8 +117,8 @@ fun StealthScreen(onBack: () -> Unit) {
         onError = { error = it },
     )
 
-    val action = (state as? UiState.Idle)?.action ?: Action.HIDE
-    val busy = state is UiState.Loading || state is UiState.Pending
+    val action = (state as? Idle)?.action ?: Action.HIDE
+    val busy = state is Loading || state is Pending
     val packageNameError = packageName.validatePackageName()
     val displayNameError = displayName.validateDisplayName()
     val fieldsValid = packageNameError == null && displayNameError == null
@@ -141,14 +139,14 @@ fun StealthScreen(onBack: () -> Unit) {
             ) {
                 stealthNotes()
 
-                if (action == Action.HIDE) {
+                if (action == HIDE) {
                     item { PackageNameField(packageName, { packageName = it }, packageNameError) }
                     // Both names are baked into the APK, so changing either later means hiding again.
                     item { DisplayNameField(displayName, { displayName = it }, displayNameError) }
                 }
 
                 // Unhide puts back a forwarding stub, not the app; the label alone cannot say that.
-                if (action != Action.HIDE) {
+                if (action != HIDE) {
                     item {
                         Text(
                             text = stringResource(R.string.stealth_stub_note),
@@ -162,23 +160,23 @@ fun StealthScreen(onBack: () -> Unit) {
                     Button(
                         onClick = {
                             when (action) {
-                                Action.HIDE -> {
+                                HIDE -> {
                                     vm.setPackageName(packageName.ifEmpty { null })
                                     vm.setDisplayName(displayName.ifEmpty { null })
                                     picker.launch(null)
                                 }
 
-                                Action.UNHIDE -> vm.createApk(ApkType.STUB)
+                                UNHIDE -> vm.createApk(STUB)
 
-                                Action.REHIDE ->
+                                REHIDE ->
                                     context.uninstallPackage(ORIGINAL_PACKAGE_NAME) { _, _ ->
                                         vm.refresh()
                                     }
                             }
                         },
-                        enabled = !busy && (action != Action.HIDE || fieldsValid),
+                        enabled = !busy && (action != HIDE || fieldsValid),
                     ) {
-                        Text(stringResource(if (action == Action.UNHIDE) R.string.stealth_unhide else R.string.hide))
+                        Text(stringResource(if (action == UNHIDE) R.string.stealth_unhide else R.string.hide))
                     }
                 }
             }
@@ -237,9 +235,9 @@ private fun ApkStateEffect(
     val context = LocalContext.current
     LaunchedEffect(state) {
         when (val s = state) {
-            is UiState.Pending ->
+            is Pending ->
                 when (s.apkType) {
-                    ApkType.CLONE -> {
+                    CLONE -> {
                         outDir?.let { dir ->
                             saveClone(context, dir, s.apk)
                                 .onFailure { onError(it.message ?: it.javaClass.simpleName) }
@@ -248,7 +246,7 @@ private fun ApkStateEffect(
                         vm.refresh()
                     }
 
-                    ApkType.STUB -> installStub(context, s.apk, onDone = vm::refresh, onError = onError)
+                    STUB -> installStub(context, s.apk, onDone = vm::refresh, onError = onError)
                 }
 
             is UiState.Error -> {
@@ -366,7 +364,7 @@ private fun DisplayNameField(value: String, onValue: (String) -> Unit, @PluralsR
 private fun saveClone(context: Context, dir: Uri, apk: File): Result<Unit> =
     runCatching { exportApk(context, dir, apk) }
         .onFailure {
-            Log.event(AppEvent(AppWhat.STEALTH_SAVE_FAILED, ErrorClass.of(it)))
+            Log.event(AppEvent(STEALTH_SAVE_FAILED, ErrorClass.of(it)))
         }
 
 private fun installStub(context: Context, apk: File, onDone: () -> Unit, onError: (String) -> Unit) {

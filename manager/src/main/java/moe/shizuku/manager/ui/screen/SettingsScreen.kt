@@ -99,14 +99,12 @@ import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.adb.AdbStarter
-import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.manage.LabSwitch
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.settings.BugReportDialogActivity
 import moe.shizuku.manager.settings.SettingsBackup
 import moe.shizuku.manager.start.AdbEnvironment
 import moe.shizuku.manager.start.AdbPortPersistence
-import moe.shizuku.manager.start.StartConfigPolicy
 import moe.shizuku.manager.start.applyAdbWithoutDeveloperOptions
 import moe.shizuku.manager.start.canWriteSecureSettings
 import moe.shizuku.manager.start.chooseStartMethod
@@ -139,7 +137,6 @@ import moe.shizuku.manager.ui.theme.LocalWatch
 import moe.shizuku.manager.ui.theme.ThemeState
 import moe.shizuku.manager.utils.CustomTabsHelper
 import moe.shizuku.manager.utils.EnvironmentUtils
-import moe.shizuku.manager.utils.SelinuxMode
 import moe.shizuku.manager.utils.SettingsHelper
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.UpdateHelper
@@ -313,19 +310,17 @@ private class SettingsState(private val context: Context, val scope: CoroutineSc
         liveEnvironment = context.liveAdbEnvironment()
     }
 
-    fun cutsRunningServer(off: AdbEnvironment.Event): Boolean =
-        AdbEnvironment.Loss.ShizukuStops in liveEnvironment.lossesFrom(off)
+    fun cutsRunningServer(off: AdbEnvironment.Event): Boolean = ShizukuStops in liveEnvironment.lossesFrom(off)
 
     private fun tcpModeNeedsRestart(enabled: Boolean): Boolean = (EnvironmentUtils.getAdbTcpPort() > 0) != enabled
 
     fun changeTcpMode(checked: Boolean) {
         when {
-            !checked && tcpModeRuleFor(startMethod) == StartConfigPolicy.Rule.REQUIRED ->
-                dialog = SettingsDialog.CloseTcpRequired
+            !checked && tcpModeRuleFor(startMethod) == REQUIRED -> dialog = CloseTcpRequired
 
             !checked && EnvironmentUtils.getAdbTcpPort() > 0 -> {
-                if (cutsRunningServer(AdbEnvironment.Event.TcpPortClosed)) {
-                    dialog = SettingsDialog.CloseTcpInUse
+                if (cutsRunningServer(TcpPortClosed)) {
+                    dialog = CloseTcpInUse
                 } else {
                     scope.launch {
                         val port = EnvironmentUtils.getAdbTcpPort()
@@ -407,7 +402,7 @@ fun SettingsScreen(
                     runCatching { readSelinuxMode() }
                         .getOrNull()
                         .let {
-                            it == SelinuxMode.PERMISSIVE || it == SelinuxMode.DISABLED
+                            it == PERMISSIVE || it == DISABLED
                         }
                 }
         }
@@ -518,10 +513,10 @@ fun SettingsScreen(
                     item { SectionIndex(onOpen = { section = it }) }
                     item { AboutSection(state) }
                 }
-                SettingsSection.STARTUP -> item { StartupSection(state) }
-                SettingsSection.WIRELESS -> item { WirelessSection(state, selinuxPermissive) }
-                SettingsSection.HIDING -> item { HidingSection(onOpenDetail) }
-                SettingsSection.TOOLS -> {
+                STARTUP -> item { StartupSection(state) }
+                WIRELESS -> item { WirelessSection(state, selinuxPermissive) }
+                HIDING -> item { HidingSection(onOpenDetail) }
+                TOOLS -> {
                     item { ToolsSection(state, onOpenDetail, onRunSetup) }
                     item {
                         SectionHeader(
@@ -544,7 +539,7 @@ fun SettingsScreen(
                         )
                     }
                 }
-                SettingsSection.APPEARANCE ->
+                APPEARANCE ->
                     item {
                         AppearanceSection(
                             state,
@@ -652,7 +647,7 @@ private fun StartupSection(state: SettingsState) {
                 R.string.settings_start_method,
                 stringResource(startMethodLabelRes(startMethod)),
             ) {
-                dialog = SettingsDialog.StartMethod
+                dialog = StartMethod
             }
             UsbDebuggingRows(state)
             WirelessDebuggingRows(state)
@@ -759,7 +754,7 @@ private fun SegmentedColumnScope.DeveloperOptionsRows(state: SettingsState) {
         ) { checked ->
             // Hiding Developer options asks first; putting them back is the safe direction.
             if (checked) {
-                dialog = SettingsDialog.HideDeveloperOptions
+                dialog = HideDeveloperOptions
             } else {
                 changeAdbWithoutDeveloperOptions(false)
             }
@@ -803,20 +798,19 @@ private fun WirelessSection(state: SettingsState, selinuxPermissive: Boolean) {
                         persistAdbPort = ShizukuSettings.getPersistAdbPort()
                         val message =
                             when (outcome) {
-                                AdbPortPersistence.Outcome.APPLIED ->
-                                    if (checked) R.string.settings_persist_adb_port_ok else null
+                                APPLIED -> if (checked) R.string.settings_persist_adb_port_ok else null
 
-                                AdbPortPersistence.Outcome.REFUSED -> R.string.settings_persist_adb_port_refused
+                                REFUSED -> R.string.settings_persist_adb_port_refused
 
-                                AdbPortPersistence.Outcome.UNKNOWN,
-                                AdbPortPersistence.Outcome.UNAVAILABLE -> R.string.settings_persist_adb_port_unavailable
+                                UNKNOWN,
+                                UNAVAILABLE -> R.string.settings_persist_adb_port_unavailable
                             }
                         if (message != null) {
                             Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                         }
                     }
                 }
-            LinkItem(Icons.Outlined.Numbers, R.string.tcp_port, tcpPort) { dialog = SettingsDialog.TcpPort }
+            LinkItem(Icons.Outlined.Numbers, R.string.tcp_port, tcpPort) { dialog = TcpPort }
             SwitchItem(
                 Icons.Outlined.Devices,
                 R.string.settings_legacy_pairing,
@@ -852,7 +846,7 @@ private fun ToolsSection(state: SettingsState, onOpenDetail: (Detail) -> Unit, o
             state.requireGrantAuthentication = it
         }
         DetailItem(
-            Detail.PERMISSIONS,
+            PERMISSIONS,
             Icons.Outlined.VerifiedUser,
             R.string.settings_permissions,
             R.string.settings_permissions_summary,
@@ -865,21 +859,21 @@ private fun ToolsSection(state: SettingsState, onOpenDetail: (Detail) -> Unit, o
             onClick = onRunSetup,
         )
         DetailItem(
-            Detail.STEALTH,
+            STEALTH,
             Icons.Outlined.VisibilityOff,
             R.string.tools_stealth,
             R.string.stealth_description,
             onOpenDetail,
         )
         DetailItem(
-            Detail.TERMINAL,
+            TERMINAL,
             Icons.Outlined.Terminal,
             R.string.tools_terminal,
             R.string.tools_terminal_summary,
             onOpenDetail,
         )
         DetailItem(
-            Detail.INTENTS,
+            INTENTS,
             Icons.Outlined.Bolt,
             R.string.intents_title,
             R.string.intents_description,
@@ -935,7 +929,7 @@ private fun AppearanceSection(
                     else -> stringResource(R.string.settings_theme_system)
                 },
             ) {
-                dialog = SettingsDialog.Theme
+                dialog = Theme
             }
             ThemeSwitchItem(
                 Icons.Outlined.Palette,
@@ -952,14 +946,14 @@ private fun AppearanceSection(
                     R.string.settings_accent_color,
                     stringResource(R.string.settings_accent_color_summary),
                 ) {
-                    dialog = SettingsDialog.Accent
+                    dialog = Accent
                 }
                 LinkItem(
                     Icons.Outlined.Palette,
                     R.string.settings_palette_style,
                     stringResource(paletteLabelRes(paletteStyle)),
                 ) {
-                    dialog = SettingsDialog.Palette
+                    dialog = Palette
                 }
             }
             ThemeSwitchItem(
@@ -1093,10 +1087,10 @@ private fun AboutSection(state: SettingsState) {
 private fun SettingsDialogs(state: SettingsState) {
     when (val open = state.dialog) {
         null -> Unit
-        is SettingsDialog.Restart -> RestartDialog(state, open)
-        SettingsDialog.CloseTcpInUse -> CloseTcpDialog(state, R.string.settings_tcp_mode_dialog_close_port)
-        SettingsDialog.CloseTcpRequired -> CloseTcpDialog(state, R.string.settings_tcp_mode_dialog_close_port_loopback)
-        SettingsDialog.LoopbackNeedsTcpMode ->
+        is Restart -> RestartDialog(state, open)
+        CloseTcpInUse -> CloseTcpDialog(state, R.string.settings_tcp_mode_dialog_close_port)
+        CloseTcpRequired -> CloseTcpDialog(state, R.string.settings_tcp_mode_dialog_close_port_loopback)
+        LoopbackNeedsTcpMode ->
             ConfirmDialog(
                 title = stringResource(R.string.start_method_loopback),
                 message = stringResource(R.string.settings_loopback_needs_tcp_mode),
@@ -1106,7 +1100,7 @@ private fun SettingsDialogs(state: SettingsState) {
                     state.dialog = null
                 },
             )
-        SettingsDialog.HideDeveloperOptions ->
+        HideDeveloperOptions ->
             ConfirmDialog(
                 title = stringResource(R.string.settings_adb_without_developer_options_confirm_title),
                 message = stringResource(R.string.settings_adb_without_developer_options_confirm_message),
@@ -1117,14 +1111,14 @@ private fun SettingsDialogs(state: SettingsState) {
                 },
                 confirmLabel = stringResource(R.string.turn_off),
             )
-        is SettingsDialog.Battery -> BatteryDialog(state, open)
-        is SettingsDialog.Restore -> RestoreDialog(state, open)
-        SettingsDialog.Theme -> ThemeDialog(state)
-        SettingsDialog.Accent -> AccentDialog(state)
-        SettingsDialog.CustomAccent -> CustomAccentDialog(state)
-        SettingsDialog.Palette -> PaletteDialog(state)
-        SettingsDialog.TcpPort -> TcpPortDialog(state)
-        SettingsDialog.StartMethod -> StartMethodDialog(state)
+        is Battery -> BatteryDialog(state, open)
+        is Restore -> RestoreDialog(state, open)
+        Theme -> ThemeDialog(state)
+        Accent -> AccentDialog(state)
+        CustomAccent -> CustomAccentDialog(state)
+        Palette -> PaletteDialog(state)
+        TcpPort -> TcpPortDialog(state)
+        StartMethod -> StartMethodDialog(state)
     }
 }
 
@@ -1142,7 +1136,7 @@ private fun RestartDialog(state: SettingsState, open: SettingsDialog.Restart) {
                     context,
                     forceStart = true,
                     userInitiated = true,
-                    trigger = StartTrigger.SETTINGS,
+                    trigger = SETTINGS,
                 )
             },
         ) {
@@ -1167,7 +1161,7 @@ private fun CloseTcpDialog(state: SettingsState, @StringRes message: Int) {
         val context = LocalContext.current
         ConfirmDialog(
             title = stringResource(android.R.string.dialog_alert_title),
-            message = stopWarning(stringResource(message), StartConfigPolicy.Restorable.TCP_MODE),
+            message = stopWarning(stringResource(message), TCP_MODE),
             onDismiss = { dialog = null },
             onConfirm = {
                 dialog = null
@@ -1176,11 +1170,7 @@ private fun CloseTcpDialog(state: SettingsState, @StringRes message: Int) {
                     val outcome = if (port > 0) AdbStarter.stopTcp(port) else null
                     turnOffTcpMode()
 
-                    if (
-                        outcome != null &&
-                            outcome != AdbStarter.CloseOutcome.CLOSED &&
-                            outcome != AdbStarter.CloseOutcome.NOT_LISTENING
-                    ) {
+                    if (outcome != null && outcome != CLOSED && outcome != NOT_LISTENING) {
                         Toast.makeText(context, closePortMessage(context, outcome), Toast.LENGTH_LONG).show()
                     }
                 }
@@ -1293,7 +1283,7 @@ private fun AccentDialog(state: SettingsState) {
             onDismiss = { dialog = null },
             onSelect = { value ->
                 if (value == CUSTOM_ACCENT) {
-                    dialog = SettingsDialog.CustomAccent
+                    dialog = CustomAccent
                 } else {
                     applyAccentColor(value)
                     dialog = null
@@ -1428,8 +1418,8 @@ private fun StartMethodDialog(state: SettingsState) {
             onDismiss = { dialog = null },
             onSelect = {
                 val value = it.toIntOrNull() ?: ShizukuSettings.StartMethod.USB
-                if (tcpModeRuleFor(value) == StartConfigPolicy.Rule.REQUIRED && !tcpMode) {
-                    dialog = SettingsDialog.LoopbackNeedsTcpMode
+                if (tcpModeRuleFor(value) == REQUIRED && !tcpMode) {
+                    dialog = LoopbackNeedsTcpMode
                 } else {
                     chooseStartMethod(value)
                     dialog = null
@@ -1445,9 +1435,7 @@ private fun tcpPortNeedsRestart(port: Int): Boolean {
 }
 
 private fun closePortMessage(context: Context, outcome: AdbStarter.CloseOutcome): String =
-    context.getString(
-        if (outcome == AdbStarter.CloseOutcome.KEY_STORE) R.string.adb_error_key_store else R.string.adb_error_stop_tcp
-    )
+    context.getString(if (outcome == KEY_STORE) R.string.adb_error_key_store else R.string.adb_error_stop_tcp)
 
 @Composable
 private fun SettingsIcon(icon: ImageVector) {

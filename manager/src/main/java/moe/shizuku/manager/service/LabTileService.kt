@@ -107,9 +107,9 @@ abstract class LabTileService(private val switch: LabSwitch) : TileService() {
 
             tile.state =
                 when (look) {
-                    LabSwitch.Look.ON -> Tile.STATE_ACTIVE
-                    LabSwitch.Look.OFF -> Tile.STATE_INACTIVE
-                    LabSwitch.Look.UNKNOWN -> Tile.STATE_UNAVAILABLE
+                    ON -> Tile.STATE_ACTIVE
+                    OFF -> Tile.STATE_INACTIVE
+                    UNKNOWN -> Tile.STATE_UNAVAILABLE
                 }
             tile.label = getString(switch.label)
             // The very icon the Labs screen draws, rasterized at the size a tile wants.
@@ -141,32 +141,32 @@ abstract class LabTileService(private val switch: LabSwitch) : TileService() {
 // One class per tile because a Quick Settings tile *is* a component: the system binds the one the
 // user put in the shade, and there is no way to hand it a parameter instead.
 
-class ServiceTileService : LabTileService(LabSwitch.SERVICE)
+class ServiceTileService : LabTileService(SERVICE)
 
-class FirewallTileService : LabTileService(LabSwitch.FIREWALL)
+class FirewallTileService : LabTileService(FIREWALL)
 
-class AutoStartTileService : LabTileService(LabSwitch.AUTOSTART)
+class AutoStartTileService : LabTileService(AUTOSTART)
 
-class HidingTileService : LabTileService(LabSwitch.HIDING)
+class HidingTileService : LabTileService(HIDING)
 
-class DeveloperOptionsTileService : LabTileService(LabSwitch.DEVELOPER_OPTIONS)
+class DeveloperOptionsTileService : LabTileService(DEVELOPER_OPTIONS)
 
-class UsbDebuggingTileService : LabTileService(LabSwitch.USB_DEBUGGING)
+class UsbDebuggingTileService : LabTileService(USB_DEBUGGING)
 
-class WirelessDebuggingTileService : LabTileService(LabSwitch.WIRELESS_DEBUGGING)
+class WirelessDebuggingTileService : LabTileService(WIRELESS_DEBUGGING)
 
-class HideDeveloperOptionsTileService : LabTileService(LabSwitch.HIDE_DEVELOPER_OPTIONS)
+class HideDeveloperOptionsTileService : LabTileService(HIDE_DEVELOPER_OPTIONS)
 
-class HideUsbTileService : LabTileService(LabSwitch.HIDE_USB_DEBUGGING)
+class HideUsbTileService : LabTileService(HIDE_USB_DEBUGGING)
 
-class HideWirelessTileService : LabTileService(LabSwitch.HIDE_WIRELESS_DEBUGGING)
+class HideWirelessTileService : LabTileService(HIDE_WIRELESS_DEBUGGING)
 
-class HideAccessibilityTileService : LabTileService(LabSwitch.HIDE_ACCESSIBILITY)
+class HideAccessibilityTileService : LabTileService(HIDE_ACCESSIBILITY)
 
-class HidePrivateDnsTileService : LabTileService(LabSwitch.HIDE_PRIVATE_DNS)
+class HidePrivateDnsTileService : LabTileService(HIDE_PRIVATE_DNS)
 
-class HideVpnTileService : LabTileService(LabSwitch.HIDE_VPN)
+class HideVpnTileService : LabTileService(HIDE_VPN)
 
-class ForceDarkTileService : LabTileService(LabSwitch.FORCE_DARK)
+class ForceDarkTileService : LabTileService(FORCE_DARK)
 
-class WatchdogTileService : LabTileService(LabSwitch.WATCHDOG)
+class WatchdogTileService : LabTileService(WATCHDOG)

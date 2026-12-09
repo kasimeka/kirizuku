@@ -101,7 +101,7 @@ object AppDataArchive {
             var keep = false
             try {
                 val result = Task(onProgress, cancelled).exportNow(context, packageName, uri)
-                keep = result is Outcome.Done
+                keep = result is Done
                 result
             } catch (e: CancellationException) {
                 throw e
@@ -113,7 +113,7 @@ object AppDataArchive {
         }
 
     private fun Task.exportNow(context: Context, packageName: String, uri: Uri): Outcome {
-        if (cancelled()) return Outcome.Cancelled
+        if (cancelled()) return Cancelled
 
         val present = SECTIONS.filter { PrivilegedFiles.exists(pathFor(packageName, it)) }
         return when {
@@ -126,7 +126,7 @@ object AppDataArchive {
     private fun Task.writeArchive(context: Context, uri: Uri, packageName: String, present: List<Section>): Outcome {
         val total = present.sumOf { weigh(pathFor(packageName, it), cancelled) }
         return if (cancelled()) {
-            Outcome.Cancelled
+            Cancelled
         } else {
             context.contentResolver.openOutputStream(uri)?.use { raw ->
                 ZipOutputStream(raw).use { zip -> writeSections(zip, packageName, present, total) }
@@ -141,13 +141,13 @@ object AppDataArchive {
         total: Long,
     ): Outcome {
         writeManifest(zip, packageName, present.map { it.key })
-        onProgress(FileOperations.Progress(FileOperations.Stage.COMPRESSING, "", 0, total))
+        onProgress(FileOperations.Progress(COMPRESSING, "", 0, total))
 
         var done = 0L
         val finished = present.all { section ->
             writeSection(zip, pathFor(packageName, section), section.key, done, total)?.also { done += it } != null
         }
-        return if (finished) Outcome.Done else Outcome.Cancelled
+        return if (finished) Done else Cancelled
     }
 
     /** The bytes written, or null when cancelled. */
@@ -174,7 +174,7 @@ object AppDataArchive {
                 if (!directory) {
                     onProgress(
                         FileOperations.Progress(
-                            FileOperations.Stage.COMPRESSING,
+                            COMPRESSING,
                             File(path).name,
                             doneBefore + done,
                             total,
@@ -244,7 +244,7 @@ object AppDataArchive {
         stage(context, uri, paths.staging)
         val manifest = if (cancelled()) null else readManifest(paths.staging)
         return when {
-            cancelled() -> Outcome.Cancelled
+            cancelled() -> Cancelled
             manifest == null -> Outcome.Failed("that file is not a Shizuku app data archive")
             manifest.packageName != packageName -> Outcome.Failed("that archive belongs to ${manifest.packageName}")
             else ->
@@ -300,7 +300,7 @@ object AppDataArchive {
         targets.forEach { target ->
             val _ = target.backup?.let { backup -> runCatching { PrivilegedFiles.delete(backup) } }
         }
-        return Outcome.Done
+        return Done
     }
 
     private fun Task.moveAside(targets: List<Target>, id: String): Outcome? = targets.firstNotNullOfOrNull { target ->

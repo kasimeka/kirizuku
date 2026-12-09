@@ -6,7 +6,6 @@ import android.provider.Settings
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.SettingsWrite
-import moe.shizuku.manager.log.SettingsWriteWhat
 import moe.shizuku.manager.utils.EnvironmentUtils
 
 /** Developer options' own master switch. */
@@ -52,7 +51,7 @@ fun applyAdbWithoutDeveloperOptions(context: Context): Boolean {
                 !adb -> Settings.Global.ADB_ENABLED
                 else -> ADB_WIFI_ENABLED
             }
-        Log.event(SettingsWrite(SettingsWriteWhat.ADB_WITHOUT_DEVELOPER_OPTIONS_FAILED, setting))
+        Log.event(SettingsWrite(ADB_WITHOUT_DEVELOPER_OPTIONS_FAILED, setting))
         return false
     }
     return true

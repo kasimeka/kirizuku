@@ -245,7 +245,7 @@ data class Start(
         get() = level(error != null || outcome?.failed == true)
 
     override fun cancelled() {
-        outcome = StartOutcome.CANCELLED
+        outcome = CANCELLED
     }
 
     override fun readable() =

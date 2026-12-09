@@ -29,32 +29,32 @@ enum class AppToggleFeature(
     HIDE_DEVELOPER_OPTIONS(
         R.string.hide_developer_options,
         Icons.Outlined.DeveloperMode,
-        Signal.DEVELOPER_OPTIONS,
+        DEVELOPER_OPTIONS,
     ),
     HIDE_USB_DEBUGGING(
         R.string.hide_usb_debugging,
         Icons.Outlined.Usb,
-        Signal.USB_DEBUGGING,
+        USB_DEBUGGING,
     ),
     HIDE_WIRELESS_DEBUGGING(
         R.string.hide_wireless_debugging,
         Icons.Outlined.WifiOff,
-        Signal.WIRELESS_DEBUGGING,
+        WIRELESS_DEBUGGING,
     ),
     HIDE_ACCESSIBILITY(
         R.string.tab_hide_accessibility,
         Icons.Outlined.AccessibilityNew,
-        Signal.ACCESSIBILITY,
+        ACCESSIBILITY,
     ),
     HIDE_PRIVATE_DNS(
         R.string.tab_hide_private_dns,
         Icons.Outlined.Dns,
-        Signal.PRIVATE_DNS,
+        PRIVATE_DNS,
     ),
     HIDE_VPN(
         R.string.tab_hide_vpn,
         Icons.Outlined.VpnKey,
-        Signal.VPN,
+        VPN,
     );
 
     /** The firewall's bit is not an app op, so nothing reads this for it. */

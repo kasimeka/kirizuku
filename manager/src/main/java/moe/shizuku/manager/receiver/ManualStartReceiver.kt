@@ -2,7 +2,6 @@ package moe.shizuku.manager.receiver
 
 import android.content.Context
 import android.content.Intent
-import moe.shizuku.manager.log.StartTrigger
 
 class ManualStartReceiver : AuthenticatedReceiver() {
     override fun onAuthenticated(context: Context, intent: Intent) {
@@ -23,7 +22,7 @@ class ManualStartReceiver : AuthenticatedReceiver() {
         // a deliberate start from an automation has the same reason to try again.
         ShizukuReceiverStarter.start(
             context,
-            trigger = StartTrigger.MANUAL_START,
+            trigger = MANUAL_START,
             replaceInFlight = true,
         )
     }

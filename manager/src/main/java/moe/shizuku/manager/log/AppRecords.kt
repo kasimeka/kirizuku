@@ -120,7 +120,7 @@ enum class ServerState {
 @SerialName("server_state")
 data class ServerStateChange(val from: ServerState, val to: ServerState) : Record {
     override val level
-        get() = level(to == ServerState.CRASHED)
+        get() = level(to == CRASHED)
 
     override fun readable() = "Shizuku ${from.name.lowercase()} -> ${to.name.lowercase()}"
 }

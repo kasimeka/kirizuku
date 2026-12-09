@@ -33,7 +33,6 @@ import moe.shizuku.manager.start.grantLocalHotspotPermissionIfNeeded
 import moe.shizuku.manager.start.grantWriteSecureSettingsIfNeeded
 import moe.shizuku.manager.start.liveAdbEnvironment
 import moe.shizuku.manager.start.writeGlobalSetting
-import rikka.shizuku.Delivery
 import rikka.shizuku.Shizuku
 
 private val appContext = ShizukuApplication.appContext
@@ -62,13 +61,13 @@ object ShizukuStateMachine {
     /** Matches `Starter.waitForBinder`, so a poll does not contradict a start still being waited on. */
     const val STARTING_GRACE_MS = 60_000L
 
-    private var state = AtomicReference<State>(State.STOPPED)
+    private var state = AtomicReference<State>(STOPPED)
 
     @Volatile private var startingSince = 0L
     private val listeners = CopyOnWriteArrayList<(State) -> Unit>()
 
     init {
-        Shizuku.addBinderReceivedListener({ set(State.RUNNING) }, Delivery.IncludeCurrent)
+        Shizuku.addBinderReceivedListener({ set(RUNNING) }, IncludeCurrent)
         Shizuku.addBinderDeadListener({ setDead() })
     }
 
@@ -85,8 +84,8 @@ object ShizukuStateMachine {
         val newState = transform(oldState)
         if (oldState != newState) {
             Log.event(ServerStateChange(oldState.logged(), newState.logged()))
-            if (newState == State.STARTING) startingSince = SystemClock.elapsedRealtime()
-            if (newState == State.RUNNING) {
+            if (newState == STARTING) startingSince = SystemClock.elapsedRealtime()
+            if (newState == RUNNING) {
                 ShizukuSettings.setManuallyStopped(false)
                 ShizukuSettings.setServerRanSinceBoot(true)
                 grantWriteSecureSettingsIfNeeded()
@@ -98,41 +97,41 @@ object ShizukuStateMachine {
                 // The earliest the server's records can be read, a failed start's among them.
                 afterStartScope.launch { collectServerRecords() }
                 runCatching { ShizukuReceiverStarter.onServerRunning(appContext) }
-                    .onFailure { noteFailure(StateMachineWhat.QUEUED_START_DROP_FAILED, it) }
+                    .onFailure { noteFailure(QUEUED_START_DROP_FAILED, it) }
                 // Not for a server already up at process start: that would keep undoing the user's changes.
-                if (oldState == State.STARTING) {
+                if (oldState == STARTING) {
                     disableDebuggingTogglesAfterStartIfAsked()
                 }
             }
-            if (oldState == State.STOPPING && newState == State.STOPPED) {
+            if (oldState == STOPPING && newState == STOPPED) {
                 disableDebuggingTogglesIfAsked()
             }
 
             // The recorded transport is kept: a transient STOPPED mid-start would report a running server as Unknown.
             // The broadcast goes first and listeners are guarded, so none can cancel it (#80).
             when (newState) {
-                State.RUNNING,
-                State.STOPPED,
-                State.CRASHED -> sendShizukuChangedBroadcast(newState)
+                RUNNING,
+                STOPPED,
+                CRASHED -> sendShizukuChangedBroadcast(newState)
                 else -> Unit
             }
             listeners.forEach { listener ->
-                runCatching { listener(newState) }.onFailure { noteFailure(StateMachineWhat.LISTENER_FAILED, it) }
+                runCatching { listener(newState) }.onFailure { noteFailure(LISTENER_FAILED, it) }
             }
         }
     }
 
     // For automation apps (MacroDroid, Tasker).
     private fun sendShizukuChangedBroadcast(newState: State) {
-        val status = if (newState == State.RUNNING) 1 else 0
+        val status = if (newState == RUNNING) 1 else 0
         val intent =
             Intent("${appContext.packageName}.SHIZUKU_CHANGED").apply {
                 putExtra("status", status)
                 addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND)
             }
         runCatching { appContext.sendBroadcast(intent) }
-            .onSuccess { Log.event(StateMachineEvent(StateMachineWhat.STATUS_BROADCAST_SENT, status = status)) }
-            .onFailure { noteFailure(StateMachineWhat.STATUS_BROADCAST_FAILED, it) }
+            .onSuccess { Log.event(StateMachineEvent(STATUS_BROADCAST_SENT, status = status)) }
+            .onFailure { noteFailure(STATUS_BROADCAST_FAILED, it) }
     }
 
     private fun noteFailure(what: StateMachineWhat, error: Throwable) =
@@ -142,8 +141,8 @@ object ShizukuStateMachine {
 
     fun setDead() = transition {
         when (it) {
-            State.RUNNING -> State.CRASHED
-            State.STOPPING -> State.STOPPED
+            RUNNING -> CRASHED
+            STOPPING -> STOPPED
             else -> it
         }
     }
@@ -162,7 +161,7 @@ object ShizukuStateMachine {
                 Settings.Global.putInt(appContext.contentResolver, "adb_wifi_enabled", 0)
             }
         } catch (e: SecurityException) {
-            noteFailure(StateMachineWhat.TOGGLES_OFF_FAILED, e)
+            noteFailure(TOGGLES_OFF_FAILED, e)
         }
     }
 
@@ -196,14 +195,14 @@ object ShizukuStateMachine {
         when (
             StartConfigPolicy.usbAfterStart(norm, appContext.liveAdbEnvironment(), appContext.isUserUnlockedCompat())
         ) {
-            StartConfigPolicy.UsbAfterStart.LEAVE -> false
-            StartConfigPolicy.UsbAfterStart.TURN_OFF -> true
-            StartConfigPolicy.UsbAfterStart.KEEP_ONLY_SWITCH -> {
-                Log.event(StateMachineEvent(StateMachineWhat.USB_LEFT_ON_ONLY_SWITCH))
+            LEAVE -> false
+            TURN_OFF -> true
+            KEEP_ONLY_SWITCH -> {
+                Log.event(StateMachineEvent(USB_LEFT_ON_ONLY_SWITCH))
                 false
             }
-            StartConfigPolicy.UsbAfterStart.KEEP_UNTIL_UNLOCK -> {
-                Log.event(StateMachineEvent(StateMachineWhat.USB_LEFT_ON_UNTIL_UNLOCK))
+            KEEP_UNTIL_UNLOCK -> {
+                Log.event(StateMachineEvent(USB_LEFT_ON_UNTIL_UNLOCK))
                 false
             }
         }
@@ -214,22 +213,21 @@ object ShizukuStateMachine {
         try {
             // Developer options first: that keeps the active transports on for the two below to judge.
             if (developer && !applyAdbWithoutDeveloperOptions(appContext)) {
-                Log.event(StateMachineEvent(StateMachineWhat.DEVELOPER_OPTIONS_HIDE_FAILED))
+                Log.event(StateMachineEvent(DEVELOPER_OPTIONS_HIDE_FAILED))
             }
             if (usb && !appContext.writeGlobalSetting(Settings.Global.ADB_ENABLED, 0)) {
-                Log.event(StateMachineEvent(StateMachineWhat.USB_OFF_FAILED))
+                Log.event(StateMachineEvent(USB_OFF_FAILED))
             }
             if (wireless && !appContext.writeGlobalSetting("adb_wifi_enabled", 0)) {
-                Log.event(StateMachineEvent(StateMachineWhat.WIRELESS_OFF_FAILED))
+                Log.event(StateMachineEvent(WIRELESS_OFF_FAILED))
             }
         } catch (e: Exception) {
-            noteFailure(StateMachineWhat.TOGGLES_OFF_FAILED, e)
+            noteFailure(TOGGLES_OFF_FAILED, e)
         }
     }
 
     /** Null when not STARTING; tells a start under way from an abandoned one (see [STARTING_GRACE_MS]). */
-    fun startingAgeMs(): Long? =
-        if (state.get() == State.STARTING) SystemClock.elapsedRealtime() - startingSince else null
+    fun startingAgeMs(): Long? = if (state.get() == STARTING) SystemClock.elapsedRealtime() - startingSince else null
 
     /** A failed ping does not end a start within [STARTING_GRACE_MS]; a failed start calls [markStartFailed]. */
     fun update(): State {
@@ -237,7 +235,7 @@ object ShizukuStateMachine {
         val state = resolvePolledState(get(), alive, startingAgeMs(), STARTING_GRACE_MS)
         if (state != get()) set(state)
         // Also for a server up before this process, or a revoked permission: no transition to hook.
-        if (state == State.RUNNING) {
+        if (state == RUNNING) {
             grantWriteSecureSettingsIfNeeded()
             grantLocalHotspotPermissionIfNeeded()
             grantHidingAccessIfListsAreInUse()
@@ -253,7 +251,7 @@ object ShizukuStateMachine {
     }
 
     fun isRunning(): Boolean {
-        return get() == State.RUNNING
+        return get() == RUNNING
     }
 
     fun addListener(listener: (State) -> Unit) {

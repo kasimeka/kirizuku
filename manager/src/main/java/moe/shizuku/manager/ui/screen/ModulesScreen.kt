@@ -100,7 +100,6 @@ import kotlinx.coroutines.launch
 import moe.shizuku.manager.R
 import moe.shizuku.manager.module.AdbModule
 import moe.shizuku.manager.module.AdbModuleManager
-import moe.shizuku.manager.module.ModuleAccessMode
 import moe.shizuku.manager.module.ModuleActionResult
 import moe.shizuku.manager.module.ModuleCatalog
 import moe.shizuku.manager.module.ModuleCommandRequest
@@ -154,7 +153,7 @@ private class ModulesState(private val context: Context, private val scope: Coro
     var installDialog by mutableStateOf(false)
     var tuneDialog by mutableStateOf(false)
 
-    var fullAccess by mutableStateOf(ModuleSettings.accessMode == ModuleAccessMode.FULL)
+    var fullAccess by mutableStateOf(ModuleSettings.accessMode == FULL)
     var backgroundAllowed by mutableStateOf(ModuleSettings.allowsBackground)
     var expanded by mutableStateOf<Set<String>>(emptySet())
 
@@ -319,7 +318,7 @@ fun ModulesScreen(
     BackHandler(enabled = active && fullscreen) { state.page = ModulesPage.List }
 
     when (page) {
-        is ModulesPage.WebUi ->
+        is WebUi ->
             ModuleWebUiScreen(
                 module = page.module,
                 active = active,
@@ -330,9 +329,9 @@ fun ModulesScreen(
                 },
             )
 
-        is ModulesPage.Action -> ModuleActionScreen(module = page.module, onBack = { state.page = ModulesPage.List })
+        is Action -> ModuleActionScreen(module = page.module, onBack = { state.page = ModulesPage.List })
 
-        ModulesPage.Catalog ->
+        Catalog ->
             ModuleRepoScreen(
                 installedKeys = ModuleSettings.installedKeys(state.modules),
                 onBack = { state.page = ModulesPage.List },
@@ -529,7 +528,7 @@ private fun ModulesActions(state: ModulesState) {
 
     // A watch fits one more icon: install takes it, and the module settings move into the sort menu.
     IconAction(Icons.Filled.Cloud, contentDescription = stringResource(R.string.find_modules)) {
-        state.page = ModulesPage.Catalog
+        state.page = Catalog
     }
     if (LocalWatch.current) {
         IconAction(Icons.Filled.Add, contentDescription = stringResource(R.string.install_a_module)) {
@@ -647,7 +646,7 @@ private fun InstallDialog(state: ModulesState, onPickFile: () -> Unit) {
                 label = stringResource(R.string.find_modules),
             ) {
                 state.installDialog = false
-                state.page = ModulesPage.Catalog
+                state.page = Catalog
             }
         }
     }
@@ -666,7 +665,7 @@ private fun TuneDialog(state: ModulesState) {
                     checked = state.fullAccess,
                     onCheckedChange = { checked ->
                         state.fullAccess = checked
-                        ModuleSettings.accessMode = if (checked) ModuleAccessMode.FULL else ModuleAccessMode.SAFE
+                        ModuleSettings.accessMode = if (checked) FULL else SAFE
                         if (!checked && state.backgroundAllowed) {
                             state.backgroundAllowed = false
                             ModuleSettings.allowsBackground = false
@@ -1083,11 +1082,11 @@ private fun oneDecimal(value: Double): Double = (value * TENTHS).toLong() / TENT
 
 internal fun installProblem(problem: ModuleInstallProblem): Int =
     when (problem) {
-        ModuleInstallProblem.NOT_A_MODULE -> R.string.modules_error_not_a_module
-        ModuleInstallProblem.UNSAFE_PATH -> R.string.modules_error_unsafe_path
-        ModuleInstallProblem.TOO_MANY_ENTRIES -> R.string.modules_error_too_many_entries
-        ModuleInstallProblem.TOO_LARGE -> R.string.modules_error_too_large
-        ModuleInstallProblem.SCRIPT_TOO_LARGE -> R.string.modules_error_script_too_large
+        NOT_A_MODULE -> R.string.modules_error_not_a_module
+        UNSAFE_PATH -> R.string.modules_error_unsafe_path
+        TOO_MANY_ENTRIES -> R.string.modules_error_too_many_entries
+        TOO_LARGE -> R.string.modules_error_too_large
+        SCRIPT_TOO_LARGE -> R.string.modules_error_script_too_large
     }
 
 private enum class ModuleOrder(val key: String, @param:StringRes val label: Int) {
@@ -1107,10 +1106,10 @@ private data class ModuleSort(
     fun order(): Comparator<AdbModule> {
         val byDirection =
             when (order) {
-                ModuleOrder.Z_TO_A -> compareByDescending<AdbModule> { it.name.lowercase() }
-                ModuleOrder.SIZE_LOW_TO_HIGH -> compareBy { it.sizeBytes }
-                ModuleOrder.SIZE_HIGH_TO_LOW -> compareByDescending { it.sizeBytes }
-                ModuleOrder.A_TO_Z -> compareBy { it.name.lowercase() }
+                Z_TO_A -> compareByDescending<AdbModule> { it.name.lowercase() }
+                SIZE_LOW_TO_HIGH -> compareBy { it.sizeBytes }
+                SIZE_HIGH_TO_LOW -> compareByDescending { it.sizeBytes }
+                A_TO_Z -> compareBy { it.name.lowercase() }
             }
 
         return compareByDescending<AdbModule> { enabledFirst && it.enabled }
@@ -1134,7 +1133,7 @@ private data class ModuleSort(
 
         fun load(): ModuleSort =
             ModuleSort(
-                order = precedence.firstOrNull { ModuleSettings.sortFlag(it.key) } ?: ModuleOrder.A_TO_Z,
+                order = precedence.firstOrNull { ModuleSettings.sortFlag(it.key) } ?: A_TO_Z,
                 enabledFirst = ModuleSettings.sortFlag(ModuleSettings.SORT_ENABLED_FIRST),
                 actionFirst = ModuleSettings.sortFlag(ModuleSettings.SORT_ACTION_FIRST),
                 webUiFirst = ModuleSettings.sortFlag(ModuleSettings.SORT_WEBUI_FIRST),

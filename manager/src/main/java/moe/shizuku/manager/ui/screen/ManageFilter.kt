@@ -20,11 +20,11 @@ enum class ManageFilter {
 @StringRes
 internal fun ManageFilter.labelRes(): Int =
     when (this) {
-        ManageFilter.ALL -> R.string.all
-        ManageFilter.USER -> R.string.user
-        ManageFilter.SYSTEM -> R.string.system
-        ManageFilter.DISABLED -> R.string.disabled
-        ManageFilter.HIDDEN -> R.string.hidden
+        ALL -> R.string.all
+        USER -> R.string.user
+        SYSTEM -> R.string.system
+        DISABLED -> R.string.disabled
+        HIDDEN -> R.string.hidden
     }
 
 /** An uninstalled app has no application record, so it is neither user nor system and only reachable through All. */
@@ -46,19 +46,19 @@ internal class PackageKinds(private val apps: List<PackageInfo>) {
 
     fun count(filter: ManageFilter, hidden: Set<String>): Int =
         when (filter) {
-            ManageFilter.ALL -> apps.size
-            ManageFilter.USER -> user.size
-            ManageFilter.SYSTEM -> system.size
-            ManageFilter.DISABLED -> disabled.size
-            ManageFilter.HIDDEN -> hidden.size
+            ALL -> apps.size
+            USER -> user.size
+            SYSTEM -> system.size
+            DISABLED -> disabled.size
+            HIDDEN -> hidden.size
         }
 
     fun select(filter: ManageFilter, hidden: Set<String>): List<PackageInfo> =
         when (filter) {
-            ManageFilter.ALL -> apps
-            ManageFilter.USER -> apps.filter { it.packageName in user }
-            ManageFilter.SYSTEM -> apps.filter { it.packageName in system }
-            ManageFilter.DISABLED -> apps.filter { it.packageName in disabled }
-            ManageFilter.HIDDEN -> apps.filter { it.packageName in hidden }
+            ALL -> apps
+            USER -> apps.filter { it.packageName in user }
+            SYSTEM -> apps.filter { it.packageName in system }
+            DISABLED -> apps.filter { it.packageName in disabled }
+            HIDDEN -> apps.filter { it.packageName in hidden }
         }
 }

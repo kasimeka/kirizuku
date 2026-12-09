@@ -46,7 +46,7 @@ object HidingOpening {
         openingRef.set(packageName to System.currentTimeMillis())
         runCatching { ShizukuApplication.appContext.startActivity(intent) }
             .onFailure {
-                note(HidingWhat.OPEN_HIDDEN_FAILED, packageName, it)
+                note(OPEN_HIDDEN_FAILED, packageName, it)
                 forgetOpening()
             }
         return hidden
@@ -77,15 +77,15 @@ object HidingOpening {
      */
     fun restartForLaunch(packageName: String): Boolean {
         if (!PACKAGE_NAME.matches(packageName)) {
-            Log.event(HidingEvent(HidingWhat.RESTART_NOT_A_PACKAGE))
+            Log.event(HidingEvent(RESTART_NOT_A_PACKAGE))
             return false
         }
         if (!Hiding.shellAvailable()) {
-            note(HidingWhat.RESTART_NO_SHELL, packageName)
+            note(RESTART_NO_SHELL, packageName)
             return false
         }
         if (!launchable(packageName)) {
-            note(HidingWhat.RESTART_NOTHING_TO_LAUNCH, packageName)
+            note(RESTART_NOTHING_TO_LAUNCH, packageName)
             return false
         }
 
@@ -96,7 +96,7 @@ object HidingOpening {
         HidingCloses.managerStops.record(packageName, stopAt)
         // Reopening a running app changes nothing. A stop that did not happen must not take the user's close.
         if (!PackageTools.forceStop(packageName)) {
-            note(HidingWhat.RESTART_FORCE_STOP_FAILED, packageName)
+            note(RESTART_FORCE_STOP_FAILED, packageName)
             HidingCloses.managerStops.forget(packageName, stopAt)
             forgetOpening()
             return false
@@ -109,7 +109,7 @@ object HidingOpening {
         val started = output == null || !output.contains("Error")
 
         if (!started) {
-            note(HidingWhat.RESTART_DID_NOT_TAKE, packageName)
+            note(RESTART_DID_NOT_TAKE, packageName)
             forgetOpening()
         }
         return started

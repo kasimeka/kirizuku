@@ -90,7 +90,7 @@ object ClientWifi {
             val end = System.currentTimeMillis() + RESTORE_GRACE_MS
             while (System.currentTimeMillis() < end) {
                 if (isEnabled(appContext) != false) {
-                    Log.event(ClientWifiEvent(ClientWifiWhat.ON_AFTER_HOTSPOT))
+                    Log.event(ClientWifiEvent(ON_AFTER_HOTSPOT))
                     return@launch
                 }
                 delay(POLL_MS)
@@ -103,14 +103,14 @@ object ClientWifi {
                     }
                     .getOrDefault(-1)
             if (toggle == WIFI_DISABLED || toggle == WIFI_DISABLED_AIRPLANE_ON) {
-                Log.event(ClientWifiEvent(ClientWifiWhat.LEFT_OFF))
+                Log.event(ClientWifiEvent(LEFT_OFF))
                 return@launch
             }
 
             @Suppress("DEPRECATION")
             val viaApi = runCatching { wifi(appContext)?.setWifiEnabled(true) == true }.getOrDefault(false)
             if (viaApi && isEnabled(appContext) != false) {
-                Log.event(ClientWifiEvent(ClientWifiWhat.ON_THROUGH_SERVICE))
+                Log.event(ClientWifiEvent(ON_THROUGH_SERVICE))
                 return@launch
             }
             val what =

@@ -14,7 +14,6 @@ import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.WatchdogServiceEvent
-import moe.shizuku.manager.log.WatchdogServiceWhat
 import moe.shizuku.manager.service.WatchdogService
 import moe.shizuku.manager.service.WatchdogService.Companion.createStoppedChannel
 import moe.shizuku.manager.utils.pendingActivity
@@ -31,7 +30,7 @@ class WatchdogAlarmReceiver : BroadcastReceiver() {
         val now = System.currentTimeMillis()
         synchronized(FIRED_LOCK) {
             if (now - lastFiredAt < DEBOUNCE_MS) {
-                Log.event(WatchdogServiceEvent(WatchdogServiceWhat.ALARM_REPEATED))
+                Log.event(WatchdogServiceEvent(ALARM_REPEATED))
                 return
             }
             lastFiredAt = now
@@ -39,17 +38,17 @@ class WatchdogAlarmReceiver : BroadcastReceiver() {
 
         val app = context.applicationContext
         if (!ShizukuSettings.getWatchdog()) {
-            Log.event(WatchdogServiceEvent(WatchdogServiceWhat.ALARM_WATCHDOG_OFF))
+            Log.event(WatchdogServiceEvent(ALARM_WATCHDOG_OFF))
             return
         }
 
         if (!WatchdogService.isRunning()) {
             if (WatchdogService.start(app)) {
-                Log.event(WatchdogServiceEvent(WatchdogServiceWhat.ALARM_REVIVED))
+                Log.event(WatchdogServiceEvent(ALARM_REVIVED))
             } else {
                 // Expected from the background without an exact alarm (not granted by default on 14+); the notice's
                 // tap is a user action, from which the start is allowed.
-                Log.event(WatchdogServiceEvent(WatchdogServiceWhat.ALARM_REVIVE_REFUSED))
+                Log.event(WatchdogServiceEvent(ALARM_REVIVE_REFUSED))
                 showNotRunningNotification(app)
             }
         }
@@ -103,11 +102,11 @@ class WatchdogAlarmReceiver : BroadcastReceiver() {
             try {
                 // Non-wakeup: wireless debugging cannot recover with the screen off anyway.
                 manager.set(AlarmManager.ELAPSED_REALTIME, at, pending)
-                Log.event(WatchdogServiceEvent(WatchdogServiceWhat.BACKSTOP_ARMED))
+                Log.event(WatchdogServiceEvent(BACKSTOP_ARMED))
             } catch (e: SecurityException) {
-                Log.event(WatchdogServiceEvent(WatchdogServiceWhat.BACKSTOP_ARM_FAILED, ErrorClass.of(e)))
+                Log.event(WatchdogServiceEvent(BACKSTOP_ARM_FAILED, ErrorClass.of(e)))
             } catch (e: IllegalStateException) {
-                Log.event(WatchdogServiceEvent(WatchdogServiceWhat.BACKSTOP_ARM_FAILED, ErrorClass.of(e)))
+                Log.event(WatchdogServiceEvent(BACKSTOP_ARM_FAILED, ErrorClass.of(e)))
             }
         }
 

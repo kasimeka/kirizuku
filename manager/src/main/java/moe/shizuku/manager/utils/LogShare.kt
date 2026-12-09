@@ -7,7 +7,6 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.log.AppEvent
-import moe.shizuku.manager.log.AppWhat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 
@@ -46,7 +45,7 @@ fun shareFile(context: Context, file: File): Boolean =
             context.startActivity(Intent.createChooser(intent, null))
             true
         }
-        .onFailure { Log.event(AppEvent(AppWhat.LOG_SHARE_FAILED, ErrorClass.of(it))) }
+        .onFailure { Log.event(AppEvent(LOG_SHARE_FAILED, ErrorClass.of(it))) }
         .getOrDefault(false)
 
 /**

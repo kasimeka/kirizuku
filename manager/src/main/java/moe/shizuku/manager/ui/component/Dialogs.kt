@@ -133,9 +133,9 @@ internal fun stopWarning(warning: String, turnedOff: StartConfigPolicy.Restorabl
     val line =
         stringResource(
             when (turnedOff) {
-                StartConfigPolicy.Restorable.WIRELESS_DEBUGGING -> R.string.stop_warning_watchdog_wireless
-                StartConfigPolicy.Restorable.USB_DEBUGGING -> R.string.stop_warning_watchdog_usb
-                StartConfigPolicy.Restorable.TCP_MODE -> R.string.stop_warning_watchdog_tcp_mode
+                WIRELESS_DEBUGGING -> R.string.stop_warning_watchdog_wireless
+                USB_DEBUGGING -> R.string.stop_warning_watchdog_usb
+                TCP_MODE -> R.string.stop_warning_watchdog_tcp_mode
             }
         )
     return "$warning\n\n$line"

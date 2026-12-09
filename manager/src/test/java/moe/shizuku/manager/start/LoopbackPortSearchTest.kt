@@ -3,7 +3,6 @@ package moe.shizuku.manager.start
 import moe.shizuku.manager.start.LoopbackPortSearch.AdbdLost
 import moe.shizuku.manager.start.LoopbackPortSearch.AdbdReady
 import moe.shizuku.manager.start.LoopbackPortSearch.AwaitingAdbd
-import moe.shizuku.manager.start.LoopbackPortSearch.Effect
 import moe.shizuku.manager.start.LoopbackPortSearch.Step
 import moe.shizuku.manager.start.LoopbackPortSearch.Tick
 import moe.shizuku.manager.start.LoopbackPortSearch.VerifyingAdbd
@@ -27,7 +26,7 @@ class LoopbackPortSearchTest {
                 Tick(now = 1_000, portAnswers = true, settingOn = true),
                 Tick(now = 1_500, portAnswers = true, settingOn = true),
             )
-        assertEquals(Step(VerifyingAdbd(500), Effect.STOP_REQUESTING), steps[1])
+        assertEquals(Step(VerifyingAdbd(500), STOP_REQUESTING), steps[1])
         assertEquals(Step(VerifyingAdbd(500)), steps[2])
         assertEquals(Step(AdbdReady), steps[3])
     }
@@ -52,7 +51,7 @@ class LoopbackPortSearchTest {
                 Tick(now = 2_500, portAnswers = false, settingOn = true),
             )
         assertEquals(Step(AwaitingAdbd(0)), steps[1])
-        assertEquals(Step(AwaitingAdbd(), Effect.BOUNCE), steps[2])
+        assertEquals(Step(AwaitingAdbd(), BOUNCE), steps[2])
         assertEquals(Step(AwaitingAdbd(2_500)), steps[3])
     }
 

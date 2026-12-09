@@ -13,7 +13,6 @@ import moe.shizuku.manager.log.HidingEnd
 import moe.shizuku.manager.log.HidingEvent
 import moe.shizuku.manager.log.HidingInterval
 import moe.shizuku.manager.log.HidingSignal
-import moe.shizuku.manager.log.HidingWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.Opened
 import moe.shizuku.manager.log.PackageName
@@ -144,7 +143,7 @@ object Hiding {
     /** Android 17 redacts the debugging switches to 0, so for those the remembered write ([markHidden]) answers. */
     fun isHidden(signal: Signal): Boolean =
         when (signal) {
-            Signal.VPN -> HidingVpn.vpnTakenDown()
+            VPN -> HidingVpn.vpnTakenDown()
             else ->
                 signal.keys.all { key ->
                     if (isRedacted(key)) key.id in hiddenKeys() else readKey(key) == key.hidden
@@ -245,7 +244,7 @@ object Hiding {
 
     /** The hidden window cannot be watched over adb, so the interval's record is the only account of why it ended. */
     private fun endOf(changes: List<HoldChange>, closed: Set<String>): HidingEnd {
-        val ends = changes.mapNotNullTo(mutableSetOf()) { (it as? HoldChange.Ended)?.why }
+        val ends = changes.mapNotNullTo(mutableSetOf()) { (it as? Ended)?.why }
         return when {
             closed.isNotEmpty() || HoldEnd.CLOSED_BY_USER in ends -> HidingEnd.CLOSED_BY_USER
             HoldEnd.RESTORED_NOW in ends -> HidingEnd.RESTORED_BY_HAND
@@ -258,15 +257,15 @@ object Hiding {
     private fun HoldChange.logged(): HidingEvent {
         val name = PackageName(app)
         return when (this) {
-            is HoldChange.Started -> HidingEvent(HidingWhat.HOLD_STARTED, name, graceMinutes = grace.value)
-            is HoldChange.Extended -> HidingEvent(HidingWhat.HOLD_EXTENDED, name)
-            is HoldChange.Ended ->
+            is Started -> HidingEvent(HOLD_STARTED, name, graceMinutes = grace.value)
+            is Extended -> HidingEvent(HOLD_EXTENDED, name)
+            is Ended ->
                 HidingEvent(
                     when (why) {
-                        HoldEnd.EXPIRED -> HidingWhat.HOLD_EXPIRED
-                        HoldEnd.CLOSED_BY_USER -> HidingWhat.HOLD_CLOSED_BY_USER
-                        HoldEnd.UNLISTED -> HidingWhat.HOLD_UNLISTED
-                        HoldEnd.RESTORED_NOW -> HidingWhat.HOLD_RESTORED_NOW
+                        EXPIRED -> HOLD_EXPIRED
+                        CLOSED_BY_USER -> HOLD_CLOSED_BY_USER
+                        UNLISTED -> HOLD_UNLISTED
+                        RESTORED_NOW -> HOLD_RESTORED_NOW
                     },
                     name,
                 )
@@ -309,7 +308,7 @@ object Hiding {
     private fun intervalFor(app: String): HidingInterval {
         val open = interval
         if (open != null && open.record.app.value == app) return open.record
-        if (open != null) endInterval(HidingEnd.OTHER_APP_LISTED)
+        if (open != null) endInterval(OTHER_APP_LISTED)
         return Log.open(HidingInterval(PackageName(app))).also { interval = it }.record
     }
 
@@ -329,8 +328,8 @@ object Hiding {
         when {
             open != null && restored -> open.record.restored.add(logged)
             open != null -> open.record.restoreFailed.add(logged)
-            restored -> Log.event(HidingEvent(HidingWhat.LEFTOVER_RESTORED, signal = logged))
-            else -> Log.event(HidingEvent(HidingWhat.LEFTOVER_RESTORE_FAILED, signal = logged))
+            restored -> Log.event(HidingEvent(LEFTOVER_RESTORED, signal = logged))
+            else -> Log.event(HidingEvent(LEFTOVER_RESTORE_FAILED, signal = logged))
         }
     }
 
@@ -341,15 +340,15 @@ object Hiding {
 
     /** The server is a child of adbd, so switching off its transport kills it mid-hide, and the watchdog loops. */
     private fun stopsShizuku(event: AdbEnvironment.Event): Boolean =
-        AdbEnvironment.Loss.ShizukuStops in ShizukuApplication.application.liveAdbEnvironment().lossesFrom(event)
+        ShizukuStops in ShizukuApplication.application.liveAdbEnvironment().lossesFrom(event)
 
     fun carriesSession(signal: Signal): Boolean =
         !HidingForeground.hasUsageAccess() &&
             when (signal) {
                 // adbd runs while either switch is on: one carries the server when it is the only one on.
-                Signal.WIRELESS_DEBUGGING -> stopsShizuku(AdbEnvironment.Event.WirelessDebugging(on = false))
+                WIRELESS_DEBUGGING -> stopsShizuku(AdbEnvironment.Event.WirelessDebugging(on = false))
 
-                Signal.USB_DEBUGGING -> stopsShizuku(AdbEnvironment.Event.UsbDebugging(on = false))
+                USB_DEBUGGING -> stopsShizuku(AdbEnvironment.Event.UsbDebugging(on = false))
 
                 else -> false
             }
@@ -368,9 +367,9 @@ object Hiding {
     }
 
     fun isAccessibilityHiddenFor(packageName: String): Boolean =
-        HidingLists.isSignalEnabled(Signal.ACCESSIBILITY) &&
-            packageName in HidingLists.appsFor(Signal.ACCESSIBILITY) &&
-            isHidden(Signal.ACCESSIBILITY)
+        HidingLists.isSignalEnabled(ACCESSIBILITY) &&
+            packageName in HidingLists.appsFor(ACCESSIBILITY) &&
+            isHidden(ACCESSIBILITY)
 
     /**
      * Stops [HidingOpening.restartForLaunch] made this hiding interval, per app: an unmatched stop's exit record reads
@@ -421,7 +420,7 @@ object Hiding {
     }
 
     private fun hideSignal(signal: Signal): Boolean {
-        if (signal == Signal.VPN) return HidingVpn.takeVpnDown()
+        if (signal == VPN) return HidingVpn.takeVpnDown()
         if (isHidden(signal)) return true
 
         // Exit records are compared against this.
@@ -450,7 +449,7 @@ object Hiding {
 
     /** A key that will not go back keeps its recorded value, so the restore is tried again. */
     private fun restore(signal: Signal): Boolean {
-        if (signal == Signal.VPN) return HidingVpn.bringVpnBack().also { noteRestore(signal, it) }
+        if (signal == VPN) return HidingVpn.bringVpnBack().also { noteRestore(signal, it) }
 
         val saved = originals(signal)
         val restored = signal.keys.map { restoreKey(it, saved) }
@@ -528,7 +527,7 @@ object Hiding {
 
     private fun hasRecord(signal: Signal): Boolean =
         when (signal) {
-            Signal.VPN -> HidingVpn.rememberedVpnClient() != null
+            VPN -> HidingVpn.rememberedVpnClient() != null
             else ->
                 originals(signal).isNotEmpty() ||
                     run {

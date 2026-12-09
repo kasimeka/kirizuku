@@ -68,7 +68,7 @@ class WifiBackupTest {
 
     @Test
     fun `a plain file is the text, and reads back`() {
-        val bytes = WifiBackup.encode(networks, WifiBackup.Format.PLAIN, password = null)
+        val bytes = WifiBackup.encode(networks, PLAIN, password = null)
 
         assertEquals(WifiBackup.Kind.TEXT, WifiBackup.kind(bytes))
         assertArrayEquals(networks.toTypedArray(), decoded(bytes).toTypedArray())
@@ -76,7 +76,7 @@ class WifiBackupTest {
 
     @Test
     fun `a compressed file is gzip and reads back`() {
-        val bytes = WifiBackup.encode(networks, WifiBackup.Format.COMPRESSED, password = null)
+        val bytes = WifiBackup.encode(networks, COMPRESSED, password = null)
 
         assertEquals(WifiBackup.Kind.GZIP, WifiBackup.kind(bytes))
         assertArrayEquals(networks.toTypedArray(), decoded(bytes).toTypedArray())
@@ -99,8 +99,8 @@ class WifiBackupTest {
     @Test
     fun `the container says nothing about what is inside it`() {
         val inner = WifiBackup.text(networks).toByteArray()
-        val one = WifiBackupCipher.encrypt(inner, "pw", WifiBackup.Format.COMPRESSED)
-        val other = WifiBackupCipher.encrypt(inner, "pw", WifiBackup.Format.COMPRESSED)
+        val one = WifiBackupCipher.encrypt(inner, "pw", COMPRESSED)
+        val other = WifiBackupCipher.encrypt(inner, "pw", COMPRESSED)
 
         // A fresh salt and vector every time, or two exports of one phone would be the same file.
         assertNotEquals(one.toList(), other.toList())
@@ -114,7 +114,7 @@ class WifiBackupTest {
             WifiBackupCipher.encrypt(
                 WifiBackup.text(networks).toByteArray(),
                 "pw",
-                WifiBackup.Format.PLAIN,
+                PLAIN,
             )
 
         assertEquals(WifiBackup.Decoded.NeedsPassword, WifiBackup.decode(container, password = null))
@@ -127,7 +127,7 @@ class WifiBackupTest {
             WifiBackupCipher.encrypt(
                 WifiBackup.text(networks).toByteArray(),
                 "pw",
-                WifiBackup.Format.PLAIN,
+                PLAIN,
             )
 
         // The tag decides it, not a comparison of text: a wrong password comes back as nothing at
@@ -147,15 +147,15 @@ class WifiBackupTest {
     fun `the name says how the file was written`() {
         assertEquals(
             "shizuku-wifi-20260101-1200.json",
-            WifiBackup.fileName(WifiBackup.Format.PLAIN, encrypted = false, stamp = "20260101-1200"),
+            WifiBackup.fileName(PLAIN, encrypted = false, stamp = "20260101-1200"),
         )
         assertEquals(
             "shizuku-wifi-20260101-1200.json.gz",
-            WifiBackup.fileName(WifiBackup.Format.COMPRESSED, encrypted = false, stamp = "20260101-1200"),
+            WifiBackup.fileName(COMPRESSED, encrypted = false, stamp = "20260101-1200"),
         )
         assertEquals(
             "shizuku-wifi-20260101-1200.json.gz.bin",
-            WifiBackup.fileName(WifiBackup.Format.COMPRESSED, encrypted = true, stamp = "20260101-1200"),
+            WifiBackup.fileName(COMPRESSED, encrypted = true, stamp = "20260101-1200"),
         )
     }
 
@@ -173,7 +173,7 @@ class WifiBackupTest {
 
     @Test
     fun `a password encrypts the file, and it reads back with it`() {
-        val bytes = WifiBackup.encode(networks, WifiBackup.Format.PLAIN, password = "pw")
+        val bytes = WifiBackup.encode(networks, PLAIN, password = "pw")
 
         assertFalse(String(bytes, Charsets.ISO_8859_1).contains("hunter2"))
         assertArrayEquals(networks.toTypedArray(), decoded(bytes, "pw").toTypedArray())
@@ -181,7 +181,7 @@ class WifiBackupTest {
 
     private fun decoded(bytes: ByteArray, password: String? = null): List<WifiBackup.Network> =
         when (val result = WifiBackup.decode(bytes, password)) {
-            is WifiBackup.Decoded.Networks -> result.networks
+            is Networks -> result.networks
             else -> {
                 assertNull("expected networks, got $result", null)
                 emptyList()

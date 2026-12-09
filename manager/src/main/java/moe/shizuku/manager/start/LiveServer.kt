@@ -6,7 +6,6 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import moe.shizuku.manager.R
 import moe.shizuku.manager.start.StartConfigPolicy.ServerKind
-import moe.shizuku.manager.utils.DebugSwitchState
 import moe.shizuku.manager.utils.EnvironmentUtils
 import rikka.shizuku.Shizuku
 
@@ -33,8 +32,8 @@ fun Context.liveAdbEnvironment(
 @StringRes
 fun ServerKind.labelRes(): Int? =
     when (this) {
-        ServerKind.NOT_RUNNING -> null
-        ServerKind.ADB -> R.string.transport_adb
+        NOT_RUNNING -> null
+        ADB -> R.string.transport_adb
     }
 
 /** What the running server is, or null when nothing runs. */
@@ -56,8 +55,7 @@ fun Context.liveAdbTransports(): String {
                     Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), PORT_PROBE_TIMEOUT_MS) }
                 }
                 .isSuccess
-    val wireless =
-        EnvironmentUtils.getAdbTlsPort() > 0 || EnvironmentUtils.wirelessDebuggingState() == DebugSwitchState.ON
+    val wireless = EnvironmentUtils.getAdbTlsPort() > 0 || EnvironmentUtils.wirelessDebuggingState() == ON
     return listOfNotNull(
             getString(R.string.transport_classic_port, port).takeIf { classic },
             getString(R.string.transport_wireless).takeIf { wireless },

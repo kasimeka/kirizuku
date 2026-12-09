@@ -13,7 +13,6 @@ import kirizuku.log.ServerEvent as WrittenEvent
 import kirizuku.log.ServerExit as WrittenExit
 import kirizuku.log.ServerOutcome
 import kirizuku.log.ServerStart as WrittenStart
-import kirizuku.log.ServerWhat
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -48,7 +47,7 @@ class ServerRecordsTest {
                 .withError(IllegalStateException())
         )
         ServerLog.event(
-            WrittenEvent.of(ServerWhat.USER_SERVICE_SHELL_FAILED)
+            WrittenEvent.of(USER_SERVICE_SHELL_FAILED)
                 .withApp("com.example")
                 .withUid(10_123)
                 .withUser(0)
@@ -87,12 +86,12 @@ class ServerRecordsTest {
             decoded.map { it.record?.let { record -> record::class } },
         )
         decoded.forEach { assertEquals(Process.SERVER, it.envelope.process) }
-        assertEquals(Begun(WorkKind.SERVER), decoded.first().record)
+        assertEquals(Begun(SERVER), decoded.first().record)
         assertEquals("the start shares the begun's id", decoded[0].envelope.id, decoded[1].envelope.id)
         decoded.drop(2).forEach { assertEquals(decoded[0].envelope.id, it.envelope.parentId) }
         assertEquals(
             ServerEvent(
-                ServerWhat.USER_SERVICE_SHELL_FAILED,
+                USER_SERVICE_SHELL_FAILED,
                 PackageName("com.example"),
                 uid = 10_123,
                 user = 0,

@@ -8,8 +8,6 @@ import android.provider.Settings
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.SettingsWrite
-import moe.shizuku.manager.log.SettingsWriteWhat
-import moe.shizuku.manager.utils.DebugSwitchState
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.runShellCommand
 import rikka.shizuku.Shizuku
@@ -26,7 +24,7 @@ fun Context.canWriteSecureSettings(): Boolean = hasWriteSecureSettings() || Shiz
  */
 fun Context.needsWriteSecureSettingsFor(@ShizukuSettings.StartMethod startMethod: Int): Boolean =
     (startMethod == ShizukuSettings.StartMethod.WIRELESS || startMethod == ShizukuSettings.StartMethod.LOOPBACK) &&
-        EnvironmentUtils.wirelessDebuggingState() == DebugSwitchState.OFF
+        EnvironmentUtils.wirelessDebuggingState() == OFF
 
 /** Only ADB can grant it, and the server is ADB. At most once per install. */
 fun grantWriteSecureSettingsIfNeeded() = grantThroughServerIfNeeded(WRITE_SECURE_SETTINGS)
@@ -48,7 +46,7 @@ private fun Context.writeGlobal(key: String, value: String, direct: () -> Unit):
     return when {
         if (redacted) directWritten else readGlobalSetting(key) == value -> true
         Looper.myLooper() == Looper.getMainLooper() -> {
-            Log.event(SettingsWrite(SettingsWriteWhat.MAIN_THREAD, key))
+            Log.event(SettingsWrite(MAIN_THREAD, key))
             false
         }
         redacted -> writeRedactedThroughShell(key, value)
@@ -60,14 +58,14 @@ private fun Context.writeGlobal(key: String, value: String, direct: () -> Unit):
 private fun writeRedactedThroughShell(key: String, value: String): Boolean {
     val written =
         runCatching { runShellCommand("settings put global $key $value && echo ok") }.getOrNull()?.trim() == "ok"
-    if (!written) Log.event(SettingsWrite(SettingsWriteWhat.FAILED, key))
+    if (!written) Log.event(SettingsWrite(FAILED, key))
     return written
 }
 
 private fun Context.writeThroughShell(key: String, value: String): Boolean {
     val _ = runCatching { runShellCommand("settings put global $key $value") }
     val written = readGlobalSetting(key) == value
-    if (!written) Log.event(SettingsWrite(SettingsWriteWhat.FAILED, key))
+    if (!written) Log.event(SettingsWrite(FAILED, key))
     return written
 }
 

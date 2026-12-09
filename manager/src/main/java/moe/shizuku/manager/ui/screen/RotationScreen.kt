@@ -51,7 +51,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 import moe.shizuku.manager.log.LabsEvent
-import moe.shizuku.manager.log.LabsWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.PackageName
 import moe.shizuku.manager.manage.InstalledPackages
@@ -85,10 +84,10 @@ import moe.shizuku.manager.utils.ShizukuStateMachine
 
 private fun RotationMode.icon(): ImageVector =
     when (this) {
-        RotationMode.OFF -> Icons.Outlined.Block
-        RotationMode.AUTO -> Icons.Outlined.ScreenRotation
-        RotationMode.PORTRAIT -> Icons.Outlined.ScreenLockPortrait
-        RotationMode.LANDSCAPE -> Icons.Outlined.ScreenLockLandscape
+        OFF -> Icons.Outlined.Block
+        AUTO -> Icons.Outlined.ScreenRotation
+        PORTRAIT -> Icons.Outlined.ScreenLockPortrait
+        LANDSCAPE -> Icons.Outlined.ScreenLockLandscape
     }
 
 private class RotationState(private val context: Context, private val scope: CoroutineScope) {
@@ -132,7 +131,7 @@ private class RotationState(private val context: Context, private val scope: Cor
                     runCatching { RotationOverride.setMode(packageName, mode) }.getOrDefault(false)
                 }
             if (!changed) {
-                Log.event(LabsEvent(LabsWhat.ROTATION_MODE_FAILED, app = PackageName(packageName)))
+                Log.event(LabsEvent(ROTATION_MODE_FAILED, app = PackageName(packageName)))
                 Toast.makeText(context, R.string.app_action_failed, Toast.LENGTH_SHORT).show()
             }
             // Without this a forced mode would look applied and do nothing until the next service pass.
@@ -152,7 +151,7 @@ private class RotationState(private val context: Context, private val scope: Cor
             modes = withContext(Dispatchers.IO) { RotationOverride.modes() }
             gateOn = withContext(Dispatchers.IO) { RotationOverride.isEnabled() }
             if (!ok) {
-                Log.event(LabsEvent(LabsWhat.ROTATION_SWITCH_FAILED))
+                Log.event(LabsEvent(ROTATION_SWITCH_FAILED))
                 Toast.makeText(context, R.string.app_action_failed, Toast.LENGTH_SHORT).show()
             }
         }
@@ -367,7 +366,7 @@ private fun RotationRow(state: RotationState, pi: PackageInfo) {
                         imageVector = mode.icon(),
                         contentDescription = stringResource(mode.labelRes),
                         tint =
-                            if (mode == RotationMode.OFF) {
+                            if (mode == OFF) {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             } else {
                                 MaterialTheme.colorScheme.primary

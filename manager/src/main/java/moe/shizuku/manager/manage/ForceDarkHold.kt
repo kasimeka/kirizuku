@@ -3,7 +3,6 @@ package moe.shizuku.manager.manage
 import androidx.core.content.edit
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.log.HidingEvent
-import moe.shizuku.manager.log.HidingWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.utils.runShellCommand
 
@@ -49,7 +48,7 @@ object ForceDarkHold {
 
     private fun apply(on: Boolean) {
         val theme = if (ForceDark.usesSystemTheme()) systemTheme(on) else ""
-        Log.event(HidingEvent(if (on) HidingWhat.FORCE_DARK_ON else HidingWhat.FORCE_DARK_OFF))
+        Log.event(HidingEvent(if (on) FORCE_DARK_ON else FORCE_DARK_OFF))
         runShellCommand(switches(on) + theme)
         prefs().edit { putBoolean(PREF_APPLIED, on) }
     }

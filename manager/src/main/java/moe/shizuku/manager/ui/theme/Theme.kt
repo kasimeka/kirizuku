@@ -142,7 +142,7 @@ fun ShizukuTheme(content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalDensity provides density,
         LocalWatch provides (alreadyWatch || watch),
-        LocalAmoledTheme provides (blackness != Blackness.Off),
+        LocalAmoledTheme provides (blackness != Off),
         LocalTelevision provides television,
         LocalRippleConfiguration provides if (television) TelevisionRipple else LocalRippleConfiguration.current,
     ) {
@@ -165,9 +165,9 @@ private fun watchDensity(scale: Boolean): Density {
 
 private fun readBlackness(prefs: SharedPreferences, darkTheme: Boolean): Blackness =
     when {
-        !darkTheme || !prefs.getBoolean(ShizukuSettings.Keys.KEY_BLACK_NIGHT_THEME, false) -> Blackness.Off
-        prefs.getBoolean(ShizukuSettings.Keys.KEY_AMOLED_BACKGROUND_ONLY, false) -> Blackness.BackgroundOnly
-        else -> Blackness.Full
+        !darkTheme || !prefs.getBoolean(ShizukuSettings.Keys.KEY_BLACK_NIGHT_THEME, false) -> Off
+        prefs.getBoolean(ShizukuSettings.Keys.KEY_AMOLED_BACKGROUND_ONLY, false) -> BackgroundOnly
+        else -> Full
     }
 
 /**
@@ -201,7 +201,7 @@ private fun baseColorScheme(
         seedColor = accentColor,
         isDark = darkTheme,
         // material-kolor's AMOLED option blacks every surface, so background-only does not get it.
-        isAmoled = blackness == Blackness.Full,
+        isAmoled = blackness == Full,
         style = paletteStyle,
         contrastLevel = if (highContrast) Contrast.High.value else Contrast.Default.value,
         specVersion = ColorSpec.SpecVersion.SPEC_2021,
@@ -211,9 +211,9 @@ private fun baseColorScheme(
 /** Full black spreads across every surface role, since cards and the bar use container roles. */
 private fun ColorScheme.withBlackness(blackness: Blackness): ColorScheme =
     when (blackness) {
-        Blackness.Off -> this
-        Blackness.BackgroundOnly -> copy(background = Color.Black)
-        Blackness.Full ->
+        Off -> this
+        BackgroundOnly -> copy(background = Color.Black)
+        Full ->
             copy(
                 background = Color.Black,
                 surface = Color.Black,

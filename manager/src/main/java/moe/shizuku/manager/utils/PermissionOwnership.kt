@@ -41,8 +41,8 @@ fun permissionOwnership(
     groupResolved: Boolean,
 ): PermissionOwnership =
     when {
-        ownerPackage == null -> PermissionOwnership.NotRegistered
+        ownerPackage == null -> NotRegistered
         ownerPackage != ourPackage -> PermissionOwnership.Other(ownerPackage)
-        !groupResolved -> PermissionOwnership.NotRegistered
-        else -> PermissionOwnership.Ours
+        !groupResolved -> NotRegistered
+        else -> Ours
     }

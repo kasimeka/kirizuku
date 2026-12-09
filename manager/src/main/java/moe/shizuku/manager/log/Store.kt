@@ -150,10 +150,10 @@ internal class RecordStore(
         var changed = false
         entries.indices.forEach { index ->
             val entry = entries[index]
-            if (entry.mirror == Mirror.PENDING) {
+            if (entry.mirror == PENDING) {
                 val late = mirroredLate(entry.body)
                 if (logcat.write(entry.level, late)) {
-                    entries[index] = entry.copy(body = late, mirror = Mirror.DONE)
+                    entries[index] = entry.copy(body = late, mirror = DONE)
                     changed = true
                 }
             }
@@ -352,7 +352,7 @@ internal fun legacyRecords(lines: List<String>): List<Stored> = lines.mapNotNull
     val id = RecordId.next()
     val envelope = Envelope(schema = SCHEMA_VERSION, id = id, level = level, timeMs = at, process = Process.APP)
     val rendered = render(envelope, Legacy("$levelChar ${parts[2]}: ${parts[3]}"))
-    Stored(id, at, level, rendered.event, rendered.line, Mirror.DONE)
+    Stored(id, at, level, rendered.event, rendered.line, DONE)
 }
 
 private const val LEGACY_SEPARATOR = '\u001F'
@@ -365,8 +365,8 @@ private object AndroidLogcat : Logcat {
     override fun write(level: Level, line: String): Boolean =
         android.util.Log.println(
             when (level) {
-                Level.INFO -> android.util.Log.INFO
-                Level.ERROR -> android.util.Log.ERROR
+                INFO -> android.util.Log.INFO
+                ERROR -> android.util.Log.ERROR
             },
             TAG,
             line,

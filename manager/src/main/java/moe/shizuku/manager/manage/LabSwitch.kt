@@ -33,8 +33,6 @@ import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.SettingsWrite
-import moe.shizuku.manager.log.SettingsWriteWhat
-import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.start.stopShizuku
@@ -104,7 +102,7 @@ enum class LabSwitch(
     fun isOn(): Boolean? =
         when (this) {
             // The binder first: a fresh process has not heard about the server yet.
-            SERVICE -> Shizuku.pingBinder() || ShizukuStateMachine.get() == ShizukuStateMachine.State.STARTING
+            SERVICE -> Shizuku.pingBinder() || ShizukuStateMachine.get() == STARTING
 
             FIREWALL -> FirewallChain.isOn()
 
@@ -128,7 +126,7 @@ enum class LabSwitch(
         when (this) {
             SERVICE ->
                 if (on) {
-                    ShizukuReceiverStarter.start(context, userInitiated = true, trigger = StartTrigger.SWITCH)
+                    ShizukuReceiverStarter.start(context, userInitiated = true, trigger = SWITCH)
                     true
                 } else if (stopShizuku(context)) {
                     false
@@ -220,7 +218,7 @@ enum class LabSwitch(
             EnvironmentUtils.isDebugSwitchReadRedacted(key) -> if (direct) on else null
             readGlobal(key) == on -> on
             Looper.myLooper() == Looper.getMainLooper() -> {
-                Log.event(SettingsWrite(SettingsWriteWhat.MAIN_THREAD, key))
+                Log.event(SettingsWrite(MAIN_THREAD, key))
                 null
             }
             else -> {

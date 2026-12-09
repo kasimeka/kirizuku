@@ -129,7 +129,7 @@ abstract class LabWidgetProvider(private val switch: LabSwitch) : AppWidgetProvi
         views.setImageViewBitmap(R.id.widget_icon, SwitchIcon.bitmap(switch.image, size))
 
         // Only alpha here: a tint set in RemoteViews is frozen across theme changes; the layout's tint is not.
-        views.setFloat(R.id.widget_icon, "setAlpha", if (look == LabSwitch.Look.ON) 1f else OFF_ICON_ALPHA)
+        views.setFloat(R.id.widget_icon, "setAlpha", if (look == ON) 1f else OFF_ICON_ALPHA)
 
         views.setOnClickPendingIntent(R.id.widget_root, toggleIntent(context))
         return views
@@ -161,32 +161,32 @@ abstract class LabWidgetProvider(private val switch: LabSwitch) : AppWidgetProvi
 
 // One class per widget: each is its own manifest component.
 
-class ServiceWidgetProvider : LabWidgetProvider(LabSwitch.SERVICE)
+class ServiceWidgetProvider : LabWidgetProvider(SERVICE)
 
-class FirewallWidgetProvider : LabWidgetProvider(LabSwitch.FIREWALL)
+class FirewallWidgetProvider : LabWidgetProvider(FIREWALL)
 
-class AutoStartWidgetProvider : LabWidgetProvider(LabSwitch.AUTOSTART)
+class AutoStartWidgetProvider : LabWidgetProvider(AUTOSTART)
 
-class HidingWidgetProvider : LabWidgetProvider(LabSwitch.HIDING)
+class HidingWidgetProvider : LabWidgetProvider(HIDING)
 
-class DeveloperOptionsWidgetProvider : LabWidgetProvider(LabSwitch.DEVELOPER_OPTIONS)
+class DeveloperOptionsWidgetProvider : LabWidgetProvider(DEVELOPER_OPTIONS)
 
-class UsbDebuggingWidgetProvider : LabWidgetProvider(LabSwitch.USB_DEBUGGING)
+class UsbDebuggingWidgetProvider : LabWidgetProvider(USB_DEBUGGING)
 
-class WirelessDebuggingWidgetProvider : LabWidgetProvider(LabSwitch.WIRELESS_DEBUGGING)
+class WirelessDebuggingWidgetProvider : LabWidgetProvider(WIRELESS_DEBUGGING)
 
-class HideDeveloperOptionsWidgetProvider : LabWidgetProvider(LabSwitch.HIDE_DEVELOPER_OPTIONS)
+class HideDeveloperOptionsWidgetProvider : LabWidgetProvider(HIDE_DEVELOPER_OPTIONS)
 
-class HideUsbWidgetProvider : LabWidgetProvider(LabSwitch.HIDE_USB_DEBUGGING)
+class HideUsbWidgetProvider : LabWidgetProvider(HIDE_USB_DEBUGGING)
 
-class HideWirelessWidgetProvider : LabWidgetProvider(LabSwitch.HIDE_WIRELESS_DEBUGGING)
+class HideWirelessWidgetProvider : LabWidgetProvider(HIDE_WIRELESS_DEBUGGING)
 
-class HideAccessibilityWidgetProvider : LabWidgetProvider(LabSwitch.HIDE_ACCESSIBILITY)
+class HideAccessibilityWidgetProvider : LabWidgetProvider(HIDE_ACCESSIBILITY)
 
-class HidePrivateDnsWidgetProvider : LabWidgetProvider(LabSwitch.HIDE_PRIVATE_DNS)
+class HidePrivateDnsWidgetProvider : LabWidgetProvider(HIDE_PRIVATE_DNS)
 
-class HideVpnWidgetProvider : LabWidgetProvider(LabSwitch.HIDE_VPN)
+class HideVpnWidgetProvider : LabWidgetProvider(HIDE_VPN)
 
-class ForceDarkWidgetProvider : LabWidgetProvider(LabSwitch.FORCE_DARK)
+class ForceDarkWidgetProvider : LabWidgetProvider(FORCE_DARK)
 
-class WatchdogWidgetProvider : LabWidgetProvider(LabSwitch.WATCHDOG)
+class WatchdogWidgetProvider : LabWidgetProvider(WATCHDOG)

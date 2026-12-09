@@ -60,7 +60,6 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.authorization.AuthorizationManager
 import moe.shizuku.manager.authorization.ClientProcessInfo
 import moe.shizuku.manager.authorization.GrantAuthenticator
-import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.AppFilterChip
@@ -292,9 +291,9 @@ private fun List<PackageInfo>.shownFor(
     val q = query.trim()
     val byFilter =
         when (appFilter) {
-            AppFilter.ALL -> this
-            AppFilter.GRANTED -> this.filter { it.packageName in grantedNames }
-            AppFilter.REVOKED -> this.filter { it.packageName !in grantedNames }
+            ALL -> this
+            GRANTED -> this.filter { it.packageName in grantedNames }
+            REVOKED -> this.filter { it.packageName !in grantedNames }
         }
     val filtered =
         if (q.isBlank()) {
@@ -322,11 +321,11 @@ fun AppsScreen(
     // One per screen, so a second batch replaces the first Undo rather than stacking.
     val snackbarHostState = remember { SnackbarHostState() }
     val state = remember { AppsState(context, scope, snackbarHostState) }
-    val sort = rememberAppSort("APPS", SortOrder.RECENTLY_INSTALLED)
+    val sort = rememberAppSort("APPS", RECENTLY_INSTALLED)
 
     DisposableEffect(Unit) {
         val listener: (ShizukuStateMachine.State) -> Unit = {
-            state.running = it == ShizukuStateMachine.State.RUNNING
+            state.running = it == RUNNING
         }
         ShizukuStateMachine.addListener(listener)
         onDispose { ShizukuStateMachine.removeListener(listener) }
@@ -482,8 +481,7 @@ private fun WatchFilterMenu(state: AppsState, grantedCount: Int) {
         expanded = menu,
         onExpandedChange = { menu = it },
         tint =
-            if (state.filter != AppFilter.ALL) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            if (state.filter != ALL) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
     ) {
         MenuItem(
             stringResource(R.string.apps_filter_granted) + "  " + grantedCount,
@@ -552,14 +550,14 @@ private fun AppsFilterAndSearch(state: AppsState, grantedCount: Int) {
                 modifier = Modifier.weight(1f),
                 label = stringResource(R.string.apps_filter_granted),
                 count = grantedCount,
-                selected = state.filter == AppFilter.GRANTED,
+                selected = state.filter == GRANTED,
                 onClick = { state.filter = AppFilter.GRANTED.toggledFrom(state.filter) },
             )
             AppFilterChip(
                 modifier = Modifier.weight(1f),
                 label = stringResource(R.string.apps_filter_revoked),
                 count = state.all.size - grantedCount,
-                selected = state.filter == AppFilter.REVOKED,
+                selected = state.filter == REVOKED,
                 onClick = { state.filter = AppFilter.REVOKED.toggledFrom(state.filter) },
             )
         }
@@ -646,7 +644,7 @@ private fun AppsEmptyState(state: AppsState) {
             stringResource(
                 when {
                     state.query.isNotBlank() -> R.string.apps_no_match
-                    state.filter != AppFilter.ALL -> R.string.apps_filter_empty
+                    state.filter != ALL -> R.string.apps_filter_empty
                     else -> R.string.apps_empty
                 }
             )
@@ -662,7 +660,7 @@ private fun AppsEmptyState(state: AppsState) {
         Button(
             modifier = Modifier.padding(top = 12.dp),
             onClick = {
-                ShizukuReceiverStarter.start(context, userInitiated = true, trigger = StartTrigger.APPS_SCREEN)
+                ShizukuReceiverStarter.start(context, userInitiated = true, trigger = APPS_SCREEN)
             },
         ) {
             Text(stringResource(R.string.start))

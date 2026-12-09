@@ -48,7 +48,7 @@ object AdbPortPersistence {
             val code =
                 runCatching { session.run("setprop $KEY $port") {} }
                     .getOrElse { throwable ->
-                        Log.event(AdbPortEvent(AdbPortWhat.WRITE_DID_NOT_RUN, port, error = ErrorClass.of(throwable)))
+                        Log.event(AdbPortEvent(WRITE_DID_NOT_RUN, port, error = ErrorClass.of(throwable)))
                         return@withContext Outcome.UNKNOWN
                     }
 
@@ -70,7 +70,7 @@ object AdbPortPersistence {
         // Cancellable while waiting for the lock; once held, the write and preferences finish together.
         withContext(NonCancellable) {
             val outcome = applyLocked(enable)
-            val applied = outcome == Outcome.APPLIED
+            val applied = outcome == APPLIED
             ShizukuSettings.setPersistAdbPort(if (enable) applied else !applied)
             if (applied) {
                 // The fallback neither takes back a port the user switched on nor restores one switched off.
@@ -140,13 +140,13 @@ object AdbPortPersistence {
 
     private suspend fun clearAutoPort() {
         when (applyLocked(false)) {
-            Outcome.APPLIED -> {
+            APPLIED -> {
                 ShizukuSettings.setPersistAdbPort(false)
                 ShizukuSettings.setPersistAdbPortAuto(false)
-                Log.event(AdbPortEvent(AdbPortWhat.CLEARED))
+                Log.event(AdbPortEvent(CLEARED))
             }
 
-            else -> Log.event(AdbPortEvent(AdbPortWhat.CLEAR_FAILED))
+            else -> Log.event(AdbPortEvent(CLEAR_FAILED))
         }
     }
 
@@ -170,20 +170,20 @@ object AdbPortPersistence {
         // A port the user switched on stays theirs even when this moves it.
         val userOwned = ShizukuSettings.getPersistAdbPort() && !ShizukuSettings.getPersistAdbPortAuto()
         when (applyLocked(true)) {
-            Outcome.APPLIED -> {
+            APPLIED -> {
                 ShizukuSettings.setPersistAdbPort(true)
                 if (!userOwned) ShizukuSettings.setPersistAdbPortAuto(true)
-                Log.event(AdbPortEvent(AdbPortWhat.FALLBACK_KEPT, wanted))
+                Log.event(AdbPortEvent(FALLBACK_KEPT, wanted))
             }
 
-            Outcome.REFUSED -> {
+            REFUSED -> {
                 ShizukuSettings.setPersistAdbPortRefusedBuild(Build.FINGERPRINT)
-                Log.event(AdbPortEvent(AdbPortWhat.FALLBACK_REFUSED, wanted))
+                Log.event(AdbPortEvent(FALLBACK_REFUSED, wanted))
             }
 
-            Outcome.UNKNOWN -> Log.event(AdbPortEvent(AdbPortWhat.FALLBACK_UNCONFIRMED, wanted))
+            UNKNOWN -> Log.event(AdbPortEvent(FALLBACK_UNCONFIRMED, wanted))
 
-            Outcome.UNAVAILABLE -> Unit
+            UNAVAILABLE -> Unit
         }
     }
 }
@@ -194,9 +194,9 @@ object AdbPortPersistence {
  */
 internal fun writeOutcome(exitCode: Int, readBack: Int?, port: Int): AdbPortPersistence.Outcome =
     when {
-        readBack == port -> AdbPortPersistence.Outcome.APPLIED
-        exitCode > 0 || readBack != null -> AdbPortPersistence.Outcome.REFUSED
-        else -> AdbPortPersistence.Outcome.UNKNOWN
+        readBack == port -> APPLIED
+        exitCode > 0 || readBack != null -> REFUSED
+        else -> UNKNOWN
     }
 
 /** See [AdbPortPersistence.needsTcpPortFallback]; an unknown hotspot answer counts as no. */

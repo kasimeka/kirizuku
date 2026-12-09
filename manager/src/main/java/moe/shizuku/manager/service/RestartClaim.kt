@@ -33,13 +33,13 @@ class RestartClaim(private val staleAfterMs: Long) {
     fun take(now: Long): Outcome {
         if (taken.compareAndSet(false, true)) {
             takenAt.set(now)
-            return Outcome.TAKEN
+            return TAKEN
         }
         if (now - takenAt.get() < staleAfterMs) {
-            return Outcome.BUSY
+            return BUSY
         }
         takenAt.set(now)
-        return Outcome.TAKEN_OVER_STALE
+        return TAKEN_OVER_STALE
     }
 
     /** Gives it back, whatever became of the restart. */

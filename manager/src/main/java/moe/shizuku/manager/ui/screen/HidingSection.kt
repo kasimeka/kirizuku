@@ -189,7 +189,7 @@ internal fun HidingSection(onOpenDetail: (Detail) -> Unit) {
                     headlineContent = { Text(stringResource(R.string.hiding_grace)) },
                     supportingContent = { Text(graceSummary(current.defaultGrace)) },
                     trailingContent = { Chevron() },
-                    onClick = { dialog = GraceDialog.Default },
+                    onClick = { dialog = Default },
                 )
             }
             if (!current.exactAlarms) {
@@ -252,7 +252,7 @@ internal fun HidingSection(onOpenDetail: (Detail) -> Unit) {
 
     when (val open = dialog) {
         null -> Unit
-        GraceDialog.Default ->
+        Default ->
             GraceChoiceDialog(
                 title = stringResource(R.string.hiding_grace),
                 options = graceOptions(),
@@ -263,7 +263,7 @@ internal fun HidingSection(onOpenDetail: (Detail) -> Unit) {
                 // A default is always a grace; null is only offered per app.
                 if (grace != null) write({ it.copy(defaultGrace = grace) }, { HidingGraceSettings.setDefault(grace) })
             }
-        is GraceDialog.ForApp ->
+        is ForApp ->
             GraceChoiceDialog(
                 title = open.app.label,
                 options =
@@ -307,7 +307,7 @@ private fun SignalRows(rows: List<ModeRow>, onOpenDetail: (Detail) -> Unit, onEn
                             if (row.carriesSession) {
                                 Text(
                                     stringResource(
-                                        if (row.signal == Signal.WIRELESS_DEBUGGING) {
+                                        if (row.signal == WIRELESS_DEBUGGING) {
                                             R.string.hiding_carries_session_wireless
                                         } else {
                                             R.string.hiding_carries_session_usb
@@ -338,15 +338,15 @@ private fun graceOptions(): List<Pair<Grace?, String>> =
 @Composable
 private fun graceLabel(grace: Grace): String =
     when (grace) {
-        Grace.Off -> stringResource(R.string.off)
-        is Grace.For -> pluralStringResource(R.plurals.hiding_grace_minutes, grace.minutes.value, grace.minutes.value)
+        Off -> stringResource(R.string.off)
+        is For -> pluralStringResource(R.plurals.hiding_grace_minutes, grace.minutes.value, grace.minutes.value)
     }
 
 @Composable
 private fun graceSummary(grace: Grace): String =
     when (grace) {
-        Grace.Off -> stringResource(R.string.hiding_grace_off_summary)
-        is Grace.For -> stringResource(R.string.hiding_grace_summary, graceLabel(grace))
+        Off -> stringResource(R.string.hiding_grace_off_summary)
+        is For -> stringResource(R.string.hiding_grace_summary, graceLabel(grace))
     }
 
 @Composable

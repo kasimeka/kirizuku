@@ -24,8 +24,8 @@ private fun readEnforceSwitch(): SelinuxMode? {
         runShellCommand("cat /sys/fs/selinux/enforce")
             ?: runCatching { File("/sys/fs/selinux/enforce").readText().trim() }.getOrNull()
     return when (raw) {
-        "1" -> SelinuxMode.ENFORCING
-        "0" -> SelinuxMode.PERMISSIVE
+        "1" -> ENFORCING
+        "0" -> PERMISSIVE
         else -> null
     }
 }
@@ -42,11 +42,11 @@ private fun askGetenforce(): SelinuxMode? {
             .getOrNull() ?: return null
 
     return when {
-        stdout.equals("Enforcing", true) -> SelinuxMode.ENFORCING
-        stdout.equals("Permissive", true) -> SelinuxMode.PERMISSIVE
-        stdout.equals("Disabled", true) -> SelinuxMode.DISABLED
+        stdout.equals("Enforcing", true) -> ENFORCING
+        stdout.equals("Permissive", true) -> PERMISSIVE
+        stdout.equals("Disabled", true) -> DISABLED
         // Refused: only an enforcing policy says no here.
-        stderr.contains("Permission denied") -> SelinuxMode.ENFORCING
+        stderr.contains("Permission denied") -> ENFORCING
         else -> null
     }
 }

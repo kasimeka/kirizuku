@@ -36,7 +36,6 @@ import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.AdbEvent
-import moe.shizuku.manager.log.AdbWhat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.utils.SelfSignedX509
@@ -112,7 +111,7 @@ class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
         val fromKeyStore =
             runCatching { getOrCreateKeyStoreKey() }
                 .onFailure {
-                    Log.event(AdbEvent(AdbWhat.KEY_STORE_UNAVAILABLE, ErrorClass.of(it)))
+                    Log.event(AdbEvent(KEY_STORE_UNAVAILABLE, ErrorClass.of(it)))
                 }
                 .getOrNull()
         if (fromKeyStore != null) {

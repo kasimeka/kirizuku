@@ -2,9 +2,6 @@ package moe.shizuku.manager.adb
 
 import moe.shizuku.manager.log.ServerWatch
 import moe.shizuku.manager.log.Start
-import moe.shizuku.manager.log.StartMethod
-import moe.shizuku.manager.log.StartTrigger
-import moe.shizuku.manager.log.StarterFatal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -28,9 +25,9 @@ class StarterOutputFilterTest {
             StarterLine.Running(3000),
             parseStarterLine("info: the server is still running 3000 ms after it was started"),
         )
-        assertEquals(StarterLine.Fatal(StarterFatal.FORK), parseStarterLine("fatal: can't fork"))
+        assertEquals(StarterLine.Fatal(FORK), parseStarterLine("fatal: can't fork"))
         assertEquals(
-            StarterLine.Fatal(StarterFatal.WRONG_UID),
+            StarterLine.Fatal(WRONG_UID),
             parseStarterLine("fatal: run Shizuku from the adb shell user (uid=10234)."),
         )
         assertEquals(
@@ -55,7 +52,7 @@ class StarterOutputFilterTest {
 
     @Test
     fun `a starter's lines fill in its start's record`() {
-        val start = Start(StartMethod.WIRELESS, StartTrigger.HOME_START)
+        val start = Start(WIRELESS, HOME_START)
         listOf(
                 "info: found active server process 10",
                 "info: killed process 10",

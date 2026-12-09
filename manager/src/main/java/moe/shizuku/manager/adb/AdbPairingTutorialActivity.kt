@@ -20,7 +20,6 @@ import moe.shizuku.manager.home.AdbPairDialogFragment
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.PairingEvent
-import moe.shizuku.manager.log.PairingWhat
 import moe.shizuku.manager.start.localHotspotPermission
 import moe.shizuku.manager.start.localNetworkPermission
 import moe.shizuku.manager.start.needsLocalHotspotPermissionFor
@@ -186,9 +185,9 @@ class AdbPairingTutorialActivity : AppBarActivity() {
                 startForegroundService(intent)
             }
         } catch (e: IllegalStateException) {
-            Log.event(PairingEvent(PairingWhat.SERVICE_START_FAILED, ErrorClass.of(e)))
+            Log.event(PairingEvent(SERVICE_START_FAILED, ErrorClass.of(e)))
         } catch (e: SecurityException) {
-            Log.event(PairingEvent(PairingWhat.SERVICE_START_FAILED, ErrorClass.of(e)))
+            Log.event(PairingEvent(SERVICE_START_FAILED, ErrorClass.of(e)))
         }
     }
 
@@ -198,7 +197,7 @@ class AdbPairingTutorialActivity : AppBarActivity() {
         try {
             startForegroundService(intent)
         } catch (e: ForegroundServiceStartNotAllowedException) {
-            Log.event(PairingEvent(PairingWhat.FOREGROUND_REFUSED, ErrorClass.of(e)))
+            Log.event(PairingEvent(FOREGROUND_REFUSED, ErrorClass.of(e)))
             val mode =
                 getSystemService(AppOpsManager::class.java)
                     .noteOpNoThrow("android:start_foreground", android.os.Process.myUid(), packageName, null, null)

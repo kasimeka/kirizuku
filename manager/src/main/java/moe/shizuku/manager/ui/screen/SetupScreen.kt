@@ -56,10 +56,7 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.home.isAccessibilityEnabled
 import moe.shizuku.manager.home.showAccessibilityDialog
-import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
-import moe.shizuku.manager.start.StartFailureKind
-import moe.shizuku.manager.start.StartStatus
 import moe.shizuku.manager.start.StartStatusReporter
 import moe.shizuku.manager.start.canWriteSecureSettings
 import moe.shizuku.manager.start.chooseStartMethod
@@ -338,7 +335,7 @@ private fun LoopbackPage() {
     var canWriteSecure by remember { mutableStateOf(context.canWriteSecureSettings()) }
     val miui = remember { runCatching { DeviceCompatibility.isMiui() }.getOrDefault(false) }
     val startStatus by StartStatusReporter.status.collectAsState()
-    val starting = startStatus is StartStatus.Starting
+    val starting = startStatus is Starting
 
     DisposableEffect(Unit) {
         val listener: (ShizukuStateMachine.State) -> Unit = {
@@ -383,7 +380,7 @@ private fun LoopbackPage() {
                                     context,
                                     userInitiated = true,
                                     startMethod = ShizukuSettings.StartMethod.WIRELESS,
-                                    trigger = StartTrigger.SETUP_WIRELESS,
+                                    trigger = SETUP_WIRELESS,
                                 )
                             },
                             enabled = !starting,
@@ -435,7 +432,7 @@ private fun LoopbackPage() {
                             forceStart = true,
                             userInitiated = true,
                             startMethod = ShizukuSettings.StartMethod.LOOPBACK,
-                            trigger = StartTrigger.SETUP_LOOPBACK,
+                            trigger = SETUP_LOOPBACK,
                         )
                     },
                     enabled = !starting,
@@ -445,7 +442,7 @@ private fun LoopbackPage() {
             }
         }
 
-        val failed = startStatus as? StartStatus.Failed
+        val failed = startStatus as? Failed
         if (failed != null) {
             Text(
                 text = failed.message,
@@ -453,7 +450,7 @@ private fun LoopbackPage() {
                 color = MaterialTheme.colorScheme.error,
             )
             when (failed.kind) {
-                StartFailureKind.SETTINGS ->
+                SETTINGS ->
                     PillButtonQuiet(
                         onClick = {
                             val _ = runCatching { SettingsPage.Developer.HighlightWirelessDebugging.launch(context) }
@@ -461,7 +458,7 @@ private fun LoopbackPage() {
                     ) {
                         Text(stringResource(R.string.wireless_debugging))
                     }
-                StartFailureKind.WIFI ->
+                WIFI ->
                     PillButtonQuiet(
                         onClick = {
                             val _ = runCatching {
@@ -471,7 +468,7 @@ private fun LoopbackPage() {
                     ) {
                         Text(stringResource(R.string.connect))
                     }
-                StartFailureKind.PAIRING ->
+                PAIRING ->
                     PillButtonQuiet(
                         onClick = {
                             val _ = runCatching { context.showAccessibilityDialog() }
@@ -479,8 +476,8 @@ private fun LoopbackPage() {
                     ) {
                         Text(stringResource(R.string.action_pair))
                     }
-                StartFailureKind.PORT,
-                StartFailureKind.GENERIC -> Unit
+                PORT,
+                GENERIC -> Unit
             }
         }
     }

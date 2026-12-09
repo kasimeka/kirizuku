@@ -4,13 +4,11 @@ import android.content.pm.PackageInfo
 import android.os.Bundle
 import android.os.Parcel
 import moe.shizuku.manager.log.ClientEvent
-import moe.shizuku.manager.log.ClientWhat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import rikka.parcelablelist.ParcelableListSlice
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuManager
-import rikka.shizuku.protocol.Grant
 import rikka.shizuku.server.ServerConstants
 
 /** One process that attached to the Shizuku service. */
@@ -72,7 +70,7 @@ object AuthorizationManager {
                 slice.list.orEmpty().mapNotNull(::clientProcess)
             }
         } catch (e: Exception) {
-            Log.event(ClientEvent(ClientWhat.PROCESSES_FAILED, error = ErrorClass.of(e)))
+            Log.event(ClientEvent(PROCESSES_FAILED, error = ErrorClass.of(e)))
             emptyList()
         }
     }
@@ -105,14 +103,14 @@ object AuthorizationManager {
                 reply.readInt() == 1
             }
         } catch (e: Exception) {
-            Log.event(ClientEvent(ClientWhat.STOP_FAILED, error = ErrorClass.of(e)))
+            Log.event(ClientEvent(STOP_FAILED, error = ErrorClass.of(e)))
             false
         }
     }
 
-    fun granted(uid: Int): Boolean = ShizukuManager.storedGrant(uid) == Grant.Allowed
+    fun granted(uid: Int): Boolean = ShizukuManager.storedGrant(uid) == Allowed
 
-    fun grant(uid: Int) = ShizukuManager.setStoredGrant(uid, Grant.Allowed)
+    fun grant(uid: Int) = ShizukuManager.setStoredGrant(uid, Allowed)
 
     fun revoke(uid: Int) = ShizukuManager.setStoredGrant(uid, null)
 }

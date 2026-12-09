@@ -17,7 +17,7 @@ object AppOps {
                 choice.name,
                 context.getString(choice.label),
                 context.getString(choice.note),
-                modes[choice.name] ?: OpMode.DEFAULT,
+                modes[choice.name] ?: DEFAULT,
             )
         }
 
@@ -61,8 +61,8 @@ object AppOps {
         text.isNotEmpty() && text.all { it.isUpperCase() || it == '_' || it.isDigit() }
 
     private fun readOp(packageName: String, op: String): OpMode {
-        val output = runShellCommand("cmd appops get $packageName $op") ?: return OpMode.DEFAULT
-        val line = output.lineSequence().lastOrNull { it.isNotBlank() } ?: return OpMode.DEFAULT
+        val output = runShellCommand("cmd appops get $packageName $op") ?: return DEFAULT
+        val line = output.lineSequence().lastOrNull { it.isNotBlank() } ?: return DEFAULT
         val value = line.substringAfterLast(':').trim().substringBefore(';').trim().substringBefore(' ')
         return OpMode.from(value)
     }
@@ -76,7 +76,7 @@ object AppOps {
         packageName: String,
         op: String,
         blocked: Boolean,
-    ): Boolean = setOp(packageName, op, if (blocked) OpMode.DENY else OpMode.ALLOW)
+    ): Boolean = setOp(packageName, op, if (blocked) DENY else ALLOW)
 
     private fun readOpDenied(op: String): Set<String> = parseOpDenied(runShellCommand("cmd appops query-op $op deny"))
 

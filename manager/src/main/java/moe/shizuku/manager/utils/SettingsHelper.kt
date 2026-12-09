@@ -15,7 +15,6 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.SettingsWrite
-import moe.shizuku.manager.log.SettingsWriteWhat
 import moe.shizuku.manager.start.isDeveloperOptionsEnabled
 import rikka.shizuku.Shizuku
 
@@ -88,7 +87,7 @@ object SettingsHelper {
             cmds.forEach { Shizuku.newProcess(listOf("sh", "-c", it)).waitFor() }
             isIgnoringBatteryOptimizations(context)
         } catch (e: Exception) {
-            Log.event(SettingsWrite(SettingsWriteWhat.BATTERY_WHITELIST_FAILED, error = ErrorClass.of(e)))
+            Log.event(SettingsWrite(BATTERY_WHITELIST_FAILED, error = ErrorClass.of(e)))
             false
         }
 }

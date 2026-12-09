@@ -1,12 +1,6 @@
 package moe.shizuku.manager.log
 
 import java.io.File
-import kirizuku.log.BinderTrigger
-import kirizuku.log.ExitWhy
-import kirizuku.log.Handover
-import kirizuku.log.Recipient
-import kirizuku.log.ServerOutcome
-import kirizuku.log.ServerWhat
 
 internal val testEnvironment =
     Environment(
@@ -103,7 +97,7 @@ internal class RecordingSink : Sink {
 /** One record of every event, with its optional fields set, so the schema test sees every field. */
 internal fun samples(): List<Record> =
     listOf(
-        Begun(WorkKind.START),
+        Begun(START),
         Legacy("I ShizukuManager: Process started"),
         ServerStart(
             manager = PackageName("moe.shizuku.privileged.api"),
@@ -113,20 +107,20 @@ internal fun samples(): List<Record> =
             listedWhileLocked = true,
             clientsHanded = 3,
             clientsNotHanded = 1,
-            outcome = ServerOutcome.RUNNING,
+            outcome = RUNNING,
             error = ErrorClass("x.Y"),
         ),
         ServerBinder(
             PackageName("com.example.app"),
             user = 0,
-            to = Recipient.APP,
-            trigger = BinderTrigger.APP_STARTED,
+            to = APP,
+            trigger = APP_STARTED,
             attempt = 2,
-            result = Handover.NOT_TAKEN,
+            result = NOT_TAKEN,
             error = ErrorClass("x.Y"),
         ),
         ServerEvent(
-            ServerWhat.USER_SERVICE_SHELL_FAILED,
+            USER_SERVICE_SHELL_FAILED,
             PackageName("com.example.app"),
             uid = 10_123,
             user = 0,
@@ -135,7 +129,7 @@ internal fun samples(): List<Record> =
             error = ErrorClass("x.Y"),
         ),
         ServerExit(
-            ExitWhy.MAIN_THREAD_HUNG,
+            MAIN_THREAD_HUNG,
             service = "package",
             frames = listOf("a.B.c:12"),
             error = ErrorClass("x.Y"),
@@ -147,83 +141,77 @@ internal fun samples(): List<Record> =
             listOf(ErrorClass("java.io.IOException")),
             listOf("a.B.c:12"),
         ),
-        AppEvent(AppWhat.LOG_SHARE_FAILED, ErrorClass("android.content.ActivityNotFoundException")),
-        BootEvent(BootWhat.LOCKED_BOOT_COMPLETED),
-        UnlockEvent(UnlockWhat.UNLOCKED),
-        ServerStateChange(ServerState.STARTING, ServerState.RUNNING),
-        StateMachineEvent(StateMachineWhat.STATUS_BROADCAST_SENT, status = 1, error = ErrorClass("x.Y")),
-        ClientEvent(ClientWhat.BINDER_REQUESTED, PackageName("com.example.app"), ErrorClass("x.Y")),
+        AppEvent(LOG_SHARE_FAILED, ErrorClass("android.content.ActivityNotFoundException")),
+        BootEvent(LOCKED_BOOT_COMPLETED),
+        UnlockEvent(UNLOCKED),
+        ServerStateChange(STARTING, RUNNING),
+        StateMachineEvent(STATUS_BROADCAST_SENT, status = 1, error = ErrorClass("x.Y")),
+        ClientEvent(BINDER_REQUESTED, PackageName("com.example.app"), ErrorClass("x.Y")),
         StartRequest(
-            StartTrigger.BOOT,
-            StartMethod.LOOPBACK,
+            BOOT,
+            LOOPBACK,
             forced = true,
             userInitiated = false,
             replacesInFlight = false,
             afterCancellingStartBeforeUnlock = true,
-            decision = RequestDecision.STARTED,
+            decision = STARTED,
             inFlightAgeMs = 1200,
-            handling = RequestHandling.QUEUED,
+            handling = QUEUED,
             error = ErrorClass("x.Y"),
         ),
         fullStart(),
-        TcpPortClose(5555, TcpPortCloseOutcome.FAILED, ErrorClass("java.io.IOException")),
-        ClientWifiEvent(ClientWifiWhat.ON_THROUGH_SHELL),
-        AdbPortEvent(AdbPortWhat.APPLIED, port = 5555, exitCode = 0, error = ErrorClass("x.Y")),
-        AdbEvent(AdbWhat.MDNS_RESOLVE_FAILED, ErrorClass("x.Y")),
-        AdbRefused(37_727, EndpointKind.WIRELESS_DEBUGGING, AdbRefusal.AUTH_ON_WIRELESS),
+        TcpPortClose(5555, FAILED, ErrorClass("java.io.IOException")),
+        ClientWifiEvent(ON_THROUGH_SHELL),
+        AdbPortEvent(APPLIED, port = 5555, exitCode = 0, error = ErrorClass("x.Y")),
+        AdbEvent(MDNS_RESOLVE_FAILED, ErrorClass("x.Y")),
+        AdbRefused(37_727, WIRELESS_DEBUGGING, AUTH_ON_WIRELESS),
         Watchdog(
-            WatchdogTrigger.SERVER_DIED,
-            seen = ServerState.CRASHED,
-            decision = WatchdogDecision.RESTART,
+            SERVER_DIED,
+            seen = CRASHED,
+            decision = RESTART,
             retryArmed = true,
             breakerAttempts = 2,
             error = ErrorClass("x.Y"),
         ),
         WatchdogRestart(
-            queuedStart = QueuedStartCancel.CANCELLED,
-            route = RestartRoute.FALLBACK_QUEUED,
+            queuedStart = CANCELLED,
+            route = FALLBACK_QUEUED,
             directError = ErrorClass("java.io.IOException"),
-            outcome = RestartOutcome.BACK,
+            outcome = BACK,
             error = ErrorClass("x.Y"),
         ),
-        WatchdogServiceEvent(WatchdogServiceWhat.ALARM_REVIVED, ErrorClass("x.Y")),
-        LockedBoot(
-                StartMethod.WIRELESS,
-                starts = 2,
-                end = LockedBootEnd.RUNNING_AT_HAND_OVER,
-                error = ErrorClass("x.Y"),
-            )
-            .also {
-                it.steps.add(LockedBootStep.START_AGAIN)
-                it.steps.add(LockedBootStep.HAND_OVER)
-            },
-        LockedBootServiceEvent(LockedBootServiceWhat.CANCELLING, CancelReason.STOPPED_BY_USER, ErrorClass("x.Y")),
-        HidingInterval(PackageName("com.bank.app"), end = HidingEnd.LEFT, error = ErrorClass("x.Y")).also {
-            it.hidden.add(HidingSignal.USB_DEBUGGING)
-            it.hideFailed.add(HidingSignal.VPN)
-            it.restored.add(HidingSignal.USB_DEBUGGING)
-            it.restoreFailed.add(HidingSignal.PRIVATE_DNS)
-            it.restoreSkipped.add(HidingSignal.ACCESSIBILITY)
+        WatchdogServiceEvent(ALARM_REVIVED, ErrorClass("x.Y")),
+        LockedBoot(WIRELESS, starts = 2, end = RUNNING_AT_HAND_OVER, error = ErrorClass("x.Y")).also {
+            it.steps.add(START_AGAIN)
+            it.steps.add(HAND_OVER)
+        },
+        LockedBootServiceEvent(CANCELLING, STOPPED_BY_USER, ErrorClass("x.Y")),
+        HidingInterval(PackageName("com.bank.app"), end = LEFT, error = ErrorClass("x.Y")).also {
+            it.hidden.add(USB_DEBUGGING)
+            it.hideFailed.add(VPN)
+            it.restored.add(USB_DEBUGGING)
+            it.restoreFailed.add(PRIVATE_DNS)
+            it.restoreSkipped.add(ACCESSIBILITY)
         },
         HidingEvent(
-            HidingWhat.WATCH_STARTING,
+            WATCH_STARTING,
             PackageName("com.bank.app"),
-            HidingSignal.VPN,
+            VPN,
             count = 2,
-            cause = WatchCause.BOOT_COMPLETED,
+            cause = BOOT_COMPLETED,
             error = ErrorClass("x.Y"),
             graceMinutes = 1,
         ),
-        Pairing(PairingRoute.ACCESSIBILITY, outcome = PairingOutcome.PAIRED, error = ErrorClass("x.Y")).also {
-            it.steps.add(PairingStep.DIALOG_READ)
-            it.steps.add(PairingStep.PAIRED)
+        Pairing(ACCESSIBILITY, outcome = PAIRED, error = ErrorClass("x.Y")).also {
+            it.steps.add(DIALOG_READ)
+            it.steps.add(PAIRED)
         },
-        PairingEvent(PairingWhat.NO_PAIRING_ROW, ErrorClass("x.Y")),
-        SettingsWrite(SettingsWriteWhat.FAILED, "adb_wifi_enabled", ErrorClass("x.Y")),
-        InstallEvent(InstallWhat.FAILED, PackageName("com.example.app"), ErrorClass("x.Y")),
-        UpdateEvent(UpdateWhat.DOWNLOAD_FAILED, ErrorClass("java.io.IOException")),
+        PairingEvent(NO_PAIRING_ROW, ErrorClass("x.Y")),
+        SettingsWrite(FAILED, "adb_wifi_enabled", ErrorClass("x.Y")),
+        InstallEvent(FAILED, PackageName("com.example.app"), ErrorClass("x.Y")),
+        UpdateEvent(DOWNLOAD_FAILED, ErrorClass("java.io.IOException")),
         FirewallEvent(
-            FirewallWhat.SET_BY_COMMAND,
+            SET_BY_COMMAND,
             PackageName("com.example.app"),
             blocked = true,
             written = true,
@@ -231,27 +219,27 @@ internal fun samples(): List<Record> =
             count = 1,
             error = ErrorClass("x.Y"),
         ),
-        WifiEvent(WifiWhat.IMPORTED, exitCode = 0, count = 2, total = 3, joined = true, error = ErrorClass("x.Y")),
-        ActivitiesEvent(ActivitiesWhat.STARTED, "com.example/.Main", ErrorClass("x.Y")),
-        LabsEvent(LabsWhat.TOGGLE_FAILED, "FIREWALL", PackageName("com.example.app")),
+        WifiEvent(IMPORTED, exitCode = 0, count = 2, total = 3, joined = true, error = ErrorClass("x.Y")),
+        ActivitiesEvent(STARTED, "com.example/.Main", ErrorClass("x.Y")),
+        LabsEvent(TOGGLE_FAILED, "FIREWALL", PackageName("com.example.app")),
         RingerLockEvent(
-            RingerLockWhat.PUTTING_BACK,
-            WatchCause.USER_UNLOCKED,
+            PUTTING_BACK,
+            USER_UNLOCKED,
             held = 2,
             current = 0,
             error = ErrorClass("x.Y"),
         ),
-        ModuleEvent(ModuleWhat.SERVICE_STARTED, "example-module"),
-        CaptureEvent(CaptureWhat.STOPPED_SIZE, kilobytes = 24_576, error = ErrorClass("x.Y")),
-        FilesEvent(FilesWhat.BIND_TIMEOUT, ErrorClass("x.Y")),
-        ShellEvent(ShellWhat.COMMAND_FAILED, exitCode = 1, error = ErrorClass("x.Y")),
-        AccessibilityListEvent(AccessibilityWhat.CHECK_FAILED, ErrorClass("x.Y")),
+        ModuleEvent(SERVICE_STARTED, "example-module"),
+        CaptureEvent(STOPPED_SIZE, kilobytes = 24_576, error = ErrorClass("x.Y")),
+        FilesEvent(BIND_TIMEOUT, ErrorClass("x.Y")),
+        ShellEvent(COMMAND_FAILED, exitCode = 1, error = ErrorClass("x.Y")),
+        AccessibilityListEvent(CHECK_FAILED, ErrorClass("x.Y")),
     )
 
 internal fun fullStart(): Start =
     Start(
-            StartMethod.LOOPBACK,
-            StartTrigger.WATCHDOG_RESTART,
+            LOOPBACK,
+            WATCHDOG_RESTART,
             beforeUnlock = true,
             attempt = 2,
             hotspotDisplacesWifi = false,
@@ -261,8 +249,8 @@ internal fun fullStart(): Start =
             tlsPortProperty = 37_727,
             searches = 1,
             adbdLostRounds = 1,
-            hotspot = Hotspot.UP,
-            hotspotRefusal = HotspotRefusal.NO_ANSWER,
+            hotspot = UP,
+            hotspotRefusal = NO_ANSWER,
             hotspotAttempts = 2,
             hotspotError = ErrorClass("java.lang.SecurityException"),
             foregroundError = ErrorClass("x.Y"),
@@ -273,34 +261,34 @@ internal fun fullStart(): Start =
             wifiWaitAsks = 1,
             tcpPortWanted = 5555,
             tcpPortReadBack = 5555,
-            tcpPortOpen = TcpPortOpen.OPENED,
+            tcpPortOpen = OPENED,
             tcpPortOpenError = ErrorClass("x.Y"),
-            connectFailure = ConnectFailure.TLS,
+            connectFailure = TLS,
             port = 5555,
-            transport = AdbTransport.TCP,
+            transport = TCP,
             oldServersFound = 1,
             oldServersKilled = 1,
             oldServersUnkillable = 0,
             serverPid = 9876,
-            serverWatch = ServerWatch.EXITED,
+            serverWatch = EXITED,
             serverExitCode = 1,
             serverSignal = 9,
             watchedMs = 120,
-            starterFatal = StarterFatal.FORK,
+            starterFatal = FORK,
             starterWarnings = 1,
             starterLogWritable = true,
             adbdPid = 321,
             previousServerRanS = 600,
             adbdRestarted = true,
-            outcome = StartOutcome.STARTED,
-            failure = StartFailure.TIMED_OUT,
+            outcome = STARTED,
+            failure = TIMED_OUT,
             error = ErrorClass("java.util.concurrent.TimeoutException"),
         )
         .also {
-            it.switched.add(Switched.TCP_MODE_ON)
-            it.switched.add(Switched.ADB_KEY_KEPT)
-            it.ports.add(37_727, PortSource.MDNS, PortVerdict.ANNOUNCED)
-            it.ports.add(5555, PortSource.TCP_PORT_PROPERTY, PortVerdict.NOT_ANSWERING)
-            it.loopback.add(LoopbackState.VERIFYING_ADBD)
-            it.loopback.add(LoopbackState.ADBD_READY)
+            it.switched.add(TCP_MODE_ON)
+            it.switched.add(ADB_KEY_KEPT)
+            it.ports.add(37_727, MDNS, ANNOUNCED)
+            it.ports.add(5555, TCP_PORT_PROPERTY, NOT_ANSWERING)
+            it.loopback.add(VERIFYING_ADBD)
+            it.loopback.add(ADBD_READY)
         }

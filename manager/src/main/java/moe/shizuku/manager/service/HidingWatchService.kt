@@ -33,12 +33,10 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.ErrorClass
-import moe.shizuku.manager.log.HidingEnd
 import moe.shizuku.manager.log.HidingEvent
 import moe.shizuku.manager.log.HidingWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.PackageName
-import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.log.WatchCause
 import moe.shizuku.manager.manage.Deadline
 import moe.shizuku.manager.manage.ElapsedMs
@@ -58,7 +56,6 @@ import moe.shizuku.manager.manage.HidingWatchCore
 import moe.shizuku.manager.manage.HoldNotice
 import moe.shizuku.manager.manage.RotationLock
 import moe.shizuku.manager.manage.RotationOverride
-import moe.shizuku.manager.manage.Signal
 import moe.shizuku.manager.receiver.HidingRestoreReceiver
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.utils.createChannelCompat
@@ -92,7 +89,7 @@ class HidingWatchService : Service() {
         fun refresh(context: Context) {
             val intent = Intent(context, HidingWatchService::class.java)
             if (!isArmed()) {
-                Hiding.restoreAll(HidingEnd.LISTS_CHANGED)
+                Hiding.restoreAll(LISTS_CHANGED)
                 ForceDarkHold.restore()
                 RotationLock.restore()
                 val _ = runCatching { context.stopService(intent) }
@@ -101,7 +98,7 @@ class HidingWatchService : Service() {
 
             runCatching { ContextCompat.startForegroundService(context, intent) }
                 .onFailure {
-                    Log.event(HidingEvent(HidingWhat.WATCH_START_FAILED, error = ErrorClass.of(it)))
+                    Log.event(HidingEvent(WATCH_START_FAILED, error = ErrorClass.of(it)))
                 }
             wake()
         }
@@ -113,7 +110,7 @@ class HidingWatchService : Service() {
             if (!context.isUserUnlockedCompat() || !isArmed()) return
             val app = context.applicationContext
             thread(name = "hiding-watch-start") {
-                Log.event(HidingEvent(HidingWhat.WATCH_STARTING, cause = cause))
+                Log.event(HidingEvent(WATCH_STARTING, cause = cause))
                 refresh(app)
             }
         }
@@ -218,13 +215,12 @@ class HidingWatchService : Service() {
             val next = pass()
             passes.update { it + 1 }
             when (next) {
-                Next.Stop -> return
-                is Next.Sleep -> delay(next.ms)
-                is Next.Wait ->
+                Stop -> return
+                is Sleep -> delay(next.ms)
+                is Wait ->
                     when (val delay = next.delay) {
-                        HidingWatchCore.WatchDelay.WaitForEvent -> wakeSignal.receive()
-                        is HidingWatchCore.WatchDelay.PollAfter ->
-                            withTimeoutOrNull(delay.delayMs) { wakeSignal.receive() }
+                        WaitForEvent -> wakeSignal.receive()
+                        is PollAfter -> withTimeoutOrNull(delay.delayMs) { wakeSignal.receive() }
                     }
             }
         }
@@ -235,7 +231,7 @@ class HidingWatchService : Service() {
         val restoreTrigger =
             HidingWatchCore.selectRestoreTrigger(
                 hasAccessibility = false,
-                accessibilityHidden = Hiding.isHeld(Signal.ACCESSIBILITY),
+                accessibilityHidden = Hiding.isHeld(ACCESSIBILITY),
                 hasUsageAccess = HidingForeground.hasUsageAccess(),
                 hasShell = Hiding.shellAvailable(),
             ) ?: return stopUnavailable()
@@ -246,7 +242,7 @@ class HidingWatchService : Service() {
         // Rotation and force dark apply whether or not hiding is paused.
         val foreground =
             runCatching { HidingForeground.foregroundPackage() }
-                .onFailure { note(HidingWhat.FOREGROUND_READ_FAILED, it) }
+                .onFailure { note(FOREGROUND_READ_FAILED, it) }
                 .getOrNull()
         holdRotationAndDark(foreground)
 
@@ -256,33 +252,33 @@ class HidingWatchService : Service() {
     private fun disarm(): Next {
         hidingFor.set(emptySet())
         HidingActivityWatcher.detach()
-        Hiding.restoreAll(HidingEnd.DISARMED)
+        Hiding.restoreAll(DISARMED)
         showHolds(GraceState.EMPTY)
         ForceDarkHold.restore()
         RotationLock.restore()
         notify(notification(hiding = false, paused = false))
         stopSelf()
-        return Next.Stop
+        return Stop
     }
 
     private fun stopUnavailable(): Next {
         HidingActivityWatcher.detach()
-        Hiding.restoreAll(HidingEnd.UNAVAILABLE)
+        Hiding.restoreAll(UNAVAILABLE)
         showHolds(GraceState.EMPTY)
         RotationLock.restore()
         notify(notification(hiding = false, paused = false, unavailable = true))
         stopSelf()
-        return Next.Stop
+        return Stop
     }
 
     private fun holdRotationAndDark(foreground: String?) {
         runCatching {
                 if (RotationOverride.hasForceWork()) RotationLock.applyFor(foreground) else RotationLock.restore()
             }
-            .onFailure { note(HidingWhat.ROTATION_PASS_FAILED, it) }
+            .onFailure { note(ROTATION_PASS_FAILED, it) }
 
         runCatching { if (ForceDark.hasWorkToDo()) ForceDarkHold.applyFor(foreground) else ForceDarkHold.restore() }
-            .onFailure { note(HidingWhat.FORCE_DARK_PASS_FAILED, it) }
+            .onFailure { note(FORCE_DARK_PASS_FAILED, it) }
     }
 
     private fun note(what: HidingWhat, error: Throwable) = Log.event(HidingEvent(what, error = ErrorClass.of(error)))
@@ -290,7 +286,7 @@ class HidingWatchService : Service() {
     private fun pausedPass(): Next {
         if (!paused) {
             hidingFor.set(emptySet())
-            Hiding.restoreAll(HidingEnd.PAUSED)
+            Hiding.restoreAll(PAUSED)
             showHolds(GraceState.EMPTY)
             notify(notification(hiding = false, paused = true))
             paused = true
@@ -306,12 +302,12 @@ class HidingWatchService : Service() {
             // Before the attempt: a failed force-stop would otherwise be retried every pass.
             restartedFor = restartTarget
             if (runCatching { HidingOpening.restartForLaunch(restartTarget) }.getOrDefault(false)) {
-                Log.event(HidingEvent(HidingWhat.RESTARTED_TO_READ_HIDDEN, app = PackageName(restartTarget)))
+                Log.event(HidingEvent(RESTARTED_TO_READ_HIDDEN, app = PackageName(restartTarget)))
             }
             return Next.Sleep(POLL_MS)
         }
 
-        val reconciled = runCatching { Hiding.reconcile() }.onFailure { note(HidingWhat.PASS_FAILED, it) }.getOrNull()
+        val reconciled = runCatching { Hiding.reconcile() }.onFailure { note(PASS_FAILED, it) }.getOrNull()
         val hiding = reconciled?.hidingFor.orEmpty()
         hidingFor.set(hiding)
         showHolds(reconciled?.grace?.state ?: GraceState.EMPTY)
@@ -333,9 +329,7 @@ class HidingWatchService : Service() {
                 hasAuxWork = ForceDark.hasWorkToDo() || RotationOverride.hasForceWork(),
                 trigger = restoreTrigger,
             )
-        return Next.Wait(
-            HidingWatchCore.earliest(watch, reconciled?.grace?.next ?: HidingWatchCore.WatchDelay.WaitForEvent)
-        )
+        return Next.Wait(HidingWatchCore.earliest(watch, reconciled?.grace?.next ?: WaitForEvent))
     }
 
     /**
@@ -375,7 +369,7 @@ class HidingWatchService : Service() {
                     else -> manager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at.elapsedMs, pending)
                 }
             }
-            .onFailure { note(HidingWhat.HOLD_ALARM_FAILED, it) }
+            .onFailure { note(HOLD_ALARM_FAILED, it) }
     }
 
     private fun canSetExact(manager: AlarmManager) =
@@ -442,11 +436,11 @@ class HidingWatchService : Service() {
         if (now - lastStartAttempt < START_RETRY_MS) return
         lastStartAttempt = now
 
-        Log.event(HidingEvent(HidingWhat.SERVER_ASKED_BACK))
+        Log.event(HidingEvent(SERVER_ASKED_BACK))
         runCatching {
-                ShizukuReceiverStarter.start(applicationContext, forceStart = true, trigger = StartTrigger.HIDING_WATCH)
+                ShizukuReceiverStarter.start(applicationContext, forceStart = true, trigger = HIDING_WATCH)
             }
-            .onFailure { note(HidingWhat.SERVER_ASK_FAILED, it) }
+            .onFailure { note(SERVER_ASK_FAILED, it) }
     }
 
     private fun notify(notification: Notification) = notify(NOTIFICATION_ID, notification)

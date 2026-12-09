@@ -51,12 +51,12 @@ class ModuleWebUiTest {
 
     @Test
     fun `the shell bridge needs the module to ask, full access, and the module on`() {
-        assertTrue(ModuleWebUi.canUseShellBridge(module(), ModuleAccessMode.FULL))
-        assertFalse(ModuleWebUi.canUseShellBridge(module(enabled = false), ModuleAccessMode.FULL))
+        assertTrue(ModuleWebUi.canUseShellBridge(module(), FULL))
+        assertFalse(ModuleWebUi.canUseShellBridge(module(enabled = false), FULL))
 
-        assertFalse(ModuleWebUi.canUseShellBridge(module(), ModuleAccessMode.SAFE))
-        assertFalse(ModuleWebUi.canUseShellBridge(module(bridge = false), ModuleAccessMode.FULL))
-        assertFalse(ModuleWebUi.canUseShellBridge(module(bridge = false, enabled = false), ModuleAccessMode.FULL))
+        assertFalse(ModuleWebUi.canUseShellBridge(module(), SAFE))
+        assertFalse(ModuleWebUi.canUseShellBridge(module(bridge = false), FULL))
+        assertFalse(ModuleWebUi.canUseShellBridge(module(bridge = false, enabled = false), FULL))
     }
 
     @Test
@@ -65,34 +65,34 @@ class ModuleWebUiTest {
         // the user trusted it. A page that is told otherwise says the bridge is missing and names
         // Full access and Full Trust as the way out, which is what this app used to leave a user
         // staring at with both of them already on.
-        assertTrue(ModuleWebUi.canUseShellBridge(module(bridge = false), ModuleAccessMode.FULL, trusted = true))
+        assertTrue(ModuleWebUi.canUseShellBridge(module(bridge = false), FULL, trusted = true))
 
         // Trust is not a way round the other two: switched off is switched off, and Safe is Safe.
         assertFalse(
             ModuleWebUi.canUseShellBridge(
                 module(bridge = false, enabled = false),
-                ModuleAccessMode.FULL,
+                FULL,
                 trusted = true,
             )
         )
-        assertFalse(ModuleWebUi.canUseShellBridge(module(bridge = false), ModuleAccessMode.SAFE, trusted = true))
+        assertFalse(ModuleWebUi.canUseShellBridge(module(bridge = false), SAFE, trusted = true))
 
         // A module that did not ask and is not trusted is still refused, which is the whole point.
-        assertFalse(ModuleWebUi.canUseShellBridge(module(bridge = false), ModuleAccessMode.FULL, trusted = false))
+        assertFalse(ModuleWebUi.canUseShellBridge(module(bridge = false), FULL, trusted = false))
     }
 
     @Test
     fun `a service needs full access, background allowed, and the module on`() {
-        assertTrue(ModuleWebUi.canRunService(module(), ModuleAccessMode.FULL, true))
+        assertTrue(ModuleWebUi.canRunService(module(), FULL, true))
 
-        assertFalse(ModuleWebUi.canRunService(module(), ModuleAccessMode.SAFE, true))
-        assertFalse(ModuleWebUi.canRunService(module(), ModuleAccessMode.FULL, false))
-        assertFalse(ModuleWebUi.canRunService(module(enabled = false), ModuleAccessMode.FULL, true))
+        assertFalse(ModuleWebUi.canRunService(module(), SAFE, true))
+        assertFalse(ModuleWebUi.canRunService(module(), FULL, false))
+        assertFalse(ModuleWebUi.canRunService(module(enabled = false), FULL, true))
     }
 
     @Test
     fun `the info object says who the module is and what it is allowed`() {
-        val info = ModuleWebUi.moduleInfoJson(module(), ModuleAccessMode.FULL, trusted = true)
+        val info = ModuleWebUi.moduleInfoJson(module(), FULL, trusted = true)
 
         assertEquals("my-module", field(info, "id"))
         assertEquals("My Module", field(info, "name"))
@@ -111,7 +111,7 @@ class ModuleWebUiTest {
         val declared =
             ModuleWebUi.moduleInfoJson(
                 module = module(),
-                mode = ModuleAccessMode.FULL,
+                mode = FULL,
                 trusted = false,
                 backgroundAllowed = true,
             )
@@ -131,7 +131,7 @@ class ModuleWebUiTest {
         val trusted =
             ModuleWebUi.moduleInfoJson(
                 module = module(bridge = false),
-                mode = ModuleAccessMode.FULL,
+                mode = FULL,
                 trusted = true,
             )
         assertEquals("true", nested(trusted, "permissions", "webBridge"))
@@ -227,28 +227,28 @@ class ModuleWebUiTest {
     @Test
     fun `a timeout that is not a whole number is refused, not rounded`() {
         val fraction = ModuleWebUi.optionsFrom("""{"timeoutSeconds":12.5}""")
-        assertTrue(fraction is ModuleWebUi.Options.Refused)
-        assertTrue((fraction as ModuleWebUi.Options.Refused).reason.contains("timeoutSeconds"))
+        assertTrue(fraction is Refused)
+        assertTrue((fraction as Refused).reason.contains("timeoutSeconds"))
 
-        assertTrue(ModuleWebUi.optionsFrom("""{"timeoutSeconds":"300"}""") is ModuleWebUi.Options.Refused)
-        assertTrue(ModuleWebUi.optionsFrom("{not json") is ModuleWebUi.Options.Refused)
+        assertTrue(ModuleWebUi.optionsFrom("""{"timeoutSeconds":"300"}""") is Refused)
+        assertTrue(ModuleWebUi.optionsFrom("{not json") is Refused)
     }
 
     @Test
     fun `an option this bridge will not honour is refused by name, timeout or not`() {
         val refused = ModuleWebUi.optionsFrom("""{"timeoutSeconds":30,"stdin":"hello"}""")
 
-        assertTrue(refused is ModuleWebUi.Options.Refused)
+        assertTrue(refused is Refused)
         assertEquals(
             "This bridge does not support the stdin option.",
-            (refused as ModuleWebUi.Options.Refused).reason,
+            (refused as Refused).reason,
         )
     }
 
     /** The timeout a parsed options object means, failing loudly when it was refused. */
     private fun timeoutOf(options: ModuleWebUi.Options): Int {
-        assertTrue("expected options to be honoured, not refused", options is ModuleWebUi.Options.Supported)
+        assertTrue("expected options to be honoured, not refused", options is Supported)
 
-        return (options as ModuleWebUi.Options.Supported).timeoutSeconds
+        return (options as Supported).timeoutSeconds
     }
 }

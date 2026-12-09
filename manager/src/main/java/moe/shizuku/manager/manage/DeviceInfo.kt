@@ -482,8 +482,8 @@ object DeviceInfo {
             uid = uid,
             startMethod =
                 when (StartConfigPolicy.serverKind(running)) {
-                    StartConfigPolicy.ServerKind.NOT_RUNNING -> "Not running"
-                    StartConfigPolicy.ServerKind.ADB -> "ADB"
+                    NOT_RUNNING -> "Not running"
+                    ADB -> "ADB"
                 },
             transport = if (running) ShizukuApplication.appContext.liveAdbTransports() else "—",
             watchdog = ShizukuSettings.getWatchdog(),

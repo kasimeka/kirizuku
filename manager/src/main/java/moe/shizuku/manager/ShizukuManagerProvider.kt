@@ -8,7 +8,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import moe.shizuku.manager.log.ClientEvent
-import moe.shizuku.manager.log.ClientWhat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.utils.ShizukuStateMachine
@@ -39,18 +38,18 @@ class ShizukuManagerProvider : ShizukuProvider() {
         try {
             UserServiceHandover.parse(extras)?.let { handover -> runBlocking { attachWhenRunning(handover) } }
         } catch (e: Exception) {
-            Log.event(ClientEvent(ClientWhat.USER_SERVICE_SEND_FAILED, error = ErrorClass.of(e)))
+            Log.event(ClientEvent(USER_SERVICE_SEND_FAILED, error = ErrorClass.of(e)))
             null
         }
 
     private suspend fun attachWhenRunning(handover: UserServiceHandover): Bundle? =
         try {
             withTimeout(BINDER_WAIT_MS) {
-                ShizukuStateMachine.asFlow().first { it == ShizukuStateMachine.State.RUNNING }
+                ShizukuStateMachine.asFlow().first { it == RUNNING }
                 withContext(workerHandler.asCoroutineDispatcher()) { attach(handover) }
             }
         } catch (e: TimeoutCancellationException) {
-            Log.event(ClientEvent(ClientWhat.BINDER_TIMEOUT, error = ErrorClass.of(e)))
+            Log.event(ClientEvent(BINDER_TIMEOUT, error = ErrorClass.of(e)))
             null
         }
 
@@ -61,7 +60,7 @@ class ShizukuManagerProvider : ShizukuProvider() {
             ShizukuManager.attachUserService(handover)
             Shizuku.binder?.let(::deliveryBundle)
         } catch (e: Exception) {
-            Log.event(ClientEvent(ClientWhat.USER_SERVICE_ATTACH_FAILED, error = ErrorClass.of(e)))
+            Log.event(ClientEvent(USER_SERVICE_ATTACH_FAILED, error = ErrorClass.of(e)))
             null
         }
 }

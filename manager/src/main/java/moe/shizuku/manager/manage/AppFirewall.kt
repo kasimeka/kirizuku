@@ -129,10 +129,10 @@ object AppFirewall {
         val dropped = unblockMissingUidApplied(blocked, confirmedAbsent)
         val app = PackageName(FirewallKey.packageOf(key))
         if (dropped) {
-            Log.event(FirewallEvent(FirewallWhat.STALE_BLOCK_DROPPED, app))
+            Log.event(FirewallEvent(STALE_BLOCK_DROPPED, app))
             FirewallList.rememberFirewallBlocked(key, false)
         } else {
-            Log.event(FirewallEvent(FirewallWhat.NO_UID, app))
+            Log.event(FirewallEvent(NO_UID, app))
         }
         return dropped
     }

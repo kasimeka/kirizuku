@@ -55,10 +55,10 @@ class HidingLaunchActivity : Activity() {
         // the main thread; the opening comes back to it, while this activity is still in front.
         thread(name = "hiding-launch") {
             runCatching { HidingOpening.hideAllFor(packageName) }
-                .onFailure { note(HidingWhat.REOPEN_HIDE_FAILED, packageName, it) }
+                .onFailure { note(REOPEN_HIDE_FAILED, packageName, it) }
             if (Hiding.isAccessibilityHiddenFor(packageName)) waitForAccessibilityToSettle()
             runOnUiThread {
-                runCatching { startActivity(launch) }.onFailure { note(HidingWhat.REOPEN_FAILED, packageName, it) }
+                runCatching { startActivity(launch) }.onFailure { note(REOPEN_FAILED, packageName, it) }
                 finish()
                 @Suppress("DEPRECATION") overridePendingTransition(0, 0)
             }
@@ -88,7 +88,7 @@ class HidingLaunchActivity : Activity() {
             if (settled) return
             SystemClock.sleep(SETTLE_POLL_MS)
         }
-        Log.event(HidingEvent(HidingWhat.ACCESSIBILITY_STILL_BOUND))
+        Log.event(HidingEvent(ACCESSIBILITY_STILL_BOUND))
     }
 
     private fun note(what: HidingWhat, packageName: String, error: Throwable) =

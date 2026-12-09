@@ -5,7 +5,6 @@ import android.provider.Settings
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.SettingsWrite
-import moe.shizuku.manager.log.SettingsWriteWhat
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.runShellCommand
 
@@ -79,7 +78,7 @@ object PhantomProcessKiller {
             // would be indistinguishable from a command that never ran.
             val answer = runShellCommand("$command; echo $MARK")
             if (answer?.contains(MARK) == true) return true
-            Log.event(SettingsWrite(SettingsWriteWhat.SHELL_FAILED, SETTING))
+            Log.event(SettingsWrite(SHELL_FAILED, SETTING))
         }
 
         return runCatching {
@@ -87,7 +86,7 @@ object PhantomProcessKiller {
                 true
             }
             .getOrElse { error ->
-                Log.event(SettingsWrite(SettingsWriteWhat.FAILED, SETTING, ErrorClass.of(error)))
+                Log.event(SettingsWrite(FAILED, SETTING, ErrorClass.of(error)))
                 false
             }
     }

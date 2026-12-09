@@ -20,7 +20,6 @@ import moe.shizuku.manager.app.AppActivity
 import moe.shizuku.manager.databinding.ConfirmationDialogBinding
 import moe.shizuku.manager.ktx.toHtml
 import moe.shizuku.manager.log.ClientEvent
-import moe.shizuku.manager.log.ClientWhat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.utils.ShizukuStateMachine
@@ -29,8 +28,6 @@ import rikka.html.text.HtmlCompat
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuManager
 import rikka.shizuku.ShizukuPermission
-import rikka.shizuku.protocol.Grant
-import rikka.shizuku.protocol.GrantDuration
 import rikka.shizuku.protocol.PermissionDecision
 
 class RequestPermissionActivity : AppActivity() {
@@ -47,13 +44,13 @@ class RequestPermissionActivity : AppActivity() {
     private fun setResult(requestUid: Int, requestPid: Int, requestCode: Int, allowed: Boolean, onetime: Boolean) {
         val decision =
             PermissionDecision(
-                if (allowed) Grant.Allowed else Grant.Denied,
-                if (onetime) GrantDuration.OneTime else GrantDuration.Permanent,
+                if (allowed) Allowed else Denied,
+                if (onetime) OneTime else Permanent,
             )
         try {
             ShizukuManager.dispatchPermissionConfirmationResult(requestUid, requestPid, requestCode, decision)
         } catch (e: Exception) {
-            Log.event(ClientEvent(ClientWhat.PERMISSION_RESULT_FAILED, error = ErrorClass.of(e)))
+            Log.event(ClientEvent(PERMISSION_RESULT_FAILED, error = ErrorClass.of(e)))
         }
     }
 
@@ -61,7 +58,7 @@ class RequestPermissionActivity : AppActivity() {
         // A server that is not the adb shell (one left running by an older build) is not limited
         // the way adb is: it can grant runtime permissions itself, whatever this check answers.
         val notAdbShell = runCatching { Shizuku.requireServer().uid }.getOrDefault(SHELL_UID) != SHELL_UID
-        val permission = ShizukuPermission.checkRemote("android.permission.GRANT_RUNTIME_PERMISSIONS") == Grant.Allowed
+        val permission = ShizukuPermission.checkRemote("android.permission.GRANT_RUNTIME_PERMISSIONS") == Allowed
         if (permission || notAdbShell) return true
 
         val icon = getDrawable(R.drawable.ic_system_icon)
@@ -92,11 +89,11 @@ class RequestPermissionActivity : AppActivity() {
         return runBlocking {
             try {
                 withTimeout(BINDER_WAIT_MS) {
-                    ShizukuStateMachine.asFlow().first { it == ShizukuStateMachine.State.RUNNING }
+                    ShizukuStateMachine.asFlow().first { it == RUNNING }
                 }
                 true
             } catch (e: TimeoutCancellationException) {
-                Log.event(ClientEvent(ClientWhat.BINDER_TIMEOUT, error = ErrorClass.of(e)))
+                Log.event(ClientEvent(BINDER_TIMEOUT, error = ErrorClass.of(e)))
                 false
             }
         }

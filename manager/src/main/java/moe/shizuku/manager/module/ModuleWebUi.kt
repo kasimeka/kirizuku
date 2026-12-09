@@ -18,14 +18,14 @@ object ModuleWebUi {
         module: AdbModule,
         mode: ModuleAccessMode,
         trusted: Boolean = false,
-    ): Boolean = module.enabled && mode == ModuleAccessMode.FULL && (module.prop.usesShellBridge || trusted)
+    ): Boolean = module.enabled && mode == FULL && (module.prop.usesShellBridge || trusted)
 
     /** Full access with background actions allowed; never under Safe. */
     fun canRunService(
         module: AdbModule,
         mode: ModuleAccessMode,
         backgroundAllowed: Boolean,
-    ): Boolean = module.enabled && mode == ModuleAccessMode.FULL && backgroundAllowed
+    ): Boolean = module.enabled && mode == FULL && backgroundAllowed
 
     /** Only a whole-number `timeoutSeconds` is honoured; anything else is refused by name rather than ignored. */
     sealed interface Options {

@@ -16,10 +16,8 @@ import androidx.fragment.app.FragmentActivity
 import moe.shizuku.manager.adb.AdbPairingService
 import moe.shizuku.manager.home.showAccessibilityDialog
 import moe.shizuku.manager.log.AppEvent
-import moe.shizuku.manager.log.AppWhat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
-import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.ui.ShizukuApp
 import moe.shizuku.manager.ui.screen.SetupScreen
@@ -95,7 +93,7 @@ class MainActivity : FragmentActivity() {
                 this,
                 forceStart = true,
                 userInitiated = true,
-                trigger = StartTrigger.WADB_INTENT,
+                trigger = WADB_INTENT,
             )
         }
 
@@ -105,7 +103,7 @@ class MainActivity : FragmentActivity() {
             // the service back off - which is how it looked on TV. The home screen guards the
             // same call the same way.
             runCatching { showAccessibilityDialog() }
-                .onFailure { Log.event(AppEvent(AppWhat.PAIRING_DIALOG_FAILED, ErrorClass.of(it))) }
+                .onFailure { Log.event(AppEvent(PAIRING_DIALOG_FAILED, ErrorClass.of(it))) }
         }
     }
 }

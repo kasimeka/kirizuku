@@ -9,7 +9,6 @@ import moe.shizuku.manager.log.ClientEvent
 import moe.shizuku.manager.log.ClientWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.PackageName
-import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.shell.ShellBinderRequestHandler
 import moe.shizuku.manager.utils.ShizukuStateMachine
 
@@ -33,8 +32,8 @@ class BinderRequestReceiver : BroadcastReceiver() {
         // up,
         // this says when somebody needed it.
         Log.event(ClientEvent(what, requester(intent)?.let(::PackageName)))
-        if (what == ClientWhat.BINDER_REQUEST_STARTS_SERVER) {
-            ShizukuReceiverStarter.start(context, trigger = StartTrigger.BINDER_REQUEST)
+        if (what == BINDER_REQUEST_STARTS_SERVER) {
+            ShizukuReceiverStarter.start(context, trigger = BINDER_REQUEST)
         }
     }
 

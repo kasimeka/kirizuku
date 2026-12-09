@@ -30,7 +30,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 import moe.shizuku.manager.log.AppEvent
-import moe.shizuku.manager.log.AppWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.DetailTopBar
@@ -94,7 +93,7 @@ fun PowerScreen(bottomPadding: Dp, onBack: () -> Unit) {
         scope.launch {
             running =
                 withContext(Dispatchers.IO) {
-                    ShizukuStateMachine.update() == ShizukuStateMachine.State.RUNNING
+                    ShizukuStateMachine.update() == RUNNING
                 }
         }
     }
@@ -108,7 +107,7 @@ fun PowerScreen(bottomPadding: Dp, onBack: () -> Unit) {
             return
         }
 
-        Log.event(AppEvent(AppWhat.POWER_ACTION))
+        Log.event(AppEvent(POWER_ACTION))
         scope.launch {
             withContext(Dispatchers.IO) { runShellCommand(action.command) }
         }

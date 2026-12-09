@@ -26,7 +26,6 @@ import moe.shizuku.manager.ktx.registerNotExportedReceiver
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.RingerLockEvent
-import moe.shizuku.manager.log.RingerLockWhat
 import moe.shizuku.manager.log.WatchCause
 import moe.shizuku.manager.manage.RingerLock
 import moe.shizuku.manager.utils.createChannelCompat
@@ -58,7 +57,7 @@ class RingerLockService : Service() {
             if (!context.isUserUnlockedCompat()) return
 
             runCatching { ContextCompat.startForegroundService(context, intent) }
-                .onFailure { Log.event(RingerLockEvent(RingerLockWhat.START_FAILED, error = ErrorClass.of(it))) }
+                .onFailure { Log.event(RingerLockEvent(START_FAILED, error = ErrorClass.of(it))) }
         }
 
         /**
@@ -69,7 +68,7 @@ class RingerLockService : Service() {
          */
         fun startIfEnabled(context: Context, cause: WatchCause) {
             if (!RingerLock.hasWorkToDo() || !context.isUserUnlockedCompat()) return
-            Log.event(RingerLockEvent(RingerLockWhat.STARTING, cause = cause))
+            Log.event(RingerLockEvent(STARTING, cause = cause))
             refresh(context)
         }
     }
@@ -158,9 +157,9 @@ class RingerLockService : Service() {
     }
 
     private suspend fun putBack(held: Int, current: Int) {
-        Log.event(RingerLockEvent(RingerLockWhat.PUTTING_BACK, held = held, current = current))
+        Log.event(RingerLockEvent(PUTTING_BACK, held = held, current = current))
         if (RingerLock.setMode(held)) return
-        Log.event(RingerLockEvent(RingerLockWhat.PUT_BACK_FAILED, held = held, current = current))
+        Log.event(RingerLockEvent(PUT_BACK_FAILED, held = held, current = current))
         delay(RETRY_DELAY_MS)
         if (RingerLock.locked(this) && RingerLock.currentMode(this) != held) RingerLock.setMode(held)
     }

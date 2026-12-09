@@ -113,7 +113,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 import moe.shizuku.manager.log.AppEvent
-import moe.shizuku.manager.log.AppWhat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.manage.InstalledPackages
@@ -243,9 +242,8 @@ private class ShellState(
         if (command == "clear") {
             lines.clear()
         } else {
-            if (inner != null)
-                feed(ShellLine(context.getString(R.string.shell_adb_prefix_dropped), ShellLine.Kind.INFO))
-            feed(ShellLine("$cwd $ $command", ShellLine.Kind.COMMAND))
+            if (inner != null) feed(ShellLine(context.getString(R.string.shell_adb_prefix_dropped), INFO))
+            feed(ShellLine("$cwd $ $command", COMMAND))
             history = ShellHistory.record(context, command)
             historyIndex = null
             dispatch(command)
@@ -257,10 +255,9 @@ private class ShellState(
         val hostHint = ShellHostCommands.hintFor(command)
         when {
             session.isPlainCd(command) -> changeDirectory(session.cdTarget(command))
-            session.export(command) ->
-                feed(ShellLine("exported ${command.trim().removePrefix("export").trim()}", ShellLine.Kind.INFO))
-            command == "exit" -> feed(ShellLine(context.getString(R.string.shell_exit_note), ShellLine.Kind.INFO))
-            hostHint != null -> feed(ShellLine(context.getString(hostHint).stripHtmlTags(), ShellLine.Kind.INFO))
+            session.export(command) -> feed(ShellLine("exported ${command.trim().removePrefix("export").trim()}", INFO))
+            command == "exit" -> feed(ShellLine(context.getString(R.string.shell_exit_note), INFO))
+            hostHint != null -> feed(ShellLine(context.getString(hostHint).stripHtmlTags(), INFO))
             else -> run(command)
         }
     }
@@ -269,7 +266,7 @@ private class ShellState(
         running = true
         scope.launch {
             val ok = withContext(Dispatchers.IO) { runCatching { session.cd(target) }.getOrDefault(false) }
-            if (!ok) feed(ShellLine("cd: no such directory: $target", ShellLine.Kind.ERROR))
+            if (!ok) feed(ShellLine("cd: no such directory: $target", ERROR))
             cwd = session.cwd
             running = false
         }
@@ -279,7 +276,7 @@ private class ShellState(
         running = true
         scope.launch {
             val code = withContext(Dispatchers.IO) { runCatching { session.run(command, ::feed) }.getOrDefault(-1) }
-            if (code != 0) feed(ShellLine("exit $code", ShellLine.Kind.EXIT))
+            if (code != 0) feed(ShellLine("exit $code", EXIT))
             running = false
         }
     }
@@ -316,12 +313,12 @@ private class ShellState(
 
     fun name(request: NameRequest, name: String) {
         when (request) {
-            is NameRequest.Rename -> {
+            is Rename -> {
                 ShellBookmarks.rename(context, request.bookmark.id, name)
                 bookmarks = ShellBookmarks.load(context)
             }
 
-            is NameRequest.Save -> saveBookmark(request.command, name)
+            is Save -> saveBookmark(request.command, name)
         }
         naming = null
     }
@@ -408,7 +405,7 @@ fun ShellScreen(bottomPadding: Dp = 0.dp, onBack: (() -> Unit)? = null) {
             withContext(Dispatchers.IO) {
                 runCatching { if (Shizuku.pingBinder()) Shizuku.requireServer().uid else null }.getOrNull()
             }
-        state.feed(ShellLine(resources.getString(R.string.shell_intro), ShellLine.Kind.INFO))
+        state.feed(ShellLine(resources.getString(R.string.shell_intro), INFO))
         state.cwd =
             withContext(Dispatchers.IO) {
                 runCatching { state.session.openInPreferredDirectory() }.getOrDefault(state.session.cwd)
@@ -605,7 +602,7 @@ internal suspend fun copyToClipboard(clipboard: Clipboard, text: String): Boolea
         clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("plain text", text)))
         true
     } catch (e: Exception) {
-        Log.event(AppEvent(AppWhat.SHELL_OUTPUT_COPY_FAILED, ErrorClass.of(e)))
+        Log.event(AppEvent(SHELL_OUTPUT_COPY_FAILED, ErrorClass.of(e)))
         false
     }
 
@@ -813,8 +810,7 @@ private fun ShellDialogs(state: ShellState) {
 
     state.naming?.let { request ->
         NameDialog(
-            title =
-                stringResource(if (request is NameRequest.Rename) R.string.rename else R.string.shell_bookmark_save),
+            title = stringResource(if (request is Rename) R.string.rename else R.string.shell_bookmark_save),
             initial = request.initialName(),
             label = stringResource(R.string.name),
             onDismiss = { state.naming = null },
@@ -1020,11 +1016,11 @@ private fun defaultFileName(): String {
 private fun OutputLineText(line: ShellLine, query: String, current: Boolean) {
     val colour =
         when (line.kind) {
-            ShellLine.Kind.COMMAND -> MaterialTheme.colorScheme.primary
-            ShellLine.Kind.ERROR -> MaterialTheme.colorScheme.error
-            ShellLine.Kind.EXIT -> MaterialTheme.colorScheme.error
-            ShellLine.Kind.INFO -> MaterialTheme.colorScheme.onSurfaceVariant
-            ShellLine.Kind.OUTPUT -> MaterialTheme.colorScheme.onSurface
+            COMMAND -> MaterialTheme.colorScheme.primary
+            ERROR -> MaterialTheme.colorScheme.error
+            EXIT -> MaterialTheme.colorScheme.error
+            INFO -> MaterialTheme.colorScheme.onSurfaceVariant
+            OUTPUT -> MaterialTheme.colorScheme.onSurface
         }
 
     if (query.isBlank()) {

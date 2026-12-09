@@ -82,7 +82,7 @@ class HidingWatchCoreTest {
                 holding = true,
                 hasFastHideHook = false,
                 hasAuxWork = false,
-                trigger = RestoreTrigger.Accessibility,
+                trigger = Accessibility,
             ),
         )
     }
@@ -117,13 +117,13 @@ class HidingWatchCoreTest {
     fun `a hold's deadline wakes the watch when it is sooner than anything else`() {
         val deadline = WatchDelay.PollAfter(500)
         val poll = WatchDelay.PollAfter(HidingWatchCore.RESTORE_POLL_MS)
-        assertEquals(deadline, HidingWatchCore.earliest(WatchDelay.WaitForEvent, deadline))
-        assertEquals(deadline, HidingWatchCore.earliest(deadline, WatchDelay.WaitForEvent))
+        assertEquals(deadline, HidingWatchCore.earliest(WaitForEvent, deadline))
+        assertEquals(deadline, HidingWatchCore.earliest(deadline, WaitForEvent))
         assertEquals(deadline, HidingWatchCore.earliest(poll, deadline))
         assertEquals(poll, HidingWatchCore.earliest(poll, WatchDelay.PollAfter(60_000)))
         assertEquals(
             WatchDelay.WaitForEvent,
-            HidingWatchCore.earliest(WatchDelay.WaitForEvent, WatchDelay.WaitForEvent),
+            HidingWatchCore.earliest(WaitForEvent, WaitForEvent),
         )
     }
 

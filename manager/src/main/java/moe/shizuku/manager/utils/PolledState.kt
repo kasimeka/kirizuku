@@ -21,8 +21,7 @@ internal fun resolvePolledState(
     graceMs: Long,
 ): ShizukuStateMachine.State =
     when {
-        binderAlive -> ShizukuStateMachine.State.RUNNING
-        current == ShizukuStateMachine.State.STARTING && startingAgeMs != null && startingAgeMs < graceMs ->
-            ShizukuStateMachine.State.STARTING
-        else -> ShizukuStateMachine.State.STOPPED
+        binderAlive -> RUNNING
+        current == STARTING && startingAgeMs != null && startingAgeMs < graceMs -> STARTING
+        else -> STOPPED
     }

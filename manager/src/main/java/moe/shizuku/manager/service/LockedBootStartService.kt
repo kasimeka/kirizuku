@@ -30,7 +30,6 @@ import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.LockedBoot
 import moe.shizuku.manager.log.LockedBootEnd
 import moe.shizuku.manager.log.LockedBootServiceEvent
-import moe.shizuku.manager.log.LockedBootServiceWhat
 import moe.shizuku.manager.log.LockedBootStep
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.RecordId
@@ -73,7 +72,7 @@ class LockedBootStartService : Service() {
         val trigger =
             intent?.getStringExtra(EXTRA_TRIGGER).let { name -> StartTrigger.entries.firstOrNull { it.name == name } }
         val request = intent?.takeIf { it.hasExtra(EXTRA_REQUEST) }?.getLongExtra(EXTRA_REQUEST, 0L)?.let(::RecordId)
-        val asked = Asked(method, trigger ?: StartTrigger.UNSPECIFIED, request)
+        val asked = Asked(method, trigger ?: UNSPECIFIED, request)
 
         if (enterForeground(method)) {
             launchIfIdle(asked)
@@ -89,7 +88,7 @@ class LockedBootStartService : Service() {
         synchronized(lock) {
             if (job?.isActive == true) {
                 AdbStartRun.releaseReservation()
-                Log.event(LockedBootServiceEvent(LockedBootServiceWhat.ALREADY_RUNNING))
+                Log.event(LockedBootServiceEvent(ALREADY_RUNNING))
                 return
             }
             // ATOMIC: a DEFAULT job cancelled before dispatch never runs, skipping the finally blocks that release the
@@ -109,7 +108,7 @@ class LockedBootStartService : Service() {
 
                 override fun promoteToForegroundAsync() = Unit
 
-                override fun stoppedState(): WorkerState = WorkerState.STOPPED
+                override fun stoppedState(): WorkerState = STOPPED
             }
 
         val record = LockedBoot(startMethodOf(asked.method))
@@ -129,7 +128,7 @@ class LockedBootStartService : Service() {
         val breaker = StartCircuitBreaker(WatchdogService.BREAKER_MAX_ATTEMPTS, WatchdogService.BREAKER_WINDOW_MS)
         // The first run was reserved by [start].
         var next = runAndWatch(asked, host, breaker, record)
-        while (next == LockedBootNext.START_AGAIN) {
+        while (next == START_AGAIN) {
             untilUnlockedOr { delay(RETRY_DELAY_MS) }
             next =
                 if (applicationContext.isUserUnlockedCompat()) {
@@ -161,9 +160,9 @@ class LockedBootStartService : Service() {
         val run = AdbStartRun(applicationContext, host, asked.method, asked.trigger, asked.request, lockedStart = true)
         val outcome = run.execute(reserved = true)
         val watchdog = ShizukuSettings.getWatchdog()
-        if (outcome == AdbStartRun.Outcome.SUCCESS && watchdog) {
-            host.notify(WorkerState.WATCHING_UNTIL_UNLOCK)
-            untilUnlockedOr { ShizukuStateMachine.asFlow().first { it != ShizukuStateMachine.State.RUNNING } }
+        if (outcome == SUCCESS && watchdog) {
+            host.notify(WATCHING_UNTIL_UNLOCK)
+            untilUnlockedOr { ShizukuStateMachine.asFlow().first { it != RUNNING } }
         }
         val running = ShizukuStateMachine.isRunning()
         return decideLockedBootNext(
@@ -187,10 +186,10 @@ class LockedBootStartService : Service() {
     /** After the unlock nobody else will ask again. */
     private fun afterFailure(): LockedBootEnd =
         if (applicationContext.isUserUnlockedCompat()) {
-            ShizukuReceiverStarter.start(applicationContext, trigger = StartTrigger.LOCKED_START_FAILED)
-            LockedBootEnd.STARTED_NORMALLY_AFTER_UNLOCK
+            ShizukuReceiverStarter.start(applicationContext, trigger = LOCKED_START_FAILED)
+            STARTED_NORMALLY_AFTER_UNLOCK
         } else {
-            LockedBootEnd.LEFT_FOR_UNLOCK
+            LEFT_FOR_UNLOCK
         }
 
     private fun enterForeground(method: Int): Boolean =
@@ -199,10 +198,10 @@ class LockedBootStartService : Service() {
             startForegroundSpecialUse(ShizukuReceiverStarter.NOTIFICATION_ID, notification)
             true
         } catch (e: IllegalStateException) {
-            Log.event(LockedBootServiceEvent(LockedBootServiceWhat.FOREGROUND_REFUSED, error = ErrorClass.of(e)))
+            Log.event(LockedBootServiceEvent(FOREGROUND_REFUSED, error = ErrorClass.of(e)))
             false
         } catch (e: SecurityException) {
-            Log.event(LockedBootServiceEvent(LockedBootServiceWhat.FOREGROUND_REFUSED, error = ErrorClass.of(e)))
+            Log.event(LockedBootServiceEvent(FOREGROUND_REFUSED, error = ErrorClass.of(e)))
             false
         }
 
@@ -246,10 +245,10 @@ class LockedBootStartService : Service() {
                 try {
                     ContextCompat.startForegroundService(context, intent)
                 } catch (e: IllegalStateException) {
-                    Log.event(LockedBootServiceEvent(LockedBootServiceWhat.SERVICE_REFUSED, error = ErrorClass.of(e)))
+                    Log.event(LockedBootServiceEvent(SERVICE_REFUSED, error = ErrorClass.of(e)))
                     null
                 } catch (e: SecurityException) {
-                    Log.event(LockedBootServiceEvent(LockedBootServiceWhat.SERVICE_REFUSED, error = ErrorClass.of(e)))
+                    Log.event(LockedBootServiceEvent(SERVICE_REFUSED, error = ErrorClass.of(e)))
                     null
                 }
             if (started == null) {
@@ -268,7 +267,7 @@ class LockedBootStartService : Service() {
                 then()
                 return
             }
-            Log.event(LockedBootServiceEvent(LockedBootServiceWhat.CANCELLING, reason))
+            Log.event(LockedBootServiceEvent(CANCELLING, reason))
             running.invokeOnCompletion {
                 CoroutineScope(Dispatchers.Default).launch { then() }
             }

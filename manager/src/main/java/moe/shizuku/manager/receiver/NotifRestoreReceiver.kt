@@ -6,9 +6,6 @@ import android.content.Intent
 
 class NotifRestoreReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        ShizukuReceiverStarter.updateNotification(
-            context,
-            ShizukuReceiverStarter.WorkerState.RUNNING,
-        )
+        ShizukuReceiverStarter.updateNotification(context, RUNNING)
     }
 }

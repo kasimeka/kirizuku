@@ -79,7 +79,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
-import moe.shizuku.manager.files.FileKind
 import moe.shizuku.manager.files.FileOperations
 import moe.shizuku.manager.files.PrivilegedFiles
 import moe.shizuku.manager.files.icon
@@ -87,7 +86,6 @@ import moe.shizuku.manager.files.kindOf
 import moe.shizuku.manager.files.mimeOf
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.FilesEvent
-import moe.shizuku.manager.log.FilesWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.ConfirmDialog
@@ -175,7 +173,7 @@ private class FilesState(private val context: Context, private val scope: Corout
         scope.launch {
             val result = withContext(Dispatchers.IO) { work({ report -> progress = report }, { cancelling.get() }) }
             progress = null
-            if (result is FileOperations.Outcome.Failed) {
+            if (result is Failed) {
                 Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
             }
             version++
@@ -199,7 +197,7 @@ private class FilesState(private val context: Context, private val scope: Corout
         when {
             selecting -> selected = toggledIn(selected, full)
             entry.directory -> path = full
-            kindOf(entry.name, false) == FileKind.PACKAGE -> installing = full
+            kindOf(entry.name, false) == PACKAGE -> installing = full
             !openFileWith(context, full, entry.name) -> preview = Preview.Loading(full)
         }
     }
@@ -209,7 +207,7 @@ private class FilesState(private val context: Context, private val scope: Corout
         val only = selectedPaths()
         val archive = only.singleOrNull()?.takeIf { it.endsWith(".zip", ignoreCase = true) }
         if (archive != null) {
-            start(FileOperations.Stage.EXTRACTING) { report, cancelled ->
+            start(EXTRACTING) { report, cancelled ->
                 FileOperations.extract(
                     archive,
                     joinPath(path, archive.substringAfterLast('/').removeSuffix(".zip")),
@@ -225,8 +223,8 @@ private class FilesState(private val context: Context, private val scope: Corout
 
     fun paste(paths: List<String>, mode: ClipMode) {
         val target = path
-        val cut = mode == ClipMode.CUT
-        start(if (cut) FileOperations.Stage.MOVING else FileOperations.Stage.COPYING) { report, cancelled ->
+        val cut = mode == CUT
+        start(if (cut) MOVING else COPYING) { report, cancelled ->
             if (cut) {
                 FileOperations.move(paths, target, report, cancelled)
             } else {
@@ -243,12 +241,12 @@ private class FilesState(private val context: Context, private val scope: Corout
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
         when (question) {
-            is Ask.Rename -> rename(trimmed)
-            is Ask.Folder -> makeFolder(trimmed)
-            is Ask.Archive -> {
+            is Rename -> rename(trimmed)
+            is Folder -> makeFolder(trimmed)
+            is Archive -> {
                 val target = joinPath(path, ensureZipSuffix(trimmed))
                 val sources = selectedPaths()
-                start(FileOperations.Stage.COMPRESSING) { report, cancelled ->
+                start(COMPRESSING) { report, cancelled ->
                     FileOperations.compress(sources, target, report, cancelled)
                 }
             }
@@ -258,7 +256,7 @@ private class FilesState(private val context: Context, private val scope: Corout
     private fun rename(name: String) {
         val from = selectedPaths().firstOrNull() ?: return
         val to = joinPath(path, name)
-        start(FileOperations.Stage.MOVING) { _, _ ->
+        start(MOVING) { _, _ ->
             runCatching {
                     if (PrivilegedFiles.rename(from, to)) {
                         FileOperations.Outcome.Done
@@ -273,7 +271,7 @@ private class FilesState(private val context: Context, private val scope: Corout
 
     private fun makeFolder(name: String) {
         val target = joinPath(path, name)
-        start(FileOperations.Stage.MOVING) { _, _ ->
+        start(MOVING) { _, _ ->
             runCatching {
                     PrivilegedFiles.mkdir(target)
                     FileOperations.Outcome.Done
@@ -286,7 +284,7 @@ private class FilesState(private val context: Context, private val scope: Corout
         confirmingDelete = false
         val targets = selectedPaths()
         selected = emptySet()
-        start(FileOperations.Stage.DELETING) { report, _ -> FileOperations.remove(targets, report) }
+        start(DELETING) { report, _ -> FileOperations.remove(targets, report) }
     }
 }
 
@@ -299,9 +297,9 @@ private fun visibleEntries(
     val visible = entries.orEmpty().filter { showHidden || !it.name.startsWith(".") }
     val by =
         when (sort) {
-            Sort.NAME -> compareBy<PrivilegedFiles.Entry> { it.name.lowercase() }
-            Sort.SIZE -> compareBy { it.size }
-            Sort.MODIFIED -> compareBy { it.modified }
+            NAME -> compareBy<PrivilegedFiles.Entry> { it.name.lowercase() }
+            SIZE -> compareBy { it.size }
+            MODIFIED -> compareBy { it.modified }
         }
     return visible.sortedWith(
         compareByDescending<PrivilegedFiles.Entry> { it.directory }.then(if (descending) by.reversed() else by)
@@ -514,12 +512,12 @@ private fun FilesSelectionBar(state: FilesState, shown: List<PrivilegedFiles.Ent
             MenuItem(
                 stringResource(R.string.copy),
                 icon = Icons.Outlined.ContentCopy,
-                onClick = { clip(ClipMode.COPY) },
+                onClick = { clip(COPY) },
             )
             MenuItem(
                 stringResource(R.string.files_action_cut),
                 icon = Icons.Outlined.ContentCut,
-                onClick = { clip(ClipMode.CUT) },
+                onClick = { clip(CUT) },
             )
             MenuItem(
                 stringResource(R.string.files_action_compress),
@@ -539,7 +537,7 @@ private fun BrowseTopBar(state: FilesState, onBack: () -> Unit) {
                 Icons.Outlined.ContentPaste,
                 contentDescription =
                     stringResource(
-                        if (mode == ClipMode.CUT) R.string.files_action_paste_move else R.string.files_action_paste_copy
+                        if (mode == CUT) R.string.files_action_paste_move else R.string.files_action_paste_copy
                     ),
             ) {
                 state.paste(paths, mode)
@@ -549,7 +547,7 @@ private fun BrowseTopBar(state: FilesState, onBack: () -> Unit) {
             Icons.Outlined.CreateNewFolder,
             contentDescription = stringResource(R.string.files_action_new_folder),
         ) {
-            state.ask = Ask.Folder
+            state.ask = Folder
         }
         FilesSortMenu(state)
         IconAction(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.device_refresh)) {
@@ -575,9 +573,9 @@ private fun FilesSortMenu(state: FilesState) {
             MenuItem(
                 stringResource(
                     when (option) {
-                        Sort.NAME -> R.string.files_sort_name
-                        Sort.SIZE -> R.string.files_sort_size
-                        Sort.MODIFIED -> R.string.files_sort_modified
+                        NAME -> R.string.files_sort_name
+                        SIZE -> R.string.files_sort_size
+                        MODIFIED -> R.string.files_sort_modified
                     }
                 ),
                 onClick = { pick { state.sort = option } },
@@ -701,11 +699,11 @@ private fun OperationProgressDialog(progress: FileOperations.Progress, onCancel:
         title =
             stringResource(
                 when (progress.stage) {
-                    FileOperations.Stage.COPYING -> R.string.files_working_copying
-                    FileOperations.Stage.MOVING -> R.string.files_working_moving
-                    FileOperations.Stage.DELETING -> R.string.files_working_deleting
-                    FileOperations.Stage.COMPRESSING -> R.string.files_working_compressing
-                    FileOperations.Stage.EXTRACTING -> R.string.files_working_extracting
+                    COPYING -> R.string.files_working_copying
+                    MOVING -> R.string.files_working_moving
+                    DELETING -> R.string.files_working_deleting
+                    COMPRESSING -> R.string.files_working_compressing
+                    EXTRACTING -> R.string.files_working_extracting
                 }
             ),
         fraction = progress.fraction,
@@ -743,7 +741,7 @@ private fun loadPreview(path: String): Preview =
     try {
         ParcelFileDescriptor.AutoCloseInputStream(PrivilegedFiles.openRead(path)).use { input -> readHead(input, path) }
     } catch (e: Exception) {
-        Log.event(FilesEvent(FilesWhat.NO_PREVIEW, ErrorClass.of(e)))
+        Log.event(FilesEvent(NO_PREVIEW, ErrorClass.of(e)))
         Preview.Unreadable(path)
     }
 
@@ -781,7 +779,7 @@ private sealed interface Preview {
 private fun PreviewDialog(preview: Preview, onDismiss: () -> Unit, onLoaded: (Preview) -> Unit) {
     // Keyed by path, so opening a second file replaces the first rather than racing it.
     LaunchedEffect(preview.path) {
-        if (preview !is Preview.Loading) return@LaunchedEffect
+        if (preview !is Loading) return@LaunchedEffect
         onLoaded(withContext(Dispatchers.IO) { loadPreview(preview.path) })
     }
 
@@ -796,9 +794,9 @@ private fun PreviewDialog(preview: Preview, onDismiss: () -> Unit, onLoaded: (Pr
         },
         text = {
             when (preview) {
-                is Preview.Loading -> LoadingIndicator()
+                is Loading -> LoadingIndicator()
 
-                is Preview.Shown ->
+                is Shown ->
                     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                         Text(
                             text = preview.text,
@@ -815,9 +813,9 @@ private fun PreviewDialog(preview: Preview, onDismiss: () -> Unit, onLoaded: (Pr
                         }
                     }
 
-                is Preview.NotText -> Text(stringResource(R.string.files_preview_binary))
+                is NotText -> Text(stringResource(R.string.files_preview_binary))
 
-                is Preview.Unreadable -> Text(stringResource(R.string.files_preview_failed))
+                is Unreadable -> Text(stringResource(R.string.files_preview_failed))
             }
         },
         confirmButton = {

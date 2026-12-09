@@ -137,8 +137,8 @@ object Activities {
         val started =
             (activity.exported || activity.launcher) && runCatching { context.startActivity(intent) }.isSuccess
         return if (started) {
-            note(ActivitiesWhat.STARTED, activity.component.flattenToShortString())
-            Outcome.STARTED
+            note(STARTED, activity.component.flattenToShortString())
+            STARTED
         } else {
             launchElevated(activity.component)
         }
@@ -146,10 +146,10 @@ object Activities {
 
     private fun launchElevated(component: ComponentName): Outcome =
         when {
-            !holdsWriteSecureSettings() -> Outcome.REFUSED
-            elevate(component) -> Outcome.ELEVATED
-            ShizukuStateMachine.isRunning() -> Outcome.REFUSED
-            else -> Outcome.NO_SHELL
+            !holdsWriteSecureSettings() -> REFUSED
+            elevate(component) -> ELEVATED
+            ShizukuStateMachine.isRunning() -> REFUSED
+            else -> NO_SHELL
         }
 
     /** A refused start falls through to the assistant swap, as for an activity row. */
@@ -157,25 +157,25 @@ object Activities {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         if (runCatching { context.startActivity(intent) }.isSuccess) {
-            note(ActivitiesWhat.INTENT_STARTED, target(intent))
-            return Outcome.STARTED
+            note(INTENT_STARTED, target(intent))
+            return STARTED
         }
 
-        return intent.component?.let(::launchElevated) ?: Outcome.REFUSED
+        return intent.component?.let(::launchElevated) ?: REFUSED
     }
 
     /** The shell first: unexported receivers, the usual target, are unreachable from an app. */
     fun broadcast(context: Context, intent: Intent): Outcome {
         if (ShizukuStateMachine.isRunning() && broadcastAsShell(intent)) {
-            note(ActivitiesWhat.BROADCAST_AS_SHELL, target(intent))
-            return Outcome.STARTED
+            note(BROADCAST_AS_SHELL, target(intent))
+            return STARTED
         }
 
         return if (runCatching { context.sendBroadcast(intent) }.isSuccess) {
-            note(ActivitiesWhat.BROADCAST_FROM_APP, target(intent))
-            Outcome.STARTED
+            note(BROADCAST_FROM_APP, target(intent))
+            STARTED
         } else {
-            Outcome.REFUSED
+            REFUSED
         }
     }
 
@@ -269,7 +269,7 @@ object Activities {
         val written =
             ShizukuSettings.getPreferences().edit().putString(PREF_BACKUP, backupLine(assistant, voice)).commit()
         if (!written) {
-            note(ActivitiesWhat.ASSISTANT_NOT_SAVED)
+            note(ASSISTANT_NOT_SAVED)
             return false
         }
 
@@ -282,12 +282,12 @@ object Activities {
             if (asked) Thread.sleep(ASSIST_WINDOW_MS)
 
             note(
-                if (asked) ActivitiesWhat.ELEVATED_ASKED else ActivitiesWhat.ELEVATED_NOT_ASKED,
+                if (asked) ELEVATED_ASKED else ELEVATED_NOT_ASKED,
                 component.flattenToShortString(),
             )
             asked
         } catch (e: Exception) {
-            note(ActivitiesWhat.ELEVATED_FAILED, component.flattenToShortString(), e)
+            note(ELEVATED_FAILED, component.flattenToShortString(), e)
             false
         } finally {
             restoreAssistant()
@@ -308,7 +308,7 @@ object Activities {
                 }
                 .isSuccess
         if (launched) {
-            note(ActivitiesWhat.ASSIST_IN_PROCESS)
+            note(ASSIST_IN_PROCESS)
             return true
         }
 
@@ -317,7 +317,7 @@ object Activities {
                     HiddenApiBypass.invoke(SearchManager::class.java, search, "startAssist", Bundle())
                 }
                 .isSuccess
-        if (started) note(ActivitiesWhat.ASSIST_STARTED_IN_PROCESS)
+        if (started) note(ASSIST_STARTED_IN_PROCESS)
         return started
     }
 
@@ -325,7 +325,7 @@ object Activities {
         if (!ShizukuStateMachine.isRunning()) return false
         // The marker tells a silent success from a shell that did not run.
         val pressed = runShellCommand("input keyevent $ASSIST_KEYCODE; echo pressed") != null
-        if (pressed) note(ActivitiesWhat.ASSIST_THROUGH_SHELL)
+        if (pressed) note(ASSIST_THROUGH_SHELL)
         return pressed
     }
 
@@ -355,19 +355,19 @@ object Activities {
                     Settings.Secure.putString(resolver, KEY_ASSISTANT, backup.first)
                     Settings.Secure.putString(resolver, KEY_VOICE_INTERACTION, backup.second)
                 }
-                .onFailure { note(ActivitiesWhat.ASSISTANT_RESTORE_FAILED, error = it) }
+                .onFailure { note(ASSISTANT_RESTORE_FAILED, error = it) }
                 .isSuccess
 
         if (restored) {
             ShizukuSettings.getPreferences().edit { remove(PREF_BACKUP) }
-            note(ActivitiesWhat.ASSISTANT_RESTORED)
+            note(ASSISTANT_RESTORED)
         }
     }
 
     /** Called at app start, for a launch whose process died mid-swap. */
     fun restorePending() {
         if (backup() == null) return
-        note(ActivitiesWhat.LAUNCH_UNFINISHED)
+        note(LAUNCH_UNFINISHED)
         restoreAssistant()
     }
 }

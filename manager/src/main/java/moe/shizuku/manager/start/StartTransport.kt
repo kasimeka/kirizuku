@@ -57,11 +57,11 @@ object StartTransport {
         currentBoot: Int,
         appTcpPort: Int,
     ): RememberedPort {
-        val port = Port.of(lastPort) ?: return RememberedPort.None
+        val port = Port.of(lastPort) ?: return None
         return when {
             lastWasClassic || lastPort == appTcpPort -> RememberedPort.Usable(AdbEndpoint.ClassicTcp(port))
-            lastBoot <= 0 || currentBoot <= 0 -> RememberedPort.UnknownBoot
-            lastBoot != currentBoot -> RememberedPort.OtherBoot
+            lastBoot <= 0 || currentBoot <= 0 -> UnknownBoot
+            lastBoot != currentBoot -> OtherBoot
             else -> RememberedPort.Usable(AdbEndpoint.WirelessDebugging(port))
         }
     }
@@ -77,10 +77,10 @@ object StartTransport {
         appTcpPort: Int,
     ): List<PortCandidate> =
         listOfNotNull(
-                Port.of(configured)?.let { PortCandidate(AdbEndpoint.ClassicTcp(it), PortSource.TCP_PORT_PROPERTY) },
-                Port.of(tlsProperty)?.let { PortCandidate(AdbEndpoint.WirelessDebugging(it), PortSource.TLS_PROPERTY) },
-                remembered?.let { PortCandidate(it, PortSource.REMEMBERED) },
-                Port.of(appTcpPort)?.let { PortCandidate(AdbEndpoint.ClassicTcp(it), PortSource.APP_SETTING) },
+                Port.of(configured)?.let { PortCandidate(AdbEndpoint.ClassicTcp(it), TCP_PORT_PROPERTY) },
+                Port.of(tlsProperty)?.let { PortCandidate(AdbEndpoint.WirelessDebugging(it), TLS_PROPERTY) },
+                remembered?.let { PortCandidate(it, REMEMBERED) },
+                Port.of(appTcpPort)?.let { PortCandidate(AdbEndpoint.ClassicTcp(it), APP_SETTING) },
             )
             .distinctBy { it.port }
 }

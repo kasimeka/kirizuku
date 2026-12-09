@@ -38,6 +38,7 @@ subprojects { subproject ->
     tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask).configureEach {
         compilerOptions.allWarningsAsErrors = true
         compilerOptions.progressiveMode = true
+        compilerOptions.freeCompilerArgs.add("-Xcontext-sensitive-resolution")
     }
     tasks.withType(JavaCompile).configureEach {
         options.compilerArgs += ["-Xlint:all", "-Werror"]

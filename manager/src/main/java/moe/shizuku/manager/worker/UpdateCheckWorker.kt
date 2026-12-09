@@ -13,7 +13,6 @@ import moe.shizuku.manager.ktx.ensureWorkManager
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.UpdateEvent
-import moe.shizuku.manager.log.UpdateWhat
 import moe.shizuku.manager.utils.UpdateHelper
 import moe.shizuku.manager.utils.UpdateNotifier
 
@@ -30,7 +29,7 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
         if (!UpdateHelper.isCheckForUpdatesEnabled()) return Result.success()
 
         runCatching { UpdateHelper.checkAndNotify() }
-            .onFailure { Log.event(UpdateEvent(UpdateWhat.CHECK_FAILED, ErrorClass.of(it))) }
+            .onFailure { Log.event(UpdateEvent(CHECK_FAILED, ErrorClass.of(it))) }
         return Result.success()
     }
 
@@ -72,7 +71,7 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
                     )
                 }
                 .onFailure {
-                    Log.event(UpdateEvent(UpdateWhat.SCHEDULE_FAILED, ErrorClass.of(it)))
+                    Log.event(UpdateEvent(SCHEDULE_FAILED, ErrorClass.of(it)))
                 }
         }
     }

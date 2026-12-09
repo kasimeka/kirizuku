@@ -42,11 +42,11 @@ internal fun decideStartNow(
     canStartLocked: Boolean = false,
 ): StartNowDecision =
     when {
-        manuallyStopped -> StartNowDecision.SKIP_STOPPED
-        !startWanted -> StartNowDecision.SKIP_NOT_WANTED
-        !userUnlocked && canStartLocked -> StartNowDecision.START_LOCKED
-        !userUnlocked -> StartNowDecision.DEFER_UNTIL_UNLOCK
-        else -> StartNowDecision.START
+        manuallyStopped -> SKIP_STOPPED
+        !startWanted -> SKIP_NOT_WANTED
+        !userUnlocked && canStartLocked -> START_LOCKED
+        !userUnlocked -> DEFER_UNTIL_UNLOCK
+        else -> START
     }
 
 /**

@@ -35,7 +35,7 @@ object HidingWatchCore {
         hasShell: Boolean,
     ): RestoreTrigger? =
         when {
-            hasAccessibility && !accessibilityHidden -> RestoreTrigger.Accessibility
+            hasAccessibility && !accessibilityHidden -> Accessibility
             hasUsageAccess -> RestoreTrigger.UsagePoll(RESTORE_POLL_MS)
             hasShell -> RestoreTrigger.ShellPoll(SHELL_POLL_MS)
             else -> null
@@ -50,14 +50,14 @@ object HidingWatchCore {
         when {
             holding ->
                 when (trigger) {
-                    RestoreTrigger.Accessibility -> WatchDelay.WaitForEvent
-                    is RestoreTrigger.UsagePoll -> WatchDelay.PollAfter(trigger.intervalMs)
-                    is RestoreTrigger.ShellPoll -> WatchDelay.PollAfter(trigger.intervalMs)
+                    Accessibility -> WaitForEvent
+                    is UsagePoll -> WatchDelay.PollAfter(trigger.intervalMs)
+                    is ShellPoll -> WatchDelay.PollAfter(trigger.intervalMs)
                 }
 
-            hasFastHideHook && !hasAuxWork -> WatchDelay.WaitForEvent
+            hasFastHideHook && !hasAuxWork -> WaitForEvent
 
-            trigger is RestoreTrigger.Accessibility && !hasAuxWork -> WatchDelay.WaitForEvent
+            trigger is Accessibility && !hasAuxWork -> WaitForEvent
 
             else -> WatchDelay.PollAfter(IDLE_POLL_MS)
         }
@@ -65,11 +65,11 @@ object HidingWatchCore {
     /** The sooner of two waits; waiting for an event is the latest of all. */
     fun earliest(a: WatchDelay, b: WatchDelay): WatchDelay =
         when (a) {
-            WatchDelay.WaitForEvent -> b
-            is WatchDelay.PollAfter ->
+            WaitForEvent -> b
+            is PollAfter ->
                 when (b) {
-                    WatchDelay.WaitForEvent -> a
-                    is WatchDelay.PollAfter -> if (a.delayMs <= b.delayMs) a else b
+                    WaitForEvent -> a
+                    is PollAfter -> if (a.delayMs <= b.delayMs) a else b
                 }
         }
 

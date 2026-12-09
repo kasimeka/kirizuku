@@ -11,7 +11,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.R
 import moe.shizuku.manager.log.AppEvent
-import moe.shizuku.manager.log.AppWhat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.utils.ORIGINAL_PACKAGE_NAME
@@ -47,7 +46,7 @@ class StealthTutorialViewModel(application: Application) : AndroidViewModel(appl
     private val app: Application = getApplication()
     private val appContext = app.applicationContext
 
-    private val _uiState = MutableLiveData<UiState>(UiState.Idle(Action.HIDE))
+    private val _uiState = MutableLiveData<UiState>(UiState.Idle(HIDE))
     val uiState: LiveData<UiState> = _uiState
 
     private var _packageName: String? = null
@@ -84,11 +83,11 @@ class StealthTutorialViewModel(application: Application) : AndroidViewModel(appl
     fun createApk(apkType: ApkType) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                _uiState.postValue(UiState.Loading)
+                _uiState.postValue(Loading)
 
                 val apk =
                     when (apkType) {
-                        ApkType.CLONE -> {
+                        CLONE -> {
                             File(app.applicationInfo.sourceDir)
                                 .changePackageName(
                                     _packageName!!,
@@ -96,7 +95,7 @@ class StealthTutorialViewModel(application: Application) : AndroidViewModel(appl
                                     displayName = _displayName,
                                 )
                         }
-                        ApkType.STUB ->
+                        STUB ->
                             // The stub holds the name clients still ask for and passes what it
                             // receives to this app, which is the copy that is installed.
                             createStubApk(ORIGINAL_PACKAGE_NAME, app.packageName)
@@ -106,7 +105,7 @@ class StealthTutorialViewModel(application: Application) : AndroidViewModel(appl
             } catch (e: Exception) {
                 _uiState.postValue(UiState.Error(e))
                 // The dialog can show the sentence; the log keeps the exception's class.
-                Log.event(AppEvent(AppWhat.STEALTH_PREPARE_FAILED, ErrorClass.of(e)))
+                Log.event(AppEvent(STEALTH_PREPARE_FAILED, ErrorClass.of(e)))
             }
         }
     }

@@ -14,12 +14,8 @@ import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ktx.ensureWorkManager
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.ktx.registerNotExportedReceiver
-import moe.shizuku.manager.log.CancelReason
 import moe.shizuku.manager.log.Log
-import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.log.UnlockEvent
-import moe.shizuku.manager.log.UnlockWhat
-import moe.shizuku.manager.log.WatchCause
 import moe.shizuku.manager.manage.RingerLock
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.service.LockedBootStartService
@@ -62,7 +58,7 @@ object UserUnlockedStarter {
             receiver,
             IntentFilter(Intent.ACTION_USER_UNLOCKED),
         )
-        Log.event(UnlockEvent(UnlockWhat.WAITING))
+        Log.event(UnlockEvent(WAITING))
         // Unlocked between the check above and the registration: the broadcast has already gone.
         if (app.isUserUnlockedCompat()) finish(app)
     }
@@ -83,7 +79,7 @@ object UserUnlockedStarter {
 
     private fun onUnlocked(context: Context) {
         // Also what sends the records kept before the unlock to logcat, marked late.
-        Log.event(UnlockEvent(UnlockWhat.UNLOCKED))
+        Log.event(UnlockEvent(UNLOCKED))
 
         // Anything that may start a server reaches WorkManager, which the system could not set up
         // while the process was running without credential storage.
@@ -91,13 +87,13 @@ object UserUnlockedStarter {
 
         val startOnBoot = ShizukuSettings.startsOnBoot()
         when (decideStartNow(true, startOnBoot, ShizukuSettings.getManuallyStopped())) {
-            StartNowDecision.START -> ShizukuReceiverStarter.start(context, trigger = StartTrigger.USER_UNLOCKED)
+            START -> ShizukuReceiverStarter.start(context, trigger = USER_UNLOCKED)
 
-            StartNowDecision.SKIP_STOPPED -> Log.event(UnlockEvent(UnlockWhat.START_SKIPPED_STOPPED))
+            SKIP_STOPPED -> Log.event(UnlockEvent(START_SKIPPED_STOPPED))
 
-            StartNowDecision.SKIP_NOT_WANTED,
-            StartNowDecision.DEFER_UNTIL_UNLOCK,
-            StartNowDecision.START_LOCKED -> Unit
+            SKIP_NOT_WANTED,
+            DEFER_UNTIL_UNLOCK,
+            START_LOCKED -> Unit
         }
 
         // A start the foreground service began before the unlock is the better start while it is
@@ -110,11 +106,11 @@ object UserUnlockedStarter {
 
         // The hiding watch could not be started before the unlock either (see
         // [HidingWatchService.startIfArmed]), and this process will not run its start-up again.
-        HidingWatchService.startIfArmed(context, WatchCause.USER_UNLOCKED)
+        HidingWatchService.startIfArmed(context, USER_UNLOCKED)
 
         // The sound lock cannot start before the unlock either, and it has to be running before
         // the first lock to know the mode that lock should keep.
-        RingerLockService.startIfEnabled(context, WatchCause.USER_UNLOCKED)
+        RingerLockService.startIfEnabled(context, USER_UNLOCKED)
     }
 
     private val watchScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -134,20 +130,19 @@ object UserUnlockedStarter {
                 val decision =
                     decideLockedRunAtUnlock(
                         runInFlight = LockedBootStartService.isRunning(),
-                        reachedStarting =
-                            state == ShizukuStateMachine.State.STARTING || state == ShizukuStateMachine.State.RUNNING,
+                        reachedStarting = state == STARTING || state == RUNNING,
                         msSinceUnlock = SystemClock.elapsedRealtime() - unlockedAt,
                     )
                 when (decision) {
-                    LockedRunAtUnlock.NONE,
-                    LockedRunAtUnlock.KEEP -> return@launch
+                    NONE,
+                    KEEP -> return@launch
 
-                    LockedRunAtUnlock.WAIT -> delay(WATCH_INTERVAL_MS)
+                    WAIT -> delay(WATCH_INTERVAL_MS)
 
-                    LockedRunAtUnlock.REPLACE -> {
-                        Log.event(UnlockEvent(UnlockWhat.LOCKED_START_STALLED))
-                        LockedBootStartService.cancelRun(CancelReason.NOT_STARTING_IN_TIME) {
-                            ShizukuReceiverStarter.start(context, trigger = StartTrigger.LOCKED_START_STALLED)
+                    REPLACE -> {
+                        Log.event(UnlockEvent(LOCKED_START_STALLED))
+                        LockedBootStartService.cancelRun(NOT_STARTING_IN_TIME) {
+                            ShizukuReceiverStarter.start(context, trigger = LOCKED_START_STALLED)
                         }
                         return@launch
                     }

@@ -5,7 +5,6 @@ import android.os.Build
 import android.os.IBinder
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.FirewallEvent
-import moe.shizuku.manager.log.FirewallWhat
 import moe.shizuku.manager.log.Log
 import rikka.shizuku.ShizukuBinderWrapper
 import rikka.shizuku.SystemServices
@@ -108,11 +107,11 @@ object FirewallApi {
                         .getMethod("asInterface", IBinder::class.java)
                         .invoke(null, ShizukuBinderWrapper(binder))
                 }
-                .onFailure { Log.event(FirewallEvent(FirewallWhat.INTERFACE_UNREACHABLE, error = ErrorClass.of(it))) }
+                .onFailure { Log.event(FirewallEvent(INTERFACE_UNREACHABLE, error = ErrorClass.of(it))) }
                 .getOrNull() ?: return null
 
         return runCatching { block(service) }
-            .onFailure { Log.event(FirewallEvent(FirewallWhat.INTERFACE_CALL_FAILED, error = ErrorClass.of(it))) }
+            .onFailure { Log.event(FirewallEvent(INTERFACE_CALL_FAILED, error = ErrorClass.of(it))) }
             .getOrNull()
     }
 }

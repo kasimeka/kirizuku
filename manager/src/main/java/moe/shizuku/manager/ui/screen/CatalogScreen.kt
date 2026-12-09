@@ -128,9 +128,9 @@ private fun ModuleRepo.matches(query: String): Boolean =
 private data class CatalogQuery(
     val text: String = "",
     // The directory site's own defaults.
-    val sort: CatalogSort = CatalogSort.UPDATED,
+    val sort: CatalogSort = UPDATED,
     val category: String? = null,
-    val updatedWithin: UpdatedWithin = UpdatedWithin.ANY,
+    val updatedWithin: UpdatedWithin = ANY,
 )
 
 private fun List<ModuleRepo>.shownFor(query: CatalogQuery, now: Long): List<ModuleRepo> =
@@ -199,8 +199,8 @@ private suspend fun installApk(context: Context, repo: ModuleRepo, url: String):
     val _ = staged?.let { path -> runCatching { PrivilegedFiles.delete(path) } }
 
     return when (outcome) {
-        is AppInstall.Outcome.Done -> context.getString(R.string.catalog_apk_installed, repo.name)
-        is AppInstall.Outcome.Failed -> outcome.message
+        is Done -> context.getString(R.string.catalog_apk_installed, repo.name)
+        is Failed -> outcome.message
     }
 }
 

@@ -81,11 +81,11 @@ object RotationOverride {
             .mapNotNull { entry ->
                 val packageName = entry.substringBefore('=')
                 val mode = RotationMode.from(entry.substringAfter('=', ""))
-                packageName.takeIf { it.isNotEmpty() && mode != RotationMode.OFF }?.let { it to mode }
+                packageName.takeIf { it.isNotEmpty() && mode != OFF }?.let { it to mode }
             }
             .toMap()
 
-    fun modeFor(packageName: String): RotationMode = modes()[packageName] ?: RotationMode.OFF
+    fun modeFor(packageName: String): RotationMode = modes()[packageName] ?: OFF
 
     fun hasWorkToDo(): Boolean = isEnabled() && modes().isNotEmpty()
 
@@ -102,7 +102,7 @@ object RotationOverride {
         if (!isSupported() || !ShizukuStateMachine.isRunning()) return false
 
         prefs().edit { putBoolean(PREF_ENABLED, enabled) }
-        val autos = modes().filterValues { it == RotationMode.AUTO }.keys
+        val autos = modes().filterValues { it == AUTO }.keys
         if (!enabled) RotationLock.restore()
         return autos.map { setCompat(it, enabled) }.all { it }
     }
@@ -117,14 +117,14 @@ object RotationOverride {
     fun setMode(packageName: String, mode: RotationMode): Boolean {
         if (!isSupported() || !isEnabled()) return false
 
-        if (mode == RotationMode.AUTO && !setCompat(packageName, true)) return false
-        if (mode == RotationMode.OFF && !setCompat(packageName, false)) return false
+        if (mode == AUTO && !setCompat(packageName, true)) return false
+        if (mode == OFF && !setCompat(packageName, false)) return false
 
         val others =
             prefs().getStringSet(PREF_MODES, emptySet()).orEmpty().filterNot {
                 it.substringBefore('=') == packageName
             }
-        val entries = if (mode == RotationMode.OFF) others else others + "$packageName=${mode.name}"
+        val entries = if (mode == OFF) others else others + "$packageName=${mode.name}"
         prefs().edit { putStringSet(PREF_MODES, entries.toSet()) }
         return modeFor(packageName) == mode
     }

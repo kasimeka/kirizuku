@@ -98,9 +98,7 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.home.showAccessibilityDialog
 import moe.shizuku.manager.log.AppEvent
-import moe.shizuku.manager.log.AppWhat
 import moe.shizuku.manager.log.Log
-import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.manage.HidingLists
 import moe.shizuku.manager.manage.LabSwitch
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
@@ -143,7 +141,6 @@ import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.ui.theme.LocalAmoledTheme
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.PermissionOwnership
-import moe.shizuku.manager.utils.SelinuxMode
 import moe.shizuku.manager.utils.SettingsHelper
 import moe.shizuku.manager.utils.SettingsPage
 import moe.shizuku.manager.utils.ShizukuStateMachine
@@ -188,7 +185,7 @@ private class HomeState(private val context: Context, private val scope: Corouti
     var running by mutableStateOf(ShizukuStateMachine.isRunning())
     var uid by mutableStateOf(serverUid(running))
     var batteryIgnored by mutableStateOf(SettingsHelper.isIgnoringBatteryOptimizations(context))
-    var permissionOwner by mutableStateOf<PermissionOwnership>(PermissionOwnership.Ours)
+    var permissionOwner by mutableStateOf<PermissionOwnership>(Ours)
     // Only the warning put away is hidden, so an ownership that changes still comes up.
     var permissionWarningDismissed by mutableStateOf<PermissionOwnership?>(null)
     var updateAvailable by mutableStateOf(false)
@@ -228,8 +225,8 @@ private class HomeState(private val context: Context, private val scope: Corouti
             if (switches.getValue(switch)) {
                 context
                     .liveAdbEnvironment(
-                        switches.getValue(DebugSwitch.USB_DEBUGGING),
-                        switches.getValue(DebugSwitch.WIRELESS_DEBUGGING),
+                        switches.getValue(USB_DEBUGGING),
+                        switches.getValue(WIRELESS_DEBUGGING),
                     )
                     .lossesFrom(switch.off)
             } else {
@@ -266,7 +263,7 @@ private class HomeState(private val context: Context, private val scope: Corouti
         withContext(Dispatchers.IO) {
             uid = serverUid(running)
             transport =
-                if (StartConfigPolicy.serverKind(running) == StartConfigPolicy.ServerKind.ADB) {
+                if (StartConfigPolicy.serverKind(running) == ADB) {
                     context.liveAdbTransports()
                 } else {
                     context.getString(R.string.status_value_none)
@@ -333,14 +330,14 @@ internal fun clearSettledStartStatus(running: Boolean) {
     }
     val status = StartStatusReporter.status.value
     if (
-        status is StartStatus.Failed &&
+        status is Failed &&
             !status.kind.stillInTheWay(
                 wifiConnected = EnvironmentUtils.isWifiConnected(),
                 wirelessDebuggingOn = EnvironmentUtils.isWirelessDebuggingEnabled(),
                 adbPort = EnvironmentUtils.getAdbTcpPort(),
             )
     ) {
-        Log.event(AppEvent(AppWhat.START_FAILURE_DROPPED))
+        Log.event(AppEvent(START_FAILURE_DROPPED))
         StartStatusReporter.clear()
     }
 }
@@ -417,13 +414,13 @@ fun HomeScreen(bottomPadding: Dp) {
     var showAdbCommand by remember { mutableStateOf(false) }
     val startStatus by StartStatusReporter.status.collectAsState()
     LaunchedEffect(startStatus) {
-        if (startStatus !is StartStatus.Starting) state.startedWithoutNetwork = false
+        if (startStatus !is Starting) state.startedWithoutNetwork = false
     }
 
     // A failed handshake is the only way to learn the device is not paired, so the pairing flow opens itself; if it
     // cannot be shown, the card stays with its Pair button.
     LaunchedEffect(startStatus) {
-        if ((startStatus as? StartStatus.Failed)?.kind == StartFailureKind.PAIRING) {
+        if ((startStatus as? Failed)?.kind == PAIRING) {
             runCatching { context.showAccessibilityDialog() }.onSuccess { StartStatusReporter.clear() }
         }
     }
@@ -475,7 +472,7 @@ private fun HomeList(
             context,
             userInitiated = true,
             startMethod = method,
-            trigger = StartTrigger.HOME_METHOD,
+            trigger = HOME_METHOD,
         )
     }
 
@@ -486,7 +483,7 @@ private fun HomeList(
     ) {
         // Other apps look Shizuku up by this permission, so where Android says it lives is worth saying once.
         val ownership = state.permissionOwner
-        if (ownership !is PermissionOwnership.Ours && ownership != state.permissionWarningDismissed) {
+        if (ownership !is Ours && ownership != state.permissionWarningDismissed) {
             item { PermissionWarningCard(ownership, onDismiss = { state.permissionWarningDismissed = ownership }) }
         }
 
@@ -494,7 +491,7 @@ private fun HomeList(
             item { UpdateCard(onUpdate = state::update) }
         }
 
-        (startStatus as? StartStatus.Failed)?.let { failed ->
+        (startStatus as? Failed)?.let { failed ->
             item {
                 StartFailureCard(
                     failed = failed,
@@ -538,10 +535,10 @@ private fun HomeList(
         item {
             ServerActionButtons(
                 running = state.running,
-                starting = startStatus is StartStatus.Starting,
+                starting = startStatus is Starting,
                 onStart = {
                     startWithPermissions(ShizukuSettings.getStartMethod()) {
-                        ShizukuReceiverStarter.start(context, userInitiated = true, trigger = StartTrigger.HOME_START)
+                        ShizukuReceiverStarter.start(context, userInitiated = true, trigger = HOME_START)
                     }
                 },
                 // The shared stop also cancels a queued start, which a bare Shizuku.exit() cannot reach.
@@ -552,7 +549,7 @@ private fun HomeList(
                             context,
                             forceStart = true,
                             userInitiated = true,
-                            trigger = StartTrigger.HOME_RESTART,
+                            trigger = HOME_RESTART,
                         )
                     }
                 },
@@ -573,8 +570,7 @@ private fun HomeList(
             OtherStartMethods(
                 running = state.running,
                 startingWithoutNetwork =
-                    startStatus is StartStatus.Starting &&
-                        (state.startedWithoutNetwork || ShizukuSettings.startsOverLoopback()),
+                    startStatus is Starting && (state.startedWithoutNetwork || ShizukuSettings.startsOverLoopback()),
                 onStartWireless = {
                     startWithPermissions(ShizukuSettings.StartMethod.WIRELESS) {
                         startWith(ShizukuSettings.StartMethod.WIRELESS)
@@ -615,14 +611,14 @@ private fun PermissionWarningCard(ownership: PermissionOwnership, onDismiss: () 
         Text(
             text =
                 stringResource(
-                    if (ownership is PermissionOwnership.Other) R.string.home_dialog_duplicate_app_detected_title
+                    if (ownership is Other) R.string.home_dialog_duplicate_app_detected_title
                     else R.string.home_dialog_reboot_required_title
                 ),
             style = MaterialTheme.typography.titleSmall,
         )
         Text(
             text =
-                if (ownership is PermissionOwnership.Other) {
+                if (ownership is Other) {
                     stringResource(R.string.home_permission_owned_by, ownership.packageName)
                 } else {
                     stringResource(R.string.home_permission_not_registered)
@@ -687,7 +683,7 @@ private fun StartFailureCard(
         )
 
         // These two are answered by a screen under Developer options, which our own setting can hide.
-        val needsDeveloperOptions = failed.kind == StartFailureKind.SETTINGS || failed.kind == StartFailureKind.PAIRING
+        val needsDeveloperOptions = failed.kind == SETTINGS || failed.kind == PAIRING
         val developerOptionsHidden = needsDeveloperOptions && !developerOptionsOn
 
         if (developerOptionsHidden) {
@@ -724,20 +720,20 @@ private fun StartFailureCard(
 private fun StartFailureAction(kind: StartFailureKind, onOpenAdbPort: () -> Unit) {
     val context = LocalContext.current
     when (kind) {
-        StartFailureKind.WIFI ->
+        WIFI ->
             ErrorActionButton(R.string.connect) {
                 val _ = runCatching { context.startActivity(SettingsPage.InternetPanel.buildIntent(context)) }
             }
-        StartFailureKind.PORT -> ErrorActionButton(R.string.action_open_adb_port, onOpenAdbPort)
-        StartFailureKind.SETTINGS ->
+        PORT -> ErrorActionButton(R.string.action_open_adb_port, onOpenAdbPort)
+        SETTINGS ->
             ErrorActionButton(R.string.wireless_debugging) {
                 val _ = runCatching { SettingsPage.Developer.HighlightWirelessDebugging.launch(context) }
             }
-        StartFailureKind.PAIRING ->
+        PAIRING ->
             ErrorActionButton(R.string.action_pair) {
                 val _ = runCatching { context.showAccessibilityDialog() }
             }
-        StartFailureKind.GENERIC -> Unit
+        GENERIC -> Unit
     }
 }
 
@@ -762,8 +758,8 @@ private fun StopToggleDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val stopsShizuku = AdbEnvironment.Loss.ShizukuStops in losses
-    val closedPort = losses.firstNotNullOfOrNull { (it as? AdbEnvironment.Loss.TcpPortCloses)?.port }
+    val stopsShizuku = ShizukuStops in losses
+    val closedPort = losses.firstNotNullOfOrNull { (it as? TcpPortCloses)?.port }
     val message =
         when {
             stopsShizuku && closedPort != null -> stringResource(R.string.debug_switch_off_stops_both, closedPort)
@@ -1069,9 +1065,9 @@ private fun androidVersion(): String = "${Build.VERSION.RELEASE} (SDK ${Build.VE
 @StringRes
 private fun readSelinuxStatus(): Int? =
     when (readSelinuxMode()) {
-        SelinuxMode.ENFORCING -> R.string.selinux_enforcing
-        SelinuxMode.PERMISSIVE -> R.string.selinux_permissive
-        SelinuxMode.DISABLED -> R.string.disabled
+        ENFORCING -> R.string.selinux_enforcing
+        PERMISSIVE -> R.string.selinux_permissive
+        DISABLED -> R.string.disabled
         null -> null
     }
 

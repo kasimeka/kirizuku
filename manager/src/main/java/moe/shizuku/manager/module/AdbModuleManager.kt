@@ -43,8 +43,7 @@ object AdbModuleManager {
     suspend fun install(context: Context, uri: Uri): AdbModule =
         withContext(Dispatchers.IO) {
             val stream: InputStream =
-                context.contentResolver.openInputStream(uri)
-                    ?: throw ModuleInstallException(ModuleInstallProblem.NOT_A_MODULE)
+                context.contentResolver.openInputStream(uri) ?: throw ModuleInstallException(NOT_A_MODULE)
 
             stream.use { ModulePackage.install(modulesRoot(context), it) }
         }

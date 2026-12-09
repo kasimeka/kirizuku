@@ -24,7 +24,7 @@ class ModuleCommandTest {
         return AdbModule(ModuleProp.parse("id=$name\nname=$name\n")!!, dir)
     }
 
-    private fun command(module: AdbModule, mode: ModuleAccessMode = ModuleAccessMode.SAFE) =
+    private fun command(module: AdbModule, mode: ModuleAccessMode = SAFE) =
         moduleScriptCommand(
             module = module,
             script = File(module.directory, "action.sh"),
@@ -36,7 +36,7 @@ class ModuleCommandTest {
     @Test
     fun `the module is run from its own directory with the environment the format promises`() {
         val module = module()
-        val command = command(module, ModuleAccessMode.FULL)
+        val command = command(module, FULL)
 
         assertTrue(command.startsWith("cd '${module.directory.absolutePath}' && "))
         assertTrue(command.contains("MODDIR='${module.directory.absolutePath}'"))
@@ -64,7 +64,7 @@ class ModuleCommandTest {
             moduleScriptCommand(
                 module = module,
                 script = File(module.directory, "service.sh"),
-                mode = ModuleAccessMode.FULL,
+                mode = FULL,
                 trusted = true,
                 background = true,
             )

@@ -13,21 +13,16 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ktx.ensureWorkManager
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
-import moe.shizuku.manager.log.CancelReason
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.RecordId
-import moe.shizuku.manager.log.RequestDecision
-import moe.shizuku.manager.log.RequestHandling
 import moe.shizuku.manager.log.StartRequest
 import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.log.StateMachineEvent
-import moe.shizuku.manager.log.StateMachineWhat
 import moe.shizuku.manager.service.LockedBootStartService
 import moe.shizuku.manager.service.WatchdogGuard
 import moe.shizuku.manager.start.AdbStartRun
 import moe.shizuku.manager.start.StartConfigPolicy
-import moe.shizuku.manager.start.StartFailureKind
 import moe.shizuku.manager.start.StartStatusReporter
 import moe.shizuku.manager.start.StartTransport
 import moe.shizuku.manager.start.canWriteSecureSettings
@@ -71,7 +66,7 @@ object ShizukuReceiverStarter {
         forceStart: Boolean = false,
         userInitiated: Boolean = false,
         @ShizukuSettings.StartMethod startMethod: Int = ShizukuSettings.getStartMethod(),
-        trigger: StartTrigger = StartTrigger.UNSPECIFIED,
+        trigger: StartTrigger = UNSPECIFIED,
         replaceInFlight: Boolean = false,
     ) = start(context, Request(forceStart, userInitiated, startMethod, trigger, replaceInFlight))
 
@@ -107,9 +102,7 @@ object ShizukuReceiverStarter {
                 ?: ShizukuStateMachine.startingAgeMs()?.takeIf { it < ShizukuStateMachine.STARTING_GRACE_MS }
         val decision =
             decideStart(
-                binderAlive =
-                    UserHandleCompat.myUserId() > 0 ||
-                        ShizukuStateMachine.update() == ShizukuStateMachine.State.RUNNING,
+                binderAlive = UserHandleCompat.myUserId() > 0 || ShizukuStateMachine.update() == RUNNING,
                 forceStart = request.forceStart,
                 replacesInFlight = request.userInitiated || request.replaceInFlight,
                 startInFlight = inFlightAgeMs != null,
@@ -118,28 +111,27 @@ object ShizukuReceiverStarter {
         record.inFlightAgeMs = inFlightAgeMs
         record.decision =
             when (decision) {
-                StartDecision.IGNORE_RUNNING -> RequestDecision.IGNORED_RUNNING
-                StartDecision.JOIN_IN_FLIGHT -> RequestDecision.JOINED_IN_FLIGHT
-                StartDecision.DEFER_UNTIL_UNLOCK -> RequestDecision.DEFERRED_UNTIL_UNLOCK
-                StartDecision.START -> RequestDecision.STARTED
-                StartDecision.START_LOCKED -> RequestDecision.STARTED_BEFORE_UNLOCK
+                IGNORE_RUNNING -> IGNORED_RUNNING
+                JOIN_IN_FLIGHT -> JOINED_IN_FLIGHT
+                DEFER_UNTIL_UNLOCK -> DEFERRED_UNTIL_UNLOCK
+                START -> STARTED
+                START_LOCKED -> STARTED_BEFORE_UNLOCK
             }
         when (decision) {
-            StartDecision.IGNORE_RUNNING,
-            StartDecision.JOIN_IN_FLIGHT,
-            StartDecision.DEFER_UNTIL_UNLOCK -> Unit
-            StartDecision.START -> startReplacing(context, request, record, id)
-            StartDecision.START_LOCKED -> begin(context, request, lockedStart = true, record, id)
+            IGNORE_RUNNING,
+            JOIN_IN_FLIGHT,
+            DEFER_UNTIL_UNLOCK -> Unit
+            START -> startReplacing(context, request, record, id)
+            START_LOCKED -> begin(context, request, lockedStart = true, record, id)
         }
     }
 
     /** Before the first unlock WorkManager's database is unreadable and touching it kills the process. */
     private fun unlockState(context: Context, startMethod: Int): UnlockState =
         when {
-            context.isUserUnlockedCompat() -> UnlockState.UNLOCKED
-            canStartBeforeUnlock(startMethod, tcpPortOpen = EnvironmentUtils.getAdbTcpPort() > 0) ->
-                UnlockState.LOCKED_STARTABLE
-            else -> UnlockState.LOCKED
+            context.isUserUnlockedCompat() -> UNLOCKED
+            canStartBeforeUnlock(startMethod, tcpPortOpen = EnvironmentUtils.getAdbTcpPort() > 0) -> LOCKED_STARTABLE
+            else -> LOCKED
         }
 
     /**
@@ -148,8 +140,8 @@ object ShizukuReceiverStarter {
      */
     private fun startReplacing(context: Context, request: Request, record: StartRequest, id: RecordId) {
         if (LockedBootStartService.isRunning()) {
-            record.handling = RequestHandling.REPLACING_START_BEFORE_UNLOCK
-            LockedBootStartService.cancelRun(CancelReason.REPLACED_BY_RESTART) {
+            record.handling = REPLACING_START_BEFORE_UNLOCK
+            LockedBootStartService.cancelRun(REPLACED_BY_RESTART) {
                 start(context, request.copy(replaceInFlight = false, afterCancellingStartBeforeUnlock = true))
             }
         } else {
@@ -189,10 +181,10 @@ object ShizukuReceiverStarter {
             // Unattended starts wait instead: Wi-Fi routinely arrives seconds after boot, and the worker has the
             // constraint.
             request.userInitiated && plan.missingWifi -> {
-                record.handling = RequestHandling.WIFI_REQUIRED
+                record.handling = WIFI_REQUIRED
                 StartStatusReporter.failed(
                     context.getString(R.string.start_failed_wifi_required),
-                    StartFailureKind.WIFI,
+                    WIFI,
                 )
             }
             lockedStart -> startLocked(context, startMethod, plan, record, id)
@@ -203,10 +195,10 @@ object ShizukuReceiverStarter {
     private fun canStart(context: Context, startMethod: Int, record: StartRequest): Boolean =
         when {
             context.needsWriteSecureSettingsFor(startMethod) && !context.canWriteSecureSettings() -> {
-                record.handling = RequestHandling.SECURE_SETTINGS_MISSING
+                record.handling = SECURE_SETTINGS_MISSING
                 StartStatusReporter.failed(
                     context.getString(R.string.start_failed_write_secure_settings, context.packageName),
-                    StartFailureKind.SETTINGS,
+                    SETTINGS,
                 )
                 showPermissionErrorNotification(context, startMethod)
                 false
@@ -234,7 +226,7 @@ object ShizukuReceiverStarter {
                             tcpMode = ShizukuSettings.getTcpMode(),
                         )
                     )
-                    .waitForWifi == StartConfigPolicy.Rule.ALLOWED
+                    .waitForWifi == ALLOWED
 
         return NetworkPlan(
             needsNetwork = needsNetwork,
@@ -248,22 +240,20 @@ object ShizukuReceiverStarter {
         // The service makes one attempt with no network constraint; the unlock's queued work waits instead.
         record.handling =
             when {
-                plan.waitsForNetwork && plan.missingWifi -> RequestHandling.LEFT_FOR_UNLOCK_NEEDS_WIFI
-                LockedBootStartService.start(context, startMethod, record.trigger, id) ->
-                    RequestHandling.BEFORE_UNLOCK_SERVICE
-                else -> RequestHandling.BEFORE_UNLOCK_SERVICE_REFUSED
+                plan.waitsForNetwork && plan.missingWifi -> LEFT_FOR_UNLOCK_NEEDS_WIFI
+                LockedBootStartService.start(context, startMethod, record.trigger, id) -> BEFORE_UNLOCK_SERVICE
+                else -> BEFORE_UNLOCK_SERVICE_REFUSED
             }
-        if (record.handling != RequestHandling.BEFORE_UNLOCK_SERVICE) StartStatusReporter.clear()
+        if (record.handling != BEFORE_UNLOCK_SERVICE) StartStatusReporter.clear()
     }
 
     private fun enqueue(context: Context, startMethod: Int, plan: NetworkPlan, record: StartRequest, id: RecordId) {
         val refused = AdbStartWorker.enqueue(context, startMethod, plan.immediate, record, id)
-        record.handling =
-            refused ?: if (plan.waitsForNetwork) RequestHandling.QUEUED_WAITING_FOR_WIFI else RequestHandling.QUEUED
+        record.handling = refused ?: if (plan.waitsForNetwork) QUEUED_WAITING_FOR_WIFI else QUEUED
         if (refused == null) {
             updateNotification(
                 context,
-                if (plan.waitsForNetwork) WorkerState.AWAITING_WIFI else WorkerState.RUNNING,
+                if (plan.waitsForNetwork) AWAITING_WIFI else RUNNING,
             )
         } else {
             StartStatusReporter.failed(context.getString(R.string.start_failed))
@@ -281,7 +271,7 @@ object ShizukuReceiverStarter {
                     WorkManager.getInstance(context).cancelUniqueWork(AdbStartWorker.UNIQUE_WORK_NAME)
                 }
                 .onFailure {
-                    Log.event(StateMachineEvent(StateMachineWhat.QUEUED_START_DROP_FAILED, error = ErrorClass.of(it)))
+                    Log.event(StateMachineEvent(QUEUED_START_DROP_FAILED, error = ErrorClass.of(it)))
                 }
         }
         context.notificationManager.cancel(NOTIFICATION_ID)
@@ -331,15 +321,15 @@ object ShizukuReceiverStarter {
         state: WorkerState,
         @ShizukuSettings.StartMethod startMethod: Int = ShizukuSettings.getStartMethod(),
     ) {
-        if (state == WorkerState.STOPPED) return
+        if (state == STOPPED) return
         val msgId =
             when (state) {
-                WorkerState.AWAITING_WIFI -> R.string.wadb_notification_wifi_required
-                WorkerState.AWAITING_RETRY -> R.string.wadb_notification_retry
-                WorkerState.CONNECTING -> R.string.wadb_notification_connecting
-                WorkerState.WAITING_FOR_UNLOCK -> R.string.wadb_notification_waiting_for_unlock
-                WorkerState.REQUESTING_WIRELESS -> R.string.wadb_notification_forcing_wireless
-                WorkerState.WATCHING_UNTIL_UNLOCK -> R.string.wadb_notification_watching_until_unlock
+                AWAITING_WIFI -> R.string.wadb_notification_wifi_required
+                AWAITING_RETRY -> R.string.wadb_notification_retry
+                CONNECTING -> R.string.wadb_notification_connecting
+                WAITING_FOR_UNLOCK -> R.string.wadb_notification_waiting_for_unlock
+                REQUESTING_WIRELESS -> R.string.wadb_notification_forcing_wireless
+                WATCHING_UNTIL_UNLOCK -> R.string.wadb_notification_watching_until_unlock
                 else -> null
             }
         val msg = if (msgId != null) context.getString(msgId) else null

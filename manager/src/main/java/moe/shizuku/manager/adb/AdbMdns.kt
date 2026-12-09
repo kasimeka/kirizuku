@@ -11,7 +11,6 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.util.concurrent.ConcurrentLinkedQueue
 import moe.shizuku.manager.log.AdbEvent
-import moe.shizuku.manager.log.AdbWhat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 
@@ -57,7 +56,7 @@ class AdbMdns(
         } catch (e: Exception) {
             // Discovery that could not be started is not discovery that is running, and a later
             // start() has to be able to try again.
-            Log.event(AdbEvent(AdbWhat.MDNS_START_FAILED, ErrorClass.of(e)))
+            Log.event(AdbEvent(MDNS_START_FAILED, ErrorClass.of(e)))
             running = false
         }
     }
@@ -78,7 +77,7 @@ class AdbMdns(
         try {
             nsdManager.stopServiceDiscovery(listener)
         } catch (e: Exception) {
-            Log.event(AdbEvent(AdbWhat.MDNS_STOP_FAILED, ErrorClass.of(e)))
+            Log.event(AdbEvent(MDNS_STOP_FAILED, ErrorClass.of(e)))
         }
     }
 
@@ -108,7 +107,7 @@ class AdbMdns(
                 ResolveListener(onFailed = { drainResolveQueue() }, onResolved = { onServiceResolved(it) }),
             )
         } catch (e: Exception) {
-            Log.event(AdbEvent(AdbWhat.MDNS_RESOLVE_FAILED, ErrorClass.of(e)))
+            Log.event(AdbEvent(MDNS_RESOLVE_FAILED, ErrorClass.of(e)))
             drainResolveQueue()
         }
     }
@@ -168,12 +167,11 @@ class AdbMdns(
         override fun onDiscoveryStarted(serviceType: String) = Unit
 
         override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) =
-            Log.event(AdbEvent(AdbWhat.MDNS_START_FAILED))
+            Log.event(AdbEvent(MDNS_START_FAILED))
 
         override fun onDiscoveryStopped(serviceType: String) = Unit
 
-        override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) =
-            Log.event(AdbEvent(AdbWhat.MDNS_STOP_FAILED))
+        override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Log.event(AdbEvent(MDNS_STOP_FAILED))
 
         override fun onServiceFound(serviceInfo: NsdServiceInfo) = onFound(serviceInfo)
 
@@ -185,7 +183,7 @@ class AdbMdns(
         private val onResolved: (NsdServiceInfo) -> Unit,
     ) : NsdManager.ResolveListener {
         override fun onResolveFailed(nsdServiceInfo: NsdServiceInfo, i: Int) {
-            Log.event(AdbEvent(AdbWhat.MDNS_RESOLVE_FAILED))
+            Log.event(AdbEvent(MDNS_RESOLVE_FAILED))
             onFailed()
         }
 

@@ -22,7 +22,7 @@ class StoreTest {
     fun `a record is stored as one JSON line with the shared fields filled in`() {
         val files = FakeFiles()
         val store = store(files)
-        store.write(BootEvent(BootWhat.BOOT_COMPLETED))
+        store.write(BootEvent(BOOT_COMPLETED))
 
         val line = files.lines.single()
         assertEquals("boot", field(line, "event"))
@@ -40,9 +40,9 @@ class StoreTest {
         val host = FakeHost()
         val files = FakeFiles()
         val store = store(files, host = host)
-        store.write(BootEvent(BootWhat.LOCKED_BOOT_COMPLETED))
+        store.write(BootEvent(LOCKED_BOOT_COMPLETED))
         host.wallMs += MAX_AGE_MS + 1
-        store.write(BootEvent(BootWhat.BOOT_COMPLETED))
+        store.write(BootEvent(BOOT_COMPLETED))
 
         assertEquals(listOf("boot_completed"), files.lines.map { field(it, "what") })
         assertEquals(1, store.entries().size)
@@ -51,7 +51,7 @@ class StoreTest {
     @Test
     fun `the store drops the oldest whole records first to stay within its size`() {
         val files = FakeFiles()
-        val one = render(sampleEnvelope(), BootEvent(BootWhat.BOOT_COMPLETED)).line.length + 20
+        val one = render(sampleEnvelope(), BootEvent(BOOT_COMPLETED)).line.length + 20
         val store = store(files, maxBytes = one * 3)
         UnlockWhat.entries.forEach { store.write(UnlockEvent(it)) }
 
@@ -63,7 +63,7 @@ class StoreTest {
 
     @Test
     fun `the size bound is the UTF-8 bytes the file holds, not characters`() {
-        val ascii = Stored(RecordId(1), 1_000, Level.INFO, "legacy", "{\"line\":\"e\"}", Mirror.DONE)
+        val ascii = Stored(RecordId(1), 1_000, INFO, "legacy", "{\"line\":\"e\"}", DONE)
         val accented = ascii.copy(body = "{\"line\":\"é\"}")
         assertEquals(ascii.bytes + 1, accented.bytes)
         assertEquals(MAX_STORE_BYTES, 1024 * 1024)
@@ -71,7 +71,7 @@ class StoreTest {
 
     @Test
     fun `prune keeps everything that fits and is young enough`() {
-        val stored = Stored(RecordId(1), 1_000, Level.INFO, "boot", "{}", Mirror.DONE)
+        val stored = Stored(RecordId(1), 1_000, INFO, "boot", "{}", DONE)
         assertEquals(listOf(stored), prune(listOf(stored), 2_000, 1_000, 10_000))
         assertTrue(prune(listOf(stored), 20_000, 1_000, 10_000).isEmpty())
     }
@@ -80,8 +80,8 @@ class StoreTest {
     fun `every record is mirrored to logcat once, at its level`() {
         val logcat = RecordingLogcat()
         val store = store(logcat = logcat)
-        store.write(BootEvent(BootWhat.BOOT_COMPLETED))
-        store.write(StateMachineEvent(StateMachineWhat.STATUS_BROADCAST_FAILED))
+        store.write(BootEvent(BOOT_COMPLETED))
+        store.write(StateMachineEvent(STATUS_BROADCAST_FAILED))
 
         assertEquals(listOf(Level.INFO, Level.ERROR), logcat.written.map { it.first })
         logcat.written.forEach { (_, line) -> assertNull("the logcat line has no store state", field(line, "logcat")) }
@@ -94,14 +94,14 @@ class StoreTest {
         val files = FakeFiles()
         val store = store(files, logcat, host)
 
-        store.write(BootEvent(BootWhat.LOCKED_BOOT_COMPLETED))
+        store.write(BootEvent(LOCKED_BOOT_COMPLETED))
         assertEquals("pending", field(files.lines.single(), "logcat"))
         val bootTime = field(files.lines.single(), "time_ms")
 
         host.unlocked = true
         host.wallMs += 60_000
-        store.write(UnlockEvent(UnlockWhat.UNLOCKED))
-        store.write(BootEvent(BootWhat.BOOT_COMPLETED))
+        store.write(UnlockEvent(UNLOCKED))
+        store.write(BootEvent(BOOT_COMPLETED))
 
         val late = logcat.written.filter { field(it.second, "mirrored_late") == "true" }
         assertEquals(1, late.size)
@@ -116,11 +116,11 @@ class StoreTest {
         val logcat = RecordingLogcat(accepting = false)
         val files = FakeFiles()
         val store = store(files, logcat)
-        store.write(BootEvent(BootWhat.BOOT_COMPLETED))
+        store.write(BootEvent(BOOT_COMPLETED))
         assertEquals("pending", field(files.lines.single(), "logcat"))
 
         logcat.accepting = true
-        store.write(UnlockEvent(UnlockWhat.UNLOCKED))
+        store.write(UnlockEvent(UNLOCKED))
         assertEquals(listOf("boot_completed", "unlocked"), logcat.written.map { field(it.second, "what") })
         assertEquals("true", field(logcat.written.first().second, "mirrored_late"))
         assertTrue(files.lines.all { field(it, "logcat") == "done" })
@@ -130,11 +130,11 @@ class StoreTest {
     fun `the store reads back what an earlier process wrote, and mirrors nothing twice`() {
         val files = FakeFiles()
         val first = RecordingLogcat()
-        store(files, first).write(BootEvent(BootWhat.BOOT_COMPLETED))
+        store(files, first).write(BootEvent(BOOT_COMPLETED))
 
         val second = RecordingLogcat()
         val again = store(files, second)
-        again.write(UnlockEvent(UnlockWhat.UNLOCKED))
+        again.write(UnlockEvent(UNLOCKED))
         assertEquals(2, again.entries().size)
         assertEquals(1, second.written.size)
     }
@@ -153,7 +153,7 @@ class StoreTest {
             )
         val logcat = RecordingLogcat()
         val store = store(files, logcat, host)
-        store.write(BootEvent(BootWhat.BOOT_COMPLETED))
+        store.write(BootEvent(BOOT_COMPLETED))
 
         assertNull(files.legacy)
         val entries = store.entries()
@@ -163,7 +163,7 @@ class StoreTest {
         assertEquals(2000L, entries[1].timeMs)
         assertEquals("the legacy lines were in logcat back then", 1, logcat.written.size)
 
-        store.write(UnlockEvent(UnlockWhat.UNLOCKED))
+        store.write(UnlockEvent(UNLOCKED))
         assertEquals(4, store.entries().size)
     }
 
@@ -172,7 +172,7 @@ class StoreTest {
         val host = FakeHost(unlocked = false)
         val files = FakeFiles(legacy = listOf("1000\u001FI\u001FShizukuManager\u001FProcess started"))
         val store = store(files, host = host)
-        store.write(BootEvent(BootWhat.LOCKED_BOOT_COMPLETED))
+        store.write(BootEvent(LOCKED_BOOT_COMPLETED))
         assertEquals(1, store.entries().size)
         assertFalse(files.legacy == null)
     }
@@ -182,20 +182,19 @@ class StoreTest {
         val store = store()
         val finished = RecordId(1)
         val cut = RecordId(2)
-        store.begun(finished, null, WorkKind.START)
-        store.work(finished, null, Start(StartMethod.WIRELESS, StartTrigger.BOOT, outcome = StartOutcome.STARTED), 10)
-        store.begun(cut, null, WorkKind.HIDING)
+        store.begun(finished, null, START)
+        store.work(finished, null, Start(WIRELESS, BOOT, outcome = STARTED), 10)
+        store.begun(cut, null, HIDING)
 
         val begun = store.entries().filter { it.event == BEGUN }
         assertEquals(listOf(false, true), begun.map { it.unfinished })
     }
 
-    private fun spooled(timeMs: Long, mirror: Mirror, what: ServerWhat = ServerWhat.CLIENT_ATTACHED): Stored {
+    private fun spooled(timeMs: Long, mirror: Mirror, what: ServerWhat = CLIENT_ATTACHED): Stored {
         val id = RecordId.next()
         val stamp = Stamp(id, null, timeMs, 0, false, null)
-        val rendered =
-            render(envelope(testEnvironment, stamp, Level.INFO).copy(process = Process.SERVER), ServerEvent(what))
-        return Stored(id, timeMs, Level.INFO, rendered.event, rendered.line, mirror)
+        val rendered = render(envelope(testEnvironment, stamp, INFO).copy(process = SERVER), ServerEvent(what))
+        return Stored(id, timeMs, INFO, rendered.event, rendered.line, mirror)
     }
 
     private fun spool(vararg records: Stored) = records.joinToString("\n", postfix = "\n") { fileLine(it) }
@@ -205,12 +204,12 @@ class StoreTest {
         val files = FakeFiles()
         val host = FakeHost()
         val store = store(files, host = host)
-        val first = spooled(host.wallMs - 3_000, Mirror.DONE)
-        val second = spooled(host.wallMs - 2_000, Mirror.DONE)
+        val first = spooled(host.wallMs - 3_000, DONE)
+        val second = spooled(host.wallMs - 2_000, DONE)
         assertEquals(2, store.collect(spool(first, second)))
         assertEquals(Collected(second.id, "server_event"), files.cursor)
 
-        val third = spooled(host.wallMs - 1_000, Mirror.DONE)
+        val third = spooled(host.wallMs - 1_000, DONE)
         assertEquals(0, store.collect(spool(first, second)))
         assertEquals(1, store.collect(spool(first, second, third)))
         assertEquals(listOf(first.id, second.id, third.id), store.entries().map { it.id })
@@ -222,7 +221,7 @@ class StoreTest {
         val host = FakeHost()
         val store = store(files, host = host)
         files.cursor = Collected(RecordId(42), "server_event")
-        val kept = spooled(host.wallMs - 1_000, Mirror.DONE)
+        val kept = spooled(host.wallMs - 1_000, DONE)
         assertEquals(1, store.collect(spool(kept)))
     }
 
@@ -234,10 +233,10 @@ class StoreTest {
         val id = RecordId.next()
         fun line(event: Record, timeMs: Long): Stored {
             val stamp = Stamp(id, null, timeMs, 0, true, null)
-            val rendered = render(envelope(testEnvironment, stamp, Level.INFO).copy(process = Process.SERVER), event)
-            return Stored(id, timeMs, Level.INFO, rendered.event, rendered.line, Mirror.DONE)
+            val rendered = render(envelope(testEnvironment, stamp, INFO).copy(process = SERVER), event)
+            return Stored(id, timeMs, INFO, rendered.event, rendered.line, DONE)
         }
-        val begun = line(Begun(WorkKind.SERVER), host.wallMs - 2_000)
+        val begun = line(Begun(SERVER), host.wallMs - 2_000)
         val start = line(ServerStart(outcome = ServerOutcome.RUNNING), host.wallMs - 1_000)
         assertEquals(1, store.collect(spool(begun)))
         assertEquals(1, store.collect(spool(begun, start)))
@@ -250,7 +249,7 @@ class StoreTest {
         val files = FakeFiles()
         val host = FakeHost()
         val store = store(files, host = host)
-        val one = spooled(host.wallMs - 1_000, Mirror.DONE)
+        val one = spooled(host.wallMs - 1_000, DONE)
         store.collect(spool(one))
         files.cursor = null
         assertEquals(0, store.collect(spool(one)))
@@ -261,8 +260,8 @@ class StoreTest {
     fun `collected records are merged with the app's in time order`() {
         val host = FakeHost()
         val store = store(host = host)
-        store.write(BootEvent(BootWhat.BOOT_COMPLETED))
-        val earlier = spooled(host.wallMs - 5_000, Mirror.DONE)
+        store.write(BootEvent(BOOT_COMPLETED))
+        val earlier = spooled(host.wallMs - 5_000, DONE)
         store.collect(spool(earlier))
         assertEquals(listOf("server_event", "boot"), store.entries().map { it.event })
     }
@@ -273,8 +272,8 @@ class StoreTest {
         val host = FakeHost()
         val files = FakeFiles()
         val store = store(files, logcat, host)
-        val pending = spooled(host.wallMs - 60_000, Mirror.PENDING, ServerWhat.UNLOCK_WAIT)
-        val done = spooled(host.wallMs - 30_000, Mirror.DONE)
+        val pending = spooled(host.wallMs - 60_000, PENDING, UNLOCK_WAIT)
+        val done = spooled(host.wallMs - 30_000, DONE)
         store.collect(spool(pending, done))
 
         val late = logcat.written.single().second
@@ -284,7 +283,7 @@ class StoreTest {
         assertEquals(pending.timeMs.toString(), field(late, "time_ms"))
         assertTrue(files.lines.all { field(it, "logcat") == "done" })
 
-        store.write(UnlockEvent(UnlockWhat.UNLOCKED))
+        store.write(UnlockEvent(UNLOCKED))
         assertEquals("nothing is mirrored twice", 2, logcat.written.size)
     }
 
@@ -293,11 +292,11 @@ class StoreTest {
         val logcat = RecordingLogcat()
         val host = FakeHost(unlocked = false)
         val store = store(logcat = logcat, host = host)
-        store.collect(spool(spooled(host.wallMs - 1_000, Mirror.PENDING)))
+        store.collect(spool(spooled(host.wallMs - 1_000, PENDING)))
         assertTrue(logcat.written.isEmpty())
 
         host.unlocked = true
-        store.write(UnlockEvent(UnlockWhat.UNLOCKED))
+        store.write(UnlockEvent(UNLOCKED))
         assertEquals("true", field(logcat.written.first().second, "mirrored_late"))
     }
 
@@ -305,7 +304,7 @@ class StoreTest {
     fun `a spool line that is not a whole record is skipped`() {
         val host = FakeHost()
         val store = store(host = host)
-        val whole = spooled(host.wallMs - 1_000, Mirror.DONE)
+        val whole = spooled(host.wallMs - 1_000, DONE)
         assertEquals(1, store.collect("\"time_ms\":1,\"pid\":2}\n" + spool(whole) + "{\"event\":"))
         assertEquals(0, Log.collect(null))
     }
@@ -314,7 +313,7 @@ class StoreTest {
     fun `clearing empties the store`() {
         val files = FakeFiles()
         val store = store(files)
-        store.write(BootEvent(BootWhat.BOOT_COMPLETED))
+        store.write(BootEvent(BOOT_COMPLETED))
         store.clear()
         assertTrue(files.lines.isEmpty())
         assertTrue(store.entries().isEmpty())
@@ -337,7 +336,7 @@ class StoreTest {
                 "private_dns, error: x.Y)",
             samples().filterIsInstance<HidingInterval>().single().readable(),
         )
-        assertEquals("the phone finished booting", BootEvent(BootWhat.BOOT_COMPLETED).readable())
+        assertEquals("the phone finished booting", BootEvent(BOOT_COMPLETED).readable())
     }
 
     @Test

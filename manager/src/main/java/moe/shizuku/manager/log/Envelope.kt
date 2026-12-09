@@ -69,7 +69,7 @@ internal fun envelope(environment: Environment, stamp: Stamp, level: Level): Env
         uptimeMs = stamp.uptimeMs,
         durationMs = stamp.durationMs,
         bootCount = environment.bootCount,
-        process = Process.APP,
+        process = APP,
         pid = environment.pid,
         appVersionName = environment.appVersionName,
         appVersionCode = environment.appVersionCode,

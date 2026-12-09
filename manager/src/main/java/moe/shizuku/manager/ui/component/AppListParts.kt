@@ -189,19 +189,19 @@ private val ChipBrownLabel = Color(0xFFF2DCC8)
 fun StatusChip(
     text: String,
     modifier: Modifier = Modifier,
-    emphasis: ChipEmphasis = ChipEmphasis.NONE,
+    emphasis: ChipEmphasis = NONE,
     /** From [statusChipMinWidth]; null sizes the chip to its text. */
     minWidth: Dp? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val (container, content) =
         when (emphasis) {
-            ChipEmphasis.NONE -> colors.surfaceContainerHighest to colors.onSurfaceVariant
-            ChipEmphasis.SOFT -> colors.secondaryContainer to colors.onSecondaryContainer
-            ChipEmphasis.WARN -> colors.errorContainer to colors.onErrorContainer
-            ChipEmphasis.SYSTEM -> ChipRedSurface to ChipRedLabel
-            ChipEmphasis.USER -> ChipGreenSurface to ChipGreenLabel
-            ChipEmphasis.HIDDEN -> ChipBrownSurface to ChipBrownLabel
+            NONE -> colors.surfaceContainerHighest to colors.onSurfaceVariant
+            SOFT -> colors.secondaryContainer to colors.onSecondaryContainer
+            WARN -> colors.errorContainer to colors.onErrorContainer
+            SYSTEM -> ChipRedSurface to ChipRedLabel
+            USER -> ChipGreenSurface to ChipGreenLabel
+            HIDDEN -> ChipBrownSurface to ChipBrownLabel
         }
     Text(
         text = text,

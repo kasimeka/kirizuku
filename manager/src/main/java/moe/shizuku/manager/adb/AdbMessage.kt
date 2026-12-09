@@ -70,14 +70,14 @@ internal fun readFrame(input: DataInput, header: ByteArray): AdbMessage {
 
     headerProblem(command, length, magic)?.let { throw AdbFrameException(it) }
     val data = ByteArray(length).also(input::readFully)
-    if (sum != checksum(data)) throw AdbFrameException(FrameProblem.BAD_CHECKSUM)
+    if (sum != checksum(data)) throw AdbFrameException(BAD_CHECKSUM)
     return AdbMessage(command, arg0, arg1, data)
 }
 
 private fun headerProblem(command: Int, length: Int, magic: Int): FrameProblem? =
     when {
-        magic != command.inv() -> FrameProblem.BAD_MAGIC
+        magic != command.inv() -> BAD_MAGIC
         // The wire's uint32 reads as a negative Int above Int.MAX_VALUE, which is out of range too.
-        length !in 0..A_MAXDATA -> FrameProblem.LENGTH_OUT_OF_RANGE
+        length !in 0..A_MAXDATA -> LENGTH_OUT_OF_RANGE
         else -> null
     }

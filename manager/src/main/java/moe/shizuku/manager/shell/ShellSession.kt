@@ -7,7 +7,6 @@ import java.util.concurrent.atomic.AtomicLong
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.ShellEvent
-import moe.shizuku.manager.log.ShellWhat
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import rikka.shizuku.Shizuku
 
@@ -64,7 +63,7 @@ class ShellSession {
     @Suppress("TooGenericExceptionCaught")
     fun run(command: String, sink: (ShellLine) -> Unit): Int {
         if (!ShizukuStateMachine.isRunning()) {
-            sink(ShellLine("Shizuku is not running.", ShellLine.Kind.ERROR))
+            sink(ShellLine("Shizuku is not running.", ERROR))
             return -1
         }
         return try {
@@ -72,8 +71,8 @@ class ShellSession {
 
             running = process
             // Separately, or a full pipe on one blocks the process.
-            val out = pump(process.inputStream.bufferedReader(), ShellLine.Kind.OUTPUT, sink)
-            val err = pump(process.errorStream.bufferedReader(), ShellLine.Kind.ERROR, sink)
+            val out = pump(process.inputStream.bufferedReader(), OUTPUT, sink)
+            val err = pump(process.errorStream.bufferedReader(), ERROR, sink)
 
             val code = process.waitFor()
             out.join()
@@ -83,8 +82,8 @@ class ShellSession {
             running = null
             if (stopped) -1 else code
         } catch (e: Exception) {
-            Log.event(ShellEvent(ShellWhat.SESSION_COMMAND_FAILED, error = ErrorClass.of(e)))
-            sink(ShellLine(e.message ?: e.javaClass.simpleName, ShellLine.Kind.ERROR))
+            Log.event(ShellEvent(SESSION_COMMAND_FAILED, error = ErrorClass.of(e)))
+            sink(ShellLine(e.message ?: e.javaClass.simpleName, ERROR))
             running = null
             -1
         }
@@ -103,7 +102,7 @@ class ShellSession {
         val printed = StringBuilder()
         val code =
             run("cd $target && pwd") { line ->
-                if (line.kind == ShellLine.Kind.OUTPUT) printed.append(line.text).append('\n')
+                if (line.kind == OUTPUT) printed.append(line.text).append('\n')
             }
         val resolved = printed.toString().trim()
         if (code != 0 || resolved.isEmpty()) return false

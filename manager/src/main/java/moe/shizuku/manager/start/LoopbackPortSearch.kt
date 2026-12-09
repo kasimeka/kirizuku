@@ -63,11 +63,11 @@ sealed interface LoopbackPortSearch {
             when (state) {
                 is AwaitingAdbd ->
                     when {
-                        tick.portAnswers -> Step(VerifyingAdbd(tick.now), Effect.STOP_REQUESTING)
+                        tick.portAnswers -> Step(VerifyingAdbd(tick.now), STOP_REQUESTING)
                         !tick.settingOn -> Step(AwaitingAdbd())
                         else -> {
                             val since = state.onWithoutAdbdSince ?: tick.now
-                            if (tick.now - since >= STUCK_ON_WITHOUT_ADBD_MS) Step(AwaitingAdbd(), Effect.BOUNCE)
+                            if (tick.now - since >= STUCK_ON_WITHOUT_ADBD_MS) Step(AwaitingAdbd(), BOUNCE)
                             else Step(AwaitingAdbd(since))
                         }
                     }

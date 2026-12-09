@@ -83,7 +83,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 import moe.shizuku.manager.log.Entry
-import moe.shizuku.manager.log.Level
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.manage.InstalledPackages
 import moe.shizuku.manager.manage.Logcat
@@ -158,9 +157,9 @@ fun LogScreen(bottomPadding: Dp, onBack: () -> Unit) {
         }
 
         when (tab) {
-            LogTab.APP -> AppLogTab(bottomPadding)
-            LogTab.CAPTURE -> CaptureTab(bottomPadding)
-            LogTab.SAVED -> SavedTab(bottomPadding)
+            APP -> AppLogTab(bottomPadding)
+            CAPTURE -> CaptureTab(bottomPadding)
+            SAVED -> SavedTab(bottomPadding)
         }
     }
 }
@@ -196,20 +195,20 @@ private fun AppLogTab(bottomPadding: Dp) {
             AppFilterChip(
                 label = stringResource(R.string.all),
                 count = entries.size,
-                selected = filter == LogFilter.ALL && tag == null,
+                selected = filter == ALL && tag == null,
                 fill = false,
                 onClick = {
-                    filter = LogFilter.ALL
+                    filter = ALL
                     tag = null
                 },
             )
             AppFilterChip(
                 label = stringResource(R.string.log_filter_problems),
                 count = entries.count { it.isProblem() },
-                selected = filter == LogFilter.PROBLEMS,
+                selected = filter == PROBLEMS,
                 fill = false,
                 onClick = {
-                    filter = if (filter == LogFilter.PROBLEMS) LogFilter.ALL else LogFilter.PROBLEMS
+                    filter = if (filter == PROBLEMS) ALL else PROBLEMS
                 },
             )
             tags.forEach { name ->
@@ -316,9 +315,9 @@ private const val EVENT_CHIPS = 6
 private fun filterEntries(entries: List<Entry>, query: String, filter: LogFilter, event: String?): List<Entry> {
     val byKind =
         when (filter) {
-            LogFilter.ALL,
-            LogFilter.CRASHES -> entries
-            LogFilter.PROBLEMS -> entries.filter { it.isProblem() }
+            ALL,
+            CRASHES -> entries
+            PROBLEMS -> entries.filter { it.isProblem() }
         }
     val byEvent = if (event == null) byKind else byKind.filter { it.event == event }
     val trimmed = query.trim()
@@ -333,7 +332,7 @@ private fun filterEntries(entries: List<Entry>, query: String, filter: LogFilter
     return matching.reversed()
 }
 
-private fun Entry.isProblem() = level == Level.ERROR
+private fun Entry.isProblem() = level == ERROR
 
 private fun Logcat.Line.isProblem() = level == 'W' || level == 'E'
 
@@ -377,7 +376,7 @@ private fun CaptureTab(bottomPadding: Dp) {
             onToggle = {
                 if (Logcat.isRunning()) {
                     Logcat.stop()
-                } else if (!Logcat.start(context, chosen ?: Logcat.Scope.Device)) {
+                } else if (!Logcat.start(context, chosen ?: Device)) {
                     Toast.makeText(
                             context,
                             resources.getString(R.string.log_capture_needs_shizuku),
@@ -424,7 +423,7 @@ private fun CaptureTab(bottomPadding: Dp) {
                 EmptyMessage(
                     stringResource(
                         when {
-                            query.isNotBlank() || filter != LogFilter.ALL -> R.string.apps_no_match
+                            query.isNotBlank() || filter != ALL -> R.string.apps_no_match
                             state.running -> R.string.log_capture_waiting
                             else -> R.string.log_capture_empty
                         }
@@ -448,9 +447,9 @@ private fun CaptureTab(bottomPadding: Dp) {
 @StringRes
 private fun stopMessage(reason: Logcat.StopReason): Int =
     when (reason) {
-        Logcat.StopReason.SIZE -> R.string.log_capture_stopped_size
-        Logcat.StopReason.TIME -> R.string.log_capture_stopped_time
-        Logcat.StopReason.ENDED -> R.string.log_capture_stopped_ended
+        SIZE -> R.string.log_capture_stopped_size
+        TIME -> R.string.log_capture_stopped_time
+        ENDED -> R.string.log_capture_stopped_ended
     }
 
 @Composable
@@ -506,23 +505,23 @@ private fun CaptureFilters(
         AppFilterChip(
             label = stringResource(R.string.all),
             count = lines.size,
-            selected = filter == LogFilter.ALL,
+            selected = filter == ALL,
             fill = false,
-            onClick = { onFilter(LogFilter.ALL) },
+            onClick = { onFilter(ALL) },
         )
         AppFilterChip(
             label = stringResource(R.string.log_filter_problems),
             count = lines.count { it.isProblem() },
-            selected = filter == LogFilter.PROBLEMS,
+            selected = filter == PROBLEMS,
             fill = false,
-            onClick = { onFilter(LogFilter.PROBLEMS) },
+            onClick = { onFilter(PROBLEMS) },
         )
         AppFilterChip(
             label = stringResource(R.string.log_filter_crashes),
             count = lines.count { it.crash },
-            selected = filter == LogFilter.CRASHES,
+            selected = filter == CRASHES,
             fill = false,
-            onClick = { onFilter(LogFilter.CRASHES) },
+            onClick = { onFilter(CRASHES) },
         )
         if (lastCrash >= 0) {
             val jump = rememberCoroutineScope()
@@ -789,9 +788,9 @@ private fun LogSearchField(query: String, hint: String, onQueryChange: (String) 
 private fun filterLines(lines: List<Logcat.Line>, query: String, filter: LogFilter): List<Logcat.Line> {
     val byKind =
         when (filter) {
-            LogFilter.ALL -> lines
-            LogFilter.PROBLEMS -> lines.filter { it.isProblem() }
-            LogFilter.CRASHES -> lines.filter { it.crash }
+            ALL -> lines
+            PROBLEMS -> lines.filter { it.isProblem() }
+            CRASHES -> lines.filter { it.crash }
         }
     val trimmed = query.trim()
     if (trimmed.isBlank()) return byKind
@@ -883,7 +882,7 @@ private val MarkBackground = Color(0x66FFB74D)
 private fun Entry.toRow(id: Long) =
     Logcat.Line(
         at = timeMs,
-        level = if (level == Level.ERROR) 'E' else 'I',
+        level = if (level == ERROR) 'E' else 'I',
         pid = 0,
         tag = event,
         message = if (unfinished) "$line, and never finished" else line,

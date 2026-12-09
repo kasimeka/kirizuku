@@ -14,7 +14,6 @@ import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.StateMachineEvent
-import moe.shizuku.manager.log.StateMachineWhat
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import rikka.shizuku.server.ServerConstants
 
@@ -37,7 +36,7 @@ object Starter {
     suspend fun waitForBinder() {
         try {
             withTimeout(BINDER_TIMEOUT_MS) {
-                ShizukuStateMachine.asFlow().first { it == ShizukuStateMachine.State.RUNNING }
+                ShizukuStateMachine.asFlow().first { it == RUNNING }
             }
         } catch (e: TimeoutCancellationException) {
             throw TimeoutException("Failed to receive binder within 1 minute").apply { initCause(e) }
@@ -55,10 +54,10 @@ object Starter {
             // went away.
             if (
                 !ShizukuStateMachine.isRunning() &&
-                    ShizukuStateMachine.get() != ShizukuStateMachine.State.STARTING &&
+                    ShizukuStateMachine.get() != STARTING &&
                     !ShizukuSettings.getManuallyStopped()
             ) {
-                Log.event(StateMachineEvent(StateMachineWhat.SERVICE_WENT_AWAY))
+                Log.event(StateMachineEvent(SERVICE_WENT_AWAY))
             }
         }
     }

@@ -68,13 +68,13 @@ data class AdbEnvironment(
     fun after(event: Event): AdbEnvironment {
         val next =
             when (event) {
-                is Event.DeveloperOptions -> this
-                Event.TcpPortClosed -> copy(tcpPort = TcpPort.Unset)
-                is Event.UsbDebugging -> copy(usbDebugging = event.on)
-                is Event.WirelessDebugging -> copy(wirelessDebugging = event.on)
+                is DeveloperOptions -> this
+                TcpPortClosed -> copy(tcpPort = Unset)
+                is UsbDebugging -> copy(usbDebugging = event.on)
+                is WirelessDebugging -> copy(wirelessDebugging = event.on)
             }
-        val adbdStops = !next.adbdRuns || (event == Event.TcpPortClosed && adbdRuns)
-        return if (next.server.dependsOnAdbd && adbdStops) next.copy(server = ServerKind.NOT_RUNNING) else next
+        val adbdStops = !next.adbdRuns || (event == TcpPortClosed && adbdRuns)
+        return if (next.server.dependsOnAdbd && adbdStops) next.copy(server = NOT_RUNNING) else next
     }
 
     /**
@@ -84,9 +84,9 @@ data class AdbEnvironment(
     fun lossesFrom(event: Event): List<Loss> {
         val next = after(event)
         return listOfNotNull(
-            Loss.ShizukuStops.takeIf { server != ServerKind.NOT_RUNNING && next.server == ServerKind.NOT_RUNNING },
+            Loss.ShizukuStops.takeIf { server != NOT_RUNNING && next.server == NOT_RUNNING },
             tcpPortListening
-                ?.takeIf { next.tcpPortListening == null && event != Event.TcpPortClosed }
+                ?.takeIf { next.tcpPortListening == null && event != TcpPortClosed }
                 ?.let { Loss.TcpPortCloses(it.port) },
         )
     }

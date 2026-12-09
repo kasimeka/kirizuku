@@ -9,12 +9,10 @@ import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.HidingEvent
-import moe.shizuku.manager.log.HidingWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.PackageName
 import rikka.shizuku.UserServices
 import rikka.shizuku.protocol.UserServiceId
-import rikka.shizuku.protocol.UserServiceLifetime
 import rikka.shizuku.protocol.UserServiceOptions
 
 /**
@@ -52,7 +50,7 @@ object HidingActivityWatcher {
             processNameSuffix = PROCESS_SUFFIX,
             versionCode = BuildConfig.VERSION_CODE,
             debuggable = BuildConfig.DEBUG,
-            lifetime = UserServiceLifetime.WhileBound,
+            lifetime = WhileBound,
         )
     }
 
@@ -64,7 +62,7 @@ object HidingActivityWatcher {
                     return
                 }
                 if (HidingOpening.hideAllFor(pkg)) {
-                    Log.event(HidingEvent(HidingWhat.PRE_LAUNCH_HIDDEN, app = PackageName(pkg)))
+                    Log.event(HidingEvent(PRE_LAUNCH_HIDDEN, app = PackageName(pkg)))
                 }
                 wakeHandler.get()?.invoke()
             }
@@ -94,7 +92,7 @@ object HidingActivityWatcher {
                 }
                 attached.set(started)
                 if (started) {
-                    Log.event(HidingEvent(HidingWhat.PRE_LAUNCH_ATTACHED, count = pkgs.size))
+                    Log.event(HidingEvent(PRE_LAUNCH_ATTACHED, count = pkgs.size))
                 }
                 wakeHandler.get()?.invoke()
             }
@@ -136,7 +134,7 @@ object HidingActivityWatcher {
         runCatching { UserServices.bind(args, connection) }
             .onFailure {
                 synchronized(lock) { binding = false }
-                Log.event(HidingEvent(HidingWhat.PRE_LAUNCH_BIND_FAILED, error = ErrorClass.of(it)))
+                Log.event(HidingEvent(PRE_LAUNCH_BIND_FAILED, error = ErrorClass.of(it)))
             }
     }
 

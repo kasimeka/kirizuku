@@ -180,10 +180,10 @@ class StartTransportTest {
     fun `candidates keep the order and say where each came from, and what kind of port it is`() {
         assertEquals(
             listOf(
-                StartTransport.PortCandidate(classic(5555), StartTransport.PortSource.TCP_PORT_PROPERTY),
-                StartTransport.PortCandidate(wireless(40001), StartTransport.PortSource.TLS_PROPERTY),
-                StartTransport.PortCandidate(wireless(43279), StartTransport.PortSource.REMEMBERED),
-                StartTransport.PortCandidate(classic(5556), StartTransport.PortSource.APP_SETTING),
+                StartTransport.PortCandidate(classic(5555), TCP_PORT_PROPERTY),
+                StartTransport.PortCandidate(wireless(40001), TLS_PROPERTY),
+                StartTransport.PortCandidate(wireless(43279), REMEMBERED),
+                StartTransport.PortCandidate(classic(5556), APP_SETTING),
             ),
             StartTransport.candidatePorts(
                 configured = 5555,
@@ -197,7 +197,7 @@ class StartTransportTest {
     @Test
     fun `a port two guesses agree on is asked once, under the first`() {
         assertEquals(
-            listOf(StartTransport.PortCandidate(classic(5555), StartTransport.PortSource.TCP_PORT_PROPERTY)),
+            listOf(StartTransport.PortCandidate(classic(5555), TCP_PORT_PROPERTY)),
             StartTransport.candidatePorts(
                 configured = 5555,
                 tlsProperty = -1,

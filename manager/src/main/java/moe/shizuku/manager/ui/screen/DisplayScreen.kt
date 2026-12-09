@@ -130,7 +130,7 @@ private class DisplayState(private val context: Context, private val scope: Coro
 }
 
 internal fun readDisplay(): DisplayReadings? {
-    if (ShizukuStateMachine.update() != ShizukuStateMachine.State.RUNNING) return null
+    if (ShizukuStateMachine.update() != RUNNING) return null
     return DisplayReadings(
         parseWm(runShellCommand("wm size"), "Override size: (\\d+x\\d+)", "Physical size: (\\d+x\\d+)"),
         parseWm(runShellCommand("wm density"), "Override density: (\\d+)", "Physical density: (\\d+)"),
@@ -143,7 +143,7 @@ internal fun readDisplay(): DisplayReadings? {
 /** `; echo EXIT:$?` because most of these print nothing, so an empty answer and a refusal look the same. */
 internal suspend fun sendDisplayCommand(command: String): Boolean =
     withContext(Dispatchers.IO) {
-        if (ShizukuStateMachine.update() != ShizukuStateMachine.State.RUNNING) return@withContext false
+        if (ShizukuStateMachine.update() != RUNNING) return@withContext false
         val output = runShellCommand("$command; echo EXIT:\$?") ?: return@withContext false
         output.lineSequence().any { it.trim() == "EXIT:0" }
     }

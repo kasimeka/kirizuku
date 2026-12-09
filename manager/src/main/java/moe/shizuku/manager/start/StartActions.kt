@@ -6,12 +6,9 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.adb.AdbPairingRequiredException
 import moe.shizuku.manager.adb.AdbStarter
-import moe.shizuku.manager.log.CancelReason
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.Start
 import moe.shizuku.manager.log.StartMethod
-import moe.shizuku.manager.log.StartOutcome
-import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.service.LockedBootStartService
 import moe.shizuku.manager.utils.EnvironmentUtils
@@ -43,13 +40,13 @@ fun stopShizuku(context: Context): Boolean {
     ShizukuSettings.setManuallyStopped(true)
     WorkManager.getInstance(context).cancelUniqueWork(AdbStartWorker.UNIQUE_WORK_NAME)
     // And the start the foreground service began before the unlock, if it is still going.
-    LockedBootStartService.cancelRun(CancelReason.STOPPED_BY_USER) {}
+    LockedBootStartService.cancelRun(STOPPED_BY_USER) {}
 
     clearStartingStatus()
 
     if (!ShizukuStateMachine.isRunning()) return true
 
-    ShizukuStateMachine.set(ShizukuStateMachine.State.STOPPING)
+    ShizukuStateMachine.set(STOPPING)
     return runCatching { ShizukuManager.exit() }.isSuccess
 }
 
@@ -60,7 +57,7 @@ fun stopShizuku(context: Context): Boolean {
  * start in flight, Start stays unusable.
  */
 fun clearStartingStatus() {
-    if (StartStatusReporter.status.value is StartStatus.Starting) {
+    if (StartStatusReporter.status.value is Starting) {
         StartStatusReporter.clear()
     }
 }
@@ -68,11 +65,11 @@ fun clearStartingStatus() {
 suspend fun openAdbPortAndStart(context: Context) {
     StartStatusReporter.starting()
 
-    val record = Start(StartMethod.USB, StartTrigger.OPEN_TCP_PORT)
+    val record = Start(USB, OPEN_TCP_PORT)
     val result = runCatching {
         Log.work(record) {
             AdbStarter.openTcpPort(context, ShizukuSettings.getTcpPort(), record).also { opened ->
-                if (!opened) record.outcome = StartOutcome.FAILED
+                if (!opened) record.outcome = FAILED
             }
         }
     }
@@ -82,7 +79,7 @@ suspend fun openAdbPortAndStart(context: Context) {
             context,
             userInitiated = true,
             startMethod = ShizukuSettings.StartMethod.USB,
-            trigger = StartTrigger.START_ACTIONS,
+            trigger = START_ACTIONS,
         )
         return
     }
@@ -92,13 +89,13 @@ suspend fun openAdbPortAndStart(context: Context) {
         result.exceptionOrNull() is AdbPairingRequiredException ->
             StartStatusReporter.failed(
                 context.getString(R.string.start_failed_pairing_required),
-                StartFailureKind.PAIRING,
+                PAIRING,
             )
 
         // Nothing to borrow: connecting is the fix, so offer that.
-        !EnvironmentUtils.isWifiConnected() -> StartStatusReporter.failed(message, StartFailureKind.WIFI)
+        !EnvironmentUtils.isWifiConnected() -> StartStatusReporter.failed(message, WIFI)
 
         // Wi-Fi is there and it still didn't work offer the same fix again.
-        else -> StartStatusReporter.failed(message, StartFailureKind.PORT)
+        else -> StartStatusReporter.failed(message, PORT)
     }
 }

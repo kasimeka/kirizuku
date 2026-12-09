@@ -61,7 +61,6 @@ import moe.shizuku.manager.manage.AppOps
 import moe.shizuku.manager.manage.AppPermission
 import moe.shizuku.manager.manage.OpMode
 import moe.shizuku.manager.manage.PackageTools
-import moe.shizuku.manager.manage.PermissionKind
 import moe.shizuku.manager.manage.RotationMode
 import moe.shizuku.manager.manage.RotationOverride
 import moe.shizuku.manager.manage.StandbyBucket
@@ -219,14 +218,13 @@ private class AppDetailState(
 
             val message =
                 when (outcome) {
-                    is AppDataArchive.Outcome.Done ->
-                        context.getString(if (export) R.string.app_data_exported else R.string.app_data_imported)
-                    is AppDataArchive.Outcome.Failed ->
+                    is Done -> context.getString(if (export) R.string.app_data_exported else R.string.app_data_imported)
+                    is Failed ->
                         context.getString(
                             if (export) R.string.app_data_export_failed else R.string.app_data_import_failed,
                             outcome.message,
                         )
-                    AppDataArchive.Outcome.Cancelled -> context.getString(R.string.app_data_cancelled)
+                    Cancelled -> context.getString(R.string.app_data_cancelled)
                 }
             snackbarHostState.showSnackbar(message)
         }
@@ -401,8 +399,8 @@ private fun LazyListScope.permissionsSection(app: AppDetail, state: AppDetailSta
         return
     }
 
-    val privileged = app.permissions.filter { it.kind == PermissionKind.PRIVILEGED }
-    val runtime = app.permissions.filter { it.kind == PermissionKind.RUNTIME }
+    val privileged = app.permissions.filter { it.kind == PRIVILEGED }
+    val runtime = app.permissions.filter { it.kind == RUNTIME }
     if (privileged.isNotEmpty()) {
         item {
             SegmentedColumn {
@@ -449,7 +447,7 @@ private fun LazyListScope.opsSection(app: AppDetail, state: AppDetailState, runn
                         headline = op.label,
                         supporting = op.note,
                         value = modeLabel(op.mode),
-                        changed = op.mode != OpMode.DEFAULT,
+                        changed = op.mode != DEFAULT,
                         enabled = !state.busy,
                         onClick = { state.opPicker = op },
                     )
@@ -476,7 +474,7 @@ private fun LazyListScope.rotationSection(
                     supporting =
                         stringResource(if (rotationOn) rotationMode.noteRes else R.string.rotation_gate_disabled),
                     value = stringResource(rotationMode.labelRes),
-                    changed = rotationMode != RotationMode.OFF,
+                    changed = rotationMode != OFF,
                     enabled = enabled,
                     onClick = { state.rotationPicker = true },
                 )
@@ -724,7 +722,7 @@ private fun AppDetailDialogs(state: AppDetailState, label: String) {
     }
 
     if (state.rotationPicker) {
-        RotationDialog(current = state.detail?.rotationMode ?: RotationMode.OFF, state = state)
+        RotationDialog(current = state.detail?.rotationMode ?: OFF, state = state)
     }
 
     if (state.bucketPicker) {
@@ -888,10 +886,10 @@ private fun date(millis: Long): String? =
 private fun modeLabel(mode: OpMode): String =
     stringResource(
         when (mode) {
-            OpMode.DEFAULT -> R.string.default_label
-            OpMode.ALLOW -> R.string.allow
-            OpMode.IGNORE -> R.string.app_op_mode_ignore
-            OpMode.DENY -> R.string.deny
+            DEFAULT -> R.string.default_label
+            ALLOW -> R.string.allow
+            IGNORE -> R.string.app_op_mode_ignore
+            DENY -> R.string.deny
         }
     )
 
@@ -969,7 +967,7 @@ private fun BucketDialog(
     var selected by remember { mutableStateOf(current?.takeIf { it.settable }) }
     PickDialog(
         title = stringResource(R.string.standby_bucket),
-        note = if (current == StandbyBucket.EXEMPTED) stringResource(R.string.app_bucket_exempted_note) else null,
+        note = if (current == EXEMPTED) stringResource(R.string.app_bucket_exempted_note) else null,
         confirmEnabled = selected != null,
         onConfirm = { selected?.let(onPick) },
         onDismiss = onDismiss,

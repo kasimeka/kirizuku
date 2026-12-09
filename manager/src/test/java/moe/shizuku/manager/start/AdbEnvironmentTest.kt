@@ -16,7 +16,7 @@ class AdbEnvironmentTest {
         usb: Boolean = false,
         wireless: Boolean = true,
         port: TcpPort = TcpPort.Set(54321),
-        server: ServerKind = ServerKind.ADB,
+        server: ServerKind = ADB,
     ) = AdbEnvironment(usb, wireless, port, server)
 
     @Test
@@ -29,7 +29,7 @@ class AdbEnvironmentTest {
     fun `the TCP port listens while adbd runs, with usb debugging off too`() {
         assertEquals(TcpPort.Set(54321), env(usb = false).tcpPortListening)
         assertNull(env(usb = false, wireless = false).tcpPortListening)
-        assertNull(env(port = TcpPort.Unset).tcpPortListening)
+        assertNull(env(port = Unset).tcpPortListening)
     }
 
     @Test
@@ -55,10 +55,10 @@ class AdbEnvironmentTest {
 
     @Test
     fun `closing the TCP port restarts adbd, which stops shizuku but is not itself a loss`() {
-        assertEquals(listOf(Loss.ShizukuStops), env(usb = true).lossesFrom(Event.TcpPortClosed))
-        assertEquals(listOf(Loss.ShizukuStops), env(usb = false).lossesFrom(Event.TcpPortClosed))
-        assertTrue(env(server = ServerKind.NOT_RUNNING).lossesFrom(Event.TcpPortClosed).isEmpty())
-        assertTrue(env(usb = true).after(Event.TcpPortClosed).adbdRuns)
+        assertEquals(listOf(Loss.ShizukuStops), env(usb = true).lossesFrom(TcpPortClosed))
+        assertEquals(listOf(Loss.ShizukuStops), env(usb = false).lossesFrom(TcpPortClosed))
+        assertTrue(env(server = NOT_RUNNING).lossesFrom(TcpPortClosed).isEmpty())
+        assertTrue(env(usb = true).after(TcpPortClosed).adbdRuns)
     }
 
     @Test

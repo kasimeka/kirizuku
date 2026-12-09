@@ -19,9 +19,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import moe.shizuku.manager.log.ClientWifiEvent
-import moe.shizuku.manager.log.ClientWifiWhat
 import moe.shizuku.manager.log.ErrorClass
-import moe.shizuku.manager.log.Hotspot
 import moe.shizuku.manager.log.HotspotRefusal
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.Start
@@ -78,7 +76,7 @@ object WirelessDebuggingRequest {
     @Volatile private var lastRefusal: String? = null
 
     @Volatile
-    var lastFailure: HotspotFailure = HotspotFailure.NONE
+    var lastFailure: HotspotFailure = NONE
         private set
 
     @Volatile private var clientWifiWasOn = false
@@ -101,7 +99,7 @@ object WirelessDebuggingRequest {
             // the Wi-Fi client down: there the start waits for Wi-Fi, and no-network starts use the persistent port.
             val displaces = ClientWifi.hotspotDisplacesClient(context)
             if (shouldAvoidHotspot(ClientWifi.wantsWifi(context), displaces)) {
-                start.hotspot = Hotspot.AVOIDED_IT_DISPLACES_WIFI
+                start.hotspot = AVOIDED_IT_DISPLACES_WIFI
                 onHotspotSettled()
                 awaitWifiAndAsk(context, cr, start, onNetworkChanged)
                 return@withContext
@@ -132,7 +130,7 @@ object WirelessDebuggingRequest {
                 releaseHotspot()
                 // Now: the start goes on to wait for this Wi-Fi.
                 restoreClientWifi(context)
-                start.hotspot = Hotspot.GIVEN_UP_IT_DISPLACED_WIFI
+                start.hotspot = GIVEN_UP_IT_DISPLACED_WIFI
                 awaitWifiAndAsk(context, cr, start, onNetworkChanged)
             }
         }
@@ -214,8 +212,7 @@ object WirelessDebuggingRequest {
         }
 
     fun releaseHotspot() {
-        runCatching { reservation?.close() }
-            .onFailure { Log.event(ClientWifiEvent(ClientWifiWhat.HOTSPOT_CLOSE_FAILED)) }
+        runCatching { reservation?.close() }.onFailure { Log.event(ClientWifiEvent(HOTSPOT_CLOSE_FAILED)) }
         reservation = null
     }
 
@@ -242,7 +239,7 @@ object WirelessDebuggingRequest {
         return when {
             reservation != null -> true
             wifi == null -> {
-                start.hotspot = Hotspot.NO_WIFI_SERVICE
+                start.hotspot = NO_WIFI_SERVICE
                 false
             }
             else -> requestHotspot(wifi, start, attempts)
@@ -251,7 +248,7 @@ object WirelessDebuggingRequest {
 
     private suspend fun requestHotspot(wifi: WifiManager, start: Start, attempts: Int): Boolean {
         lastRefusal = null
-        lastFailure = HotspotFailure.NONE
+        lastFailure = NONE
         repeat(attempts) { attempt ->
             start.hotspotAttempts++
             val result = attemptHotspot(wifi, start)
@@ -259,14 +256,14 @@ object WirelessDebuggingRequest {
             if (attempt < attempts - 1) delay(HOTSPOT_RETRY_DELAY_MS)
         }
 
-        start.hotspot = Hotspot.DID_NOT_COME_UP
+        start.hotspot = DID_NOT_COME_UP
         return false
     }
 
     private fun settle(result: HotspotAttempt, start: Start): Boolean {
         val held = result.reservation
         if (held != null) reservation = held
-        start.hotspot = if (held == null) Hotspot.REFUSED else Hotspot.UP
+        start.hotspot = if (held == null) REFUSED else UP
         return held != null
     }
 
@@ -279,10 +276,10 @@ object WirelessDebuggingRequest {
 
         fun refused(e: Exception) {
             threw = true
-            start.hotspotRefusal = HotspotRefusal.THREW
+            start.hotspotRefusal = THREW
             start.hotspotError = ErrorClass.of(e)
             lastRefusal = "${e.javaClass.simpleName}: ${e.message}"
-            lastFailure = HotspotFailure.OTHER
+            lastFailure = OTHER
         }
 
         val started =
@@ -326,19 +323,18 @@ object WirelessDebuggingRequest {
             refusal != null -> {
                 lastFailure =
                     when (refusal) {
-                        WifiManager.LocalOnlyHotspotCallback.ERROR_INCOMPATIBLE_MODE -> HotspotFailure.INCOMPATIBLE_MODE
-                        WifiManager.LocalOnlyHotspotCallback.ERROR_TETHERING_DISALLOWED ->
-                            HotspotFailure.TETHERING_DISALLOWED
-                        else -> HotspotFailure.OTHER
+                        WifiManager.LocalOnlyHotspotCallback.ERROR_INCOMPATIBLE_MODE -> INCOMPATIBLE_MODE
+                        WifiManager.LocalOnlyHotspotCallback.ERROR_TETHERING_DISALLOWED -> TETHERING_DISALLOWED
+                        else -> OTHER
                     }
                 lastRefusal = reasonName(refusal)
                 start.hotspotRefusal = refusalOf(refusal)
             }
             // No answer at all means the Wi-Fi stack was not ready, unlike a refusal.
             started == null && !answered && !threw -> {
-                lastFailure = HotspotFailure.OTHER
+                lastFailure = OTHER
                 lastRefusal = "no answer within ${HOTSPOT_TIMEOUT_MS.milliseconds.inWholeSeconds}s"
-                start.hotspotRefusal = HotspotRefusal.NO_ANSWER
+                start.hotspotRefusal = NO_ANSWER
             }
         }
         return HotspotAttempt(started, retryable)
@@ -346,11 +342,11 @@ object WirelessDebuggingRequest {
 
     private fun refusalOf(reason: Int): HotspotRefusal =
         when (reason) {
-            WifiManager.LocalOnlyHotspotCallback.ERROR_NO_CHANNEL -> HotspotRefusal.NO_CHANNEL
-            WifiManager.LocalOnlyHotspotCallback.ERROR_GENERIC -> HotspotRefusal.GENERIC
-            WifiManager.LocalOnlyHotspotCallback.ERROR_INCOMPATIBLE_MODE -> HotspotRefusal.INCOMPATIBLE_MODE
-            WifiManager.LocalOnlyHotspotCallback.ERROR_TETHERING_DISALLOWED -> HotspotRefusal.TETHERING_DISALLOWED
-            else -> HotspotRefusal.UNKNOWN
+            WifiManager.LocalOnlyHotspotCallback.ERROR_NO_CHANNEL -> NO_CHANNEL
+            WifiManager.LocalOnlyHotspotCallback.ERROR_GENERIC -> GENERIC
+            WifiManager.LocalOnlyHotspotCallback.ERROR_INCOMPATIBLE_MODE -> INCOMPATIBLE_MODE
+            WifiManager.LocalOnlyHotspotCallback.ERROR_TETHERING_DISALLOWED -> TETHERING_DISALLOWED
+            else -> UNKNOWN
         }
 
     private class HotspotAttempt(

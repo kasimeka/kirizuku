@@ -48,8 +48,8 @@ class ModuleJsBridge(
     @JavascriptInterface
     fun execWithOptions(command: String, optionsJson: String?): String =
         when (val options = ModuleWebUi.optionsFrom(optionsJson)) {
-            is ModuleWebUi.Options.Refused -> ModuleWebUi.refusedJson(options.reason)
-            is ModuleWebUi.Options.Supported -> runCommandJson(command, options.timeoutSeconds)
+            is Refused -> ModuleWebUi.refusedJson(options.reason)
+            is Supported -> runCommandJson(command, options.timeoutSeconds)
         }
 
     /**

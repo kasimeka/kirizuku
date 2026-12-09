@@ -77,7 +77,7 @@ object StartConfigPolicy {
      * A running server came through ADB. Which ADB connection started it is not knowable: adbd keeps no such link. A
      * server left running by an older build under another uid is reported the same way.
      */
-    fun serverKind(running: Boolean): ServerKind = if (running) ServerKind.ADB else ServerKind.NOT_RUNNING
+    fun serverKind(running: Boolean): ServerKind = if (running) ADB else NOT_RUNNING
 
     /** What a stop warning offers to turn off that a start may turn back on. */
     enum class Restorable {
@@ -89,16 +89,16 @@ object StartConfigPolicy {
     /** Whether a start over [method] turns [thing] back on. */
     fun startTurnsBackOn(thing: Restorable, method: TransportMethod): Boolean =
         when (thing) {
-            Restorable.WIRELESS_DEBUGGING -> method != TransportMethod.USB
-            Restorable.USB_DEBUGGING -> method == TransportMethod.USB
-            Restorable.TCP_MODE -> tcpModeRule(method) == Rule.REQUIRED
+            WIRELESS_DEBUGGING -> method != USB
+            USB_DEBUGGING -> method == USB
+            TCP_MODE -> tcpModeRule(method) == REQUIRED
         }
 
     fun tcpModeRule(method: TransportMethod): Rule =
         when (method) {
-            TransportMethod.WIRELESS -> Rule.ALLOWED
-            TransportMethod.LOOPBACK -> Rule.REQUIRED
-            TransportMethod.USB -> Rule.NOT_APPLICABLE
+            WIRELESS -> ALLOWED
+            LOOPBACK -> REQUIRED
+            USB -> NOT_APPLICABLE
         }
 
     fun evaluate(config: Config): Constraints {
@@ -106,33 +106,33 @@ object StartConfigPolicy {
 
         val effectiveTcp =
             when (tcpRule) {
-                Rule.REQUIRED -> true
-                Rule.ALLOWED -> config.tcpMode
-                Rule.IMPOSSIBLE,
-                Rule.NOT_APPLICABLE -> false
+                REQUIRED -> true
+                ALLOWED -> config.tcpMode
+                IMPOSSIBLE,
+                NOT_APPLICABLE -> false
             }
 
         val waitForWifiRule =
             when (config.method) {
-                TransportMethod.WIRELESS -> Rule.ALLOWED
-                TransportMethod.LOOPBACK -> Rule.IMPOSSIBLE
-                TransportMethod.USB -> Rule.NOT_APPLICABLE
+                WIRELESS -> Rule.ALLOWED
+                LOOPBACK -> Rule.IMPOSSIBLE
+                USB -> Rule.NOT_APPLICABLE
             }
 
         val usbAfterStartRule =
             when (config.method) {
-                TransportMethod.WIRELESS -> if (effectiveTcp) Rule.IMPOSSIBLE else Rule.ALLOWED
+                WIRELESS -> if (effectiveTcp) Rule.IMPOSSIBLE else Rule.ALLOWED
                 // Loopback keeps adbd up by itself, without USB debugging.
-                TransportMethod.LOOPBACK -> Rule.ALLOWED
-                TransportMethod.USB -> Rule.IMPOSSIBLE
+                LOOPBACK -> Rule.ALLOWED
+                USB -> Rule.IMPOSSIBLE
             }
 
         val wirelessAfterStartRule =
             when (config.method) {
-                TransportMethod.WIRELESS -> if (effectiveTcp) Rule.ALLOWED else Rule.IMPOSSIBLE
+                WIRELESS -> if (effectiveTcp) Rule.ALLOWED else Rule.IMPOSSIBLE
                 // Loopback runs on the wireless debugging setting holding adbd up; turning it off stops the server.
-                TransportMethod.LOOPBACK -> Rule.IMPOSSIBLE
-                TransportMethod.USB -> Rule.ALLOWED
+                LOOPBACK -> Rule.IMPOSSIBLE
+                USB -> Rule.ALLOWED
             }
 
         return Constraints(
@@ -148,31 +148,31 @@ object StartConfigPolicy {
         return config.copy(
             tcpMode =
                 when (c.tcpMode) {
-                    Rule.REQUIRED -> true
-                    Rule.IMPOSSIBLE -> false
-                    Rule.ALLOWED,
-                    Rule.NOT_APPLICABLE -> config.tcpMode
+                    REQUIRED -> true
+                    IMPOSSIBLE -> false
+                    ALLOWED,
+                    NOT_APPLICABLE -> config.tcpMode
                 },
             waitForWifi =
                 when (c.waitForWifi) {
-                    Rule.IMPOSSIBLE -> false
-                    Rule.REQUIRED -> true
-                    Rule.ALLOWED,
-                    Rule.NOT_APPLICABLE -> config.waitForWifi
+                    IMPOSSIBLE -> false
+                    REQUIRED -> true
+                    ALLOWED,
+                    NOT_APPLICABLE -> config.waitForWifi
                 },
             autoDisableUsbAfterStart =
                 when (c.autoDisableUsbAfterStart) {
-                    Rule.IMPOSSIBLE -> false
-                    Rule.REQUIRED -> true
-                    Rule.ALLOWED,
-                    Rule.NOT_APPLICABLE -> config.autoDisableUsbAfterStart
+                    IMPOSSIBLE -> false
+                    REQUIRED -> true
+                    ALLOWED,
+                    NOT_APPLICABLE -> config.autoDisableUsbAfterStart
                 },
             autoDisableWirelessAfterStart =
                 when (c.autoDisableWirelessAfterStart) {
-                    Rule.IMPOSSIBLE -> false
-                    Rule.REQUIRED -> true
-                    Rule.ALLOWED,
-                    Rule.NOT_APPLICABLE -> config.autoDisableWirelessAfterStart
+                    IMPOSSIBLE -> false
+                    REQUIRED -> true
+                    ALLOWED,
+                    NOT_APPLICABLE -> config.autoDisableWirelessAfterStart
                 },
         )
     }
@@ -181,17 +181,17 @@ object StartConfigPolicy {
     fun requiredActiveTransports(config: Config): RequiredTransports {
         val norm = normalize(config)
         return when (norm.method) {
-            TransportMethod.WIRELESS ->
+            WIRELESS ->
                 RequiredTransports(
                     keepUsb = norm.tcpMode,
                     keepWireless = true,
                 )
-            TransportMethod.USB ->
+            USB ->
                 RequiredTransports(
                     keepUsb = true,
                     keepWireless = false,
                 )
-            TransportMethod.LOOPBACK ->
+            LOOPBACK ->
                 RequiredTransports(
                     keepUsb = false,
                     keepWireless = true,
@@ -215,10 +215,10 @@ object StartConfigPolicy {
         val norm = normalize(config)
         val off = AdbEnvironment.Event.UsbDebugging(on = false)
         return when {
-            !(norm.autoDisableUsb && norm.autoDisableUsbAfterStart) || !environment.usbDebugging -> UsbAfterStart.LEAVE
-            AdbEnvironment.Loss.ShizukuStops in environment.lossesFrom(off) -> UsbAfterStart.KEEP_ONLY_SWITCH
-            !userUnlocked -> UsbAfterStart.KEEP_UNTIL_UNLOCK
-            else -> UsbAfterStart.TURN_OFF
+            !(norm.autoDisableUsb && norm.autoDisableUsbAfterStart) || !environment.usbDebugging -> LEAVE
+            ShizukuStops in environment.lossesFrom(off) -> KEEP_ONLY_SWITCH
+            !userUnlocked -> KEEP_UNTIL_UNLOCK
+            else -> TURN_OFF
         }
     }
 }

@@ -5,11 +5,8 @@ import android.content.Context
 import android.content.Intent
 import kotlin.concurrent.thread
 import moe.shizuku.manager.log.ErrorClass
-import moe.shizuku.manager.log.HidingEnd
 import moe.shizuku.manager.log.HidingEvent
-import moe.shizuku.manager.log.HidingWhat
 import moe.shizuku.manager.log.Log
-import moe.shizuku.manager.manage.GraceRequest
 import moe.shizuku.manager.manage.Hiding
 import moe.shizuku.manager.manage.HidingLists
 import moe.shizuku.manager.manage.HoldRequests
@@ -41,7 +38,7 @@ class HidingRestoreReceiver : BroadcastReceiver() {
                 when (intent.action) {
                     Hiding.ACTION_RESTORE_HIDING -> {
                         HidingLists.setPaused(true)
-                        Hiding.restoreAll(HidingEnd.RESTORED_BY_HAND)
+                        Hiding.restoreAll(RESTORED_BY_HAND)
                         HidingWatchService.refresh(app)
                     }
 
@@ -52,12 +49,12 @@ class HidingRestoreReceiver : BroadcastReceiver() {
                     }
 
                     Hiding.ACTION_RESTORE_HOLDS -> {
-                        HoldRequests.ask(GraceRequest.RESTORE_NOW)
+                        HoldRequests.ask(RESTORE_NOW)
                         HidingWatchService.passNow(app)
                     }
 
                     Hiding.ACTION_ADD_MINUTE -> {
-                        HoldRequests.ask(GraceRequest.ADD_MINUTE)
+                        HoldRequests.ask(ADD_MINUTE)
                         HidingWatchService.passNow(app)
                     }
 
@@ -66,7 +63,7 @@ class HidingRestoreReceiver : BroadcastReceiver() {
                     else -> return@thread
                 }
             } catch (e: Exception) {
-                Log.event(HidingEvent(HidingWhat.RESTORE_ACTION_FAILED, error = ErrorClass.of(e)))
+                Log.event(HidingEvent(RESTORE_ACTION_FAILED, error = ErrorClass.of(e)))
             } finally {
                 pending.finish()
             }

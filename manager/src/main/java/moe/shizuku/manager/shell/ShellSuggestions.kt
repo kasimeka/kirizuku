@@ -53,9 +53,9 @@ object ShellSuggestions {
 
     fun kindOfToken(token: String): SuggestionKind =
         when {
-            token.startsWith("$ANDROID_NAMESPACE.") -> SuggestionKind.PERMISSION
-            token.contains('.') -> SuggestionKind.PACKAGE
-            else -> SuggestionKind.COMMAND
+            token.startsWith("$ANDROID_NAMESPACE.") -> PERMISSION
+            token.contains('.') -> PACKAGE
+            else -> COMMAND
         }
 
     /** Empty after a space. */
@@ -68,23 +68,23 @@ object ShellSuggestions {
         val token = tokenAt(input)
         if (token.isEmpty()) {
             return COMMANDS.take(limit).map {
-                ShellSuggestion(it.first, it.second, it.first, SuggestionKind.COMMAND)
+                ShellSuggestion(it.first, it.second, it.first, COMMAND)
             }
         }
 
         return when (kindOfToken(token)) {
             // An undotted token may also start an app's label (`green` for Greenify), so those follow the commands.
-            SuggestionKind.COMMAND ->
+            COMMAND ->
                 COMMANDS.filter { it.first.startsWith(token, ignoreCase = true) }
                     .sortedWith(compareBy({ it.first.length }, { it.first }))
-                    .map { ShellSuggestion(it.first, it.second, it.first, SuggestionKind.COMMAND) } +
+                    .map { ShellSuggestion(it.first, it.second, it.first, COMMAND) } +
                     source.packages
                         .filter { (label, _) -> label.startsWith(token, ignoreCase = true) }
                         .map { (label, packageName) ->
-                            ShellSuggestion(label, packageName, packageName, SuggestionKind.PACKAGE)
+                            ShellSuggestion(label, packageName, packageName, PACKAGE)
                         }
 
-            SuggestionKind.PACKAGE ->
+            PACKAGE ->
                 source.packages
                     .filter { (label, packageName) ->
                         packageName.startsWith(token, ignoreCase = true) || label.contains(token, ignoreCase = true)
@@ -96,14 +96,14 @@ object ShellSuggestions {
                         )
                     )
                     .map { (label, packageName) ->
-                        ShellSuggestion(label, packageName, packageName, SuggestionKind.PACKAGE)
+                        ShellSuggestion(label, packageName, packageName, PACKAGE)
                     }
 
-            SuggestionKind.PERMISSION ->
+            PERMISSION ->
                 source.permissions
                     .filter { it.contains(token, ignoreCase = true) }
                     .map {
-                        ShellSuggestion(it.substringAfterLast('.'), it, it, SuggestionKind.PERMISSION)
+                        ShellSuggestion(it.substringAfterLast('.'), it, it, PERMISSION)
                     }
         }.take(limit)
     }

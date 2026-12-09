@@ -22,12 +22,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import moe.shizuku.manager.log.PortSource
-import moe.shizuku.manager.log.PortVerdict
 import moe.shizuku.manager.log.Start
 import moe.shizuku.manager.start.WirelessDebuggingRequest
 import moe.shizuku.manager.start.writeGlobalSetting
-import moe.shizuku.manager.utils.DebugSwitchState
 import moe.shizuku.manager.utils.EnvironmentUtils
 
 /**
@@ -109,7 +106,7 @@ class WirelessPortHunt(
         val discovery =
             AdbMdns(appContext, AdbMdns.TLS_CONNECT) { p ->
                 if (p.second > 0) {
-                    start.ports.add(p.second, PortSource.MDNS, PortVerdict.ANNOUNCED)
+                    start.ports.add(p.second, MDNS, ANNOUNCED)
                     state.update { it.copy(port = p.second) }
                 }
             }
@@ -156,15 +153,15 @@ class WirelessPortHunt(
     private fun onWirelessDebuggingChanged() {
         when (EnvironmentUtils.wirelessDebuggingState()) {
             // 0 is the framework reverting, which is what Loopback fights; it must not end the attempt.
-            DebugSwitchState.OFF ->
+            OFF ->
                 if (awaitingAuth && !requesting) {
                     fail(SecurityException("Network is not authorized for wireless debugging"))
                 } else {
                     handleAuth()
                 }
-            DebugSwitchState.ON -> startDiscovery()
+            ON -> startDiscovery()
             // Android 17 QPR3 redacts the setting: not an authorization failure.
-            DebugSwitchState.UNKNOWN -> if (!requesting) startDiscovery()
+            UNKNOWN -> if (!requesting) startDiscovery()
         }
     }
 
@@ -174,7 +171,7 @@ class WirelessPortHunt(
             val port = runCatching { EnvironmentUtils.getAdbTlsPort() }.getOrDefault(-1)
             if (port > 0 && port != reported && AdbStarter.isPortListening(port)) {
                 reported = port
-                start.ports.add(port, PortSource.TLS_PROPERTY, PortVerdict.ANSWERED)
+                start.ports.add(port, TLS_PROPERTY, ANSWERED)
                 state.update { it.copy(port = port) }
             }
             delay(TLS_PROPERTY_POLL_MS)

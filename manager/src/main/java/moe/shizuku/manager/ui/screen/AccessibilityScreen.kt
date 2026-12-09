@@ -132,9 +132,9 @@ private class AccessibilityState(private val context: Context, private val scope
     fun shown(): List<AccessibilityServiceEntry> {
         val byState =
             when (filter) {
-                ServiceFilter.ALL -> services
-                ServiceFilter.ON -> services.filter { it.id in enabled }
-                ServiceFilter.OFF -> services.filter { it.id !in enabled }
+                ALL -> services
+                ON -> services.filter { it.id in enabled }
+                OFF -> services.filter { it.id !in enabled }
             }
         val trimmed = query.trim()
         val searched =
@@ -250,14 +250,14 @@ private fun ServiceFilters(state: AccessibilityState) {
             modifier = Modifier.weight(1f),
             label = stringResource(R.string.off),
             count = state.services.size - onCount,
-            selected = state.filter == ServiceFilter.OFF,
+            selected = state.filter == OFF,
             onClick = { state.filter = ServiceFilter.OFF.toggledFrom(state.filter) },
         )
         AppFilterChip(
             modifier = Modifier.weight(1f),
             label = stringResource(R.string.on),
             count = onCount,
-            selected = state.filter == ServiceFilter.ON,
+            selected = state.filter == ON,
             onClick = { state.filter = ServiceFilter.ON.toggledFrom(state.filter) },
         )
         if (LocalWatch.current) {

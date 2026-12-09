@@ -87,7 +87,7 @@ class StartRequestDecisionTest {
                 forceStart = false,
                 replacesInFlight = false,
                 startInFlight = false,
-                unlock = UnlockState.LOCKED_STARTABLE,
+                unlock = LOCKED_STARTABLE,
             ),
         )
     }
@@ -101,7 +101,7 @@ class StartRequestDecisionTest {
                 forceStart = false,
                 replacesInFlight = false,
                 startInFlight = false,
-                unlock = UnlockState.LOCKED,
+                unlock = LOCKED,
             ),
         )
     }
@@ -116,7 +116,7 @@ class StartRequestDecisionTest {
                 forceStart = false,
                 replacesInFlight = false,
                 startInFlight = true,
-                unlock = UnlockState.LOCKED_STARTABLE,
+                unlock = LOCKED_STARTABLE,
             ),
         )
     }
@@ -130,7 +130,7 @@ class StartRequestDecisionTest {
                 forceStart = false,
                 replacesInFlight = false,
                 startInFlight = false,
-                unlock = UnlockState.LOCKED_STARTABLE,
+                unlock = LOCKED_STARTABLE,
             ),
         )
     }

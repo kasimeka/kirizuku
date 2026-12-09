@@ -63,12 +63,10 @@ import moe.shizuku.manager.ui.component.ActivityStatusLabels
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.AppIcon
 import moe.shizuku.manager.ui.component.BackButton
-import moe.shizuku.manager.ui.component.ChipEmphasis
 import moe.shizuku.manager.ui.component.EmptyMessage
 import moe.shizuku.manager.ui.component.IconAction
 import moe.shizuku.manager.ui.component.IntentDraft
 import moe.shizuku.manager.ui.component.IntentForm
-import moe.shizuku.manager.ui.component.IntentOperation
 import moe.shizuku.manager.ui.component.ListSearch
 import moe.shizuku.manager.ui.component.LoadingMessage
 import moe.shizuku.manager.ui.component.Note
@@ -94,10 +92,10 @@ private enum class ActivitiesTab {
 @StringRes
 internal fun Activities.Outcome.problem(@StringRes refused: Int): Int? =
     when (this) {
-        Activities.Outcome.STARTED,
-        Activities.Outcome.ELEVATED -> null
-        Activities.Outcome.NO_SHELL -> R.string.activities_needs_shizuku
-        Activities.Outcome.REFUSED -> refused
+        STARTED,
+        ELEVATED -> null
+        NO_SHELL -> R.string.activities_needs_shizuku
+        REFUSED -> refused
     }
 
 @Stable
@@ -154,12 +152,12 @@ private class ActivitiesState(
 
     fun backToBuilder() {
         picking = false
-        tab = ActivitiesTab.BUILDER
+        tab = BUILDER
     }
 
     fun pick() {
         picking = true
-        tab = ActivitiesTab.LIST
+        tab = LIST
     }
 
     fun prefill(activity: Activities.Activity) {
@@ -173,7 +171,7 @@ private class ActivitiesState(
             return
         }
         val intent = draft.build()
-        val broadcast = draft.operation == IntentOperation.BROADCAST
+        val broadcast = draft.operation == BROADCAST
         scope.launch {
             val outcome =
                 withContext(Dispatchers.IO) {
@@ -235,7 +233,7 @@ private class SavedActivities(private val scope: CoroutineScope) {
 
 private suspend fun lookUpTargets(context: Context, draft: IntentDraft) {
     val intent = if (draft.sendable()) draft.build() else null
-    val broadcast = draft.operation == IntentOperation.BROADCAST
+    val broadcast = draft.operation == BROADCAST
     draft.targets =
         if (intent == null) emptyList()
         else withContext(Dispatchers.IO) { Activities.targets(context, intent, broadcast) }
@@ -284,7 +282,7 @@ fun ActivitiesScreen(bottomPadding: Dp, onBack: () -> Unit) {
     LaunchedEffect(state.draft.lookupKey()) { lookUpTargets(context, state.draft) }
 
     // Back leaves an app's activities, or returns a picker to the form, before it leaves the screen.
-    BackHandler(enabled = state.tab == ActivitiesTab.LIST && (state.chosen != null || state.picking)) {
+    BackHandler(enabled = state.tab == LIST && (state.chosen != null || state.picking)) {
         if (state.picking) state.backToBuilder() else state.leaveApp()
     }
 
@@ -293,18 +291,18 @@ fun ActivitiesScreen(bottomPadding: Dp, onBack: () -> Unit) {
 
         PrimaryTabRow(selectedTabIndex = state.tab.ordinal) {
             Tab(
-                selected = state.tab == ActivitiesTab.LIST,
-                onClick = { state.tab = ActivitiesTab.LIST },
+                selected = state.tab == LIST,
+                onClick = { state.tab = LIST },
                 text = { Text(stringResource(R.string.tab_activities)) },
             )
             Tab(
-                selected = state.tab == ActivitiesTab.BUILDER,
+                selected = state.tab == BUILDER,
                 onClick = state::backToBuilder,
                 text = { Text(stringResource(R.string.tab_intent_builder)) },
             )
         }
 
-        if (state.tab == ActivitiesTab.BUILDER) {
+        if (state.tab == BUILDER) {
             IntentForm(draft = state.draft, bottomPadding = bottomPadding, onPick = state::pick)
         } else {
             ActivitiesSearch(state)
@@ -340,7 +338,7 @@ private fun ActivitiesTopBar(state: ActivitiesState, onBack: () -> Unit) {
             packageName?.let { name -> apps.firstOrNull { it.packageName == name } }?.let { appLabel(pm, it) }
                 ?: packageName.orEmpty()
         }
-    val onList = state.tab == ActivitiesTab.LIST
+    val onList = state.tab == LIST
     TopAppBar(
         title = {
             Column {
@@ -393,7 +391,7 @@ private fun ActivitiesTopBar(state: ActivitiesState, onBack: () -> Unit) {
 
 @Composable
 private fun ActivitiesActions(state: ActivitiesState) {
-    if (LocalWatch.current && state.tab == ActivitiesTab.LIST && !state.picking) {
+    if (LocalWatch.current && state.tab == LIST && !state.picking) {
         SearchToggleButton(
             open = state.searchOpen,
             onOpenChange = {
@@ -403,12 +401,12 @@ private fun ActivitiesActions(state: ActivitiesState) {
             contentDescription = stringResource(R.string.search_apps),
         )
     }
-    if (state.tab == ActivitiesTab.BUILDER) {
+    if (state.tab == BUILDER) {
         IconAction(
             Icons.AutoMirrored.Filled.Send,
             contentDescription =
                 stringResource(
-                    if (state.draft.operation == IntentOperation.BROADCAST) {
+                    if (state.draft.operation == BROADCAST) {
                         R.string.intent_send_broadcast
                     } else {
                         R.string.start
@@ -588,8 +586,7 @@ private fun ActivityRow(
                     StatusChip(
                         minWidth = statusChipMinWidth(ActivityStatusLabels),
                         text = stringResource(activity.stateLabel()),
-                        emphasis =
-                            if (activity.launcher || !activity.exported) ChipEmphasis.SOFT else ChipEmphasis.NONE,
+                        emphasis = if (activity.launcher || !activity.exported) SOFT else NONE,
                     )
                     IconButton(onClick = onToggleSaved) {
                         Icon(

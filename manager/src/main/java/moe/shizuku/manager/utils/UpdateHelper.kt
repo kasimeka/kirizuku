@@ -18,7 +18,6 @@ import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.UpdateEvent
-import moe.shizuku.manager.log.UpdateWhat
 
 object UpdateHelper {
     private val app = ShizukuApplication.application
@@ -99,9 +98,9 @@ object UpdateHelper {
 
     suspend fun checkAndInstallUpdates() {
         when (val result = check()) {
-            is CheckResult.Available -> update()
-            is CheckResult.UpToDate -> showToast(appContext.getString(R.string.update_latest_installed))
-            is CheckResult.Failed -> showToast(result.message, long = true)
+            is Available -> update()
+            is UpToDate -> showToast(appContext.getString(R.string.update_latest_installed))
+            is Failed -> showToast(result.message, long = true)
         }
     }
 
@@ -111,10 +110,10 @@ object UpdateHelper {
         val lastPromptedVersion =
             Version.parse(ShizukuSettings.getLastPromptedVersion()) ?: Version.parse(getVersionName()) ?: return false
         val result = check()
-        return result is CheckResult.Available && result.release.version > lastPromptedVersion
+        return result is Available && result.release.version > lastPromptedVersion
     }
 
-    suspend fun isUpdateAvailable(): Boolean = check() is CheckResult.Available
+    suspend fun isUpdateAvailable(): Boolean = check() is Available
 
     /** Recorded separately from the home card's prompt, and only after the post succeeds. */
     suspend fun checkAndNotify(): Boolean {
@@ -124,12 +123,12 @@ object UpdateHelper {
         }
 
         return when (val result = check()) {
-            is CheckResult.Available -> notifyOnce(result.release)
-            is CheckResult.UpToDate -> {
+            is Available -> notifyOnce(result.release)
+            is UpToDate -> {
                 UpdateNotifier.cancel(appContext)
                 false
             }
-            is CheckResult.Failed -> false
+            is Failed -> false
         }
     }
 
@@ -148,7 +147,7 @@ object UpdateHelper {
         try {
             val current = Version.parse(getVersionName())
             val latest = fetchLatestRelease()
-            if (current == null || latest.version <= current) CheckResult.UpToDate else CheckResult.Available(latest)
+            if (current == null || latest.version <= current) UpToDate else CheckResult.Available(latest)
         } catch (e: UpdateCheckException) {
             CheckResult.Failed(e.message ?: appContext.getString(R.string.update_check_failed))
         } catch (e: Exception) {
@@ -159,7 +158,7 @@ object UpdateHelper {
 
     /** A failed install must not spend the prompt, or the update never comes back. */
     fun clearPromptedVersion() {
-        Log.event(UpdateEvent(UpdateWhat.OFFER_HANDED_BACK))
+        Log.event(UpdateEvent(OFFER_HANDED_BACK))
         ShizukuSettings.setLastPromptedVersion("")
     }
 
@@ -173,7 +172,7 @@ object UpdateHelper {
             apk == null -> clearPromptedVersion()
             // The server installs without a dialog; the session installer always asks.
             installWithShizuku(apk) -> {
-                Log.event(UpdateEvent(UpdateWhat.INSTALLED_THROUGH_SERVER))
+                Log.event(UpdateEvent(INSTALLED_THROUGH_SERVER))
                 UpdateNotifier.cancel(appContext)
                 showToast(appContext.getString(R.string.update_success))
             }
@@ -217,7 +216,7 @@ object UpdateHelper {
                     ),
             )
         } catch (e: Exception) {
-            Log.event(UpdateEvent(UpdateWhat.REBUILD_FAILED, ErrorClass.of(e)))
+            Log.event(UpdateEvent(REBUILD_FAILED, ErrorClass.of(e)))
             null
         }
     }
@@ -235,10 +234,10 @@ object UpdateHelper {
                 process.waitFor()
 
                 val installed = output.contains("Success")
-                if (!installed) Log.event(UpdateEvent(UpdateWhat.SERVER_REFUSED))
+                if (!installed) Log.event(UpdateEvent(SERVER_REFUSED))
                 installed
             } catch (e: Exception) {
-                Log.event(UpdateEvent(UpdateWhat.SERVER_FAILED, ErrorClass.of(e)))
+                Log.event(UpdateEvent(SERVER_FAILED, ErrorClass.of(e)))
                 false
             } finally {
                 val _ = runCatching { process.destroy() }
@@ -331,14 +330,14 @@ object UpdateHelper {
             try {
                 SimpleHttp.get(url).use { response -> apkFile.outputStream().use { response.byteStream().copyTo(it) } }
             } catch (e: IOException) {
-                Log.event(UpdateEvent(UpdateWhat.DOWNLOAD_FAILED, ErrorClass.of(e)))
+                Log.event(UpdateEvent(DOWNLOAD_FAILED, ErrorClass.of(e)))
                 return@withContext null
             }
 
             if ("sha256:" + apkFile.sha256() == digest) {
                 apkFile
             } else {
-                Log.event(UpdateEvent(UpdateWhat.DIGEST_MISMATCH))
+                Log.event(UpdateEvent(DIGEST_MISMATCH))
                 null
             }
         }

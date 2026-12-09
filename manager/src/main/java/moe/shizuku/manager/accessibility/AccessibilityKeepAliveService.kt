@@ -24,7 +24,6 @@ import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ktx.registerNotExportedReceiver
 import moe.shizuku.manager.log.AccessibilityListEvent
-import moe.shizuku.manager.log.AccessibilityWhat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.utils.createChannelCompat
@@ -64,7 +63,7 @@ class AccessibilityKeepAliveService : Service() {
             }
             runCatching { ContextCompat.startForegroundService(context, intent) }
                 .onFailure {
-                    Log.event(AccessibilityListEvent(AccessibilityWhat.KEEP_ALIVE_START_FAILED, ErrorClass.of(it)))
+                    Log.event(AccessibilityListEvent(KEEP_ALIVE_START_FAILED, ErrorClass.of(it)))
                 }
         }
 
@@ -150,9 +149,9 @@ class AccessibilityKeepAliveService : Service() {
 
         val restored =
             runCatching { AccessibilitySettings.restoreMissing(this) }
-                .onFailure { Log.event(AccessibilityListEvent(AccessibilityWhat.CHECK_FAILED, ErrorClass.of(it))) }
+                .onFailure { Log.event(AccessibilityListEvent(CHECK_FAILED, ErrorClass.of(it))) }
                 .getOrDefault(false)
-        if (restored) Log.event(AccessibilityListEvent(AccessibilityWhat.PINNED_RESTORED))
+        if (restored) Log.event(AccessibilityListEvent(PINNED_RESTORED))
     }
 
     private fun channel() {

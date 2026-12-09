@@ -47,12 +47,12 @@ internal fun decideStart(
     forceStart: Boolean,
     replacesInFlight: Boolean,
     startInFlight: Boolean,
-    unlock: UnlockState = UnlockState.UNLOCKED,
+    unlock: UnlockState = UNLOCKED,
 ): StartDecision =
     when {
-        binderAlive && !forceStart -> StartDecision.IGNORE_RUNNING
-        startInFlight && !replacesInFlight -> StartDecision.JOIN_IN_FLIGHT
-        unlock == UnlockState.LOCKED_STARTABLE -> StartDecision.START_LOCKED
-        unlock == UnlockState.LOCKED -> StartDecision.DEFER_UNTIL_UNLOCK
-        else -> StartDecision.START
+        binderAlive && !forceStart -> IGNORE_RUNNING
+        startInFlight && !replacesInFlight -> JOIN_IN_FLIGHT
+        unlock == LOCKED_STARTABLE -> START_LOCKED
+        unlock == LOCKED -> DEFER_UNTIL_UNLOCK
+        else -> START
     }

@@ -10,7 +10,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.net.ssl.SSLSocket
 import moe.shizuku.manager.log.AdbEvent
-import moe.shizuku.manager.log.AdbWhat
 import moe.shizuku.manager.log.Log
 
 private const val CURRENT_KEY_HEADER_VERSION = 1.toByte()
@@ -90,7 +89,7 @@ private class PairingPacketHeader(private val version: Byte, val type: Byte, val
         fun readFrom(buffer: ByteBuffer): PairingPacketHeader? {
             val header = PairingPacketHeader(buffer.get(), buffer.get(), buffer.int)
             if (header.problem() != null) {
-                Log.event(AdbEvent(AdbWhat.PAIRING_HEADER_INVALID))
+                Log.event(AdbEvent(PAIRING_HEADER_INVALID))
                 return null
             }
             return header
@@ -155,7 +154,7 @@ class AdbPairingClient(
     }
 
     private val lock = Any()
-    private var contextState: ContextState = ContextState.Unbuilt
+    private var contextState: ContextState = Unbuilt
 
     /** Once per client: [close] it afterwards, which frees the native context. */
     fun start(): Boolean {
@@ -192,12 +191,12 @@ class AdbPairingClient(
         synchronized(lock) {
             contextState =
                 when (contextState) {
-                    ContextState.Unbuilt ->
+                    Unbuilt ->
                         ContextState.Built(
                             checkNotNull(PairingContext.create(password)) { "Unable to create PairingContext." }
                         )
-                    ContextState.Closed -> throw IOException("the pairing was closed before it began")
-                    is ContextState.Built -> error("a pairing client is started once")
+                    Closed -> throw IOException("the pairing was closed before it began")
+                    is Built -> error("a pairing client is started once")
                 }
         }
 
@@ -205,9 +204,9 @@ class AdbPairingClient(
     private fun <T> withPairingContext(block: (PairingContext) -> T): T =
         synchronized(lock) {
             when (val state = contextState) {
-                is ContextState.Built -> block(state.context)
-                ContextState.Unbuilt,
-                ContextState.Closed -> throw IOException("the pairing is not running")
+                is Built -> block(state.context)
+                Unbuilt,
+                Closed -> throw IOException("the pairing is not running")
             }
         }
 
@@ -237,21 +236,21 @@ class AdbPairingClient(
 
     private fun doExchangeMsgs(): Boolean {
         val ourMessage = withPairingContext { it.msg }
-        writeHeader(createHeader(PairingPacketHeader.Type.SPAKE2_MSG, ourMessage.size), ourMessage)
-        val theirMessage = readPayload(PairingPacketHeader.Type.SPAKE2_MSG) ?: return false
+        writeHeader(createHeader(SPAKE2_MSG, ourMessage.size), ourMessage)
+        val theirMessage = readPayload(SPAKE2_MSG) ?: return false
         return withPairingContext { it.initCipher(theirMessage) }
     }
 
     private fun doExchangePeerInfo(): Boolean {
         val ourInfo = withPairingContext { it.encrypt(peerInfoBytes()) } ?: return false
-        writeHeader(createHeader(PairingPacketHeader.Type.PEER_INFO, ourInfo.size), ourInfo)
+        writeHeader(createHeader(PEER_INFO, ourInfo.size), ourInfo)
 
         val decrypted =
-            readPayload(PairingPacketHeader.Type.PEER_INFO)?.let { payload ->
+            readPayload(PEER_INFO)?.let { payload ->
                 withPairingContext { it.decrypt(payload) } ?: throw AdbInvalidPairingCodeException()
             } ?: return false
         val valid = decrypted.size == MAX_PEER_INFO_SIZE
-        if (!valid) Log.event(AdbEvent(AdbWhat.PEER_INFO_TOO_LARGE))
+        if (!valid) Log.event(AdbEvent(PEER_INFO_TOO_LARGE))
         return valid
     }
 
@@ -267,11 +266,11 @@ class AdbPairingClient(
         socket?.let(::closeQuietly)
         synchronized(lock) {
             when (val state = contextState) {
-                is ContextState.Built -> state.context.destroy()
-                ContextState.Unbuilt,
-                ContextState.Closed -> Unit
+                is Built -> state.context.destroy()
+                Unbuilt,
+                Closed -> Unit
             }
-            contextState = ContextState.Closed
+            contextState = Closed
         }
     }
 

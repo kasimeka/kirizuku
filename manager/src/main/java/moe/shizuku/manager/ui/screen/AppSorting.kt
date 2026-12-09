@@ -38,9 +38,9 @@ fun List<PackageInfo>.sortedForDisplay(
     label: (PackageInfo) -> String,
 ): List<PackageInfo> =
     when (order) {
-        SortOrder.RECENTLY_INSTALLED -> sortedByDescending { it.firstInstallTime }
-        SortOrder.RECENTLY_UPDATED -> sortedByDescending { it.lastUpdateTime }
-        SortOrder.ALPHABETICAL -> map { it to label(it).lowercase() }.sortedBy { it.second }.map { it.first }
+        RECENTLY_INSTALLED -> sortedByDescending { it.firstInstallTime }
+        RECENTLY_UPDATED -> sortedByDescending { it.lastUpdateTime }
+        ALPHABETICAL -> map { it to label(it).lowercase() }.sortedBy { it.second }.map { it.first }
     }
 
 /** Per list, prefixed so the keys cannot collide with another setting. */
@@ -94,7 +94,7 @@ internal constructor(
 @Composable
 fun rememberAppSort(
     key: String,
-    defaultOrder: SortOrder = SortOrder.ALPHABETICAL,
+    defaultOrder: SortOrder = ALPHABETICAL,
 ): AppSortState =
     remember(key) {
         AppSortState(
@@ -145,8 +145,8 @@ fun AppSortMenu(
 fun AppSortMenuItems(onPick: (SortOrder) -> Unit) {
     MenuItem(
         stringResource(R.string.app_management_sort_last_added),
-        onClick = { onPick(SortOrder.RECENTLY_INSTALLED) },
+        onClick = { onPick(RECENTLY_INSTALLED) },
     )
-    MenuItem(stringResource(R.string.updated), onClick = { onPick(SortOrder.RECENTLY_UPDATED) })
-    MenuItem(stringResource(R.string.app_management_sort_alphabetical), onClick = { onPick(SortOrder.ALPHABETICAL) })
+    MenuItem(stringResource(R.string.updated), onClick = { onPick(RECENTLY_UPDATED) })
+    MenuItem(stringResource(R.string.app_management_sort_alphabetical), onClick = { onPick(ALPHABETICAL) })
 }

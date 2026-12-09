@@ -1,6 +1,5 @@
 package moe.shizuku.manager.adb
 
-import moe.shizuku.manager.log.ServerWatch
 import moe.shizuku.manager.log.Start
 import moe.shizuku.manager.log.StarterFatal
 
@@ -58,7 +57,7 @@ private val FATALS =
 internal fun parseStarterLine(line: String): StarterLine? {
     val text = line.trim()
     if (text.startsWith("fatal:")) {
-        return StarterLine.Fatal(FATALS.firstOrNull { text.contains(it.first) }?.second ?: StarterFatal.OTHER)
+        return StarterLine.Fatal(FATALS.firstOrNull { text.contains(it.first) }?.second ?: OTHER)
     }
     val numbered = NUMBERED.firstNotNullOfOrNull { (regex, make) ->
         val numbers = regex.find(text)?.groupValues?.drop(1)?.map { it.toIntOrNull() }
@@ -66,9 +65,9 @@ internal fun parseStarterLine(line: String): StarterLine? {
     }
     return when {
         numbered != null -> numbered
-        text.contains("no writable place for the starter's log") -> StarterLine.NoLogPlace
-        text.contains("starter log is ") -> StarterLine.LogPlace
-        text.startsWith("warn:") -> StarterLine.Warning
+        text.contains("no writable place for the starter's log") -> NoLogPlace
+        text.contains("starter log is ") -> LogPlace
+        text.startsWith("warn:") -> Warning
         else -> null
     }
 }
@@ -76,28 +75,28 @@ internal fun parseStarterLine(line: String): StarterLine? {
 /** Adds what a starter line said to the start it belongs to. */
 internal fun Start.note(line: StarterLine) {
     when (line) {
-        is StarterLine.FoundServer -> oldServersFound++
-        is StarterLine.KilledServer -> oldServersKilled++
-        is StarterLine.CannotKill -> oldServersUnkillable++
-        is StarterLine.ServerPid -> serverPid = line.pid
-        is StarterLine.Signalled -> {
-            serverWatch = ServerWatch.SIGNALLED
+        is FoundServer -> oldServersFound++
+        is KilledServer -> oldServersKilled++
+        is CannotKill -> oldServersUnkillable++
+        is ServerPid -> serverPid = line.pid
+        is Signalled -> {
+            serverWatch = SIGNALLED
             serverSignal = line.signal
             watchedMs = line.afterMs
         }
-        is StarterLine.Exited -> {
-            serverWatch = ServerWatch.EXITED
+        is Exited -> {
+            serverWatch = EXITED
             serverExitCode = line.code
             watchedMs = line.afterMs
         }
-        is StarterLine.Running -> {
-            serverWatch = ServerWatch.RUNNING
+        is Running -> {
+            serverWatch = RUNNING
             watchedMs = line.afterMs
         }
-        is StarterLine.Fatal -> starterFatal = line.kind
-        StarterLine.NoLogPlace -> starterLogWritable = false
-        StarterLine.LogPlace -> starterLogWritable = true
-        StarterLine.Warning -> starterWarnings++
+        is Fatal -> starterFatal = line.kind
+        NoLogPlace -> starterLogWritable = false
+        LogPlace -> starterLogWritable = true
+        Warning -> starterWarnings++
     }
 }
 

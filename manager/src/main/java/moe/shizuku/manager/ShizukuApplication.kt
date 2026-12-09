@@ -6,11 +6,9 @@ import androidx.appcompat.app.AppCompatDelegate
 import kotlin.concurrent.thread
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.AppEvent
-import moe.shizuku.manager.log.AppWhat
 import moe.shizuku.manager.log.Crash
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
-import moe.shizuku.manager.log.WatchCause
 import moe.shizuku.manager.manage.Activities
 import moe.shizuku.manager.receiver.UserUnlockedStarter
 import moe.shizuku.manager.receiver.WatchdogAlarmReceiver
@@ -39,7 +37,7 @@ class ShizukuApplication : Application() {
     private fun init(context: Context) {
         ShizukuSettings.initialize(context)
         // The first record of the boot's timeline: its uptime and lock state say how late everything after it is.
-        Log.event(AppEvent(AppWhat.PROCESS_STARTED))
+        Log.event(AppEvent(PROCESS_STARTED))
         // A reboot starts the server's run over: with start on boot off it is down on purpose,
         // and the watchdog must not read that as a crash. The app is started at boot by
         // WorkManager even when the boot receiver is disabled, so this is where it is noticed.
@@ -80,10 +78,10 @@ class ShizukuApplication : Application() {
         // main thread, because it asks the shell, and the platform may refuse a foreground service
         // started from the background - which is what the start it does is for. A process woken
         // before the first unlock cannot start it yet; UserUnlockedStarter does it at the unlock.
-        HidingWatchService.startIfArmed(context, WatchCause.PROCESS_START)
+        HidingWatchService.startIfArmed(context, PROCESS_START)
         // The sound lock has no keyguard change to listen to either, so the same process start,
         // unlock and boot paths that bring the hiding watch back bring it back too.
-        RingerLockService.startIfEnabled(context, WatchCause.PROCESS_START)
+        RingerLockService.startIfEnabled(context, PROCESS_START)
 
         // An activity launched through the assistant is swapped out and swapped back within a
         // couple of seconds, and the only way that goes wrong for good is the process dying in

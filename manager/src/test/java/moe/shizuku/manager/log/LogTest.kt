@@ -33,11 +33,11 @@ class LogTest {
 
     @Test
     fun `a unit of work writes its record once, when it returns`() {
-        val record = Watchdog(WatchdogTrigger.RECOVERY_POLL)
+        val record = Watchdog(RECOVERY_POLL)
         val answer =
             Log.work(record) { id ->
                 assertTrue("nothing is written while the work runs", sink.written.isEmpty())
-                record.decision = WatchdogDecision.RESTART
+                record.decision = RESTART
                 id
             }
         assertEquals(1, sink.written.size)
@@ -48,7 +48,7 @@ class LogTest {
 
     @Test
     fun `a unit of work that throws still writes its record, as an error with the exception's class`() {
-        val record = Watchdog(WatchdogTrigger.RECOVERY_POLL)
+        val record = Watchdog(RECOVERY_POLL)
         try {
             Log.work(record) { throw IOException("the shell went away") }
             fail("the exception is rethrown")
@@ -62,7 +62,7 @@ class LogTest {
 
     @Test
     fun `a cancelled unit of work is written as cancelled, not as an error`() {
-        val record = Start(StartMethod.WIRELESS, StartTrigger.BOOT)
+        val record = Start(WIRELESS, BOOT)
         val _ = runCatching { Log.work(record) { throw CancellationException("replaced") } }
         assertEquals(1, sink.written.size)
         assertNull(record.error)
@@ -72,7 +72,7 @@ class LogTest {
 
     @Test
     fun `work a process death can cut short writes a begun record first, under the same id`() {
-        val record = Start(StartMethod.USB, StartTrigger.HOME_START)
+        val record = Start(USB, HOME_START)
         val id =
             Log.work(record) { id ->
                 assertEquals(listOf(id to WorkKind.START), sink.begun)
@@ -83,7 +83,7 @@ class LogTest {
 
     @Test
     fun `short work writes no begun record`() {
-        Log.work(Watchdog(WatchdogTrigger.SHUTDOWN)) {}
+        Log.work(Watchdog(SHUTDOWN)) {}
         assertTrue(sink.begun.isEmpty())
     }
 
@@ -92,7 +92,7 @@ class LogTest {
         val opened = Log.open(HidingInterval(PackageName("com.bank.app")))
         assertEquals(1, sink.begun.size)
         assertTrue(sink.written.isEmpty())
-        opened.record.end = HidingEnd.LEFT
+        opened.record.end = LEFT
         opened.end()
         assertEquals(1, sink.written.size)
         assertTrue(runCatching { opened.end() }.isFailure)
@@ -102,7 +102,7 @@ class LogTest {
     @Test
     fun `a record's parent is carried to the sink`() {
         val parent = RecordId(99)
-        Log.work(Start(StartMethod.WIRELESS, StartTrigger.BOOT), parent) {}
+        Log.work(Start(WIRELESS, BOOT), parent) {}
         assertEquals(parent, sink.written.single().second)
     }
 
@@ -162,17 +162,17 @@ class LogTest {
         Log.sink = noting
 
         fun unit() {
-            val record = Watchdog(WatchdogTrigger.RECOVERY_POLL)
+            val record = Watchdog(RECOVERY_POLL)
             Log.work(record) {
-                record.seen = ServerState.CRASHED
-                record.decision = WatchdogDecision.RESTART
+                record.seen = CRASHED
+                record.decision = RESTART
                 record.retryArmed = true
                 record.breakerAttempts = 3
             }
         }
 
         fun recordAlone() {
-            kept[0] = Watchdog(WatchdogTrigger.RECOVERY_POLL)
+            kept[0] = Watchdog(RECOVERY_POLL)
         }
 
         fun allocated(times: Int, block: () -> Unit): Long {

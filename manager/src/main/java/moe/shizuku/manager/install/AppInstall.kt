@@ -10,7 +10,6 @@ import moe.shizuku.manager.files.FileOperations
 import moe.shizuku.manager.files.PrivilegedFiles
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.InstallEvent
-import moe.shizuku.manager.log.InstallWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.module.shellQuote
 
@@ -80,12 +79,12 @@ object AppInstall {
                 apks.forEach { apk ->
                     damage(apk)?.let { reason ->
                         val message = "${name(apk)} cannot be read: $reason"
-                        Log.event(InstallEvent(InstallWhat.UNREADABLE))
+                        Log.event(InstallEvent(UNREADABLE))
                         return@withContext Outcome.Failed(message)
                     }
                 }
 
-                Log.event(InstallEvent(InstallWhat.INSTALLING))
+                Log.event(InstallEvent(INSTALLING))
 
                 val script =
                     if (apks.size == 1) {
@@ -99,14 +98,14 @@ object AppInstall {
                 // Some releases print "Failure..." and still exit zero.
                 val refusal = output.lineSequence().firstOrNull { it.trimStart().startsWith("Failure") }
                 if (refusal != null) {
-                    Log.event(InstallEvent(InstallWhat.REFUSED))
+                    Log.event(InstallEvent(REFUSED))
                     Outcome.Failed(refusal.trim().removePrefix("Failure").trim().trim('[', ']'), flags(options))
                 } else {
-                    Log.event(InstallEvent(InstallWhat.INSTALLED))
+                    Log.event(InstallEvent(INSTALLED))
                     Outcome.Done(flags(options))
                 }
             } catch (t: Exception) {
-                Log.event(InstallEvent(InstallWhat.FAILED, error = ErrorClass.of(t)))
+                Log.event(InstallEvent(FAILED, error = ErrorClass.of(t)))
                 Outcome.Failed(t.message ?: "the install failed")
             }
         }

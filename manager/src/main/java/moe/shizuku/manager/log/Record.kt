@@ -71,4 +71,4 @@ value class ErrorClass(val value: String) {
     }
 }
 
-internal fun level(failed: Boolean): Level = if (failed) Level.ERROR else Level.INFO
+internal fun level(failed: Boolean): Level = if (failed) ERROR else INFO

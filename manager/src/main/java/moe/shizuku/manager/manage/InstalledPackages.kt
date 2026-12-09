@@ -7,7 +7,6 @@ import android.content.pm.PackageInfo
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.ShellEvent
-import moe.shizuku.manager.log.ShellWhat
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.ShizukuSystemApis
 import moe.shizuku.manager.utils.UserHandleCompat
@@ -27,10 +26,10 @@ object InstalledPackages {
             )
         if (fromShell.isNotEmpty()) return fromShell
 
-        Log.event(ShellEvent(ShellWhat.PACKAGES_FROM_APP))
+        Log.event(ShellEvent(PACKAGES_FROM_APP))
 
         return runCatching { context.packageManager.getInstalledPackages(flags) }
-            .onFailure { Log.event(ShellEvent(ShellWhat.PACKAGES_FAILED, error = ErrorClass.of(it))) }
+            .onFailure { Log.event(ShellEvent(PACKAGES_FAILED, error = ErrorClass.of(it))) }
             .getOrDefault(emptyList())
     }
 

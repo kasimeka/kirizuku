@@ -71,12 +71,12 @@ internal class IntentDraft {
     fun prefill(packageName: String, name: String) {
         this.packageName = packageName
         component = name
-        operation = IntentOperation.ACTIVITY
+        operation = ACTIVITY
         message = null
     }
 
     fun addExtra() {
-        extras = extras + Extra("", ExtraType.STRING, "", nextId++)
+        extras = extras + Extra("", STRING, "", nextId++)
     }
 
     fun removeExtra(id: Int) {
@@ -167,23 +167,23 @@ internal fun componentName(namedComponent: String, namedPackage: String): Compon
 internal fun Intent.putTypedExtra(extra: Extra) {
     val value = extra.value.trim()
     when (extra.type) {
-        ExtraType.STRING -> putExtra(extra.key, extra.value)
-        ExtraType.INT -> value.toIntOrNull()?.let { putExtra(extra.key, it) }
-        ExtraType.LONG -> value.toLongOrNull()?.let { putExtra(extra.key, it) }
-        ExtraType.FLOAT -> value.toFloatOrNull()?.let { putExtra(extra.key, it) }
-        ExtraType.DOUBLE -> value.toDoubleOrNull()?.let { putExtra(extra.key, it) }
-        ExtraType.BOOLEAN -> value.toBooleanStrictOrNull()?.let { putExtra(extra.key, it) }
+        STRING -> putExtra(extra.key, extra.value)
+        INT -> value.toIntOrNull()?.let { putExtra(extra.key, it) }
+        LONG -> value.toLongOrNull()?.let { putExtra(extra.key, it) }
+        FLOAT -> value.toFloatOrNull()?.let { putExtra(extra.key, it) }
+        DOUBLE -> value.toDoubleOrNull()?.let { putExtra(extra.key, it) }
+        BOOLEAN -> value.toBooleanStrictOrNull()?.let { putExtra(extra.key, it) }
     }
 }
 
 internal fun extraOf(key: String, value: Any?, id: Int): Extra? =
     when (value) {
-        is String -> Extra(key, ExtraType.STRING, value, id)
-        is Int -> Extra(key, ExtraType.INT, value.toString(), id)
-        is Long -> Extra(key, ExtraType.LONG, value.toString(), id)
-        is Float -> Extra(key, ExtraType.FLOAT, value.toString(), id)
-        is Double -> Extra(key, ExtraType.DOUBLE, value.toString(), id)
-        is Boolean -> Extra(key, ExtraType.BOOLEAN, value.toString(), id)
+        is String -> Extra(key, STRING, value, id)
+        is Int -> Extra(key, INT, value.toString(), id)
+        is Long -> Extra(key, LONG, value.toString(), id)
+        is Float -> Extra(key, FLOAT, value.toString(), id)
+        is Double -> Extra(key, DOUBLE, value.toString(), id)
+        is Boolean -> Extra(key, BOOLEAN, value.toString(), id)
         else -> null
     }
 
@@ -227,8 +227,8 @@ internal fun IntentForm(draft: IntentDraft, bottomPadding: Dp, onPick: () -> Uni
                             Text(
                                 stringResource(
                                     when (operation) {
-                                        IntentOperation.ACTIVITY -> R.string.intent_operation_activity
-                                        IntentOperation.BROADCAST -> R.string.intent_operation_broadcast
+                                        ACTIVITY -> R.string.intent_operation_activity
+                                        BROADCAST -> R.string.intent_operation_broadcast
                                     }
                                 )
                             )

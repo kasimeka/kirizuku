@@ -9,7 +9,6 @@ import androidx.annotation.RequiresApi
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.WifiEvent
-import moe.shizuku.manager.log.WifiWhat
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import rikka.shizuku.Shizuku
@@ -50,13 +49,13 @@ object WifiPasswords {
     // Reflection into a hidden system service can throw anything, and every failure is the same answer to the screen.
     @Suppress("TooGenericExceptionCaught")
     fun read(): Outcome {
-        if (!ShizukuStateMachine.isRunning()) return Outcome.NoServer
+        if (!ShizukuStateMachine.isRunning()) return NoServer
 
         return try {
             Outcome.Networks(networks())
         } catch (t: Exception) {
-            Log.event(WifiEvent(WifiWhat.PASSWORDS_READ_FAILED, error = ErrorClass.of(t)))
-            Outcome.Failed
+            Log.event(WifiEvent(PASSWORDS_READ_FAILED, error = ErrorClass.of(t)))
+            Failed
         }
     }
 
@@ -110,9 +109,9 @@ object WifiPasswords {
                 val type = service.javaClass
                 val text = String::class.java
                 when (shape) {
-                    Shape.WITH_EXTRAS ->
+                    WITH_EXTRAS ->
                         HiddenApiBypass.getDeclaredMethod(type, PRIVILEGED_NETWORKS, text, text, Bundle::class.java)
-                    Shape.PLAIN -> HiddenApiBypass.getDeclaredMethod(type, PRIVILEGED_NETWORKS, text, text)
+                    PLAIN -> HiddenApiBypass.getDeclaredMethod(type, PRIVILEGED_NETWORKS, text, text)
                 }
             }
             .isSuccess
@@ -120,7 +119,7 @@ object WifiPasswords {
     private fun call(service: Any, shape: Shape, extras: Bundle?): Any? =
         when (shape) {
             // Only Android 13+ declares this shape, and there the extras are filled.
-            Shape.WITH_EXTRAS ->
+            WITH_EXTRAS ->
                 HiddenApiBypass.invoke(
                     service.javaClass,
                     service,
@@ -129,8 +128,7 @@ object WifiPasswords {
                     SHELL_PACKAGE,
                     extras ?: Bundle(),
                 )
-            Shape.PLAIN ->
-                HiddenApiBypass.invoke(service.javaClass, service, PRIVILEGED_NETWORKS, SHELL_USER, SHELL_PACKAGE)
+            PLAIN -> HiddenApiBypass.invoke(service.javaClass, service, PRIVILEGED_NETWORKS, SHELL_USER, SHELL_PACKAGE)
         }
 
     /** `getList` is on a hidden base class, so it is looked for up the chain. */

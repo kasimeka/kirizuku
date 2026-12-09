@@ -65,7 +65,7 @@ class SchemaTest {
         val store = store()
         Log.sink = store
         try {
-            Log.event(ServerStateChange(ServerState.STOPPED, ServerState.STARTING))
+            Log.event(ServerStateChange(STOPPED, STARTING))
         } finally {
             Log.sink = Sink.Nowhere
         }
@@ -88,7 +88,7 @@ class SchemaTest {
     @Test
     fun `a line with an unknown field or a wrong type fails the check`() {
         val schema = Json.parseToJsonElement(schemaFile.readText()).jsonObject
-        val line = Json.parseToJsonElement(render(sampleEnvelope(), BootEvent(BootWhat.BOOT_COMPLETED)).line).jsonObject
+        val line = Json.parseToJsonElement(render(sampleEnvelope(), BootEvent(BOOT_COMPLETED)).line).jsonObject
         val extra = JsonObject(line + ("message" to JsonPrimitive("free text")))
         val wrong = JsonObject(line + ("what" to JsonPrimitive("rebooted")))
         assertFalse(validate(extra, schema).isEmpty())
@@ -97,7 +97,7 @@ class SchemaTest {
 }
 
 internal fun sampleEnvelope() =
-    envelope(testEnvironment, Stamp(RecordId(7), RecordId(3), 1_800_000_000_000L, 5_000L, true, 12L), Level.INFO)
+    envelope(testEnvironment, Stamp(RecordId(7), RecordId(3), 1_800_000_000_000L, 5_000L, true, 12L), INFO)
 
 private fun generateSchema(): JsonObject = buildJsonObject {
     put("schema", SCHEMA_VERSION)

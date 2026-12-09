@@ -27,6 +27,6 @@ sealed interface AdbEndpoint {
 val AdbEndpoint.isWirelessDebugging: Boolean
     get() =
         when (this) {
-            is AdbEndpoint.WirelessDebugging -> true
-            is AdbEndpoint.ClassicTcp -> false
+            is WirelessDebugging -> true
+            is ClassicTcp -> false
         }

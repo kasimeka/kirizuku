@@ -7,7 +7,6 @@ import kotlinx.coroutines.launch
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.FirewallEvent
-import moe.shizuku.manager.log.FirewallWhat
 import moe.shizuku.manager.log.Log
 
 /**
@@ -44,9 +43,9 @@ object LabsReapply {
         scope.launch {
             val restored =
                 runCatching { AppFirewall.reapplyNetworkBlocked(context) }
-                    .onFailure { Log.event(FirewallEvent(FirewallWhat.REAPPLY_FAILED, error = ErrorClass.of(it))) }
+                    .onFailure { Log.event(FirewallEvent(REAPPLY_FAILED, error = ErrorClass.of(it))) }
                     .getOrDefault(0)
-            Log.event(FirewallEvent(FirewallWhat.REAPPLIED, count = restored))
+            Log.event(FirewallEvent(REAPPLIED, count = restored))
         }
     }
 }

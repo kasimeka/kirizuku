@@ -28,9 +28,6 @@ import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.Pairing
 import moe.shizuku.manager.log.PairingEvent
 import moe.shizuku.manager.log.PairingOutcome
-import moe.shizuku.manager.log.PairingRoute
-import moe.shizuku.manager.log.PairingStep
-import moe.shizuku.manager.log.PairingWhat
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
 import rikka.core.ktx.unsafeLazy
@@ -134,9 +131,9 @@ class AdbPairingService : Service() {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST)
             }
         } catch (e: IllegalStateException) {
-            Log.event(PairingEvent(PairingWhat.FOREGROUND_REFUSED, ErrorClass.of(e)))
+            Log.event(PairingEvent(FOREGROUND_REFUSED, ErrorClass.of(e)))
         } catch (e: SecurityException) {
-            Log.event(PairingEvent(PairingWhat.FOREGROUND_REFUSED, ErrorClass.of(e)))
+            Log.event(PairingEvent(FOREGROUND_REFUSED, ErrorClass.of(e)))
         }
     }
 
@@ -145,7 +142,7 @@ class AdbPairingService : Service() {
         try {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST)
         } catch (e: ForegroundServiceStartNotAllowedException) {
-            Log.event(PairingEvent(PairingWhat.FOREGROUND_REFUSED, ErrorClass.of(e)))
+            Log.event(PairingEvent(FOREGROUND_REFUSED, ErrorClass.of(e)))
             notificationManager.notify(NOTIFICATION_ID, notification)
         }
     }
@@ -180,16 +177,16 @@ class AdbPairingService : Service() {
     @OptIn(DelicateCoroutinesApi::class)
     private fun onInput(code: String, host: String, port: Int): Notification {
         GlobalScope.launch(Dispatchers.IO) {
-            val record = Pairing(PairingRoute.NOTIFICATION)
+            val record = Pairing(NOTIFICATION)
             Log.work(record) {
                 val key =
                     runCatching { appAdbKey() }
                         .getOrElse {
-                            record.outcome = PairingOutcome.KEY_STORE
+                            record.outcome = KEY_STORE
                             record.error = ErrorClass.of(it)
                             return@launch
                         }
-                record.steps.add(PairingStep.KEY_LOADED)
+                record.steps.add(KEY_LOADED)
 
                 handleResult(AdbPairingClient(host, port, code, key).use { it.runCatching { start() } }, record)
             }
@@ -205,8 +202,8 @@ class AdbPairingService : Service() {
         val title: String
         val text: String?
         if (success) {
-            record.outcome = PairingOutcome.PAIRED
-            record.steps.add(PairingStep.PAIRED)
+            record.outcome = PAIRED
+            record.steps.add(PAIRED)
             title = getString(R.string.notification_adb_pairing_succeed_title)
             text = getString(R.string.notification_adb_pairing_succeed_text)
             stopSearch()

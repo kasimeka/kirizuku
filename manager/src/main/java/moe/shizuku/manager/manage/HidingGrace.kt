@@ -161,7 +161,7 @@ object HidingGrace {
         return GracePass(
             state = next,
             hideFor = holds.keys + setOfNotNull(front?.takeIf { it in seen.listed }),
-            next = wakeAt(next)?.let { WatchDelay.PollAfter(it.millisAfter(seen.now)) } ?: WatchDelay.WaitForEvent,
+            next = wakeAt(next)?.let { WatchDelay.PollAfter(it.millisAfter(seen.now)) } ?: WaitForEvent,
             changes = answered + ends.map { (app, why) -> HoldChange.Ended(app, why) } + listOfNotNull(started),
         )
     }
@@ -172,9 +172,9 @@ object HidingGrace {
         seen: GraceObservation,
     ): Pair<Map<String, Deadline>, List<HoldChange>> =
         when {
-            GraceRequest.RESTORE_NOW in seen.requests ->
-                emptyMap<String, Deadline>() to holds.keys.map { HoldChange.Ended(it, HoldEnd.RESTORED_NOW) }
-            GraceRequest.ADD_MINUTE in seen.requests -> {
+            RESTORE_NOW in seen.requests ->
+                emptyMap<String, Deadline>() to holds.keys.map { HoldChange.Ended(it, RESTORED_NOW) }
+            ADD_MINUTE in seen.requests -> {
                 val cap = seen.now + CAP_MS
                 val extended = holds.mapValues { (_, deadline) -> deadline.extended(GraceMinutes.MS_PER_MINUTE, cap) }
                 extended to
@@ -187,23 +187,23 @@ object HidingGrace {
     private fun arm(holds: Map<String, Deadline>, front: String, seen: GraceObservation): Map<String, Deadline> =
         when (val grace = seen.listed[front]) {
             null -> holds
-            Grace.Off -> holds - front
-            is Grace.For -> holds + (front to seen.now + grace.minutes.millis)
+            Off -> holds - front
+            is For -> holds + (front to seen.now + grace.minutes.millis)
         }
 
     /** The grace of an app that just left the front, if it holds one. */
     private fun leaving(app: String, seen: GraceObservation): GraceMinutes? =
         when (val grace = seen.listed[app]) {
             null,
-            Grace.Off -> null
-            is Grace.For -> grace.minutes
+            Off -> null
+            is For -> grace.minutes
         }
 
     private fun endOf(app: String, deadline: Deadline, seen: GraceObservation): HoldEnd? =
         when {
-            app in seen.closed -> HoldEnd.CLOSED_BY_USER
-            app !in seen.listed -> HoldEnd.UNLISTED
-            deadline.hasPassed(seen.now) -> HoldEnd.EXPIRED
+            app in seen.closed -> CLOSED_BY_USER
+            app !in seen.listed -> UNLISTED
+            deadline.hasPassed(seen.now) -> EXPIRED
             else -> null
         }
 

@@ -69,38 +69,37 @@ internal sealed interface HandshakeStep {
 
 internal fun handshakeStep(endpoint: AdbEndpoint, stage: HandshakeStage, reply: AdbMessage): HandshakeStep =
     when (stage) {
-        HandshakeStage.FIRST_REPLY -> firstStep(endpoint, reply)
-        HandshakeStage.AFTER_TLS,
-        HandshakeStage.AFTER_PUBLIC_KEY -> connectedOrRefused(reply)
+        FIRST_REPLY -> firstStep(endpoint, reply)
+        AFTER_TLS,
+        AFTER_PUBLIC_KEY -> connectedOrRefused(reply)
         // adbd did not know the key: it asks again, and is sent the public key for the user to accept.
-        HandshakeStage.AFTER_SIGNATURE ->
-            if (reply.isTokenRequest()) HandshakeStep.SendPublicKey else connectedOrRefused(reply)
+        AFTER_SIGNATURE -> if (reply.isTokenRequest()) SendPublicKey else connectedOrRefused(reply)
     }
 
 private fun firstStep(endpoint: AdbEndpoint, reply: AdbMessage): HandshakeStep =
     when (reply.command) {
-        A_STLS -> HandshakeStep.StartTls
+        A_STLS -> StartTls
         A_AUTH ->
             when (endpoint) {
-                is AdbEndpoint.WirelessDebugging -> HandshakeStep.Refused(HandshakeRefusal.AUTH_ON_WIRELESS)
-                is AdbEndpoint.ClassicTcp -> signStep(reply)
+                is WirelessDebugging -> HandshakeStep.Refused(AUTH_ON_WIRELESS)
+                is ClassicTcp -> signStep(reply)
             }
         A_CNXN ->
             when (endpoint) {
-                is AdbEndpoint.WirelessDebugging -> HandshakeStep.Refused(HandshakeRefusal.CNXN_ON_WIRELESS)
+                is WirelessDebugging -> HandshakeStep.Refused(CNXN_ON_WIRELESS)
                 // An adbd without authentication, as on some debug builds.
-                is AdbEndpoint.ClassicTcp -> HandshakeStep.Connected
+                is ClassicTcp -> Connected
             }
-        else -> HandshakeStep.Refused(HandshakeRefusal.UNEXPECTED_REPLY)
+        else -> HandshakeStep.Refused(UNEXPECTED_REPLY)
     }
 
 private fun signStep(reply: AdbMessage): HandshakeStep {
-    if (!reply.isTokenRequest()) return HandshakeStep.Refused(HandshakeRefusal.UNEXPECTED_REPLY)
-    val token = AuthToken.of(reply.data) ?: return HandshakeStep.Refused(HandshakeRefusal.BAD_TOKEN)
+    if (!reply.isTokenRequest()) return HandshakeStep.Refused(UNEXPECTED_REPLY)
+    val token = AuthToken.of(reply.data) ?: return HandshakeStep.Refused(BAD_TOKEN)
     return HandshakeStep.Sign(token)
 }
 
 private fun connectedOrRefused(reply: AdbMessage): HandshakeStep =
-    if (reply.command == A_CNXN) HandshakeStep.Connected else HandshakeStep.Refused(HandshakeRefusal.UNEXPECTED_REPLY)
+    if (reply.command == A_CNXN) Connected else HandshakeStep.Refused(UNEXPECTED_REPLY)
 
 private fun AdbMessage.isTokenRequest(): Boolean = command == A_AUTH && arg0 == ADB_AUTH_TOKEN

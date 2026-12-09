@@ -100,33 +100,33 @@ fun LabsScreen(bottomPadding: Dp, active: Boolean = true, onOpenDetail: (Detail)
     }
     val entries =
         listOfNotNull(
-            LabEntry(R.string.app_ops, Icons.Outlined.AdminPanelSettings, Detail.APP_OPS),
-            LabEntry(R.string.shell, Icons.Outlined.Terminal, Detail.SHELL),
-            LabEntry(AppToggleFeature.FIREWALL.titleRes, AppToggleFeature.FIREWALL.icon, Detail.FIREWALL).takeIf {
+            LabEntry(R.string.app_ops, Icons.Outlined.AdminPanelSettings, APP_OPS),
+            LabEntry(R.string.shell, Icons.Outlined.Terminal, SHELL),
+            LabEntry(AppToggleFeature.FIREWALL.titleRes, AppToggleFeature.FIREWALL.icon, FIREWALL).takeIf {
                 firewallAvailable
             },
             LabEntry(
                 AppToggleFeature.AUTOSTART.titleRes,
                 AppToggleFeature.AUTOSTART.icon,
-                Detail.AUTOSTART,
+                AUTOSTART,
             ),
-            LabEntry(R.string.tab_log, Icons.AutoMirrored.Outlined.ReceiptLong, Detail.LOG),
-            LabEntry(R.string.tab_device_info, Icons.Outlined.PhoneAndroid, Detail.DEVICE_INFO),
-            LabEntry(R.string.tab_force_dark, Icons.Outlined.DarkMode, Detail.FORCE_DARK),
+            LabEntry(R.string.tab_log, Icons.AutoMirrored.Outlined.ReceiptLong, LOG),
+            LabEntry(R.string.tab_device_info, Icons.Outlined.PhoneAndroid, DEVICE_INFO),
+            LabEntry(R.string.tab_force_dark, Icons.Outlined.DarkMode, FORCE_DARK),
             // `cmd audio set-ringer-mode` arrived with Android 15.
-            LabEntry(R.string.sound_lock, Icons.Outlined.Lock, Detail.RINGER_LOCK).takeIf { RingerLock.isSupported() },
-            LabEntry(R.string.tab_accessibility, Icons.Outlined.AccessibilityNew, Detail.ACCESSIBILITY),
-            LabEntry(R.string.tab_activities, Icons.Outlined.Widgets, Detail.ACTIVITIES),
-            LabEntry(R.string.labs_quick_tiles, Icons.Outlined.Tune, Detail.QUICK_TILES),
-            LabEntry(R.string.tab_power, Icons.Outlined.PowerSettingsNew, Detail.POWER),
-            LabEntry(R.string.tab_display, Icons.Outlined.AspectRatio, Detail.DISPLAY),
-            LabEntry(R.string.rotation, Icons.Outlined.ScreenRotation, Detail.ROTATION).takeIf {
+            LabEntry(R.string.sound_lock, Icons.Outlined.Lock, RINGER_LOCK).takeIf { RingerLock.isSupported() },
+            LabEntry(R.string.tab_accessibility, Icons.Outlined.AccessibilityNew, ACCESSIBILITY),
+            LabEntry(R.string.tab_activities, Icons.Outlined.Widgets, ACTIVITIES),
+            LabEntry(R.string.labs_quick_tiles, Icons.Outlined.Tune, QUICK_TILES),
+            LabEntry(R.string.tab_power, Icons.Outlined.PowerSettingsNew, POWER),
+            LabEntry(R.string.tab_display, Icons.Outlined.AspectRatio, DISPLAY),
+            LabEntry(R.string.rotation, Icons.Outlined.ScreenRotation, ROTATION).takeIf {
                 RotationOverride.isSupported()
             },
-            LabEntry(R.string.tab_wifi_passwords, Icons.Outlined.Wifi, Detail.WIFI_PASSWORDS),
-            LabEntry(R.string.tab_files, Icons.Outlined.FolderOpen, Detail.FILES),
-            LabEntry(R.string.tab_install, Icons.Outlined.Android, Detail.INSTALL),
-            LabEntry(R.string.more_apps, Icons.Outlined.Extension, Detail.MORE_APPS),
+            LabEntry(R.string.tab_wifi_passwords, Icons.Outlined.Wifi, WIFI_PASSWORDS),
+            LabEntry(R.string.tab_files, Icons.Outlined.FolderOpen, FILES),
+            LabEntry(R.string.tab_install, Icons.Outlined.Android, INSTALL),
+            LabEntry(R.string.more_apps, Icons.Outlined.Extension, MORE_APPS),
         )
 
     // By translated name, so a new row lands where its name goes.
@@ -197,7 +197,7 @@ private fun activeFeatures(context: Context): Set<Detail> = buildSet {
         .forEach { feature ->
             val detail = Detail.of(feature) ?: return@forEach
             val count =
-                if (feature == AppToggleFeature.AUTOSTART) {
+                if (feature == AUTOSTART) {
                     AppOps.readOpDeniedInstalled(feature.op).size
                 } else {
                     FirewallList.readFirewallBlockedInstalled().size
@@ -205,16 +205,16 @@ private fun activeFeatures(context: Context): Set<Detail> = buildSet {
             if (count > 0) add(detail)
         }
 
-    if (ForceDark.hasWorkToDo()) add(Detail.FORCE_DARK)
+    if (ForceDark.hasWorkToDo()) add(FORCE_DARK)
 
-    if (RingerLock.hasWorkToDo()) add(Detail.RINGER_LOCK)
+    if (RingerLock.hasWorkToDo()) add(RINGER_LOCK)
 
     if (RotationOverride.isSupported() && RotationOverride.hasWorkToDo()) {
-        add(Detail.ROTATION)
+        add(ROTATION)
     }
 
     if (AccessibilityKeepAlive.isEnabled(context) && AccessibilityKeepAlive.pinned(context).isNotEmpty()) {
-        add(Detail.ACCESSIBILITY)
+        add(ACCESSIBILITY)
     }
 }
 

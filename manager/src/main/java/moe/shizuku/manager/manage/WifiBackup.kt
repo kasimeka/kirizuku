@@ -50,23 +50,23 @@ object WifiBackup {
 
     fun kind(bytes: ByteArray): Kind =
         when {
-            bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte() -> Kind.GZIP
+            bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte() -> GZIP
             bytes
                 .firstOrNull { it != SPACE && it != TAB && it != NEWLINE && it != RETURN }
-                ?.let { it == OPEN_BRACKET || it == OPEN_BRACE } == true -> Kind.TEXT
+                ?.let { it == OPEN_BRACKET || it == OPEN_BRACE } == true -> TEXT
 
             // The full minimum size, so any file starting with 0 is not taken for one.
             bytes.size >= WifiBackupCipher.MIN_CONTAINER_BYTES && bytes[0].toInt() in 0 until Format.entries.size ->
-                Kind.ENCRYPTED
+                ENCRYPTED
 
-            else -> Kind.UNKNOWN
+            else -> UNKNOWN
         }
 
     fun encode(networks: List<Network>, format: Format, password: String?): ByteArray {
         val body =
             when (format) {
-                Format.PLAIN -> text(networks).toByteArray(Charsets.UTF_8)
-                Format.COMPRESSED -> gzip(text(networks).toByteArray(Charsets.UTF_8))
+                PLAIN -> text(networks).toByteArray(Charsets.UTF_8)
+                COMPRESSED -> gzip(text(networks).toByteArray(Charsets.UTF_8))
             }
 
         return if (password.isNullOrEmpty()) body else WifiBackupCipher.encrypt(body, password, format)
@@ -74,27 +74,27 @@ object WifiBackup {
 
     fun decode(bytes: ByteArray, password: String?): Decoded =
         when (kind(bytes)) {
-            Kind.UNKNOWN -> Decoded.Failed
-            Kind.ENCRYPTED -> decodeEncrypted(bytes, password)
-            Kind.GZIP -> runCatching { gunzip(bytes) }.getOrNull()?.let(::networksOf) ?: Decoded.Failed
-            Kind.TEXT -> networksOf(bytes)
+            UNKNOWN -> Failed
+            ENCRYPTED -> decodeEncrypted(bytes, password)
+            GZIP -> runCatching { gunzip(bytes) }.getOrNull()?.let(::networksOf) ?: Failed
+            TEXT -> networksOf(bytes)
         }
 
     private fun decodeEncrypted(bytes: ByteArray, password: String?): Decoded =
         if (password.isNullOrEmpty()) {
-            Decoded.NeedsPassword
+            NeedsPassword
         } else {
-            WifiBackupCipher.decrypt(bytes, password)?.let { decode(it, password = null) } ?: Decoded.Failed
+            WifiBackupCipher.decrypt(bytes, password)?.let { decode(it, password = null) } ?: Failed
         }
 
     private fun networksOf(body: ByteArray): Decoded =
-        runCatching { parse(String(body, Charsets.UTF_8)) }.getOrNull()?.let { Decoded.Networks(it) } ?: Decoded.Failed
+        runCatching { parse(String(body, Charsets.UTF_8)) }.getOrNull()?.let { Decoded.Networks(it) } ?: Failed
 
     fun fileName(format: Format, encrypted: Boolean, stamp: String): String {
         val base =
             when (format) {
-                Format.PLAIN -> "json"
-                Format.COMPRESSED -> "json.gz"
+                PLAIN -> "json"
+                COMPRESSED -> "json.gz"
             }
         return "shizuku-wifi-$stamp.$base" + if (encrypted) ".bin" else ""
     }

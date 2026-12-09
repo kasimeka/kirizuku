@@ -16,18 +16,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.ShizukuSettings
-import moe.shizuku.manager.log.AdbTransport
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
-import moe.shizuku.manager.log.PortSource
-import moe.shizuku.manager.log.PortVerdict
 import moe.shizuku.manager.log.Start
-import moe.shizuku.manager.log.Switched
 import moe.shizuku.manager.log.TcpPortClose
 import moe.shizuku.manager.log.TcpPortCloseOutcome
-import moe.shizuku.manager.log.TcpPortOpen
 import moe.shizuku.manager.start.MAX_FRESH_PORT_SEARCHES
-import moe.shizuku.manager.start.PortRetryDecision
 import moe.shizuku.manager.start.classifyConnectFailure
 import moe.shizuku.manager.start.decideAfterConnectFailure
 import moe.shizuku.manager.start.logged
@@ -62,7 +56,7 @@ object AdbStarter {
         connectAttempts: Int = CONNECT_ATTEMPTS,
     ) {
         // adb_wifi_enabled is left alone: wireless debugging on lets Shizuku restart without USB or Wi-Fi.
-        ShizukuStateMachine.set(ShizukuStateMachine.State.STARTING)
+        ShizukuStateMachine.set(STARTING)
 
         withContext(Dispatchers.IO) {
             val key = loadKey()
@@ -96,7 +90,7 @@ object AdbStarter {
         AdbClient(LOCALHOST, endpoint, key).use { client ->
             client.connectForPairing()
 
-            start.switched.add(Switched.ADBD_SWITCHED_TO_TCP)
+            start.switched.add(ADBD_SWITCHED_TO_TCP)
             try {
                 client.command("tcpip:${tcpPort.value}")
             } catch (_: EOFException) {
@@ -106,7 +100,7 @@ object AdbStarter {
             }
 
             if (!waitForPortAvailable(LOCALHOST, tcpPort.value)) {
-                start.ports.add(tcpPort.value, PortSource.APP_SETTING, PortVerdict.NOT_ANSWERING)
+                start.ports.add(tcpPort.value, APP_SETTING, NOT_ANSWERING)
             }
         }
     }
@@ -127,14 +121,12 @@ object AdbStarter {
         // Over the TCP port wireless debugging no longer carries the server; Loopback still needs the toggle.
         if (viaTcp && ShizukuSettings.getAutoDisableWirelessDebugging() && !ShizukuSettings.startsOverLoopback()) {
             val disabled = context.writeGlobalSetting("adb_wifi_enabled", 0)
-            start.switched.add(
-                if (disabled) Switched.WIRELESS_DEBUGGING_OFF_AFTER else Switched.WIRELESS_DEBUGGING_OFF_AFTER_FAILED
-            )
+            start.switched.add(if (disabled) WIRELESS_DEBUGGING_OFF_AFTER else WIRELESS_DEBUGGING_OFF_AFTER_FAILED)
         }
         ShizukuSettings.setLastAdbPort(activePort)
         ShizukuSettings.setLastAdbPortBoot(EnvironmentUtils.getBootCount())
         start.port = activePort
-        start.transport = if (viaTcp) AdbTransport.TCP else AdbTransport.TLS
+        start.transport = if (viaTcp) TCP else TLS
     }
 
     // The last successful start, so the next one can say whether adbd restarted under the server in between.
@@ -178,7 +170,7 @@ object AdbStarter {
             val tcpPort = Port.of(port) ?: return@withContext CloseOutcome.NOT_LISTENING
 
             // Resolved by update() below; a STOPPING left behind would suppress the watchdog's dead-check.
-            ShizukuStateMachine.set(ShizukuStateMachine.State.STOPPING)
+            ShizukuStateMachine.set(STOPPING)
 
             val result = runCatching {
                 AdbClient(LOCALHOST, AdbEndpoint.ClassicTcp(tcpPort), appAdbKey()).use { client ->
@@ -225,7 +217,7 @@ object AdbStarter {
         withContext(Dispatchers.IO) {
             // Loopback brings up its own interface, so it gets its chance without Wi-Fi.
             if (!EnvironmentUtils.isWifiConnected() && !ShizukuSettings.startsOverLoopback()) {
-                start.tcpPortOpen = TcpPortOpen.NO_WIFI_TO_BORROW
+                start.tcpPortOpen = NO_WIFI_TO_BORROW
                 return@withContext false
             }
 
@@ -240,21 +232,21 @@ object AdbStarter {
                 val borrowed =
                     rounds.next(candidate)
                         ?: run {
-                            start.tcpPortOpen = TcpPortOpen.NO_WIRELESS_PORT
+                            start.tcpPortOpen = NO_WIRELESS_PORT
                             return@withContext false
                         }
                 when (openOver(key, borrowed, port, rounds.searches, start)) {
-                    OpenAttempt.SENT -> {
+                    SENT -> {
                         val available = waitForPortAvailable(LOCALHOST, port)
-                        start.tcpPortOpen = if (available) TcpPortOpen.OPENED else TcpPortOpen.NOT_LISTENING_AFTER
-                        if (available) start.switched.add(Switched.TCP_PORT_OPENED)
+                        start.tcpPortOpen = if (available) OPENED else NOT_LISTENING_AFTER
+                        if (available) start.switched.add(TCP_PORT_OPENED)
                         return@withContext available
                     }
-                    OpenAttempt.TRY_ANOTHER_PORT -> {
+                    TRY_ANOTHER_PORT -> {
                         rounds.failed += borrowed.port.value
                         candidate = null
                     }
-                    OpenAttempt.FAILED -> return@withContext false
+                    FAILED -> return@withContext false
                 }
             }
             false
@@ -273,7 +265,7 @@ object AdbStarter {
         suspend fun next(candidate: AdbEndpoint?): AdbEndpoint? {
             if (candidate != null && isPortListening(candidate.port.value)) return candidate
             if (candidate != null) {
-                start.ports.add(candidate.port.value, PortSource.REMEMBERED, PortVerdict.NOT_ANSWERING)
+                start.ports.add(candidate.port.value, REMEMBERED, NOT_ANSWERING)
                 failed += candidate.port.value
             }
             if (searches >= MAX_FRESH_PORT_SEARCHES) return null
@@ -301,16 +293,16 @@ object AdbStarter {
                 tcpipSent = true
                 client.commandRestartingAdbd("tcpip:$port")
             }
-            OpenAttempt.SENT
+            SENT
         } catch (e: AdbPairingRequiredException) {
-            if (retryableOpen(e, searchesUsed, tcpipSent, start)) OpenAttempt.TRY_ANOTHER_PORT else throw e
+            if (retryableOpen(e, searchesUsed, tcpipSent, start)) TRY_ANOTHER_PORT else throw e
         } catch (e: Exception) {
             if (retryableOpen(e, searchesUsed, tcpipSent, start)) {
-                OpenAttempt.TRY_ANOTHER_PORT
+                TRY_ANOTHER_PORT
             } else {
-                start.tcpPortOpen = TcpPortOpen.FAILED
+                start.tcpPortOpen = FAILED
                 start.tcpPortOpenError = ErrorClass.of(e)
-                OpenAttempt.FAILED
+                FAILED
             }
         }
     }
@@ -338,7 +330,7 @@ object AdbStarter {
                 failure = kind,
                 searchesUsed = searchesUsed,
             )
-        return decision == PortRetryDecision.SEARCH_AGAIN
+        return decision == SEARCH_AGAIN
     }
 
     /**

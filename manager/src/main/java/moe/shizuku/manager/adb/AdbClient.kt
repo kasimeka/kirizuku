@@ -22,7 +22,6 @@ import moe.shizuku.manager.adb.AdbProtocol.A_WRTE
 import moe.shizuku.manager.log.AdbEvent
 import moe.shizuku.manager.log.AdbRefusal
 import moe.shizuku.manager.log.AdbRefused
-import moe.shizuku.manager.log.AdbWhat
 import moe.shizuku.manager.log.EndpointKind
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
@@ -52,15 +51,15 @@ class AdbClient(private val host: String, private val endpoint: AdbEndpoint, pri
         outputStream = DataOutputStream(socket.getOutputStream())
 
         write(A_CNXN, A_VERSION, A_MAXDATA, "host::")
-        handshake(HandshakeStage.FIRST_REPLY)
+        handshake(FIRST_REPLY)
     }
 
     /** At most one reply per stage: every [HandshakeStep.Continue] moves to a later one. */
     private fun handshake(stage: HandshakeStage) {
         when (val step = handshakeStep(endpoint, stage, read())) {
-            HandshakeStep.Connected -> Unit
-            is HandshakeStep.Refused -> throw refused(step.refusal)
-            is HandshakeStep.Continue -> {
+            Connected -> Unit
+            is Refused -> throw refused(step.refusal)
+            is Continue -> {
                 check(step.next > stage) { "the handshake went from $stage back to ${step.next}" }
                 perform(step)
                 handshake(step.next)
@@ -70,9 +69,9 @@ class AdbClient(private val host: String, private val endpoint: AdbEndpoint, pri
 
     private fun perform(step: HandshakeStep.Continue) {
         when (step) {
-            HandshakeStep.StartTls -> startTls()
-            is HandshakeStep.Sign -> write(A_AUTH, ADB_AUTH_SIGNATURE, 0, key.sign(step.token))
-            HandshakeStep.SendPublicKey -> write(A_AUTH, ADB_AUTH_RSAPUBLICKEY, 0, key.adbPublicKey)
+            StartTls -> startTls()
+            is Sign -> write(A_AUTH, ADB_AUTH_SIGNATURE, 0, key.sign(step.token))
+            SendPublicKey -> write(A_AUTH, ADB_AUTH_RSAPUBLICKEY, 0, key.adbPublicKey)
         }
     }
 
@@ -145,8 +144,7 @@ class AdbClient(private val host: String, private val endpoint: AdbEndpoint, pri
     }
 }
 
-internal fun AdbEndpoint.logged(): EndpointKind =
-    if (isWirelessDebugging) EndpointKind.WIRELESS_DEBUGGING else EndpointKind.CLASSIC_TCP
+internal fun AdbEndpoint.logged(): EndpointKind = if (isWirelessDebugging) WIRELESS_DEBUGGING else CLASSIC_TCP
 
 internal fun HandshakeRefusal.logged(): AdbRefusal =
     when (this) {
@@ -161,6 +159,6 @@ internal fun closeQuietly(closeable: Closeable) {
     try {
         closeable.close()
     } catch (e: IOException) {
-        Log.event(AdbEvent(AdbWhat.CLOSE_FAILED, ErrorClass.of(e)))
+        Log.event(AdbEvent(CLOSE_FAILED, ErrorClass.of(e)))
     }
 }

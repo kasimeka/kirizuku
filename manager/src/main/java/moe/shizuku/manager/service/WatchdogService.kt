@@ -35,13 +35,8 @@ import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.QueuedStartCancel
 import moe.shizuku.manager.log.RecordId
-import moe.shizuku.manager.log.RestartOutcome
-import moe.shizuku.manager.log.RestartRoute
-import moe.shizuku.manager.log.ServerState
 import moe.shizuku.manager.log.Start
 import moe.shizuku.manager.log.StartMethod
-import moe.shizuku.manager.log.StartOutcome
-import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.log.Watchdog
 import moe.shizuku.manager.log.WatchdogDecision
 import moe.shizuku.manager.log.WatchdogRestart
@@ -87,23 +82,21 @@ class WatchdogService : Service() {
         // The expected-death mark is not cleared on RUNNING: during a replacement the sticky binder reports RUNNING an
         // instant before the death the mark is for. The mark carries its own deadline.
         when (state) {
-            ShizukuStateMachine.State.CRASHED -> {
+            CRASHED -> {
                 syncRecoveryLoop(running = false)
-                val record = Watchdog(WatchdogTrigger.SERVER_DIED, seen = ServerState.CRASHED)
+                val record = Watchdog(SERVER_DIED, seen = CRASHED)
                 Log.work(record) { id ->
                     when {
-                        WatchdogGuard.isShuttingDown() -> record.decision = WatchdogDecision.NOTHING_SHUTTING_DOWN
+                        WatchdogGuard.isShuttingDown() -> record.decision = NOTHING_SHUTTING_DOWN
 
-                        WatchdogGuard.consumeExpectedDeath() ->
-                            record.decision = WatchdogDecision.NOTHING_EXPECTED_DEATH
+                        WatchdogGuard.consumeExpectedDeath() -> record.decision = NOTHING_EXPECTED_DEATH
 
-                        ShizukuSettings.getManuallyStopped() ->
-                            record.decision = WatchdogDecision.NOTHING_STOPPED_ON_PURPOSE
+                        ShizukuSettings.getManuallyStopped() -> record.decision = NOTHING_STOPPED_ON_PURPOSE
 
                         // The hide took the transport away; a start would write the toggle back on. The watch asks
                         // itself.
                         HidingWatchService.holding() -> {
-                            record.decision = WatchdogDecision.WAIT_FOR_HIDING
+                            record.decision = WAIT_FOR_HIDING
                             record.retryArmed = true
                             pendingRestart = true
                         }
@@ -117,7 +110,7 @@ class WatchdogService : Service() {
                 }
             }
 
-            ShizukuStateMachine.State.RUNNING -> {
+            RUNNING -> {
                 syncRecoveryLoop(running = true)
                 pendingRestart = false
                 // Unconditional: a server back by any route proves the counted failures were not permanent.
@@ -138,11 +131,11 @@ class WatchdogService : Service() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (intent.action != Intent.ACTION_USER_PRESENT) return
                 if (pendingRestart) {
-                    val record = Watchdog(WatchdogTrigger.SCREEN_UNLOCKED, seen = ShizukuStateMachine.get().logged())
+                    val record = Watchdog(SCREEN_UNLOCKED, seen = ShizukuStateMachine.get().logged())
                     Log.work(record) { id -> attemptRestart(record, id) }
                 } else {
                     // Catches deaths whose CRASHED was never observed (the manager process was dead at the time).
-                    checkServerAndRestartIfDead(WatchdogTrigger.SCREEN_UNLOCKED)
+                    checkServerAndRestartIfDead(SCREEN_UNLOCKED)
                 }
             }
         }
@@ -153,7 +146,7 @@ class WatchdogService : Service() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (intent.action != Intent.ACTION_SHUTDOWN) return
                 WatchdogGuard.shutdownStarted()
-                Log.event(Watchdog(WatchdogTrigger.SHUTDOWN, decision = WatchdogDecision.NOTED_SHUTDOWN))
+                Log.event(Watchdog(SHUTDOWN, decision = NOTED_SHUTDOWN))
             }
         }
 
@@ -164,21 +157,21 @@ class WatchdogService : Service() {
             delay(BINDER_GRACE_MS)
             if (ShizukuSettings.getManuallyStopped()) return@launch
             if (!ShizukuSettings.isWatchdogStartAllowed()) {
-                Log.event(Watchdog(trigger, decision = WatchdogDecision.NOTHING_NOT_ALLOWED_SINCE_BOOT))
+                Log.event(Watchdog(trigger, decision = NOTHING_NOT_ALLOWED_SINCE_BOOT))
                 return@launch
             }
             if (WatchdogGuard.isExpectingDeath()) return@launch
             when (ShizukuStateMachine.get()) {
                 // Waited on rather than skipped: a state stuck there would otherwise disable this check forever.
-                ShizukuStateMachine.State.STARTING,
-                ShizukuStateMachine.State.STOPPING -> {
+                STARTING,
+                STOPPING -> {
                     delay(IN_FLIGHT_GRACE_MS)
                     if (ShizukuSettings.getManuallyStopped()) return@launch
                 }
                 else -> Unit
             }
             val seen = ShizukuStateMachine.update()
-            if (seen != ShizukuStateMachine.State.RUNNING) {
+            if (seen != RUNNING) {
                 val record = Watchdog(trigger, seen = seen.logged())
                 Log.work(record) { id -> attemptRestart(record, id) }
             }
@@ -202,7 +195,7 @@ class WatchdogService : Service() {
                             ShizukuSettings.isWatchdogStartAllowed() &&
                             !ShizukuStateMachine.isRunning()
                     ) {
-                        checkServerAndRestartIfDead(WatchdogTrigger.RECOVERY_POLL)
+                        checkServerAndRestartIfDead(RECOVERY_POLL)
                     }
                 }
             } finally {
@@ -226,13 +219,13 @@ class WatchdogService : Service() {
         }
         record.decision =
             when (restartClaim.take(now)) {
-                RestartClaim.Outcome.BUSY -> WatchdogDecision.SKIP_RESTART_IN_FLIGHT
-                RestartClaim.Outcome.TAKEN_OVER_STALE -> WatchdogDecision.RESTART_OVER_STALE_CLAIM
-                RestartClaim.Outcome.TAKEN -> WatchdogDecision.RESTART
+                BUSY -> SKIP_RESTART_IN_FLIGHT
+                TAKEN_OVER_STALE -> RESTART_OVER_STALE_CLAIM
+                TAKEN -> RESTART
             }
-        if (record.decision == WatchdogDecision.SKIP_RESTART_IN_FLIGHT) return
+        if (record.decision == SKIP_RESTART_IN_FLIGHT) return
         lastRestartAt = now
-        if (recordAttempt(now)) record.decision = WatchdogDecision.GIVE_UP
+        if (recordAttempt(now)) record.decision = GIVE_UP
         record.breakerAttempts = breaker.count
         val restart = WatchdogRestart(queuedStart = cancelQueuedStart())
 
@@ -245,17 +238,17 @@ class WatchdogService : Service() {
     }
 
     private fun skipReason(now: Long): Skip? {
-        val deliberate = Skip(WatchdogDecision.SKIP_DELIBERATE)
+        val deliberate = Skip(SKIP_DELIBERATE)
         return when {
-            WatchdogGuard.isShuttingDown() -> Skip(WatchdogDecision.SKIP_SHUTTING_DOWN)
+            WatchdogGuard.isShuttingDown() -> Skip(SKIP_SHUTTING_DOWN)
             WatchdogGuard.isExpectingDeath() || ShizukuSettings.getManuallyStopped() -> deliberate
             else ->
                 when (startNowDecision()) {
-                    StartNowDecision.START,
-                    StartNowDecision.START_LOCKED -> laterSkipReason(now)
-                    StartNowDecision.SKIP_STOPPED -> deliberate
-                    StartNowDecision.SKIP_NOT_WANTED -> Skip(WatchdogDecision.SKIP_NOT_RUN_SINCE_BOOT)
-                    StartNowDecision.DEFER_UNTIL_UNLOCK -> Skip(WatchdogDecision.DEFER_UNTIL_UNLOCK, armsRetry = true)
+                    START,
+                    START_LOCKED -> laterSkipReason(now)
+                    SKIP_STOPPED -> deliberate
+                    SKIP_NOT_WANTED -> Skip(SKIP_NOT_RUN_SINCE_BOOT)
+                    DEFER_UNTIL_UNLOCK -> Skip(DEFER_UNTIL_UNLOCK, armsRetry = true)
                 }
         }
     }
@@ -276,15 +269,15 @@ class WatchdogService : Service() {
 
     private fun laterSkipReason(now: Long): Skip? =
         when {
-            breaker.open -> Skip(WatchdogDecision.SKIP_BREAKER_OPEN)
+            breaker.open -> Skip(SKIP_BREAKER_OPEN)
 
-            HidingWatchService.holding() -> Skip(WatchdogDecision.SKIP_HIDING, armsRetry = true)
+            HidingWatchService.holding() -> Skip(SKIP_HIDING, armsRetry = true)
 
             // Forcing a start cancels the queued work, which would kill a Loopback start that needs minutes, or put a
             // second starter over the boot receiver's.
-            AdbStartRun.startInProgress() -> Skip(WatchdogDecision.SKIP_START_IN_FLIGHT, armsRetry = true)
+            AdbStartRun.startInProgress() -> Skip(SKIP_START_IN_FLIGHT, armsRetry = true)
 
-            now - lastRestartAt < RESTART_COOLDOWN_MS -> Skip(WatchdogDecision.SKIP_COOLDOWN)
+            now - lastRestartAt < RESTART_COOLDOWN_MS -> Skip(SKIP_COOLDOWN)
 
             else -> null
         }
@@ -300,7 +293,7 @@ class WatchdogService : Service() {
                 }
                 .fold(onSuccess = { QueuedStartCancel.CANCELLED }, onFailure = { QueuedStartCancel.FAILED })
         } else {
-            QueuedStartCancel.NO_WORK_MANAGER
+            NO_WORK_MANAGER
         }
 
     @Suppress("TooGenericExceptionCaught") // Any failure of the direct start falls back to the ordinary one.
@@ -311,33 +304,33 @@ class WatchdogService : Service() {
             // Only for USB: a wireless setup restarted over the TCP port would report itself as USB debugging.
             if (usbMethod && tcpPort != null && EnvironmentUtils.isAdbEnabled()) {
                 pendingRestart = false
-                restart.route = RestartRoute.DIRECT
-                val start = Start(StartMethod.USB, StartTrigger.WATCHDOG_DIRECT)
+                restart.route = DIRECT
+                val start = Start(USB, WATCHDOG_DIRECT)
                 Log.work(start, restartId) {
                     AdbStarter.startAdb(applicationContext, AdbEndpoint.ClassicTcp(tcpPort), start)
                     Starter.waitForBinder()
                     AdbStarter.recordStartedPids(start)
-                    start.outcome = StartOutcome.STARTED
+                    start.outcome = STARTED
                 }
             } else {
                 pendingRestart = true
-                restart.route = RestartRoute.QUEUED
+                restart.route = QUEUED
                 ShizukuReceiverStarter.start(
                     applicationContext,
                     forceStart = true,
-                    trigger = StartTrigger.WATCHDOG_RESTART,
+                    trigger = WATCHDOG_RESTART,
                 )
             }
         } catch (e: Exception) {
             restart.directError = ErrorClass.of(e)
-            restart.route = RestartRoute.FALLBACK_QUEUED
+            restart.route = FALLBACK_QUEUED
             pendingRestart = true
             // Otherwise the fallback would join the failed start still inside its STARTING grace.
-            if (ShizukuStateMachine.markStartFailed() != ShizukuStateMachine.State.RUNNING) {
+            if (ShizukuStateMachine.markStartFailed() != RUNNING) {
                 ShizukuReceiverStarter.start(
                     applicationContext,
                     forceStart = true,
-                    trigger = StartTrigger.WATCHDOG_FALLBACK,
+                    trigger = WATCHDOG_FALLBACK,
                 )
             }
         } finally {
@@ -350,20 +343,20 @@ class WatchdogService : Service() {
         delay(RECOVERY_CHECK_MS)
         awaitStartEnd()
         withTimeoutOrNull(SERVER_BOOT_GRACE_MS) {
-            ShizukuStateMachine.asFlow().first { it == ShizukuStateMachine.State.RUNNING }
+            ShizukuStateMachine.asFlow().first { it == RUNNING }
         }
         ShizukuStateMachine.update()
         restart.outcome =
             when {
-                ShizukuStateMachine.isRunning() -> RestartOutcome.BACK
-                ShizukuSettings.getManuallyStopped() -> RestartOutcome.STOPPED_BY_USER
-                else -> RestartOutcome.NOT_BACK
+                ShizukuStateMachine.isRunning() -> BACK
+                ShizukuSettings.getManuallyStopped() -> STOPPED_BY_USER
+                else -> NOT_BACK
             }
         when (restart.outcome) {
-            RestartOutcome.BACK -> pendingRestart = false
+            BACK -> pendingRestart = false
             // The retry stays armed.
-            RestartOutcome.NOT_BACK -> pendingRestart = true
-            RestartOutcome.STOPPED_BY_USER,
+            NOT_BACK -> pendingRestart = true
+            STOPPED_BY_USER,
             null -> Unit
         }
     }
@@ -391,9 +384,9 @@ class WatchdogService : Service() {
         sendWatchdogChangedBroadcast(applicationContext, true)
         Log.event(
             Watchdog(
-                WatchdogTrigger.SERVICE_CREATED,
+                SERVICE_CREATED,
                 seen = ShizukuStateMachine.get().logged(),
-                decision = WatchdogDecision.WATCHING,
+                decision = WATCHING,
             )
         )
         notificationManager.cancel(NOTIFICATION_ID_NOT_RUNNING)
@@ -406,13 +399,13 @@ class WatchdogService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_START_NOW) {
             // The breaker stops the app retrying on its own, never the user.
-            Log.event(Watchdog(WatchdogTrigger.NOTIFICATION_START, decision = WatchdogDecision.BREAKER_RESET_AND_START))
+            Log.event(Watchdog(NOTIFICATION_START, decision = BREAKER_RESET_AND_START))
             breaker.reset()
             ShizukuReceiverStarter.start(
                 applicationContext,
                 forceStart = true,
                 userInitiated = true,
-                trigger = StartTrigger.WATCHDOG_NOTIFICATION,
+                trigger = WATCHDOG_NOTIFICATION,
             )
             return START_STICKY
         }
@@ -425,7 +418,7 @@ class WatchdogService : Service() {
             return START_NOT_STICKY
         }
         startForegroundSpecialUse(NOTIFICATION_ID_WATCHDOG, buildNotification())
-        checkServerAndRestartIfDead(WatchdogTrigger.SERVICE_COMMAND)
+        checkServerAndRestartIfDead(SERVICE_COMMAND)
         return START_STICKY
     }
 
@@ -615,10 +608,10 @@ class WatchdogService : Service() {
                 started != null
             } catch (e: IllegalStateException) {
                 // ForegroundServiceStartNotAllowedException: ordinary for a background caller on Android 12+.
-                Log.event(WatchdogServiceEvent(WatchdogServiceWhat.START_REFUSED, ErrorClass.of(e)))
+                Log.event(WatchdogServiceEvent(START_REFUSED, ErrorClass.of(e)))
                 false
             } catch (e: SecurityException) {
-                Log.event(WatchdogServiceEvent(WatchdogServiceWhat.START_REFUSED, ErrorClass.of(e)))
+                Log.event(WatchdogServiceEvent(START_REFUSED, ErrorClass.of(e)))
                 false
             }
 

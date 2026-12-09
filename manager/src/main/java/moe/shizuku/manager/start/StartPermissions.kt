@@ -57,7 +57,7 @@ fun Context.openAppSettings() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }
-        .onFailure { Log.event(SettingsWrite(SettingsWriteWhat.APP_SETTINGS_FAILED, error = ErrorClass.of(it))) }
+        .onFailure { Log.event(SettingsWrite(APP_SETTINGS_FAILED, error = ErrorClass.of(it))) }
 }
 
 /** NEARBY_WIFI_DEVICES from 13, still on 17, where discovery moved to ACCESS_LOCAL_NETWORK. */

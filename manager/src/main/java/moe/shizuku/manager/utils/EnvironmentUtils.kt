@@ -85,7 +85,7 @@ object EnvironmentUtils {
         )
 
     /** Unknown counts as on. */
-    fun isWirelessDebuggingEnabled(): Boolean = wirelessDebuggingState() != DebugSwitchState.OFF
+    fun isWirelessDebuggingEnabled(): Boolean = wirelessDebuggingState() != OFF
 
     internal fun platformDebugSwitchState(
         key: String,
@@ -93,9 +93,9 @@ object EnvironmentUtils {
         sdkInt: Int,
     ): DebugSwitchState =
         when {
-            rawOn -> DebugSwitchState.ON
-            isDebugSwitchReadRedacted(key, sdkInt) -> DebugSwitchState.UNKNOWN
-            else -> DebugSwitchState.OFF
+            rawOn -> ON
+            isDebugSwitchReadRedacted(key, sdkInt) -> UNKNOWN
+            else -> OFF
         }
 
     internal fun isDebugSwitchReadRedacted(
@@ -108,7 +108,7 @@ object EnvironmentUtils {
         rawOn: Boolean?,
         sdkInt: Int,
     ): DebugSwitchState {
-        if (rawOn == null) return DebugSwitchState.UNKNOWN
+        if (rawOn == null) return UNKNOWN
         return platformDebugSwitchState(key, rawOn, sdkInt)
     }
 
@@ -120,7 +120,7 @@ object EnvironmentUtils {
                 }
                 .getOrNull(),
             Build.VERSION.SDK_INT,
-        ) != DebugSwitchState.OFF
+        ) != OFF
 
     fun isWifiConnected(): Boolean {
         val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager

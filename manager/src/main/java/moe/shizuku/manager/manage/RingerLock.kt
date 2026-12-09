@@ -8,7 +8,6 @@ import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.RingerLockEvent
-import moe.shizuku.manager.log.RingerLockWhat
 import moe.shizuku.manager.service.RingerLockService
 import moe.shizuku.manager.utils.newShellProcess
 import rikka.shizuku.Shizuku
@@ -70,7 +69,7 @@ object RingerLock {
         return try {
             process.waitFor() == 0
         } catch (e: InterruptedException) {
-            Log.event(RingerLockEvent(RingerLockWhat.SET_FAILED, error = ErrorClass.of(e)))
+            Log.event(RingerLockEvent(SET_FAILED, error = ErrorClass.of(e)))
             false
         } finally {
             val _ = runCatching { process.destroy() }

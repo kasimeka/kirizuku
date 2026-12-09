@@ -14,12 +14,10 @@ import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.FilesEvent
-import moe.shizuku.manager.log.FilesWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import rikka.shizuku.UserServices
 import rikka.shizuku.protocol.UserServiceId
-import rikka.shizuku.protocol.UserServiceLifetime
 import rikka.shizuku.protocol.UserServiceOptions
 
 /**
@@ -58,7 +56,7 @@ object PrivilegedFiles {
             processNameSuffix = PROCESS_SUFFIX,
             versionCode = BuildConfig.VERSION_CODE,
             debuggable = BuildConfig.DEBUG,
-            lifetime = UserServiceLifetime.WhileBound,
+            lifetime = WhileBound,
         )
     }
 
@@ -153,7 +151,7 @@ object PrivilegedFiles {
             if (pending.starts) {
                 runCatching { UserServices.bind(options, this) }
                     .onFailure {
-                        Log.event(FilesEvent(FilesWhat.BIND_FAILED, ErrorClass.of(it)))
+                        Log.event(FilesEvent(BIND_FAILED, ErrorClass.of(it)))
                         complete(pending.latch)
                     }
             }
@@ -165,7 +163,7 @@ object PrivilegedFiles {
         private fun await(latch: CountDownLatch): IPrivilegedFiles? {
             val connected = runCatching { latch.await(BIND_TIMEOUT_SECONDS, TimeUnit.SECONDS) }.getOrDefault(false)
             if (!connected) {
-                Log.event(FilesEvent(FilesWhat.BIND_TIMEOUT))
+                Log.event(FilesEvent(BIND_TIMEOUT))
                 complete(latch)
             }
             return alive()

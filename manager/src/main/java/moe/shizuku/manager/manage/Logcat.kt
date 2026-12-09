@@ -139,7 +139,7 @@ object Logcat {
         ring.clear()
         _state.value = State(running = true, scopeLabel = scope.label, file = file)
 
-        Log.event(CaptureEvent(CaptureWhat.STARTED))
+        Log.event(CaptureEvent(STARTED))
 
         job = work.launch {
             var writer: Writer? = null
@@ -150,15 +150,15 @@ object Logcat {
                     append(line, writer)
 
                     if (written >= MAX_BYTES) {
-                        stop(StopReason.SIZE)
+                        stop(SIZE)
                     } else if (System.currentTimeMillis() - startedAt >= MAX_MILLIS) {
-                        stop(StopReason.TIME)
+                        stop(TIME)
                     }
                 }
-                if (job != null) stop(StopReason.ENDED)
+                if (job != null) stop(ENDED)
             } catch (tr: IOException) {
-                Log.event(CaptureEvent(CaptureWhat.READ_FAILED, error = ErrorClass.of(tr)))
-                if (job != null) stop(StopReason.ENDED)
+                Log.event(CaptureEvent(READ_FAILED, error = ErrorClass.of(tr)))
+                if (job != null) stop(ENDED)
             } finally {
                 val _ = runCatching { writer?.close() }
             }
@@ -182,9 +182,9 @@ object Logcat {
             )
         val what =
             when (reason) {
-                StopReason.SIZE -> CaptureWhat.STOPPED_SIZE
-                StopReason.TIME -> CaptureWhat.STOPPED_TIME
-                StopReason.ENDED -> CaptureWhat.STOPPED_ENDED
+                SIZE -> CaptureWhat.STOPPED_SIZE
+                TIME -> CaptureWhat.STOPPED_TIME
+                ENDED -> CaptureWhat.STOPPED_ENDED
                 null -> CaptureWhat.STOPPED
             }
         Log.event(CaptureEvent(what, kilobytes = written / BYTES_PER_KB))
@@ -253,12 +253,12 @@ object Logcat {
     /** `--uid`, not `--pid`: an app has several processes, and its pid changes each crash. `-T` adds some context. */
     private fun command(scope: Scope): String =
         when (scope) {
-            is Scope.App -> "logcat -v threadtime --uid=${scope.uid} -T $BACKFILL"
-            Scope.Device -> "logcat -v threadtime -T $BACKFILL"
+            is App -> "logcat -v threadtime --uid=${scope.uid} -T $BACKFILL"
+            Device -> "logcat -v threadtime -T $BACKFILL"
         }
 
     private fun header(scope: Scope, startedAt: Long): String {
-        val packageName = (scope as? Scope.App)?.packageName.orEmpty()
+        val packageName = (scope as? App)?.packageName.orEmpty()
         return "$MARK scope=${scope.label} package=$packageName started=$startedAt\n"
     }
 

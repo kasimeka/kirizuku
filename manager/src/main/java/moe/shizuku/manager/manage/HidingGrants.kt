@@ -8,7 +8,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.log.HidingEvent
-import moe.shizuku.manager.log.HidingWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.utils.runShellCommand
 import rikka.shizuku.Shizuku
@@ -82,7 +81,7 @@ object HidingGrants {
         }
 
         val done = all()
-        if (!done) Log.event(HidingEvent(HidingWhat.GRANTS_MISSING))
+        if (!done) Log.event(HidingEvent(GRANTS_MISSING))
         return done
     }
 
