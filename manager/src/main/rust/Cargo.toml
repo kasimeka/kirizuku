@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["starter"]
+members = ["pairing", "starter"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,10 +13,16 @@ categories = ["no-std::no-alloc", "os::android-apis"]
 publish = false
 
 [workspace.dependencies]
+# Build-time only (pairing's build.rs): no logging and no formatting of the generated bindings, which need neither.
+# 0.72, the newest on syn 2, which jni-sys's proc macro uses too; 0.73 moved to syn 3.
+bindgen = { version = "0.72.1", default-features = false, features = ["runtime"] }
+cmake = "0.1.58"
+jni-sys = "0.4.1"
 libc = { version = "0.2.191", default-features = false }
 # The shared logger, beside the server's Kotlin log in kirizuku-api (the api submodule), which kish uses too.
 log = { path = "../../../../api/log/src/main/rust", version = "0.1.0" }
 serde_json = "1.0.157"
+zeroize = { version = "1.9.2", default-features = false }
 
 [workspace.lints.clippy]
 complexity = { level = "deny", priority = -1 }

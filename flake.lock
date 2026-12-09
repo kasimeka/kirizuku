@@ -1,5 +1,22 @@
 {
   "nodes": {
+    "boringssl": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796851435,
+        "narHash": "sha256-O6Avzlh2Adkm80adlIg/uU68Wt6FZr7GD3twcfmxeN4=",
+        "owner": "google",
+        "repo": "boringssl",
+        "rev": "e03ce00244c9e38f60a52245d3c8a4e4669780ea",
+        "type": "github"
+      },
+      "original": {
+        "owner": "google",
+        "repo": "boringssl",
+        "rev": "e03ce00244c9e38f60a52245d3c8a4e4669780ea",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1795897506,
@@ -15,6 +32,7 @@
     },
     "root": {
       "inputs": {
+        "boringssl": "boringssl",
         "nixpkgs": "nixpkgs",
         "rust-overlay": "rust-overlay"
       }

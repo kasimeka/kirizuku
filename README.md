@@ -54,7 +54,7 @@ cd kirizuku
 nix develop -c gradle :manager:assembleRelease
 ```
 
-The starter that `adb shell` runs is Rust (`manager/src/main/rust`): `no_std` with no heap, on the nightly that `rust-toolchain.toml` pins, built for every ABI by the Android Gradle plugin's CMake build through Corrosion. Its logger is the `log` crate it shares with `kish`, in kirizuku-api (`api/log/src/main/rust`).
+The native code is Rust (`manager/src/main/rust`): the starter that `adb shell` runs, and wireless debugging pairing's natives. Both are `no_std` with no heap, on the nightly that `rust-toolchain.toml` pins, built for every ABI by the Android Gradle plugin's CMake build through Corrosion. Pairing calls BoringSSL's own SPAKE2, HKDF and AES-GCM, which its build script builds from the source `flake.nix` pins. Their logger is the `log` crate they share with `kish`, in kirizuku-api (`api/log/src/main/rust`).
 
 Run `./scripts/check.sh` for formatting (`ktfmt`, `rustfmt`, `shfmt`, `shellharden`, `nixfmt`), `shellcheck`, clippy, the Rust host tests, `cargo deny`, `cargo machete`, `detekt`, Android lint, unit tests, and a check that the native code links nothing beyond Android's own libraries.
 

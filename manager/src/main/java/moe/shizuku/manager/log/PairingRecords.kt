@@ -56,6 +56,50 @@ data class PairingEvent(val what: PairingWhat, val error: ErrorClass? = null) : 
     override fun readable() = describe(what, "error" to error?.value)
 }
 
+/*
+ * Pairing's native record, which its natives (manager/src/main/rust/pairing) write to logcat only, in this app's process.
+ * The fields here must match what they write: PairingNativeRecordsTest checks their sample against the schema file this
+ * type generates.
+ */
+
+enum class PairingNativeWhat(override val text: String) : Happening {
+    TOO_MANY_PAIRINGS("too many pairings were running at once"),
+    PASSWORD_TOO_LONG("the pairing password was too long"),
+    CONTEXT_NOT_MADE("the pairing could not be set up"),
+    MESSAGE_NOT_MADE("this phone's pairing message could not be made"),
+    MESSAGE_TOO_LONG("the other side's pairing message was too long"),
+    MESSAGE_NOT_PROCESSED("the other side's pairing message was not accepted"),
+    KEY_NOT_DERIVED("the pairing key could not be made"),
+    CIPHER_NOT_MADE("the pairing's encryption could not be set up"),
+    INPUT_TOO_LONG("a pairing message was too long to encrypt or decrypt"),
+    NOT_ENCRYPTED("a pairing message could not be encrypted"),
+    NOT_DECRYPTED("a pairing message could not be decrypted, usually because the code was wrong"),
+    NOT_RUNNING("the pairing had already ended"),
+    OUT_OF_ORDER("a pairing step came out of order"),
+    PANICKED("pairing's native code crashed");
+
+    override val failed
+        get() = true
+}
+
+/** Something pairing's natives could not do; Java is told only that it failed. Never the code or a key. */
+@Serializable
+@SerialName("pairing_native")
+data class PairingNativeEvent(
+    val what: PairingNativeWhat,
+    /** Where the panic was, such as `panic: pairing/src/natives.rs:7`; only for [PairingNativeWhat.PANICKED]. */
+    val error: String? = null,
+) : Record {
+    init {
+        require((what == PairingNativeWhat.PANICKED) == (error != null)) { "only a panic names its place" }
+    }
+
+    override val level
+        get() = level(what.failed)
+
+    override fun readable() = describe(what, "error" to error)
+}
+
 enum class PairingWhat(override val text: String, override val failed: Boolean = false) : Happening {
     ACCESSIBILITY_CONNECTED("the pairing accessibility service connected"),
     ACCESSIBILITY_CONNECTED_TV("the pairing accessibility service connected on a TV"),

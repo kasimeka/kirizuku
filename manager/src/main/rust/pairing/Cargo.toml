@@ -1,0 +1,33 @@
+[package]
+name = "pairing"
+description = "Wireless debugging pairing's natives over BoringSSL's SPAKE2, HKDF and AES-128-GCM, linked by AGP as libadb.so"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+
+# Linked into libadb.so by AGP's CMake (../CMakeLists.txt).
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+log.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni-sys.workspace = true
+libc.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[build-dependencies]
+bindgen.workspace = true
+cmake.workspace = true
+
+[lints]
+workspace = true

@@ -23,7 +23,6 @@ android {
             cmake {
                 // The version goes into the starter's records (CMakeLists.txt).
                 arguments = [
-                    "-DANDROID_STL=none",
                     "-DKIRIZUKU_VERSION_NAME=${rootProject.ext.versionName}",
                     "-DKIRIZUKU_VERSION_CODE=${rootProject.ext.versionCode}",
                 ]
@@ -34,7 +33,6 @@ android {
         buildConfig = true
         viewBinding = true
         compose = true
-        prefab = true
         // The privileged file service is an AIDL interface rather than a hand-written binder
         // call: it is the one place in this app where an object of ours is called *by* a
         // process we did not write, and the generated marshalling is what keeps the two ends
@@ -67,7 +65,7 @@ android {
     }
     externalNativeBuild {
         cmake {
-            path = file("src/main/jni/CMakeLists.txt")
+            path = file("src/main/rust/CMakeLists.txt")
             // The CMake the dev shell's SDK carries (flake.nix); the native code needs nothing newer.
             version = "3.22.1"
         }
@@ -187,8 +185,13 @@ def kishDex = moduleDex("kishDex", ":kish-loader", "kish.dex")
 tasks.withType(Test).configureEach {
     def stubDexDir = stubDex.flatMap { it.outputDir }
     inputs.dir(stubDexDir)
-    // SchemaTest compares it with the record types; KishRecordsTest reads kish's sample records against it.
-    inputs.files(rootProject.file("docs/log-schema.json"), rootProject.file("api/kish/src/main/rust/kish-records.jsonl"))
+    // SchemaTest compares it with the record types; KishRecordsTest and PairingNativeRecordsTest read the natives'
+    // sample records against it.
+    inputs.files(
+        rootProject.file("docs/log-schema.json"),
+        rootProject.file("api/kish/src/main/rust/kish-records.jsonl"),
+        file("src/main/rust/pairing/pairing-records.jsonl")
+    )
     doFirst { systemProperty "kirizuku.stubDex", new File(stubDexDir.get().asFile, "stub_shizuku.dex").path }
 }
 
@@ -285,10 +288,8 @@ dependencies {
     implementation "dev.rikka.rikkax.lifecycle:lifecycle-resource-livedata:1.0.1"
 
     implementation "io.github.reandroid:ARSCLib:1.3.8"
-    implementation "io.github.vvb2060.ndk:boringssl:20250114"
 
     implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0"
-    implementation "org.lsposed.libcxx:libcxx:27.0.12077973"
     implementation "org.lsposed.hiddenapibypass:hiddenapibypass:6.1"
 }
 

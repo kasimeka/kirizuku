@@ -8,3 +8,6 @@ kirizuku is a hard fork of Shizuku-Next (https://github.com/rushiranpise/Shizuku
 (https://github.com/RikkaApps/Shizuku), which were published under the Apache License 2.0 (LICENSES/Apache-2.0.txt).
 Their copyright notices are kept as they are; the combined work is distributed under the GNU General Public License
 version 3.
+
+The app's pairing library links BoringSSL (https://boringssl.googlesource.com/boringssl), Copyright The BoringSSL
+Authors, built from source under the Apache License 2.0 (LICENSES/Apache-2.0.txt).

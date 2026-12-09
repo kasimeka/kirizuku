@@ -7,10 +7,20 @@
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Pairing's crypto (manager/src/main/rust/pairing), built from this source by its build script.
+    boringssl = {
+      url = "github:google/boringssl/e03ce00244c9e38f60a52245d3c8a4e4669780ea";
+      flake = false;
+    };
   };
 
   outputs =
-    { nixpkgs, rust-overlay, ... }:
+    {
+      nixpkgs,
+      rust-overlay,
+      boringssl,
+      ...
+    }:
     let
       systems = [
         "aarch64-darwin"
@@ -79,6 +89,8 @@
               pkgs.corrosion
               pkgs.cargo-deny
               pkgs.cargo-machete
+              # Pairing's build script builds BoringSSL with CMake and binds it with libclang
+              pkgs.cmake
               # Linters and formatters (README, "Checks")
               ndkClangTools
               pkgs.cppcheck
@@ -97,6 +109,8 @@
             ANDROID_NDK_ROOT = ndkRoot;
             # find_package(Corrosion) in AGP's CMake, which is the SDK's and has no Nix setup hook.
             Corrosion_ROOT = "${pkgs.corrosion}";
+            BORINGSSL_SOURCE = "${boringssl}";
+            LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
 
             shellHook = ''
               if [ ! -f local.properties ]; then

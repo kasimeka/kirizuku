@@ -153,6 +153,7 @@ internal fun samples(): List<Record> =
             stdoutLog = "/storage/emulated/0/Android/media/moe.shizuku.privileged.api/starter.log",
         ),
         KishEvent(WINDOW_SIZE_NOT_SET, "TIOCSWINSZ: EBADF"),
+        PairingNativeEvent(PANICKED, "panic: pairing/src/natives.rs:7"),
         LogCleared,
         Crash(
             "main",

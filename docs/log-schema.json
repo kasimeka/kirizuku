@@ -29,6 +29,7 @@
             "module",
             "pairing",
             "pairing_event",
+            "pairing_native",
             "ringer_lock",
             "server",
             "server_binder",
@@ -856,6 +857,32 @@
                     "no_pairing_row",
                     "foreground_refused",
                     "service_start_failed"
+                ],
+                "required": true
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "pairing_native": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "too_many_pairings",
+                    "password_too_long",
+                    "context_not_made",
+                    "message_not_made",
+                    "message_too_long",
+                    "message_not_processed",
+                    "key_not_derived",
+                    "cipher_not_made",
+                    "input_too_long",
+                    "not_encrypted",
+                    "not_decrypted",
+                    "not_running",
+                    "out_of_order",
+                    "panicked"
                 ],
                 "required": true
             },
