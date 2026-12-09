@@ -19,7 +19,6 @@
             "firewall",
             "hiding",
             "hiding_event",
-            "imported",
             "install",
             "labs",
             "legacy",
@@ -30,6 +29,10 @@
             "pairing",
             "pairing_event",
             "ringer_lock",
+            "server",
+            "server_binder",
+            "server_event",
+            "server_exit",
             "server_state",
             "settings_write",
             "shell",
@@ -292,7 +295,8 @@
                 "values": [
                     "start",
                     "hiding",
-                    "locked_boot"
+                    "locked_boot",
+                    "server"
                 ],
                 "required": true
             }
@@ -637,24 +641,6 @@
                 "required": false
             }
         },
-        "imported": {
-            "tag": {
-                "type": "string",
-                "required": true
-            },
-            "line": {
-                "type": "string",
-                "required": true
-            },
-            "severity": {
-                "type": "enum",
-                "values": [
-                    "info",
-                    "error"
-                ],
-                "required": true
-            }
-        },
         "install": {
             "what": {
                 "type": "enum",
@@ -880,6 +866,218 @@
             },
             "current": {
                 "type": "integer",
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "server": {
+            "manager": {
+                "type": "string",
+                "required": false
+            },
+            "services_wait_ms": {
+                "type": "integer",
+                "required": false
+            },
+            "users": {
+                "type": "integer",
+                "required": false
+            },
+            "packages": {
+                "type": "integer",
+                "required": false
+            },
+            "listed_while_locked": {
+                "type": "boolean",
+                "required": false
+            },
+            "clients_handed": {
+                "type": "integer",
+                "required": false
+            },
+            "clients_not_handed": {
+                "type": "integer",
+                "required": false
+            },
+            "outcome": {
+                "type": "enum",
+                "values": [
+                    "running",
+                    "failed",
+                    "manager_missing"
+                ],
+                "required": true
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "server_binder": {
+            "app": {
+                "type": "string",
+                "required": true
+            },
+            "user": {
+                "type": "integer",
+                "required": true
+            },
+            "to": {
+                "type": "enum",
+                "values": [
+                    "manager",
+                    "app"
+                ],
+                "required": true
+            },
+            "trigger": {
+                "type": "enum",
+                "values": [
+                    "start",
+                    "app_started",
+                    "unlocked"
+                ],
+                "required": true
+            },
+            "attempt": {
+                "type": "integer",
+                "required": true
+            },
+            "result": {
+                "type": "enum",
+                "values": [
+                    "taken",
+                    "not_taken",
+                    "no_provider",
+                    "provider_dead",
+                    "failed"
+                ],
+                "required": true
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "server_event": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "manager_apk_watch_retry",
+                    "manager_reinstalled",
+                    "manager_retry_skipped",
+                    "starter_link_failed",
+                    "unlock_wait",
+                    "unlock_wait_gave_up",
+                    "idle_exemption_failed",
+                    "provider_release_failed",
+                    "clients_unlisted",
+                    "process_observer_failed",
+                    "uid_observer_failed",
+                    "client_attached",
+                    "client_died_attaching",
+                    "client_bind_failed",
+                    "client_stop_failed",
+                    "call_denied_no_permission",
+                    "call_denied_not_client",
+                    "call_denied_not_manager",
+                    "call_denied_not_owner",
+                    "permission_allowed",
+                    "permission_allowed_once",
+                    "permission_denied",
+                    "permission_denied_once",
+                    "permission_result_undelivered",
+                    "permission_prompt_no_manager",
+                    "permission_check_failed",
+                    "grant_failed",
+                    "grant_unsupported",
+                    "revoke_failed",
+                    "revoke_unsupported",
+                    "package_info_unsupported",
+                    "application_info_unsupported",
+                    "packages_unlistable",
+                    "packages_for_uid_failed",
+                    "package_manager_missing",
+                    "permission_manager_missing",
+                    "user_manager_missing",
+                    "users_unreadable",
+                    "platform_call_refused",
+                    "platform_call_failed",
+                    "selinux_context_missing",
+                    "config_created",
+                    "config_unreadable",
+                    "config_write_failed",
+                    "config_cleanup_put_off",
+                    "config_entry_kept",
+                    "config_entry_removed",
+                    "config_entry_changed",
+                    "config_entry_deduped",
+                    "process_owner_died",
+                    "user_service_starting",
+                    "user_service_start_timeout",
+                    "user_service_queue_full",
+                    "user_service_shell_failed",
+                    "user_service_shell_unavailable",
+                    "user_service_shell_timed_out",
+                    "user_service_unexpected",
+                    "user_service_died_attaching",
+                    "user_service_replaced",
+                    "user_service_unbound",
+                    "user_service_removed",
+                    "user_service_load_failed",
+                    "user_service_not_installed"
+                ],
+                "required": true
+            },
+            "app": {
+                "type": "string",
+                "required": false
+            },
+            "uid": {
+                "type": "integer",
+                "required": false
+            },
+            "user": {
+                "type": "integer",
+                "required": false
+            },
+            "count": {
+                "type": "integer",
+                "required": false
+            },
+            "exit_code": {
+                "type": "integer",
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "server_exit": {
+            "why": {
+                "type": "enum",
+                "values": [
+                    "manager_uninstalled",
+                    "manager_asked",
+                    "system_service_gone",
+                    "main_thread_hung",
+                    "crashed"
+                ],
+                "required": true
+            },
+            "service": {
+                "type": "string",
+                "required": false
+            },
+            "frames": {
+                "type": "list",
+                "items": {
+                    "type": "string"
+                },
                 "required": false
             },
             "error": {

@@ -1,6 +1,7 @@
 package moe.shizuku.manager.utils
 
 import java.io.IOException
+import kirizuku.log.Spool
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.ShellEvent
@@ -26,6 +27,13 @@ fun runShellCommand(cmd: String): String? {
         runCatching { process.destroy() }
     }
 }
+
+/**
+ * The server's records, read through the server since its spool is the shell user's alone, into this app's log; how
+ * many were new. Blocking. `tail -c` bounds the read to what the spool may hold.
+ */
+fun collectServerRecords(): Int =
+    Log.collect(runShellCommand("tail -c ${Spool.MAX_BYTES} ${Spool.SERVER_PATH} 2>/dev/null"))
 
 /**
  * Starts [cmd] as shell through Shizuku and hands the process back without waiting for it.

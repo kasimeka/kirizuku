@@ -1,11 +1,13 @@
 package rikka.shizuku.server.util;
 
-import android.util.Log;
-
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+
+import kirizuku.log.Log;
+import kirizuku.log.ServerEvent;
+import kirizuku.log.ServerWhat;
 
 /** Hidden methods whose signatures differ across releases: every known shape is tried in turn. */
 final class ShapedCalls {
@@ -31,7 +33,7 @@ final class ShapedCalls {
      * Runs the first of [candidates] that fits. Only IllegalArgumentException (a shape mismatch) moves on: an
      * InvocationTargetException is the platform refusing a call it understood.
      */
-    static Invocation invokeFirst(String tag, Method method, Object target, Object[]... candidates) {
+    static Invocation invokeFirst(Method method, Object target, Object[]... candidates) {
         Invocation outcome = new Invocation();
 
         for (Object[] args : candidates) {
@@ -44,10 +46,11 @@ final class ShapedCalls {
             } catch (IllegalArgumentException ex) {
                 // A shape this method does not take: the next candidate is for it.
             } catch (InvocationTargetException ex) {
-                Log.w(tag, method.getName() + " was refused by the platform", ex.getCause());
+                Throwable cause = ex.getCause();
+                Log.event(ServerEvent.of(ServerWhat.PLATFORM_CALL_REFUSED).withError(cause != null ? cause : ex));
                 return outcome;
             } catch (Throwable tr) {
-                Log.w(tag, method.getName() + " could not be invoked", tr);
+                Log.event(ServerEvent.of(ServerWhat.PLATFORM_CALL_FAILED).withError(tr));
                 return outcome;
             }
         }

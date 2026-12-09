@@ -40,6 +40,23 @@ internal interface StoreFiles {
     fun legacy(): List<String>?
 
     fun removeLegacy()
+
+    /** The last record collected from the server's spool, or null before the first. */
+    fun collected(): Collected?
+
+    fun setCollected(last: Collected)
+}
+
+/** A spooled record, by its id and event: a `begun` and the work it opens share an id. */
+internal data class Collected(val id: RecordId, val event: String) {
+    override fun toString() = "${id.value} $event"
+
+    companion object {
+        fun parse(text: String): Collected? {
+            val (id, event) = text.trim().split(' ', limit = 2).takeIf { it.size == 2 } ?: return null
+            return id.toLongOrNull()?.let { Collected(RecordId(it), event) }
+        }
+    }
 }
 
 /** One record in the store: its line without the mirror state, and that state. */
@@ -51,7 +68,7 @@ internal data class Stored(
     val body: String,
     val mirror: Mirror,
 ) {
-    /** UTF-8, as the file holds it: a device name or an imported line can be outside ASCII. */
+    /** UTF-8, as the file holds it: a device name or a legacy line can be outside ASCII. */
     val bytes: Int = body.encodeToByteArray().size + LINE_OVERHEAD
 }
 
@@ -197,25 +214,31 @@ internal class RecordStore(
             .getOrDefault(false)
     }
 
-    override fun import(lines: List<Imported>) {
-        if (lines.isEmpty()) return
+    override fun collect(spool: String): Int {
         val unlocked = host.userUnlocked()
-        val records = lines.map { line ->
-            val stamp = Stamp(RecordId.next(), null, line.timeMs, host.uptimeMs(), unlocked, null)
-            val record = ImportedLine(line.tag, line.line, line.level)
-            val rendered = render(envelope(environment, stamp, line.level), record)
-            Stored(stamp.id, line.timeMs, line.level, rendered.event, rendered.line, Mirror.DONE)
-        }
-        synchronized(lock) {
+        val spooled = spool.lineSequence().mapNotNull(::parseStored).toList()
+        return synchronized(lock) {
+            // An unreadable cursor takes the whole spool again; the check against what is stored keeps it once.
+            val last = runCatching { files.collected() }.getOrNull()
             val entries = loadLocked()
-            entries.replaceWith((entries + records).sortedBy { it.timeMs })
-            pruneLocked(entries, host.wallMs())
-            persist { files.replace(entries.map(::fileLine)) }
+            val have = entries.mapTo(HashSet()) { Collected(it.id, it.event) }
+            val fresh = after(spooled, last).filter { Collected(it.id, it.event) !in have }
+            if (fresh.isNotEmpty()) {
+                entries.replaceWith((entries + fresh).sortedBy { it.timeMs })
+                catchUpLocked(entries, unlocked)
+                pruneLocked(entries, host.wallMs())
+                persist { files.replace(entries.map(::fileLine)) }
+            }
+            spooled.lastOrNull()?.let { newest -> persist { files.setCollected(Collected(newest.id, newest.event)) } }
+            fresh.size
         }
     }
 
     companion object {
         private const val FILE = "log.jsonl"
+
+        /** Beside the store, so collection resumes where it left off across restarts. */
+        private const val COLLECTED_FILE = "log.collected"
 
         /** The text log this store replaces, in credential-encrypted storage. */
         private const val LEGACY_FILE = "shizuku-log.txt"
@@ -274,6 +297,13 @@ internal class RecordStore(
             override fun removeLegacy() {
                 File(app.filesDir, LEGACY_FILE).delete()
             }
+
+            private val collected = File(file.parentFile, COLLECTED_FILE)
+
+            override fun collected(): Collected? =
+                if (collected.exists()) Collected.parse(collected.readText()) else null
+
+            override fun setCollected(last: Collected) = collected.writeText(last.toString())
         }
     }
 }
@@ -287,6 +317,15 @@ internal fun prune(entries: List<Stored>, nowMs: Long, maxBytes: Int, maxAgeMs: 
     return fresh.dropWhile { entry ->
         (bytes > maxBytes).also { over -> if (over) bytes -= entry.bytes }
     }
+}
+
+/**
+ * The records of [spool] (oldest first) after the one [last] names; all of them when it is not there, since a spool
+ * drops its oldest records first.
+ */
+internal fun after(spool: List<Stored>, last: Collected?): List<Stored> {
+    val index = spool.indexOfLast { it.id == last?.id && it.event == last.event }
+    return if (index < 0) spool else spool.drop(index + 1)
 }
 
 internal fun fileLine(stored: Stored): String =

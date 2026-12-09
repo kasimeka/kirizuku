@@ -6,24 +6,24 @@ import android.content.pm.IPackageManager;
 import android.content.pm.PackageManager;
 import android.os.ServiceManager;
 import android.permission.IPermissionManager;
-import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import java.lang.reflect.Method;
 
+import kirizuku.log.Log;
+import kirizuku.log.ServerEvent;
+import kirizuku.log.ServerWhat;
 import rikka.hidden.compat.PackageManagerApis;
 import rikka.hidden.compat.PermissionManagerApis;
-import rikka.shizuku.server.ServerLog;
 
 /**
  * Android 17 put a device id into the permission manager's methods, as an int on some builds and a string on others,
- * so every known shape is tried; when none fits, the manager's log says so instead of a grant going missing silently.
+ * so every known shape is tried; when none fits, the server's log says so instead of a grant going missing silently.
  */
 public final class Android17Compat {
 
-    private static final String TAG = "ShizukuAndroid17Compat";
     private static final int DEVICE_ID_DEFAULT = 0;
 
     /** The device id the platform understands as "this device", as a string, and as a name. */
@@ -49,7 +49,7 @@ public final class Android17Compat {
                         sPackageManager = IPackageManager.Stub.asInterface(ServiceManager.getService("package"));
                     } catch (Throwable tr) {
                         sPackageManagerFailed = true;
-                        Log.w(TAG, "no package manager to fall back on", tr);
+                        Log.event(ServerEvent.of(ServerWhat.PACKAGE_MANAGER_MISSING).withError(tr));
                     }
                 }
             }
@@ -67,7 +67,7 @@ public final class Android17Compat {
                                 ServiceManager.getService("permissionmgr"));
                     } catch (Throwable tr) {
                         sPermissionManagerFailed = true;
-                        Log.w(TAG, "no permission manager to fall back on", tr);
+                        Log.event(ServerEvent.of(ServerWhat.PERMISSION_MANAGER_MISSING).withError(tr));
                     }
                 }
             }
@@ -83,15 +83,14 @@ public final class Android17Compat {
             IPackageManager pm = packageManager();
             if (pm != null) {
                 for (Method method : ShapedCalls.overloads(IPackageManager.class, "getPackageInfo")) {
-                    ShapedCalls.Invocation outcome = ShapedCalls.invokeFirst(TAG, method, pm,
+                    ShapedCalls.Invocation outcome = ShapedCalls.invokeFirst(method, pm,
                             new Object[]{packageName, flags, userId},
                             new Object[]{packageName, flags, DEVICE_ID_DEFAULT, userId});
                     if (outcome.ran) {
                         return outcome.result instanceof PackageInfo ? (PackageInfo) outcome.result : null;
                     }
                 }
-                ServerLog.mark("could not read the package info of " + packageName
-                        + ": no getPackageInfo signature on this platform accepted it");
+                Log.event(ServerEvent.of(ServerWhat.PACKAGE_INFO_UNSUPPORTED).withApp(packageName).withUser(userId));
             }
             return null;
         }
@@ -105,15 +104,15 @@ public final class Android17Compat {
             IPackageManager pm = packageManager();
             if (pm != null) {
                 for (Method method : ShapedCalls.overloads(IPackageManager.class, "getApplicationInfo")) {
-                    ShapedCalls.Invocation outcome = ShapedCalls.invokeFirst(TAG, method, pm,
+                    ShapedCalls.Invocation outcome = ShapedCalls.invokeFirst(method, pm,
                             new Object[]{packageName, flags, userId},
                             new Object[]{packageName, flags, DEVICE_ID_DEFAULT, userId});
                     if (outcome.ran) {
                         return outcome.result instanceof ApplicationInfo ? (ApplicationInfo) outcome.result : null;
                     }
                 }
-                ServerLog.mark("could not read the application info of " + packageName
-                        + ": no getApplicationInfo signature on this platform accepted it");
+                Log.event(ServerEvent.of(ServerWhat.APPLICATION_INFO_UNSUPPORTED).withApp(packageName)
+                        .withUser(userId));
             }
             return null;
         }
@@ -128,7 +127,7 @@ public final class Android17Compat {
             if (pm == null) return PackageManager.PERMISSION_DENIED;
 
             for (Method method : ShapedCalls.overloads(IPermissionManager.class, "checkPermission")) {
-                ShapedCalls.Invocation outcome = ShapedCalls.invokeFirst(TAG, method, pm,
+                ShapedCalls.Invocation outcome = ShapedCalls.invokeFirst(method, pm,
                         new Object[]{permissionName, DEVICE_ID_DEFAULT, uid},
                         new Object[]{permissionName, uid});
                 if (outcome.ran && outcome.result instanceof Integer) {
@@ -139,7 +138,7 @@ public final class Android17Compat {
             IPackageManager npm = packageManager();
             if (npm != null) {
                 for (Method method : ShapedCalls.overloads(IPackageManager.class, "checkUidPermission")) {
-                    ShapedCalls.Invocation outcome = ShapedCalls.invokeFirst(TAG, method, npm,
+                    ShapedCalls.Invocation outcome = ShapedCalls.invokeFirst(method, npm,
                             new Object[]{uid, permissionName},
                             new Object[]{permissionName, uid});
                     if (outcome.ran && outcome.result instanceof Integer) {
@@ -149,12 +148,12 @@ public final class Android17Compat {
             }
             return PackageManager.PERMISSION_DENIED;
         } catch (Throwable tr) {
-            Log.w(TAG, "checkPermission for a uid failed", tr);
+            Log.event(ServerEvent.of(ServerWhat.PERMISSION_CHECK_FAILED).withUid(uid).withError(tr));
             return PackageManager.PERMISSION_DENIED;
         }
     }
 
-    /** Grants a runtime permission, and says whether the platform was reached. */
+    /** Grants a runtime permission, and says whether the platform was reached; a failure is logged here. */
     public static boolean grantRuntimePermission(@NonNull String packageName, @NonNull String permissionName,
                                                  int userId) {
         try {
@@ -162,29 +161,28 @@ public final class Android17Compat {
             return true;
         } catch (NoSuchMethodError e) {
             IPermissionManager pm = permissionManager();
-            if (pm == null) return false;
-
-            for (Method method : ShapedCalls.overloads(IPermissionManager.class, "grantRuntimePermission")) {
-                if (ShapedCalls.invokeFirst(TAG, method, pm,
-                        new Object[]{packageName, permissionName, DEVICE_ID_DEFAULT, userId},
-                        new Object[]{packageName, permissionName, userId},
-                        new Object[]{packageName, permissionName, DEVICE_ID_DEFAULT, userId, CALLER},
-                        new Object[]{packageName, permissionName, DEVICE_ID_DEFAULT_STRING, userId, CALLER}
-                ).ran) {
-                    return true;
+            if (pm != null) {
+                for (Method method : ShapedCalls.overloads(IPermissionManager.class, "grantRuntimePermission")) {
+                    if (ShapedCalls.invokeFirst(method, pm,
+                            new Object[]{packageName, permissionName, DEVICE_ID_DEFAULT, userId},
+                            new Object[]{packageName, permissionName, userId},
+                            new Object[]{packageName, permissionName, DEVICE_ID_DEFAULT, userId, CALLER},
+                            new Object[]{packageName, permissionName, DEVICE_ID_DEFAULT_STRING, userId, CALLER}
+                    ).ran) {
+                        return true;
+                    }
                 }
             }
 
-            ServerLog.mark("could not grant " + permissionName + " to " + packageName
-                    + ": no grantRuntimePermission signature on this platform accepted it");
+            Log.event(ServerEvent.of(ServerWhat.GRANT_UNSUPPORTED).withApp(packageName).withUser(userId));
             return false;
         } catch (Throwable tr) {
-            Log.w(TAG, "grantRuntimePermission failed", tr);
+            Log.event(ServerEvent.of(ServerWhat.GRANT_FAILED).withApp(packageName).withUser(userId).withError(tr));
             return false;
         }
     }
 
-    /** Revokes a runtime permission, and says whether the platform was reached. */
+    /** Revokes a runtime permission, and says whether the platform was reached; a failure is logged here. */
     public static boolean revokeRuntimePermission(@NonNull String packageName, @NonNull String permissionName,
                                                   int userId) {
         try {
@@ -192,24 +190,23 @@ public final class Android17Compat {
             return true;
         } catch (NoSuchMethodError e) {
             IPermissionManager pm = permissionManager();
-            if (pm == null) return false;
-
-            for (Method method : ShapedCalls.overloads(IPermissionManager.class, "revokeRuntimePermission")) {
-                if (ShapedCalls.invokeFirst(TAG, method, pm,
-                        new Object[]{packageName, permissionName, DEVICE_ID_DEFAULT, userId, CALLER},
-                        new Object[]{packageName, permissionName, DEVICE_ID_DEFAULT_STRING, userId, CALLER},
-                        new Object[]{packageName, permissionName, DEVICE_ID_DEFAULT, userId},
-                        new Object[]{packageName, permissionName, userId}
-                ).ran) {
-                    return true;
+            if (pm != null) {
+                for (Method method : ShapedCalls.overloads(IPermissionManager.class, "revokeRuntimePermission")) {
+                    if (ShapedCalls.invokeFirst(method, pm,
+                            new Object[]{packageName, permissionName, DEVICE_ID_DEFAULT, userId, CALLER},
+                            new Object[]{packageName, permissionName, DEVICE_ID_DEFAULT_STRING, userId, CALLER},
+                            new Object[]{packageName, permissionName, DEVICE_ID_DEFAULT, userId},
+                            new Object[]{packageName, permissionName, userId}
+                    ).ran) {
+                        return true;
+                    }
                 }
             }
 
-            ServerLog.mark("could not revoke " + permissionName + " from " + packageName
-                    + ": no revokeRuntimePermission signature on this platform accepted it");
+            Log.event(ServerEvent.of(ServerWhat.REVOKE_UNSUPPORTED).withApp(packageName).withUser(userId));
             return false;
         } catch (Throwable tr) {
-            Log.w(TAG, "revokeRuntimePermission failed", tr);
+            Log.event(ServerEvent.of(ServerWhat.REVOKE_FAILED).withApp(packageName).withUser(userId).withError(tr));
             return false;
         }
     }

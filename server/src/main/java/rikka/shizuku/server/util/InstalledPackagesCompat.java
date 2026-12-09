@@ -3,7 +3,6 @@ package rikka.shizuku.server.util;
 import android.content.pm.IPackageManager;
 import android.content.pm.PackageInfo;
 import android.os.Build;
-import android.util.Log;
 
 import androidx.annotation.NonNull;
 
@@ -12,9 +11,12 @@ import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.List;
 
+import kirizuku.log.Log;
+import kirizuku.log.ServerEvent;
+import kirizuku.log.ServerWhat;
+
 public final class InstalledPackagesCompat {
 
-    private static final String TAG = "InstalledPackagesCompat";
     private static final String PARCELED_LIST_SLICE = "android.content.pm.ParceledListSlice";
 
     private InstalledPackagesCompat() {
@@ -25,7 +27,7 @@ public final class InstalledPackagesCompat {
         try {
             return getInstalledPackages(flags, userId);
         } catch (Throwable e) {
-            Log.w(TAG, "getInstalledPackages failed", e);
+            Log.event(ServerEvent.of(ServerWhat.PACKAGES_UNLISTABLE).withUser(userId).withError(e));
             return Collections.emptyList();
         }
     }
@@ -44,18 +46,16 @@ public final class InstalledPackagesCompat {
         if (applicationPackageManager != null) {
             try {
                 return viaPackageManagerObject(applicationPackageManager, flags, userId);
-            } catch (NoSuchMethodException ignored) {
-                // No such method on this package manager: the service is asked instead.
-            } catch (Exception e) {
-                Log.d(TAG, "getInstalledPackagesAsUser failed, falling back to hidden API", e);
+            } catch (Exception ignored) {
+                // No such method on this package manager, or it failed: the service is asked instead.
             }
             return viaHiddenService(flags, userId);
         }
 
         try {
             return viaHiddenService(flags, userId);
-        } catch (Exception e) {
-            Log.d(TAG, "the package manager service would not list packages, trying a system context", e);
+        } catch (Exception ignored) {
+            // The service would not list them: a system context is the way out.
         }
         return viaPackageManagerObject(getSystemContextPackageManager(), flags, userId);
     }

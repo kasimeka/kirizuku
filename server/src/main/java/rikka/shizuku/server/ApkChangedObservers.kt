@@ -1,23 +1,16 @@
 package rikka.shizuku.server
 
 import android.os.FileObserver
-import android.util.Log
 import java.io.File
 import java.util.Collections
 import java.util.concurrent.CopyOnWriteArraySet
-import moe.shizuku.server.BuildConfig
 
 interface ApkChangedListener {
     fun onApkChanged()
 }
 
-private const val TAG = "ShizukuServer"
-
 /** inotify's IN_IGNORED: the watch was removed, by the observer being stopped or the folder going away. */
 private const val IN_IGNORED = 0x00008000
-
-/** inotify's IN_ISDIR: the event is about a directory. */
-private const val IN_ISDIR = 0x40000000
 
 private val observers = Collections.synchronizedMap(HashMap<String, ApkChangedObserver>())
 
@@ -99,10 +92,6 @@ class ApkChangedObserver(private val path: String) : FileObserver(path, DELETE) 
      * Stops the watch on a `base.apk` deletion, removes this observer from the shared map, and tells every listener.
      */
     override fun onEvent(event: Int, path: String?) {
-        if (BuildConfig.DEBUG) {
-            Log.d(TAG, "onEvent: ${eventToString(event)} $path")
-        }
-
         if ((event and IN_IGNORED) != 0 || path == null) {
             return
         }
@@ -115,42 +104,4 @@ class ApkChangedObserver(private val path: String) : FileObserver(path, DELETE) 
             ArrayList(listeners).forEach { it.onApkChanged() }
         }
     }
-
-    /** Starts the inotify watch and logs its path. */
-    override fun startWatching() {
-        super.startWatching()
-        if (BuildConfig.DEBUG) {
-            Log.d(TAG, "start watching $path")
-        }
-    }
-
-    /** Stops the inotify watch and logs its path. */
-    override fun stopWatching() {
-        super.stopWatching()
-        if (BuildConfig.DEBUG) {
-            Log.d(TAG, "stop watching $path")
-        }
-    }
 }
-
-private val EVENT_NAMES =
-    listOf(
-        FileObserver.ACCESS to "ACCESS",
-        FileObserver.MODIFY to "MODIFY",
-        FileObserver.ATTRIB to "ATTRIB",
-        FileObserver.CLOSE_WRITE to "CLOSE_WRITE",
-        FileObserver.CLOSE_NOWRITE to "CLOSE_NOWRITE",
-        FileObserver.OPEN to "OPEN",
-        FileObserver.MOVED_FROM to "MOVED_FROM",
-        FileObserver.MOVED_TO to "MOVED_TO",
-        FileObserver.CREATE to "CREATE",
-        FileObserver.DELETE to "DELETE",
-        FileObserver.DELETE_SELF to "DELETE_SELF",
-        FileObserver.MOVE_SELF to "MOVE_SELF",
-        IN_IGNORED to "IN_IGNORED",
-        IN_ISDIR to "IN_ISDIR",
-    )
-
-/** The names of the bits set in [event], joined with " | ". */
-internal fun eventToString(event: Int): String =
-    EVENT_NAMES.filter { (mask, _) -> event and mask == mask }.joinToString(" | ") { it.second }

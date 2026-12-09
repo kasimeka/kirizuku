@@ -15,8 +15,6 @@ import rikka.shizuku.server.util.UsersCompat;
 /** How kirizuku starts user services, and how it notices that the app behind one went away or was updated. */
 public final class ShizukuUserServiceManager implements UserServiceHost {
 
-    static final Logger LOGGER = new Logger("ShizukuUserServices");
-
     private final Map<UserServiceRecord, ApkChangedListener> apkChangedListeners = new ArrayMap<>();
 
     @NonNull
@@ -50,10 +48,8 @@ public final class ShizukuUserServiceManager implements UserServiceHost {
                 }
 
                 if (newSourceDir == null) {
-                    LOGGER.v("remove record %s because package %s has been removed", record.getToken(), packageName);
                     record.remove();
                 } else {
-                    LOGGER.v("update apk listener for record %s since package %s is upgrading", record.getToken(), packageName);
                     ApkChangedObservers.stop(this);
                     ApkChangedObservers.start(newSourceDir, this);
                 }

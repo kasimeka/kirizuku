@@ -1,5 +1,7 @@
 package moe.shizuku.manager.log
 
+import kirizuku.log.ServerOutcome
+import kirizuku.log.ServerWhat
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -188,17 +190,124 @@ class StoreTest {
         assertEquals(listOf(false, true), begun.map { it.unfinished })
     }
 
+    private fun spooled(timeMs: Long, mirror: Mirror, what: ServerWhat = ServerWhat.CLIENT_ATTACHED): Stored {
+        val id = RecordId.next()
+        val stamp = Stamp(id, null, timeMs, 0, false, null)
+        val rendered =
+            render(envelope(testEnvironment, stamp, Level.INFO).copy(process = Process.SERVER), ServerEvent(what))
+        return Stored(id, timeMs, Level.INFO, rendered.event, rendered.line, mirror)
+    }
+
+    private fun spool(vararg records: Stored) = records.joinToString("\n", postfix = "\n") { fileLine(it) }
+
     @Test
-    fun `a line from logcat is imported as it was, and not mirrored back`() {
+    fun `collection takes only the spool's records after the last one it took`() {
+        val files = FakeFiles()
+        val host = FakeHost()
+        val store = store(files, host = host)
+        val first = spooled(host.wallMs - 3_000, Mirror.DONE)
+        val second = spooled(host.wallMs - 2_000, Mirror.DONE)
+        assertEquals(2, store.collect(spool(first, second)))
+        assertEquals(Collected(second.id, "server_event"), files.cursor)
+
+        val third = spooled(host.wallMs - 1_000, Mirror.DONE)
+        assertEquals(0, store.collect(spool(first, second)))
+        assertEquals(1, store.collect(spool(first, second, third)))
+        assertEquals(listOf(first.id, second.id, third.id), store.entries().map { it.id })
+    }
+
+    @Test
+    fun `collection takes the whole spool when the last record taken has been dropped from it`() {
+        val files = FakeFiles()
+        val host = FakeHost()
+        val store = store(files, host = host)
+        files.cursor = Collected(RecordId(42), "server_event")
+        val kept = spooled(host.wallMs - 1_000, Mirror.DONE)
+        assertEquals(1, store.collect(spool(kept)))
+    }
+
+    @Test
+    fun `the work a begun opens is collected after the begun, though they share an id`() {
+        val files = FakeFiles()
+        val host = FakeHost()
+        val store = store(files, host = host)
+        val id = RecordId.next()
+        fun line(event: Record, timeMs: Long): Stored {
+            val stamp = Stamp(id, null, timeMs, 0, true, null)
+            val rendered = render(envelope(testEnvironment, stamp, Level.INFO).copy(process = Process.SERVER), event)
+            return Stored(id, timeMs, Level.INFO, rendered.event, rendered.line, Mirror.DONE)
+        }
+        val begun = line(Begun(WorkKind.SERVER), host.wallMs - 2_000)
+        val start = line(ServerStart(outcome = ServerOutcome.RUNNING), host.wallMs - 1_000)
+        assertEquals(1, store.collect(spool(begun)))
+        assertEquals(1, store.collect(spool(begun, start)))
+        assertEquals(listOf("begun", "server"), store.entries().map { it.event })
+        assertEquals(listOf(false), store.entries().filter { it.event == BEGUN }.map { it.unfinished })
+    }
+
+    @Test
+    fun `a lost cursor takes nothing the store already has`() {
+        val files = FakeFiles()
+        val host = FakeHost()
+        val store = store(files, host = host)
+        val one = spooled(host.wallMs - 1_000, Mirror.DONE)
+        store.collect(spool(one))
+        files.cursor = null
+        assertEquals(0, store.collect(spool(one)))
+        assertEquals(1, store.entries().size)
+    }
+
+    @Test
+    fun `collected records are merged with the app's in time order`() {
+        val host = FakeHost()
+        val store = store(host = host)
+        store.write(BootEvent(BootWhat.BOOT_COMPLETED))
+        val earlier = spooled(host.wallMs - 5_000, Mirror.DONE)
+        store.collect(spool(earlier))
+        assertEquals(listOf("server_event", "boot"), store.entries().map { it.event })
+    }
+
+    @Test
+    fun `a collected record logcat may not have is mirrored once, marked late, with its own time`() {
         val logcat = RecordingLogcat()
         val host = FakeHost()
+        val files = FakeFiles()
+        val store = store(files, logcat, host)
+        val pending = spooled(host.wallMs - 60_000, Mirror.PENDING, ServerWhat.UNLOCK_WAIT)
+        val done = spooled(host.wallMs - 30_000, Mirror.DONE)
+        store.collect(spool(pending, done))
+
+        val late = logcat.written.single().second
+        assertEquals("unlock_wait", field(late, "what"))
+        assertEquals("true", field(late, "mirrored_late"))
+        assertEquals("server", field(late, "process"))
+        assertEquals(pending.timeMs.toString(), field(late, "time_ms"))
+        assertTrue(files.lines.all { field(it, "logcat") == "done" })
+
+        store.write(UnlockEvent(UnlockWhat.UNLOCKED))
+        assertEquals("nothing is mirrored twice", 2, logcat.written.size)
+    }
+
+    @Test
+    fun `before the unlock a collected pending record waits to be mirrored`() {
+        val logcat = RecordingLogcat()
+        val host = FakeHost(unlocked = false)
         val store = store(logcat = logcat, host = host)
-        store.import(listOf(Imported(host.wallMs - 1_000, Level.ERROR, "ShizukuServer", "binder died")))
-        val entry = store.entries().single()
-        assertEquals("imported", entry.event)
-        assertEquals("ShizukuServer: binder died", entry.line)
-        assertEquals(Level.ERROR, entry.level)
+        store.collect(spool(spooled(host.wallMs - 1_000, Mirror.PENDING)))
         assertTrue(logcat.written.isEmpty())
+
+        host.unlocked = true
+        store.write(UnlockEvent(UnlockWhat.UNLOCKED))
+        assertEquals("true", field(logcat.written.first().second, "mirrored_late"))
+    }
+
+    @Test
+    fun `a spool line that is not a whole record is skipped`() {
+        val host = FakeHost()
+        val store = store(host = host)
+        val whole = spooled(host.wallMs - 1_000, Mirror.DONE)
+        assertEquals(1, store.collect("\"time_ms\":1,\"pid\":2}\n" + spool(whole) + "{\"event\":"))
+        assertEquals(0, Log.collect(null))
     }
 
     @Test

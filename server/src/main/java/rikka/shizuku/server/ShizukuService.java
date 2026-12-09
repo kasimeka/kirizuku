@@ -12,7 +12,6 @@ import android.content.pm.PackageManager;
 import android.content.pm.UserInfo;
 import android.ddm.DdmHandleAppName;
 import android.os.Binder;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
@@ -23,7 +22,6 @@ import android.os.ServiceManager;
 import android.os.SystemClock;
 import android.system.ErrnoException;
 import android.system.Os;
-import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -40,7 +38,21 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 import kirizuku.kish.KishLibrary;
+import kirizuku.log.AppVersion;
+import kirizuku.log.BinderTrigger;
+import kirizuku.log.Environment;
+import kirizuku.log.Handover;
+import kirizuku.log.Log;
+import kirizuku.log.Recipient;
+import kirizuku.log.ServerBinder;
+import kirizuku.log.ServerEvent;
+import kirizuku.log.ServerExit;
+import kirizuku.log.ServerOutcome;
+import kirizuku.log.ServerStart;
+import kirizuku.log.ServerWhat;
+import kirizuku.log.Spool;
 import kotlin.collections.ArraysKt;
+import moe.shizuku.server.BuildConfig;
 import moe.shizuku.starter.util.IContentProviderCompat;
 import rikka.hidden.compat.ActivityManagerApis;
 import rikka.hidden.compat.DeviceIdleControllerApis;
@@ -59,8 +71,7 @@ import static rikka.shizuku.protocol.BundlesKt.deliveryBundle;
 /** The kirizuku side of [ShizukuServer]: who the manager is, where permissions live, the manager's transactions. */
 public final class ShizukuService implements ServerHost {
 
-    private static final Logger LOGGER = new Logger("ShizukuService");
-
+    /** Null when the server's path names no package: the start then ends as the manager missing. */
     public static final String MANAGER_APPLICATION_ID;
 
     static {
@@ -76,10 +87,8 @@ public final class ShizukuService implements ServerHost {
 
             int dash = dirName.indexOf('-');
             packageName = dash > 0 ? dirName.substring(0, dash) : dirName;
-
-            LOGGER.i("Manager package name is " + packageName);
-        } catch (Throwable tr) {
-            LOGGER.w(tr, "Couldn't get manager package name from CLASSPATH");
+        } catch (RuntimeException ignored) {
+            // No CLASSPATH, or one that is not an installed APK's path: the start record says no manager.
         }
         MANAGER_APPLICATION_ID = packageName;
     }
@@ -105,19 +114,23 @@ public final class ShizukuService implements ServerHost {
     @SuppressWarnings("deprecation")
     public static void main(@NonNull String[] args) {
         // First, so the manager can tell a server that failed from one that never ran.
-        ServerLog.phase("main entered, uid=" + Process.myUid() + ", sdk=" + Build.VERSION.SDK_INT);
+        Log.init(
+                Environment.current(new AppVersion(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)),
+                () -> UsersCompat.isUserUnlocked(0),
+                new File(Spool.SERVER_PATH));
+        ServerStart start = new ServerStart();
+        start.setManager(MANAGER_APPLICATION_ID);
 
         try {
             DdmHandleAppName.setAppName("shizuku_server", 0);
             KishLibrary.load(System.getProperty("shizuku.library.path"));
 
             Looper.prepareMainLooper();
-            new ShizukuService();
-            ServerLog.phase("service created, entering the main looper");
+            new ShizukuService(start);
 
             Looper.loop();
         } catch (Throwable tr) {
-            ServerLog.mark("startup failed: " + Log.getStackTraceString(tr));
+            Log.crashed(start, tr);
             throw tr;
         }
     }
@@ -125,10 +138,9 @@ public final class ShizukuService implements ServerHost {
     private static void waitSystemService(String name) {
         while (ServiceManager.getService(name) == null) {
             try {
-                LOGGER.i("service " + name + " is not started, wait 1s.");
                 Thread.sleep(SYSTEM_SERVICE_POLL_MS);
-            } catch (InterruptedException e) {
-                LOGGER.w(e, "interrupted waiting for %s", name);
+            } catch (InterruptedException ignored) {
+                // Only a shorter wait before asking again.
             }
         }
     }
@@ -152,21 +164,24 @@ public final class ShizukuService implements ServerHost {
 
     private final AtomicBoolean managerApkRetryPending = new AtomicBoolean();
 
-    private ShizukuService() {
+    private ShizukuService(ServerStart start) {
         server = new ShizukuServer(this, new UserServiceRegistry(new ShizukuUserServiceManager(), mainHandler));
         clients = server.getClients();
+        start.setUsers(configManager.usersListed());
+        start.setPackages(configManager.packagesListed());
+        start.setListedWhileLocked(configManager.wasListedWhileLocked());
 
-        LOGGER.i("starting server...");
-        ServerLog.phase("starting server");
-
+        long waitStarted = SystemClock.uptimeMillis();
         waitSystemService("package");
         waitSystemService(Context.ACTIVITY_SERVICE);
         waitSystemService(Context.USER_SERVICE);
         waitSystemService(Context.APP_OPS_SERVICE);
-        ServerLog.phase("system services are up");
+        start.setServicesWaitMs(SystemClock.uptimeMillis() - waitStarted);
 
         ApplicationInfo ai = getManagerApplicationInfo();
         if (ai == null) {
+            start.setOutcome(ServerOutcome.MANAGER_MISSING);
+            Log.started(start);
             System.exit(ServerConstants.MANAGER_APP_NOT_FOUND);
             return;
         }
@@ -182,12 +197,13 @@ public final class ShizukuService implements ServerHost {
 
         // The manager first: it is waiting on the start screen, and the clients' pass is the slow one.
         mainHandler.post(() -> {
-            ServerLog.phase("handing the binder to the manager");
             sendBinderToManager();
-            ServerLog.phase("handed the binder to the manager");
-            ServerLog.phase("handing the binder to the clients");
-            sendBinderToClient();
-            ServerLog.phase("handed the binder to the clients");
+            List<Handover> handed = sendBinderToClient();
+            int taken = (int) handed.stream().filter(result -> result == Handover.TAKEN).count();
+            start.setClientsHanded(taken);
+            start.setClientsNotHanded(handed.size() - taken);
+            start.setOutcome(ServerOutcome.RUNNING);
+            Log.started(start);
             scheduleBinderSweepAfterUnlock();
         });
     }
@@ -201,7 +217,7 @@ public final class ShizukuService implements ServerHost {
         if (!configManager.wasListedWhileLocked()) {
             return;
         }
-        ServerLog.mark("user 0 had not unlocked at start-up: the clients get the binder again when it does");
+        Log.event(ServerEvent.of(ServerWhat.UNLOCK_WAIT));
         long giveUpAt = SystemClock.uptimeMillis() + UNLOCK_SWEEP_GIVE_UP_MS;
         mainHandler.postDelayed(() -> sweepAfterUnlock(giveUpAt), UNLOCK_SWEEP_INTERVAL_MS);
     }
@@ -211,15 +227,13 @@ public final class ShizukuService implements ServerHost {
             if (SystemClock.uptimeMillis() < giveUpAt) {
                 mainHandler.postDelayed(() -> sweepAfterUnlock(giveUpAt), UNLOCK_SWEEP_INTERVAL_MS);
             } else {
-                ServerLog.mark("user 0 has not unlocked; no longer waiting to hand out binders");
+                Log.event(ServerEvent.of(ServerWhat.UNLOCK_WAIT_GAVE_UP));
             }
             return;
         }
-        ServerLog.phase("user 0 unlocked: handing the binder to the clients again");
         for (int userId : UsersCompat.getUserIdsNoThrow()) {
-            sendBinderToClient(server, userId, null);
+            sendBinderToClient(server, userId, null, BinderTrigger.UNLOCKED);
         }
-        ServerLog.phase("handed the binder to the clients again");
     }
 
     /**
@@ -254,7 +268,7 @@ public final class ShizukuService implements ServerHost {
         if (!managerApkRetryPending.compareAndSet(false, true)) {
             return;
         }
-        LOGGER.w("manager APK is not ready to watch, retrying...");
+        Log.event(ServerEvent.of(ServerWhat.MANAGER_APK_WATCH_RETRY));
         mainHandler.postDelayed(() -> {
             managerApkRetryPending.set(false);
             onManagerApkChanged();
@@ -272,7 +286,7 @@ public final class ShizukuService implements ServerHost {
     }
 
     private static void exitManagerMissing() {
-        LOGGER.w("manager app is uninstalled in user 0, exiting...");
+        Log.ended(ServerExit.managerUninstalled());
         System.exit(ServerConstants.MANAGER_APP_NOT_FOUND);
     }
 
@@ -290,7 +304,7 @@ public final class ShizukuService implements ServerHost {
             Os.symlink(starter.getPath(), staged.getPath());
             Os.rename(staged.getPath(), link.getPath());
         } catch (ErrnoException e) {
-            LOGGER.w(e, "could not link %s to %s", link, starter);
+            Log.event(ServerEvent.of(ServerWhat.STARTER_LINK_FAILED).withError(e));
         }
     }
 
@@ -299,7 +313,7 @@ public final class ShizukuService implements ServerHost {
         if (appId == managerAppId) {
             return false;
         }
-        LOGGER.i("manager app id changed from %d to %d", managerAppId, appId);
+        Log.event(ServerEvent.of(ServerWhat.MANAGER_REINSTALLED).withUid(ai.uid));
         managerAppId = appId;
         managerRecheckedAt.clear();
         return true;
@@ -357,7 +371,7 @@ public final class ShizukuService implements ServerHost {
             return ActivityManagerApis.checkPermission(ServerConstants.PERMISSION, pid, uid)
                     == PackageManager.PERMISSION_GRANTED;
         } catch (Throwable tr) {
-            LOGGER.w(tr, "checkCallingPermission");
+            Log.event(ServerEvent.of(ServerWhat.PERMISSION_CHECK_FAILED).withUid(uid).withError(tr));
             return false;
         }
     }
@@ -371,25 +385,19 @@ public final class ShizukuService implements ServerHost {
 
     @Override
     public void exit() {
-        LOGGER.i("exit");
+        Log.ended(ServerExit.managerAsked());
         ServerWatchdog.stop();
         System.exit(0);
     }
 
     @Override
     public void onAttached(@NonNull Client client) {
-        ServerLog.mark("attached: " + client.getPackageName());
         if (!client.getPackageName().equals(MANAGER_APPLICATION_ID)) {
             return;
         }
         // So a fresh install can switch wireless debugging on without a computer.
-        grantOrWarn(MANAGER_APPLICATION_ID, WRITE_SECURE_SETTINGS, Uids.userId(client.getId().getUid()));
-    }
-
-    private static void grantOrWarn(String packageName, String permission, int userId) {
-        if (!Android17Compat.grantRuntimePermission(packageName, permission, userId)) {
-            LOGGER.w("could not grant %s to %s", permission, packageName);
-        }
+        Android17Compat.grantRuntimePermission(MANAGER_APPLICATION_ID, WRITE_SECURE_SETTINGS,
+                Uids.userId(client.getId().getUid()));
     }
 
     @Override
@@ -406,7 +414,7 @@ public final class ShizukuService implements ServerHost {
         UserInfo userInfo = UserManagerApis.getUserInfo(userId);
         boolean isWorkProfileUser = "android.os.usertype.profile.MANAGED".equals(userInfo.userType);
         if (pi == null && !isWorkProfileUser) {
-            LOGGER.w("Manager not found in non work profile user %d. Revoke permission", userId);
+            Log.event(ServerEvent.of(ServerWhat.PERMISSION_PROMPT_NO_MANAGER).withUid(callingUid).withUser(userId));
             client.dispatchPermissionResult(requestCode, Grant.Denied);
             return;
         }
@@ -430,7 +438,7 @@ public final class ShizukuService implements ServerHost {
         }
         int userId = Uids.userId(uid);
         for (String packageName : packagesRequestingPermission(uid)) {
-            grantOrWarn(packageName, PERMISSION, userId);
+            Android17Compat.grantRuntimePermission(packageName, PERMISSION, userId);
         }
     }
 
@@ -447,7 +455,7 @@ public final class ShizukuService implements ServerHost {
                     return PermissionFlags.ALLOWED;
                 }
             } catch (Throwable tr) {
-                LOGGER.w(tr, "getFlagsForUid");
+                Log.event(ServerEvent.of(ServerWhat.PERMISSION_CHECK_FAILED).withUid(uid).withError(tr));
             }
         }
         return 0;
@@ -473,9 +481,9 @@ public final class ShizukuService implements ServerHost {
             packages = packagesRequestingPermission(uid);
             for (String packageName : packages) {
                 if (allowed) {
-                    grantOrWarn(packageName, PERMISSION, userId);
-                } else if (!Android17Compat.revokeRuntimePermission(packageName, PERMISSION, userId)) {
-                    LOGGER.w("could not revoke %s from %s", PERMISSION, packageName);
+                    Android17Compat.grantRuntimePermission(packageName, PERMISSION, userId);
+                } else {
+                    Android17Compat.revokeRuntimePermission(packageName, PERMISSION, userId);
                 }
             }
         }
@@ -544,7 +552,7 @@ public final class ShizukuService implements ServerHost {
             Process.killProcess(pid);
             return true;
         } catch (Throwable tr) {
-            LOGGER.w(tr, "Could not stop client process %d for uid %d", pid, uid);
+            Log.event(ServerEvent.of(ServerWhat.CLIENT_STOP_FAILED).withUid(uid).withError(tr));
             return false;
         }
     }
@@ -585,72 +593,66 @@ public final class ShizukuService implements ServerHost {
                 .writeToParcel(reply, android.os.Parcelable.PARCELABLE_WRITE_RETURN_VALUE);
     }
 
-    private void sendBinderToClient() {
+    /** What each app the binder was handed to at the start answered. */
+    private List<Handover> sendBinderToClient() {
         // Reuses the config manager's listing from moments ago, the slow part.
         Map<Integer, List<PackageInfo>> snapshot = configManager.takeInstalledSnapshot();
         Collection<Integer> users = snapshot != null && !snapshot.isEmpty()
                 ? snapshot.keySet()
                 : UsersCompat.getUserIdsNoThrow();
+        List<Handover> results = new ArrayList<>();
         for (int userId : users) {
-            sendBinderToClient(server, userId, snapshot != null ? snapshot.get(userId) : null);
+            results.addAll(sendBinderToClient(server, userId, snapshot != null ? snapshot.get(userId) : null,
+                    BinderTrigger.START));
         }
+        return results;
     }
 
     /** @param listed null or empty lists again: empty is as likely unreadable as an empty phone. */
-    private static void sendBinderToClient(Binder binder, int userId, @Nullable List<PackageInfo> listed) {
+    private static List<Handover> sendBinderToClient(Binder binder, int userId, @Nullable List<PackageInfo> listed,
+                                                     BinderTrigger trigger) {
         try {
             List<PackageInfo> all = listed != null && !listed.isEmpty()
                     ? listed
                     : InstalledPackagesCompat.getInstalledPackagesNoThrow(
                             PackageManager.GET_PERMISSIONS, userId);
 
-            LOGGER.i("sending binders");
-            all.stream()
+            return all.stream()
                     .filter(ShizukuService::requestsPermission)
                     .parallel()
-                    .forEach(pi -> sendBinderToUserApp(binder, pi.packageName, userId));
-            LOGGER.i("sent binders");
+                    .map(pi -> sendBinderToUserApp(binder, pi.packageName, userId, Recipient.APP, trigger, 1))
+                    .collect(Collectors.toList());
         } catch (Throwable tr) {
-            LOGGER.e(tr, "exception when call getInstalledPackages");
+            Log.event(ServerEvent.of(ServerWhat.CLIENTS_UNLISTED).withUser(userId).withError(tr));
+            return Collections.emptyList();
         }
     }
 
     private void sendBinderToManager() {
         for (int userId : UsersCompat.getUserIdsNoThrow()) {
-            sendBinderToManager(server, userId);
+            sendBinderToManager(server, userId, BinderTrigger.START);
         }
     }
 
-    static void sendBinderToManager(Binder binder, int userId) {
-        ServerLog.mark("handing the binder to " + MANAGER_APPLICATION_ID + " in user " + userId);
-        boolean success = sendBinderToUserApp(binder, MANAGER_APPLICATION_ID, userId);
-        ServerLog.mark(success
-                ? "the manager took the binder"
-                : "the manager did not take the binder: retrying, which force stops it first");
-        if (success) {
+    static void sendBinderToManager(Binder binder, int userId, BinderTrigger trigger) {
+        if (sendBinderToUserApp(binder, MANAGER_APPLICATION_ID, userId, Recipient.MANAGER, trigger, 1)
+                == Handover.TAKEN) {
             return;
         }
         // The retry force stops the manager: pointless, and costly, in a work profile it is not installed in.
         if (!managerMayBeInstalled(userId)) {
-            ServerLog.mark("not retrying in user " + userId + ": the manager is not installed there");
+            Log.event(ServerEvent.of(ServerWhat.MANAGER_RETRY_SKIPPED).withUser(userId));
             return;
         }
 
         // Sometimes fails for unknown reasons; a force stop and retry works.
+        ActivityManagerApis.forceStopPackageNoThrow(MANAGER_APPLICATION_ID, userId);
         try {
-            LOGGER.e("kill %s in user %d and try again", MANAGER_APPLICATION_ID, userId);
-            ActivityManagerApis.forceStopPackageNoThrow(MANAGER_APPLICATION_ID, userId);
-            try {
-                Thread.sleep(MANAGER_RESTART_WAIT_MS);
-            } catch (InterruptedException ignored) {
-                // Only a shorter wait before the retry.
-            }
-            LOGGER.e(sendBinderToUserApp(binder, MANAGER_APPLICATION_ID, userId)
-                    ? "retry succeeded"
-                    : "retry failed");
-        } catch (Throwable tr) {
-            LOGGER.e(tr, "retry failed");
+            Thread.sleep(MANAGER_RESTART_WAIT_MS);
+        } catch (InterruptedException ignored) {
+            // Only a shorter wait before the retry.
         }
+        sendBinderToUserApp(binder, MANAGER_APPLICATION_ID, userId, Recipient.MANAGER, trigger, 2);
     }
 
     private static boolean managerMayBeInstalled(int userId) {
@@ -661,12 +663,15 @@ public final class ShizukuService implements ServerHost {
         }
     }
 
-    static boolean sendBinderToUserApp(Binder binder, String packageName, int userId) {
+    /** One hand-over, written as one record. */
+    static Handover sendBinderToUserApp(Binder binder, String packageName, int userId, Recipient to,
+                                        BinderTrigger trigger, int attempt) {
         try {
             DeviceIdleControllerApis.addPowerSaveTempWhitelistApp(packageName, POWER_SAVE_WHITELIST_MS, userId,
                     REASON_SHELL, "shell");
         } catch (Throwable tr) {
-            LOGGER.e(tr, "Failed to add %d:%s to power save temp whitelist", userId, packageName);
+            Log.event(ServerEvent.of(ServerWhat.IDLE_EXEMPTION_FAILED).withApp(packageName).withUser(userId)
+                    .withError(tr));
         }
 
         String name = packageName + ".shizuku";
@@ -676,37 +681,35 @@ public final class ShizukuService implements ServerHost {
         // would never match; a null token makes it use a count instead.
         IBinder token = null;
 
+        Handover result;
+        Throwable failure = null;
         try {
             provider = ActivityManagerApis.getContentProviderExternal(name, userId, token, name);
             if (provider == null) {
-                LOGGER.e("provider is null %s %d", name, userId);
-                return false;
+                result = Handover.NO_PROVIDER;
+            } else if (!provider.asBinder().pingBinder()) {
+                result = Handover.PROVIDER_DEAD;
+            } else {
+                Bundle reply = IContentProviderCompat.call(provider, null, name, "sendBinder", null,
+                        deliveryBundle(binder));
+                result = reply == null ? Handover.NOT_TAKEN : Handover.TAKEN;
             }
-            if (!provider.asBinder().pingBinder()) {
-                LOGGER.e("provider is dead %s %d", name, userId);
-                return false;
-            }
-
-            Bundle extra = deliveryBundle(binder);
-
-            Bundle reply = IContentProviderCompat.call(provider, null, name, "sendBinder", null, extra);
-            if (reply == null) {
-                LOGGER.w("failed to send binder to user app %s in user %d", packageName, userId);
-                return false;
-            }
-            LOGGER.i("send binder to user app %s in user %d", packageName, userId);
-            return true;
         } catch (Throwable tr) {
-            LOGGER.e(tr, "failed to send binder to user app %s in user %d", packageName, userId);
-            return false;
+            result = Handover.FAILED;
+            failure = tr;
         } finally {
             if (provider != null) {
                 try {
                     ActivityManagerApis.removeContentProviderExternal(name, token);
                 } catch (Throwable tr) {
-                    LOGGER.w(tr, "removeContentProviderExternal");
+                    Log.event(ServerEvent.of(ServerWhat.PROVIDER_RELEASE_FAILED).withApp(packageName)
+                            .withUser(userId).withError(tr));
                 }
             }
         }
+
+        ServerBinder record = ServerBinder.of(packageName, userId, to, trigger, attempt, result);
+        Log.event(failure == null ? record : record.withError(failure));
+        return result;
     }
 }

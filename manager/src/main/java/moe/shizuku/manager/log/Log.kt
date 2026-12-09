@@ -64,8 +64,11 @@ object Log {
     /** The store as JSON lines. False when nothing could be written. */
     fun export(file: File): Boolean = sink.export(file)
 
-    /** Lines read from logcat, which other processes wrote, kept as they are. */
-    internal fun import(lines: List<Imported>) = sink.import(lines)
+    /**
+     * The server's records, as its spool reads (null when it could not be read): the ones after the last taken are
+     * added in time order, and those logcat may not have are mirrored now, marked late. How many were added.
+     */
+    fun collect(spool: String?): Int = spool?.let(sink::collect) ?: 0
 
     @PublishedApi internal const val NANOS_PER_MILLI = 1_000_000L
 }
@@ -109,9 +112,6 @@ internal constructor(val record: R, val id: RecordId, private val parent: Record
     fun fail(error: Throwable) = Log.noteFailure(record, error)
 }
 
-/** A logcat line from another process, imported as an `imported` record. */
-internal data class Imported(val timeMs: Long, val level: Level, val tag: String, val line: String)
-
 /** What the logger writes into; the store, or a recorder in tests. */
 @PublishedApi
 internal interface Sink {
@@ -127,7 +127,7 @@ internal interface Sink {
 
     fun export(file: File): Boolean = false
 
-    fun import(lines: List<Imported>) = Unit
+    fun collect(spool: String): Int = 0
 
     object Nowhere : Sink {
         override fun begun(id: RecordId, parent: RecordId?, kind: WorkKind) = Unit

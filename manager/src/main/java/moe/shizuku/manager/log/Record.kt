@@ -39,6 +39,9 @@ enum class WorkKind {
     START,
     HIDING,
     LOCKED_BOOT,
+
+    /** Written by the server, whose start record shares the begun's id. */
+    SERVER,
 }
 
 enum class Process {

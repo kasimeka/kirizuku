@@ -23,16 +23,6 @@ data class Legacy(val line: String) : Record {
     override fun readable() = line
 }
 
-/** A line another process wrote to logcat, pulled in from there as it was. */
-@Serializable
-@SerialName("imported")
-data class ImportedLine(val tag: String, val line: String, val severity: Level) : Record {
-    override val level
-        get() = severity
-
-    override fun readable() = "$tag: $line"
-}
-
 @Serializable
 @SerialName("log_cleared")
 data object LogCleared : Record {

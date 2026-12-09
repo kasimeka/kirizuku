@@ -2,7 +2,6 @@ package moe.shizuku.manager.ui.screen
 
 import android.content.Context
 import android.content.pm.PackageInfo
-import android.os.Process
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
@@ -74,7 +73,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 import java.text.SimpleDateFormat
@@ -83,11 +81,8 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.R
-import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.log.Entry
-import moe.shizuku.manager.log.Imported
 import moe.shizuku.manager.log.Level
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.manage.InstalledPackages
@@ -109,7 +104,7 @@ import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.ui.component.watchWindowHeight
 import moe.shizuku.manager.ui.theme.LocalWatch
 import moe.shizuku.manager.utils.ShizukuStateMachine
-import moe.shizuku.manager.utils.runShellCommand
+import moe.shizuku.manager.utils.collectServerRecords
 import moe.shizuku.manager.utils.shareAppLog
 import moe.shizuku.manager.utils.shareFile
 
@@ -236,7 +231,7 @@ private fun AppLogTab(bottomPadding: Dp) {
             ) {
                 scope.launch {
                     pulling = true
-                    val added = withContext(Dispatchers.IO) { pullLogcat() }
+                    val added = withContext(Dispatchers.IO) { collectServerRecords() }
                     pulling = false
                     version++
                     if (added > 0) toast(resources.getQuantityString(R.plurals.log_pulled, added, added))
@@ -261,7 +256,6 @@ private fun AppLogTab(bottomPadding: Dp) {
             IconAction(Icons.Outlined.DeleteSweep, contentDescription = stringResource(R.string.clear)) {
                 scope.launch {
                     withContext(Dispatchers.IO) { Log.clear() }
-                    setPulledUpTo(0L)
                     version++
                     toast(resources.getString(R.string.log_cleared))
                 }
@@ -885,72 +879,6 @@ private fun AnnotatedString.Builder.appendMarked(message: String, query: String)
 }
 
 private val MarkBackground = Color(0x66FFB74D)
-
-/** The newest logcat line stored, persisted so a pull never stores a window twice, even across restarts (#122). */
-private const val PREF_PULLED_UP_TO = "log_pulled_up_to"
-
-private fun pulledUpTo(): Long = ShizukuSettings.getPreferences().getLong(PREF_PULLED_UP_TO, 0L)
-
-private fun setPulledUpTo(at: Long) {
-    ShizukuSettings.getPreferences().edit { putLong(PREF_PULLED_UP_TO, at) }
-}
-
-/** The API's and the server's lines only exist in logcat; this app's own are its records. Blocking. */
-private fun pullLogcat(): Int {
-    val filter = SHIZUKU_TAGS.joinToString(" ") { "$it:V" }
-    val out = runShellCommand("logcat -d -v epoch -t 600 $filter '*:S' 2>/dev/null") ?: return 0
-
-    val since = pulledUpTo()
-    val pulled =
-        out.lineSequence()
-            .mapNotNull { line ->
-                val match = LOGCAT.find(line)?.groupValues ?: return@mapNotNull null
-                val pid = match[GROUP_PID].toIntOrNull()
-                val tag = match[GROUP_TAG].trim()
-                val at = match[GROUP_EPOCH].toDoubleOrNull()?.times(MILLIS_PER_SECOND)?.toLong()
-                when {
-                    at == null || at <= since -> null
-                    OWN_TAGS.any { tag.startsWith(it) } -> null
-                    // Every app embedding the API writes this tag on each server start; only ours belongs here (#122).
-                    tag == "ShizukuApplication" && pid != Process.myPid() -> null
-                    else -> {
-                        val level = if (match[GROUP_LEVEL] in ERROR_LEVELS) Level.ERROR else Level.INFO
-                        Imported(at, level, tag, match[GROUP_MESSAGE].trim())
-                    }
-                }
-            }
-            .toList()
-    Log.import(pulled)
-    pulled.maxOfOrNull { it.timeMs }?.let(::setPulledUpTo)
-    return pulled.size
-}
-
-private val ERROR_LEVELS = setOf("E", "F")
-
-private const val MILLIS_PER_SECOND = 1000
-
-private val SHIZUKU_TAGS =
-    listOf(
-        "Shizuku",
-        "ShizukuServer",
-        "ShizukuStarter",
-        "ShizukuApi",
-        "ShizukuManager",
-        "ShizukuWatchdog",
-        "ShizukuStateMachine",
-        "ShizukuApplication",
-    )
-
-private const val GROUP_EPOCH = 1
-private const val GROUP_PID = 2
-private const val GROUP_LEVEL = 3
-private const val GROUP_TAG = 4
-private const val GROUP_MESSAGE = 5
-
-/** `-v epoch`: `" 1790809925.077 11885 11885 I ShizukuApi: message"`, the timestamp space-padded. */
-private val LOGCAT = Regex("""^\s*(\d+\.\d+)\s+(\d+)\s+\d+\s+([VDIWEF])\s+(.+?):\s?(.*)$""")
-
-private val OWN_TAGS = listOf(AppConstants.TAG, "ShizukuWatchdog", "ShizukuStateMachine")
 
 private fun Entry.toRow(id: Long) =
     Logcat.Line(

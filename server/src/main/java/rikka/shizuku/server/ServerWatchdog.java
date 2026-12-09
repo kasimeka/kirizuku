@@ -5,12 +5,15 @@ import android.os.IBinder;
 import android.os.Process;
 import android.os.RemoteException;
 import android.os.ServiceManager;
-import android.util.Log;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+
+import kirizuku.log.Log;
+import kirizuku.log.ServerExit;
 
 /**
  * Watches this process from the inside, and ends it when it has stopped being able to work.
@@ -20,8 +23,6 @@ import java.util.concurrent.TimeUnit;
  * waiting up to {@link #HANG_TIMEOUT_MS} for it to run.
  */
 public final class ServerWatchdog {
-
-    private static final Logger LOGGER = new Logger("ServerWatchdog");
 
     /** How long the main thread may fail to run a posted probe before it is considered deadlocked. */
     private static final long HANG_TIMEOUT_MS = 60_000;
@@ -68,19 +69,18 @@ public final class ServerWatchdog {
             final String name = REQUIRED_SERVICES[i];
             IBinder binder = ServiceManager.getService(name);
             if (binder == null || !binder.isBinderAlive()) {
-                onServiceGone(name);
+                onServiceGone(name, null);
                 return false;
             }
             IBinder.DeathRecipient recipient = () -> {
                 if (!stopped) {
-                    onServiceGone(name);
+                    onServiceGone(name, null);
                 }
             };
             try {
                 binder.linkToDeath(recipient, 0);
             } catch (RemoteException e) {
-                LOGGER.w(e, "could not link death recipient for %s", name);
-                onServiceGone(name);
+                onServiceGone(name, e);
                 return false;
             }
             WATCHED_BINDERS[i] = binder;
@@ -111,7 +111,7 @@ public final class ServerWatchdog {
             CountDownLatch pong = new CountDownLatch(1);
             if (!current.post(pong::countDown)) {
                 if (!stopped) {
-                    logHang(HANG_TIMEOUT_MS);
+                    logHang();
                     die();
                 }
                 return;
@@ -119,7 +119,7 @@ public final class ServerWatchdog {
 
             try {
                 if (!pong.await(HANG_TIMEOUT_MS, TimeUnit.MILLISECONDS) && !stopped) {
-                    logHang(HANG_TIMEOUT_MS);
+                    logHang();
                     die();
                     return;
                 }
@@ -152,33 +152,18 @@ public final class ServerWatchdog {
         }
     }
 
-    private static void onServiceGone(String name) {
-        ServerLog.mark("system service " + name + " is gone; this process cannot go on");
-        LOGGER.e("system service %s is gone, exiting", name);
+    private static void onServiceGone(String name, @Nullable Throwable error) {
+        Log.ended(ServerExit.serviceGone(name, error));
         die();
     }
 
-    private static void logHang(long silentFor) {
-        Thread main = android.os.Looper.getMainLooper().getThread();
-        StringBuilder trace = new StringBuilder();
-        trace.append("the main thread has not answered for ").append(silentFor).append(" ms");
-        for (StackTraceElement element : main.getStackTrace()) {
-            trace.append("\n    at ").append(element);
-        }
-
-        Log.e("ServerWatchdog", trace.toString());
-        serverLog(trace.toString());
+    private static void logHang() {
+        Log.ended(ServerExit.hung(android.os.Looper.getMainLooper().getThread().getStackTrace()));
     }
 
-    private static void serverLog(String message) {
-        for (String line : message.split("\n")) {
-            ServerLog.mark(line);
-        }
-    }
-
+    /** So the manager can start a fresh server. */
     private static void die() {
         stopped = true;
-        LOGGER.e("exiting so the manager can start a fresh server");
         Process.killProcess(Process.myPid());
     }
 }

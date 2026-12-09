@@ -26,6 +26,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import kirizuku.log.Log;
+import kirizuku.log.ServerEvent;
+import kirizuku.log.ServerWhat;
 import kotlin.collections.ArraysKt;
 import rikka.hidden.compat.PackageManagerApis;
 import rikka.shizuku.server.util.Android17Compat;
@@ -35,8 +38,6 @@ import rikka.shizuku.server.util.UsersCompat;
 import rikka.shizuku.server.ktx.HandlerKt;
 
 public final class ShizukuConfigManager {
-
-    private static final Logger LOGGER = new Logger("ShizukuConfigManager");
 
     private static final Gson GSON_IN = new GsonBuilder()
             .create();
@@ -55,7 +56,7 @@ public final class ShizukuConfigManager {
         try {
             stream = ATOMIC_FILE.openRead();
         } catch (FileNotFoundException e) {
-            LOGGER.i("no existing config file " + ATOMIC_FILE.getBaseFile() + "; starting empty");
+            Log.event(ServerEvent.of(ServerWhat.CONFIG_CREATED));
             return new ShizukuConfig();
         }
 
@@ -63,12 +64,12 @@ public final class ShizukuConfigManager {
         try {
             config = GSON_IN.fromJson(new InputStreamReader(stream), ShizukuConfig.class);
         } catch (Throwable tr) {
-            LOGGER.w(tr, "load config");
+            Log.event(ServerEvent.of(ServerWhat.CONFIG_UNREADABLE).withError(tr));
         } finally {
             try {
                 stream.close();
-            } catch (IOException e) {
-                LOGGER.w("failed to close: " + e);
+            } catch (IOException ignored) {
+                // What was read is read; the stream only goes.
             }
         }
         return config != null ? config : new ShizukuConfig();
@@ -80,7 +81,7 @@ public final class ShizukuConfigManager {
             try {
                 stream = ATOMIC_FILE.startWrite();
             } catch (IOException e) {
-                LOGGER.w("failed to write state: " + e);
+                Log.event(ServerEvent.of(ServerWhat.CONFIG_WRITE_FAILED).withError(e));
                 return;
             }
 
@@ -89,9 +90,8 @@ public final class ShizukuConfigManager {
                 stream.write(json.getBytes());
 
                 ATOMIC_FILE.finishWrite(stream);
-                LOGGER.v("config saved");
             } catch (Throwable tr) {
-                LOGGER.w(tr, "can't save %s, restoring backup.", ATOMIC_FILE.getBaseFile());
+                Log.event(ServerEvent.of(ServerWhat.CONFIG_WRITE_FAILED).withError(tr));
                 ATOMIC_FILE.failWrite(stream);
             }
         }
@@ -110,8 +110,11 @@ public final class ShizukuConfigManager {
 
     private boolean listedWhileLocked;
 
+    private int packagesListed;
+
+    private final int usersListed;
+
     public ShizukuConfigManager() {
-        ServerLog.phase("ShizukuConfigManager: start");
         this.config = load();
 
         boolean changed = false;
@@ -132,12 +135,12 @@ public final class ShizukuConfigManager {
             if (userId != 0) {
                 unlockedAtListing.put(userId, UsersCompat.isUserUnlocked(userId));
             }
-            ServerLog.phase("listing packages of user " + userId);
             List<PackageInfo> forUser = InstalledPackagesCompat.getInstalledPackagesNoThrow(PackageManager.GET_PERMISSIONS, userId);
-            ServerLog.phase("listed " + forUser.size() + " packages of user " + userId);
+            packagesListed += forUser.size();
             installed.put(userId, forUser);
         }
         installedSnapshot = installed;
+        usersListed = installed.size();
 
         // Before a user's first unlock only direct-boot aware apps are listed, so removing records (grants) then
         // would revoke every other app. Those users are cleaned up by the next start.
@@ -155,9 +158,7 @@ public final class ShizukuConfigManager {
                 believed = Boolean.TRUE.equals(unlocked);
                 believable.put(entryUser, believed);
                 if (!believed) {
-                    ServerLog.mark("user " + entryUser + " is "
-                            + (unlocked == null ? "not known to be unlocked" : "locked")
-                            + ": its permission records are kept as they are, and the clean-up is put off to a later start");
+                    Log.event(ServerEvent.of(ServerWhat.CONFIG_CLEANUP_PUT_OFF).withUser(entryUser));
                 }
             }
             if (!believed) {
@@ -166,12 +167,12 @@ public final class ShizukuConfigManager {
 
             Set<String> packages = packagesStillThere(entry.uid, installed);
             if (packages == null) {
-                LOGGER.w("cannot tell whether uid %d still has packages; keeping its config", entry.uid);
+                Log.event(ServerEvent.of(ServerWhat.CONFIG_ENTRY_KEPT).withUid(entry.uid));
                 continue;
             }
 
             if (packages.isEmpty()) {
-                LOGGER.i("remove config for uid %d since it has gone", entry.uid);
+                Log.event(ServerEvent.of(ServerWhat.CONFIG_ENTRY_REMOVED).withUid(entry.uid));
                 config.packages.remove(entry);
                 changed = true;
                 continue;
@@ -192,11 +193,12 @@ public final class ShizukuConfigManager {
             entry.packages.addAll(s);
             final int shrunkSize = entry.packages.size();
             if (shrunkSize < rawSize) {
-                LOGGER.w("entry.packages has duplicate! Shrunk. (%d -> %d)", rawSize, shrunkSize);
+                Log.event(ServerEvent.of(ServerWhat.CONFIG_ENTRY_DEDUPED).withUid(entry.uid)
+                        .withCount(rawSize - shrunkSize));
             }
 
             if (packagesChanged) {
-                LOGGER.i("remove config for uid %d since the packages for it changed", entry.uid);
+                Log.event(ServerEvent.of(ServerWhat.CONFIG_ENTRY_CHANGED).withUid(entry.uid));
                 config.packages.remove(entry);
                 changed = true;
             }
@@ -216,7 +218,7 @@ public final class ShizukuConfigManager {
                 try {
                     allowed = Android17Compat.checkPermission(PERMISSION, uid) == PackageManager.PERMISSION_GRANTED;
                 } catch (Throwable tr) {
-                    LOGGER.w(tr, "checkPermission");
+                    Log.event(ServerEvent.of(ServerWhat.PERMISSION_CHECK_FAILED).withUid(uid).withError(tr));
                     continue;
                 }
 
@@ -227,10 +229,7 @@ public final class ShizukuConfigManager {
                         continue;
                     }
 
-                    if (!Android17Compat.grantRuntimePermission(pi.packageName, PERMISSION,
-                            Uids.userId(uid))) {
-                        LOGGER.w("could not restore %s for %s", PERMISSION, pi.packageName);
-                    }
+                    Android17Compat.grantRuntimePermission(pi.packageName, PERMISSION, Uids.userId(uid));
                     continue;
                 }
 
@@ -243,11 +242,19 @@ public final class ShizukuConfigManager {
         if (changed) {
             scheduleWriteLocked();
         }
-        ServerLog.phase("ShizukuConfigManager: done");
     }
 
     public boolean wasListedWhileLocked() {
         return listedWhileLocked;
+    }
+
+    /** The packages listed at start-up, over every user. */
+    public int packagesListed() {
+        return packagesListed;
+    }
+
+    public int usersListed() {
+        return usersListed;
     }
 
     /** Once; null afterwards. An empty list for a user means it could not be read. */
@@ -265,7 +272,7 @@ public final class ShizukuConfigManager {
         try {
             lookup = PackageManagerApis.getPackagesForUid(uid);
         } catch (Throwable tr) {
-            LOGGER.w(tr, "getPackagesForUid for uid %d", uid);
+            Log.event(ServerEvent.of(ServerWhat.PACKAGES_FOR_UID_FAILED).withUid(uid).withError(tr));
         }
 
         List<PackageInfo> forUser = installed.get(Uids.userId(uid));

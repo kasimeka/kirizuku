@@ -378,15 +378,15 @@
     <string name="log_search_hint">Search the log</string>
     <string name="log_empty">Nothing has been logged in the last 24 hours.</string>
     <string name="log_filter_problems">Errors</string>
-    <string name="log_refresh">Pull the newest from logcat</string>
+    <string name="log_refresh">Get the newest records from Shizuku</string>
     <string name="clear">Clear</string>
     <string name="log_cleared">Log cleared</string>
     <string name="log_saved">Saved as %1$s, in the app folder on shared storage</string>
     <string name="log_nothing_to_save">Nothing to save.</string>
     <string name="log_share_failed">Could not share the log</string>
     <plurals name="log_pulled">
-        <item quantity="one">%1$d line pulled from logcat</item>
-        <item quantity="other">%1$d lines pulled from logcat</item>
+        <item quantity="one">%1$d new record from Shizuku</item>
+        <item quantity="other">%1$d new records from Shizuku</item>
     </plurals>
     <string name="log_tab_app">This app</string>
     <string name="log_tab_capture">Record</string>

@@ -3,7 +3,6 @@ package rikka.shizuku.server.util;
 import android.content.pm.UserInfo;
 import android.os.IUserManager;
 import android.os.ServiceManager;
-import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -15,15 +14,15 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-import rikka.shizuku.server.ServerLog;
+import kirizuku.log.Log;
+import kirizuku.log.ServerEvent;
+import kirizuku.log.ServerWhat;
 
 /**
  * {@code IUserManager#getUsers} in both shapes (one boolean to Android 10, three since): the compat library tries only
  * one per release, and its {@code getUserIdsNoThrow} silently answers {@code {0}} on a mismatch, hiding work profiles.
  */
 public final class UsersCompat {
-
-    private static final String TAG = "ShizukuUsersCompat";
 
     private static final Object[] THREE_BOOLEANS = {true, true, true};
     private static final Object[] ONE_BOOLEAN = {true};
@@ -42,8 +41,9 @@ public final class UsersCompat {
                     try {
                         sUserManager = IUserManager.Stub.asInterface(ServiceManager.getService("user"));
                     } catch (Throwable tr) {
+                        // Before the record: writing it asks this class whether the user has unlocked.
                         sUserManagerFailed = true;
-                        Log.w(TAG, "no user manager to ask", tr);
+                        Log.event(ServerEvent.of(ServerWhat.USER_MANAGER_MISSING).withError(tr));
                     }
                 }
             }
@@ -60,7 +60,7 @@ public final class UsersCompat {
         }
 
         for (Method method : ShapedCalls.overloads(IUserManager.class, "getUsers")) {
-            ShapedCalls.Invocation outcome = ShapedCalls.invokeFirst(TAG, method, um, THREE_BOOLEANS, ONE_BOOLEAN);
+            ShapedCalls.Invocation outcome = ShapedCalls.invokeFirst(method, um, THREE_BOOLEANS, ONE_BOOLEAN);
             if (!outcome.ran) {
                 continue;
             }
@@ -77,17 +77,18 @@ public final class UsersCompat {
             }
 
             if (!ids.isEmpty()) {
-                Log.i(TAG, "users on this device: " + ids);
                 return ids;
             }
         }
 
-        ServerLog.mark("could not read the users of this device: no getUsers signature accepted "
-                + "the call, so apps belonging to any user other than the primary are not listed");
+        Log.event(ServerEvent.of(ServerWhat.USERS_UNREADABLE));
         return Collections.singletonList(0);
     }
 
-    /** Null when unknown. Before the unlock the package manager lists only direct-boot aware apps. */
+    /**
+     * Null when unknown. Before the unlock the package manager lists only direct-boot aware apps. Writes no record:
+     * every record asks this.
+     */
     @Nullable
     public static Boolean isUserUnlocked(int userId) {
         IUserManager um = userManager();
@@ -96,8 +97,7 @@ public final class UsersCompat {
         }
         try {
             return um.isUserUnlocked(userId);
-        } catch (Throwable tr) {
-            Log.w(TAG, "could not ask whether user " + userId + " is unlocked", tr);
+        } catch (Throwable ignored) {
             return null;
         }
     }

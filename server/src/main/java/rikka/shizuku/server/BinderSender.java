@@ -10,7 +10,6 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Binder;
 import android.os.RemoteException;
-import android.text.TextUtils;
 
 import androidx.annotation.NonNull;
 
@@ -18,6 +17,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import kirizuku.log.BinderTrigger;
+import kirizuku.log.Log;
+import kirizuku.log.Recipient;
+import kirizuku.log.ServerEvent;
+import kirizuku.log.ServerWhat;
 import kotlin.collections.ArraysKt;
 import rikka.hidden.compat.ActivityManagerApis;
 import rikka.hidden.compat.PackageManagerApis;
@@ -26,8 +30,6 @@ import rikka.hidden.compat.adapter.ProcessObserverAdapter;
 import rikka.hidden.compat.adapter.UidObserverAdapter;
 
 public final class BinderSender {
-
-    static final Logger LOGGER = new Logger("BinderSender");
 
     private static final String PERMISSION_MANAGER = "moe.shizuku.manager.permission.MANAGER";
 
@@ -45,8 +47,6 @@ public final class BinderSender {
 
         @Override
         public void onForegroundActivitiesChanged(int pid, int uid, boolean foregroundActivities) throws RemoteException {
-            LOGGER.d("onForegroundActivitiesChanged: pid=%d, uid=%d, foregroundActivities=%s", pid, uid, foregroundActivities ? "true" : "false");
-
             if (!foregroundActivities) {
                 return;
             }
@@ -61,8 +61,6 @@ public final class BinderSender {
 
         @Override
         public void onProcessDied(int pid, int uid) {
-            LOGGER.d("onProcessDied: pid=%d, uid=%d", pid, uid);
-
             synchronized (PIDS) {
                 PIDS.remove(pid);
             }
@@ -70,8 +68,6 @@ public final class BinderSender {
 
         @Override
         public void onProcessStateChanged(int pid, int uid, int procState) throws RemoteException {
-            LOGGER.d("onProcessStateChanged: pid=%d, uid=%d, procState=%d", pid, uid, procState);
-
             synchronized (PIDS) {
                 if (!PIDS.add(pid)) {
                     return;
@@ -88,15 +84,11 @@ public final class BinderSender {
 
         @Override
         public void onUidActive(int uid) throws RemoteException {
-            LOGGER.d("onUidCachedChanged: uid=%d", uid);
-
             uidStarts(uid);
         }
 
         @Override
         public void onUidCachedChanged(int uid, boolean cached) throws RemoteException {
-            LOGGER.d("onUidCachedChanged: uid=%d, cached=%s", uid, Boolean.toString(cached));
-
             if (!cached) {
                 uidStarts(uid);
             }
@@ -104,29 +96,21 @@ public final class BinderSender {
 
         @Override
         public void onUidIdle(int uid, boolean disabled) throws RemoteException {
-            LOGGER.d("onUidIdle: uid=%d, disabled=%s", uid, Boolean.toString(disabled));
-
             uidStarts(uid);
         }
 
         @Override
         public void onUidGone(int uid, boolean disabled) {
-            LOGGER.d("onUidGone: uid=%d, disabled=%s", uid, Boolean.toString(disabled));
-
             synchronized (UIDS) {
-                if (UIDS.remove(uid)) {
-                    LOGGER.v("Uid %d dead", uid);
-                }
+                UIDS.remove(uid);
             }
         }
 
         private static void uidStarts(int uid) throws RemoteException {
             synchronized (UIDS) {
                 if (!UIDS.add(uid)) {
-                    LOGGER.v("Uid %d already starts", uid);
                     return;
                 }
-                LOGGER.v("Uid %d starts", uid);
             }
 
             sendBinder(uid, NO_PID);
@@ -138,9 +122,6 @@ public final class BinderSender {
         if (packages.isEmpty())
             return;
 
-        LOGGER.d("sendBinder to uid %d: packages=%s", uid, TextUtils.join(", ", packages));
-        ServerLog.mark("sendBinder to uid " + uid + ", pid " + pid);
-
         int userId = Uids.userId(uid);
         for (String packageName : packages) {
             PackageInfo pi = Android17Compat.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS, userId);
@@ -149,11 +130,12 @@ public final class BinderSender {
 
             if (ArraysKt.contains(pi.requestedPermissions, PERMISSION_MANAGER)) {
                 if (holdsManagerPermission(uid, pid)) {
-                    ShizukuService.sendBinderToManager(sServer, userId);
+                    ShizukuService.sendBinderToManager(sServer, userId, BinderTrigger.APP_STARTED);
                     return;
                 }
             } else if (ArraysKt.contains(pi.requestedPermissions, ServerConstants.PERMISSION)) {
-                ShizukuService.sendBinderToUserApp(sServer, packageName, userId);
+                ShizukuService.sendBinderToUserApp(sServer, packageName, userId, Recipient.APP,
+                        BinderTrigger.APP_STARTED, 1);
                 return;
             }
         }
@@ -172,7 +154,7 @@ public final class BinderSender {
         try {
             ActivityManagerApis.registerProcessObserver(new ProcessObserver());
         } catch (Throwable tr) {
-            LOGGER.e(tr, "registerProcessObserver");
+            Log.event(ServerEvent.of(ServerWhat.PROCESS_OBSERVER_FAILED).withError(tr));
         }
 
         try {
@@ -181,7 +163,7 @@ public final class BinderSender {
                     ActivityManagerHidden.PROCESS_STATE_UNKNOWN,
                     null);
         } catch (Throwable tr) {
-            LOGGER.e(tr, "registerUidObserver");
+            Log.event(ServerEvent.of(ServerWhat.UID_OBSERVER_FAILED).withError(tr));
         }
     }
 }

@@ -1,4 +1,4 @@
-// kirizuku's own Android lint checks, run on :manager through its lintChecks dependency.
+// kirizuku's own Android lint checks, run on :manager and :server through their lintChecks dependency.
 plugins {
     id "java-library"
 }

@@ -28,15 +28,19 @@ public final class DirectLoggingDetector extends Detector implements SourceCodeS
             Issue.create(
                     "DirectLogging",
                     "Logging outside the log slice",
-                    "kirizuku logs only through `moe.shizuku.manager.log.Log`, which stores every record and mirrors it "
-                            + "to logcat. `android.util.Log`, `println` and `System.out`/`System.err` bypass the store "
-                            + "and the record format.",
+                    "kirizuku logs only through `moe.shizuku.manager.log.Log`, and its server through "
+                            + "`kirizuku.log.Log`; each stores every record and mirrors it to logcat. "
+                            + "`android.util.Log`, `println` and `System.out`/`System.err` bypass the store and the "
+                            + "record format.",
                     Category.CORRECTNESS,
                     8,
                     Severity.ERROR,
                     new Implementation(DirectLoggingDetector.class, Scope.JAVA_FILE_SCOPE));
 
     private static final String LOG_SLICE = "moe.shizuku.manager.log";
+
+    private static final String MESSAGE =
+            "Log through `moe.shizuku.manager.log.Log`, or `kirizuku.log.Log` in the server";
 
     private static final Set<String> PRINT_OWNERS = Set.of("kotlin.io.ConsoleKt", "java.io.PrintStream");
 
@@ -58,7 +62,7 @@ public final class DirectLoggingDetector extends Detector implements SourceCodeS
         boolean android = "android.util.Log".equals(owner);
         boolean print = PRINT_OWNERS.contains(owner) && method.getName().startsWith("print");
         if ((android || print) && !inLogSlice(node)) {
-            context.report(ISSUE, node, context.getLocation(node), "Log through `moe.shizuku.manager.log.Log`");
+            context.report(ISSUE, node, context.getLocation(node), MESSAGE);
         }
     }
 
@@ -68,7 +72,7 @@ public final class DirectLoggingDetector extends Detector implements SourceCodeS
                 && "java.lang.System".equals(ownerOf((PsiField) referenced))
                 && !inLogSlice(reference)) {
             context.report(
-                    ISSUE, reference, context.getLocation(reference), "Log through `moe.shizuku.manager.log.Log`");
+                    ISSUE, reference, context.getLocation(reference), MESSAGE);
         }
     }
 

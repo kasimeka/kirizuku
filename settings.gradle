@@ -54,7 +54,7 @@ if (propFile.canRead()) {
 }
 includeBuild(api) {
     dependencySubstitution {
-        ["protocol", "client", "provider", "server", "kish"].each { slice ->
+        ["protocol", "client", "provider", "server", "kish", "log"].each { slice ->
             substitute module("kirizuku.api:$slice") using project(":$slice")
         }
     }

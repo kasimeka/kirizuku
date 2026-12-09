@@ -1,6 +1,12 @@
 package moe.shizuku.manager.log
 
 import java.io.File
+import kirizuku.log.BinderTrigger
+import kirizuku.log.ExitWhy
+import kirizuku.log.Handover
+import kirizuku.log.Recipient
+import kirizuku.log.ServerOutcome
+import kirizuku.log.ServerWhat
 
 internal val testEnvironment =
     Environment(
@@ -47,6 +53,14 @@ internal class FakeFiles(var legacy: List<String>? = null) : StoreFiles {
     override fun removeLegacy() {
         legacy = null
     }
+
+    var cursor: Collected? = null
+
+    override fun collected(): Collected? = cursor
+
+    override fun setCollected(last: Collected) {
+        cursor = last
+    }
 }
 
 /** logcat replaced by a recorder; [accepting] false is a logcat that refuses the line. */
@@ -91,7 +105,41 @@ internal fun samples(): List<Record> =
     listOf(
         Begun(WorkKind.START),
         Legacy("I ShizukuManager: Process started"),
-        ImportedLine("ShizukuServer", "binder sent", Level.INFO),
+        ServerStart(
+            manager = PackageName("moe.shizuku.privileged.api"),
+            servicesWaitMs = 1_200,
+            users = 2,
+            packages = 300,
+            listedWhileLocked = true,
+            clientsHanded = 3,
+            clientsNotHanded = 1,
+            outcome = ServerOutcome.RUNNING,
+            error = ErrorClass("x.Y"),
+        ),
+        ServerBinder(
+            PackageName("com.example.app"),
+            user = 0,
+            to = Recipient.APP,
+            trigger = BinderTrigger.APP_STARTED,
+            attempt = 2,
+            result = Handover.NOT_TAKEN,
+            error = ErrorClass("x.Y"),
+        ),
+        ServerEvent(
+            ServerWhat.USER_SERVICE_SHELL_FAILED,
+            PackageName("com.example.app"),
+            uid = 10_123,
+            user = 0,
+            count = 1,
+            exitCode = 1,
+            error = ErrorClass("x.Y"),
+        ),
+        ServerExit(
+            ExitWhy.MAIN_THREAD_HUNG,
+            service = "package",
+            frames = listOf("a.B.c:12"),
+            error = ErrorClass("x.Y"),
+        ),
         LogCleared,
         Crash(
             "main",
