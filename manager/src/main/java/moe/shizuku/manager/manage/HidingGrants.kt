@@ -6,9 +6,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.ShizukuApplication
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.log.HidingEvent
+import moe.shizuku.manager.log.HidingWhat
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.utils.runShellCommand
 import rikka.shizuku.Shizuku
 
@@ -38,8 +39,6 @@ import rikka.shizuku.Shizuku
  * All three survive until the app is reinstalled, so this is a setup step and not a per-run one.
  */
 object HidingGrants {
-
-    private const val TAG = AppConstants.TAG
 
     /** Whether the app may ask the platform which app is in front. */
     fun usageAccess(): Boolean = HidingForeground.hasUsageAccess()
@@ -83,13 +82,7 @@ object HidingGrants {
         }
 
         val done = all()
-        if (!done) {
-            Diag.warn(
-                TAG,
-                "the hiding grants are not in place: usage=${usageAccess()} dump=${dump()} " +
-                    "secure=${writeSecureSettings()}",
-            )
-        }
+        if (!done) Log.event(HidingEvent(HidingWhat.GRANTS_MISSING))
         return done
     }
 

@@ -5,10 +5,13 @@ import android.content.ServiceConnection
 import android.os.IBinder
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.ShizukuApplication
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.HidingEvent
+import moe.shizuku.manager.log.HidingWhat
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.PackageName
 import rikka.shizuku.UserServices
 import rikka.shizuku.protocol.UserServiceId
 import rikka.shizuku.protocol.UserServiceLifetime
@@ -23,7 +26,6 @@ import rikka.shizuku.protocol.UserServiceOptions
  */
 object HidingActivityWatcher {
 
-    private const val TAG = AppConstants.TAG
     private const val SERVICE_TAG = "shizuku-next-hiding-watcher"
     private const val PROCESS_SUFFIX = "hiding_watcher"
 
@@ -62,7 +64,7 @@ object HidingActivityWatcher {
                     return
                 }
                 if (HidingOpening.hideAllFor(pkg)) {
-                    Diag.info(TAG, "pre-launch hidden settings for $pkg")
+                    Log.event(HidingEvent(HidingWhat.PRE_LAUNCH_HIDDEN, app = PackageName(pkg)))
                 }
                 wakeHandler.get()?.invoke()
             }
@@ -92,7 +94,7 @@ object HidingActivityWatcher {
                 }
                 attached.set(started)
                 if (started) {
-                    Diag.info(TAG, "event-driven pre-launch watcher attached (${pkgs.size} apps)")
+                    Log.event(HidingEvent(HidingWhat.PRE_LAUNCH_ATTACHED, count = pkgs.size))
                 }
                 wakeHandler.get()?.invoke()
             }
@@ -134,7 +136,7 @@ object HidingActivityWatcher {
         runCatching { UserServices.bind(args, connection) }
             .onFailure {
                 synchronized(lock) { binding = false }
-                Diag.warn(TAG, "could not bind pre-launch hiding watcher", it)
+                Log.event(HidingEvent(HidingWhat.PRE_LAUNCH_BIND_FAILED, error = ErrorClass.of(it)))
             }
     }
 

@@ -7,21 +7,13 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
 import android.os.Build
-import android.util.Log
 import androidx.core.content.IntentCompat
 import com.reandroid.apk.ApkModule
 import com.reandroid.archive.FileInputSource
 import java.io.File
-import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ktx.registerNotExportedReceiver
-
-private const val TAG = "ApkUtils"
-
-private inline fun logProgress(message: () -> String) {
-    if (BuildConfig.DEBUG) Log.i(TAG, message())
-}
 
 const val ORIGINAL_PACKAGE_NAME = "moe.shizuku.privileged.api"
 
@@ -43,24 +35,17 @@ fun File.changePackageName(
     maybeCreateSigningKey: Boolean = false,
     displayName: String? = null,
 ): File {
-    logProgress { "Loading APK" }
     val module = ApkModule.loadApkFile(this)
     val manifest = checkNotNull(module.androidManifest) { "The APK's manifest could not be read" }
 
-    logProgress { "Changing package name" }
     val oldPkgName = checkNotNull(manifest.packageName) { "The APK's manifest has no package name" }
 
     // Actions, permissions and authorities carry the name too (#86); see [renamePackage] for the order (#94).
-    logProgress { "Rewriting what the package name is written into" }
-    val rewritten = manifest.renamePackage(oldPkgName, newPkgName)
-    logProgress { "Rewrote $rewritten manifest values that carried $oldPkgName" }
+    manifest.renamePackage(oldPkgName, newPkgName)
 
     // After the rewrite, so a typed name beginning with the old package is not rewritten.
-    if (manifest.renameHiddenCopy(displayName)) {
-        logProgress { "The copy is called $displayName in the launcher" }
-    }
+    manifest.renameHiddenCopy(displayName)
 
-    logProgress { "Inserting signing key" }
     ApkSigner.getSigningKey(maybeCreateSigningKey)
     val keystore = ApkSigner.keystoreFile
     val keyInputSource = FileInputSource(keystore, "assets/${keystore.name}")
@@ -72,7 +57,6 @@ fun File.changePackageName(
 
 /** Holds [pkgName] while hidden, forwarding to [targetPackage]. Built in [stubApkModule], signed here. */
 fun createStubApk(pkgName: String, targetPackage: String): File {
-    logProgress { "Assembling the stub APK for $targetPackage" }
     val outFile = File(appContext.filesDir, "stub.apk")
 
     val dex = appContext.assets.open(STUB_DEX_ASSET).use { it.readBytes() }
@@ -97,11 +81,9 @@ private fun ApkModule.buildAndSign(
     outFile: File,
     maybeCreateSigningKey: Boolean = false,
 ): File {
-    logProgress { "Building new APK" }
     val unsignedApk = File(workDir, "unsigned.apk")
     writeApk(unsignedApk)
 
-    logProgress { "Signing APK" }
     val key = ApkSigner.getSigningKey(maybeCreateSigningKey)
     ApkSigner.sign(unsignedApk, outFile, key)
 

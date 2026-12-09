@@ -3,9 +3,10 @@ package moe.shizuku.manager.start
 import android.content.Context
 import android.os.Build
 import android.provider.Settings
-import android.util.Log
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.SettingsWrite
+import moe.shizuku.manager.log.SettingsWriteWhat
 import moe.shizuku.manager.utils.EnvironmentUtils
 
 /** Developer options' own master switch. */
@@ -45,11 +46,13 @@ fun applyAdbWithoutDeveloperOptions(context: Context): Boolean {
     val wireless = !(transports.keepWireless && wirelessOn) || context.writeGlobalSetting(ADB_WIFI_ENABLED, 1)
 
     if (!developerOptionsOff || !adb || !wireless) {
-        Log.w(
-            AppConstants.TAG,
-            "Could not keep ADB on with Developer options off " +
-                "(developer options off: $developerOptionsOff, adb: $adb, wireless: $wireless)",
-        )
+        val setting =
+            when {
+                !developerOptionsOff -> DEVELOPMENT_SETTINGS_ENABLED
+                !adb -> Settings.Global.ADB_ENABLED
+                else -> ADB_WIFI_ENABLED
+            }
+        Log.event(SettingsWrite(SettingsWriteWhat.ADB_WITHOUT_DEVELOPER_OPTIONS_FAILED, setting))
         return false
     }
     return true

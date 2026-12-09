@@ -1,0 +1,20 @@
+// kirizuku's own Android lint checks, run on :manager through its lintChecks dependency.
+plugins {
+    id "java-library"
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+dependencies {
+    // Lint's version is AGP's plus 23 (settings.gradle pins AGP 9.2.1).
+    compileOnly "com.android.tools.lint:lint-api:32.2.1"
+}
+
+jar {
+    manifest {
+        attributes("Lint-Registry-v2": "kirizuku.lint.LogIssueRegistry")
+    }
+}

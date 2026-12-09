@@ -2,7 +2,6 @@ package moe.shizuku.manager.ui.screen
 
 import android.content.Context
 import android.content.pm.PackageInfo
-import android.util.Log
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
@@ -49,9 +48,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import moe.shizuku.manager.AppConstants
-import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.R
+import moe.shizuku.manager.log.LabsEvent
+import moe.shizuku.manager.log.LabsWhat
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.PackageName
 import moe.shizuku.manager.manage.AppFirewall
 import moe.shizuku.manager.manage.AppOps
 import moe.shizuku.manager.manage.AutoStartGate
@@ -96,7 +97,6 @@ import moe.shizuku.manager.ui.component.packageLine
 import moe.shizuku.manager.ui.component.rowKey
 import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.ui.theme.LocalWatch
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.UserHandleCompat
 
@@ -177,7 +177,6 @@ private class ToggleListState(
 
     suspend fun load() {
         loading = true
-        if (BuildConfig.DEBUG) Log.d(AppConstants.TAG, "${feature.name}: reading the apps and their state")
 
         apps =
             withContext(Dispatchers.IO) {
@@ -228,7 +227,7 @@ private class ToggleListState(
                     }
                 }
             if (!applied) {
-                Diag.warn(AppConstants.TAG, "${feature.name}: $slot would not change")
+                Log.event(LabsEvent(LabsWhat.TOGGLE_FAILED, feature.name))
                 Toast.makeText(context, R.string.app_action_failed, Toast.LENGTH_SHORT).show()
             }
             if (feature.signal != null) {
@@ -320,7 +319,7 @@ private class ToggleListState(
                         }
                     if (!applied) {
                         failed++
-                        Log.w(AppConstants.TAG, "${feature.name}: bulk $packageName would not change")
+                        Log.event(LabsEvent(LabsWhat.BULK_TOGGLE_FAILED, feature.name, PackageName(packageName)))
                     }
                     bulkToggle = BulkToggleState.Running(request, index + 1, failed)
                 }

@@ -8,17 +8,19 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.util.Log
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.app.AppBarActivity
 import moe.shizuku.manager.databinding.AdbPairingTutorialActivityBinding
 import moe.shizuku.manager.home.AdbPairDialogFragment
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.PairingEvent
+import moe.shizuku.manager.log.PairingWhat
 import moe.shizuku.manager.start.localHotspotPermission
 import moe.shizuku.manager.start.localNetworkPermission
 import moe.shizuku.manager.start.needsLocalHotspotPermissionFor
@@ -184,9 +186,9 @@ class AdbPairingTutorialActivity : AppBarActivity() {
                 startForegroundService(intent)
             }
         } catch (e: IllegalStateException) {
-            Log.e(AppConstants.TAG, "startForegroundService", e)
+            Log.event(PairingEvent(PairingWhat.SERVICE_START_FAILED, ErrorClass.of(e)))
         } catch (e: SecurityException) {
-            Log.e(AppConstants.TAG, "startForegroundService", e)
+            Log.event(PairingEvent(PairingWhat.SERVICE_START_FAILED, ErrorClass.of(e)))
         }
     }
 
@@ -196,7 +198,7 @@ class AdbPairingTutorialActivity : AppBarActivity() {
         try {
             startForegroundService(intent)
         } catch (e: ForegroundServiceStartNotAllowedException) {
-            Log.e(AppConstants.TAG, "startForegroundService", e)
+            Log.event(PairingEvent(PairingWhat.FOREGROUND_REFUSED, ErrorClass.of(e)))
             val mode =
                 getSystemService(AppOpsManager::class.java)
                     .noteOpNoThrow("android:start_foreground", android.os.Process.myUid(), packageName, null, null)

@@ -17,7 +17,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.log.CaptureEvent
+import moe.shizuku.manager.log.CaptureWhat
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.utils.newShellProcess
 
 /**
@@ -25,8 +28,6 @@ import moe.shizuku.manager.utils.newShellProcess
  * file gets everything. One capture at a time.
  */
 object Logcat {
-
-    private const val TAG = "Logcat"
 
     private const val MAX_LINES = 3000
 
@@ -53,7 +54,7 @@ object Logcat {
         val raw: String = "",
     ) {
         val text: String
-            get() = "${Diag.stamp(at)} $level/$tag(${pid}): $message"
+            get() = "${clockTime(at)} $level/$tag(${pid}): $message"
     }
 
     sealed interface Scope {
@@ -138,7 +139,7 @@ object Logcat {
         ring.clear()
         _state.value = State(running = true, scopeLabel = scope.label, file = file)
 
-        Diag.info(TAG, "started a capture of ${scope.label}")
+        Log.event(CaptureEvent(CaptureWhat.STARTED))
 
         job = work.launch {
             var writer: Writer? = null
@@ -156,7 +157,7 @@ object Logcat {
                 }
                 if (job != null) stop(StopReason.ENDED)
             } catch (tr: IOException) {
-                Diag.warn(TAG, "the capture stopped reading", tr)
+                Log.event(CaptureEvent(CaptureWhat.READ_FAILED, error = ErrorClass.of(tr)))
                 if (job != null) stop(StopReason.ENDED)
             } finally {
                 runCatching { writer?.close() }
@@ -179,10 +180,14 @@ object Logcat {
                 bytes = written,
                 stoppedBy = reason,
             )
-        Diag.info(
-            TAG,
-            "stopped the capture after ${written / BYTES_PER_KB} kB" + (reason?.let { " ($it)" } ?: ""),
-        )
+        val what =
+            when (reason) {
+                StopReason.SIZE -> CaptureWhat.STOPPED_SIZE
+                StopReason.TIME -> CaptureWhat.STOPPED_TIME
+                StopReason.ENDED -> CaptureWhat.STOPPED_ENDED
+                null -> CaptureWhat.STOPPED
+            }
+        Log.event(CaptureEvent(what, kilobytes = written / BYTES_PER_KB))
 
         // Also for a reader parked on a stream that never ends.
         stopped.cancel()
@@ -338,3 +343,6 @@ object Logcat {
         return lines
     }
 }
+
+/** A moment as the log screens show it: the time of day, to the millisecond. */
+internal fun clockTime(at: Long): String = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date(at))

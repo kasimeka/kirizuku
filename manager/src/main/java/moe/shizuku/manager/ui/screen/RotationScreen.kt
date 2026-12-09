@@ -49,8 +49,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.R
+import moe.shizuku.manager.log.LabsEvent
+import moe.shizuku.manager.log.LabsWhat
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.PackageName
 import moe.shizuku.manager.manage.InstalledPackages
 import moe.shizuku.manager.manage.RotationMode
 import moe.shizuku.manager.manage.RotationOverride
@@ -78,7 +81,6 @@ import moe.shizuku.manager.ui.component.packageLine
 import moe.shizuku.manager.ui.component.rowKey
 import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.ui.theme.LocalWatch
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.ShizukuStateMachine
 
 private fun RotationMode.icon(): ImageVector =
@@ -130,7 +132,7 @@ private class RotationState(private val context: Context, private val scope: Cor
                     runCatching { RotationOverride.setMode(packageName, mode) }.getOrDefault(false)
                 }
             if (!changed) {
-                Diag.warn(AppConstants.TAG, "rotation: $packageName would not change")
+                Log.event(LabsEvent(LabsWhat.ROTATION_MODE_FAILED, app = PackageName(packageName)))
                 Toast.makeText(context, R.string.app_action_failed, Toast.LENGTH_SHORT).show()
             }
             // Without this a forced mode would look applied and do nothing until the next service pass.
@@ -150,7 +152,7 @@ private class RotationState(private val context: Context, private val scope: Cor
             modes = withContext(Dispatchers.IO) { RotationOverride.modes() }
             gateOn = withContext(Dispatchers.IO) { RotationOverride.isEnabled() }
             if (!ok) {
-                Diag.warn(AppConstants.TAG, "rotation: could not switch the feature $checked")
+                Log.event(LabsEvent(LabsWhat.ROTATION_SWITCH_FAILED))
                 Toast.makeText(context, R.string.app_action_failed, Toast.LENGTH_SHORT).show()
             }
         }

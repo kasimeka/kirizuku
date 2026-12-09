@@ -13,8 +13,11 @@ import android.provider.Settings
 import androidx.core.content.edit
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.log.ActivitiesEvent
+import moe.shizuku.manager.log.ActivitiesWhat
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.module.shellQuote
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.runShellCommand
 import org.lsposed.hiddenapibypass.HiddenApiBypass
@@ -26,8 +29,6 @@ import org.lsposed.hiddenapibypass.HiddenApiBypass
  * [restorePending] repairs a process that died mid-swap.
  */
 object Activities {
-
-    private const val TAG = "Activities"
 
     /** `KeyEvent.KEYCODE_ASSIST`. */
     private const val ASSIST_KEYCODE = 219
@@ -136,7 +137,7 @@ object Activities {
         val started =
             (activity.exported || activity.launcher) && runCatching { context.startActivity(intent) }.isSuccess
         return if (started) {
-            Diag.info(TAG, "started ${activity.component}")
+            note(ActivitiesWhat.STARTED, activity.component.flattenToShortString())
             Outcome.STARTED
         } else {
             launchElevated(activity.component)
@@ -156,7 +157,7 @@ object Activities {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         if (runCatching { context.startActivity(intent) }.isSuccess) {
-            Diag.info(TAG, "started an intent for ${intent.component ?: intent.action}")
+            note(ActivitiesWhat.INTENT_STARTED, target(intent))
             return Outcome.STARTED
         }
 
@@ -166,23 +167,27 @@ object Activities {
     /** The shell first: unexported receivers, the usual target, are unreachable from an app. */
     fun broadcast(context: Context, intent: Intent): Outcome {
         if (ShizukuStateMachine.isRunning() && broadcastAsShell(intent)) {
-            Diag.info(TAG, "broadcast as the shell: ${intent.action ?: intent.component}")
+            note(ActivitiesWhat.BROADCAST_AS_SHELL, target(intent))
             return Outcome.STARTED
         }
 
         return if (runCatching { context.sendBroadcast(intent) }.isSuccess) {
-            Diag.info(TAG, "broadcast from the app: ${intent.action ?: intent.component}")
+            note(ActivitiesWhat.BROADCAST_FROM_APP, target(intent))
             Outcome.STARTED
         } else {
             Outcome.REFUSED
         }
     }
 
+    /** The action or the component; never the extras, which can carry anything. */
+    private fun target(intent: Intent): String? = intent.action ?: intent.component?.flattenToShortString()
+
+    private fun note(what: ActivitiesWhat, target: String? = null, error: Throwable? = null) =
+        Log.event(ActivitiesEvent(what, target, error?.let(ErrorClass::of)))
+
     /** A marker follows: the command prints nothing, and empty output means the shell did not run. */
     private fun broadcastAsShell(intent: Intent): Boolean {
         val arguments = intentArguments(intent).joinToString(" ") { it }
-        // A broadcast that does not arrive leaves no other record of what was sent.
-        Diag.info(TAG, "am broadcast $arguments")
         return runShellCommand("am broadcast $arguments; echo broadcast") != null
     }
 
@@ -264,7 +269,7 @@ object Activities {
         val written =
             ShizukuSettings.getPreferences().edit().putString(PREF_BACKUP, backupLine(assistant, voice)).commit()
         if (!written) {
-            Diag.warn(TAG, "the assistant could not be written down, so it will not be swapped")
+            note(ActivitiesWhat.ASSISTANT_NOT_SAVED)
             return false
         }
 
@@ -276,13 +281,13 @@ object Activities {
             val asked = pressAssistKey() || askInProcess()
             if (asked) Thread.sleep(ASSIST_WINDOW_MS)
 
-            Diag.info(
-                TAG,
-                if (asked) "asked the system to start $component" else "the assist request could not be made",
+            note(
+                if (asked) ActivitiesWhat.ELEVATED_ASKED else ActivitiesWhat.ELEVATED_NOT_ASKED,
+                component.flattenToShortString(),
             )
             asked
         } catch (e: Exception) {
-            Diag.warn(TAG, "the elevated launch failed", e)
+            note(ActivitiesWhat.ELEVATED_FAILED, component.flattenToShortString(), e)
             false
         } finally {
             restoreAssistant()
@@ -303,7 +308,7 @@ object Activities {
                 }
                 .isSuccess
         if (launched) {
-            Diag.info(TAG, "asked the system for an assist in-process")
+            note(ActivitiesWhat.ASSIST_IN_PROCESS)
             return true
         }
 
@@ -312,7 +317,7 @@ object Activities {
                     HiddenApiBypass.invoke(SearchManager::class.java, search, "startAssist", Bundle())
                 }
                 .isSuccess
-        if (started) Diag.info(TAG, "started an assist in-process")
+        if (started) note(ActivitiesWhat.ASSIST_STARTED_IN_PROCESS)
         return started
     }
 
@@ -320,7 +325,7 @@ object Activities {
         if (!ShizukuStateMachine.isRunning()) return false
         // The marker tells a silent success from a shell that did not run.
         val pressed = runShellCommand("input keyevent $ASSIST_KEYCODE; echo pressed") != null
-        if (pressed) Diag.info(TAG, "asked the system for an assist through the shell")
+        if (pressed) note(ActivitiesWhat.ASSIST_THROUGH_SHELL)
         return pressed
     }
 
@@ -350,19 +355,19 @@ object Activities {
                     Settings.Secure.putString(resolver, KEY_ASSISTANT, backup.first)
                     Settings.Secure.putString(resolver, KEY_VOICE_INTERACTION, backup.second)
                 }
-                .onFailure { Diag.warn(TAG, "putting the assistant back failed", it) }
+                .onFailure { note(ActivitiesWhat.ASSISTANT_RESTORE_FAILED, error = it) }
                 .isSuccess
 
         if (restored) {
             ShizukuSettings.getPreferences().edit { remove(PREF_BACKUP) }
-            Diag.info(TAG, "the assistant is back where it was")
+            note(ActivitiesWhat.ASSISTANT_RESTORED)
         }
     }
 
     /** Called at app start, for a launch whose process died mid-swap. */
     fun restorePending() {
         if (backup() == null) return
-        Diag.warn(TAG, "an activity launch did not finish: putting the assistant back")
+        note(ActivitiesWhat.LAUNCH_UNFINISHED)
         restoreAssistant()
     }
 }

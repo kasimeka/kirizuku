@@ -2,7 +2,10 @@ package moe.shizuku.manager.start
 
 import android.content.Context
 import android.provider.Settings
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.SettingsWrite
+import moe.shizuku.manager.log.SettingsWriteWhat
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.runShellCommand
 
@@ -22,8 +25,6 @@ import moe.shizuku.manager.utils.runShellCommand
  * So it lives on the permissions page, where a person says yes and can say no again.
  */
 object PhantomProcessKiller {
-
-    private const val TAG = "PhantomProcessKiller"
 
     /**
      * The key, spelled out: it is not in `Settings.Global` as a constant, because it is meant for developers rather
@@ -78,7 +79,7 @@ object PhantomProcessKiller {
             // would be indistinguishable from a command that never ran.
             val answer = runShellCommand("$command; echo $MARK")
             if (answer?.contains(MARK) == true) return true
-            Diag.warn(TAG, "the shell could not write $SETTING, trying this app's own")
+            Log.event(SettingsWrite(SettingsWriteWhat.SHELL_FAILED, SETTING))
         }
 
         return runCatching {
@@ -86,7 +87,7 @@ object PhantomProcessKiller {
                 true
             }
             .getOrElse { error ->
-                Diag.warn(TAG, "writing $SETTING failed", error)
+                Log.event(SettingsWrite(SettingsWriteWhat.FAILED, SETTING, ErrorClass.of(error)))
                 false
             }
     }

@@ -1,6 +1,5 @@
 package moe.shizuku.manager.adb
 
-import android.util.Log
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -10,7 +9,6 @@ import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.net.ssl.SSLSocket
-import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.adb.AdbProtocol.ADB_AUTH_RSAPUBLICKEY
 import moe.shizuku.manager.adb.AdbProtocol.ADB_AUTH_SIGNATURE
 import moe.shizuku.manager.adb.AdbProtocol.ADB_AUTH_TOKEN
@@ -24,8 +22,10 @@ import moe.shizuku.manager.adb.AdbProtocol.A_STLS
 import moe.shizuku.manager.adb.AdbProtocol.A_STLS_VERSION
 import moe.shizuku.manager.adb.AdbProtocol.A_VERSION
 import moe.shizuku.manager.adb.AdbProtocol.A_WRTE
-
-private const val TAG = "AdbClient"
+import moe.shizuku.manager.log.AdbEvent
+import moe.shizuku.manager.log.AdbWhat
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
 
 private const val CONNECT_TIMEOUT_MS = 5000
 
@@ -55,7 +55,6 @@ class AdbClient(private val host: String, private val port: Int, private val key
             val tls = key.sslContext.socketFactory.createSocket(socket, host, port, true) as SSLSocket
             tlsSocket = tls
             tls.startHandshake()
-            if (BuildConfig.DEBUG) Log.d(TAG, "Handshake succeeded.")
 
             inputStream = DataInputStream(tls.inputStream)
             outputStream = DataOutputStream(tls.outputStream)
@@ -115,7 +114,6 @@ class AdbClient(private val host: String, private val port: Int, private val key
     private fun write(message: AdbMessage) {
         outputStream.write(message.toByteArray())
         outputStream.flush()
-        if (BuildConfig.DEBUG) Log.d(TAG, "write ${message.toStringShort()}")
     }
 
     private fun read(): AdbMessage {
@@ -139,7 +137,6 @@ class AdbClient(private val host: String, private val port: Int, private val key
         require(message.matchesHeader(dataLength, checksum, magic)) {
             "bad message ${message.toStringShort()} (data_length=$dataLength, data_crc32=$checksum, magic=$magic)"
         }
-        if (BuildConfig.DEBUG) Log.d(TAG, "read ${message.toStringShort()}")
         return message
     }
 
@@ -155,6 +152,6 @@ internal fun closeQuietly(closeable: Closeable) {
     try {
         closeable.close()
     } catch (e: IOException) {
-        Log.w(TAG, "Closing the connection failed", e)
+        Log.event(AdbEvent(AdbWhat.CLOSE_FAILED, ErrorClass.of(e)))
     }
 }

@@ -10,7 +10,10 @@ import androidx.work.WorkManagerInitializer
 import java.util.concurrent.Callable
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.log.AppEvent
+import moe.shizuku.manager.log.AppWhat
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
 
 /**
  * Makes WorkManager usable in this process, and says whether it is.
@@ -42,7 +45,7 @@ fun Context.ensureWorkManager(): Boolean {
             true
         }
         .getOrElse {
-            Diag.warn("WorkManager", "WorkManager is not available in this process", it)
+            Log.event(AppEvent(AppWhat.WORK_MANAGER_MISSING, ErrorClass.of(it)))
             false
         }
 }

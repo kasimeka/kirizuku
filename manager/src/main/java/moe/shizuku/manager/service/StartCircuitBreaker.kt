@@ -44,6 +44,10 @@ internal class StartCircuitBreaker(
         return true
     }
 
+    /** Starts counted inside the window, for the watchdog's record. */
+    val count: Int
+        get() = attempts.size
+
     /** A server that is running again proves the failures were not permanent, so the count goes. */
     fun reset() {
         attempts.clear()

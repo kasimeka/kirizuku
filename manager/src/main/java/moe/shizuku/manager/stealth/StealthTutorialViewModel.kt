@@ -1,7 +1,6 @@
 package moe.shizuku.manager.stealth
 
 import android.app.Application
-import android.util.Log
 import androidx.annotation.PluralsRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
@@ -11,7 +10,10 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.R
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.log.AppEvent
+import moe.shizuku.manager.log.AppWhat
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.utils.ORIGINAL_PACKAGE_NAME
 import moe.shizuku.manager.utils.changePackageName
 import moe.shizuku.manager.utils.createStubApk
@@ -103,10 +105,8 @@ class StealthTutorialViewModel(application: Application) : AndroidViewModel(appl
                 _uiState.postValue(UiState.Pending(apk, apkType))
             } catch (e: Exception) {
                 _uiState.postValue(UiState.Error(e))
-                Log.e("StealthTutorialViewModel", "Error creating APK", e)
-                // The dialog can show the sentence; the stack goes to the log this app keeps,
-                // which is how a failure inside the repackaging libraries is ever identified.
-                Diag.error("Stealth", "Could not prepare the repackaged APK", e)
+                // The dialog can show the sentence; the log keeps the exception's class.
+                Log.event(AppEvent(AppWhat.STEALTH_PREPARE_FAILED, ErrorClass.of(e)))
             }
         }
     }

@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import android.provider.Settings
-import android.util.Log
 import android.widget.Toast
 import androidx.core.net.toUri
 import kotlinx.coroutines.CoroutineScope
@@ -13,10 +12,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.SettingsWrite
+import moe.shizuku.manager.log.SettingsWriteWhat
 import moe.shizuku.manager.start.isDeveloperOptionsEnabled
 import rikka.shizuku.Shizuku
-
-private const val TAG = "SettingsHelper"
 
 object SettingsHelper {
 
@@ -87,7 +88,7 @@ object SettingsHelper {
             cmds.forEach { Shizuku.newProcess(listOf("sh", "-c", it)).waitFor() }
             isIgnoringBatteryOptimizations(context)
         } catch (e: Exception) {
-            Log.w(TAG, "Privileged battery whitelist via Shizuku failed", e)
+            Log.event(SettingsWrite(SettingsWriteWhat.BATTERY_WHITELIST_FAILED, error = ErrorClass.of(e)))
             false
         }
 }

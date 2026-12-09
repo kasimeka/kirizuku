@@ -5,7 +5,10 @@ import android.content.Intent
 import android.os.IBinder
 import android.os.Parcel
 import android.os.RemoteException
-import moe.shizuku.manager.utils.Logger.LOGGER
+import moe.shizuku.manager.log.ClientEvent
+import moe.shizuku.manager.log.ClientWhat
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
 import rikka.shizuku.Shizuku
 
 object ShellBinderRequestHandler {
@@ -18,7 +21,7 @@ object ShellBinderRequestHandler {
         val binder = intent.getBundleExtra("data")?.getBinder("binder") ?: return false
         val shizukuBinder = Shizuku.binder
         if (shizukuBinder == null) {
-            LOGGER.w("Binder not received or Shizuku service not running")
+            Log.event(ClientEvent(ClientWhat.SHELL_BINDER_UNAVAILABLE))
         }
 
         val data = Parcel.obtain()
@@ -28,7 +31,7 @@ object ShellBinderRequestHandler {
             binder.transact(1, data, null, IBinder.FLAG_ONEWAY)
             true
         } catch (e: RemoteException) {
-            LOGGER.w(e, "Failed to send the binder")
+            Log.event(ClientEvent(ClientWhat.SHELL_BINDER_SEND_FAILED, error = ErrorClass.of(e)))
             false
         } finally {
             data.recycle()

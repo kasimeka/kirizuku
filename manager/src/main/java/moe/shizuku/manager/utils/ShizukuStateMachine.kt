@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.provider.Settings
-import android.util.Log
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
@@ -18,6 +17,12 @@ import kotlinx.coroutines.launch
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.ServerState
+import moe.shizuku.manager.log.ServerStateChange
+import moe.shizuku.manager.log.StateMachineEvent
+import moe.shizuku.manager.log.StateMachineWhat
 import moe.shizuku.manager.manage.HidingGrants
 import moe.shizuku.manager.manage.HidingLists
 import moe.shizuku.manager.manage.LabsReapply
@@ -32,6 +37,16 @@ import rikka.shizuku.Delivery
 import rikka.shizuku.Shizuku
 
 private val appContext = ShizukuApplication.appContext
+
+fun ShizukuStateMachine.State.logged(): ServerState =
+    when (this) {
+        ShizukuStateMachine.State.STARTING -> ServerState.STARTING
+        ShizukuStateMachine.State.RUNNING -> ServerState.RUNNING
+        ShizukuStateMachine.State.STOPPING -> ServerState.STOPPING
+        ShizukuStateMachine.State.STOPPED -> ServerState.STOPPED
+        ShizukuStateMachine.State.CRASHED -> ServerState.CRASHED
+    }
+
 private val afterStartScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 object ShizukuStateMachine {
@@ -69,10 +84,7 @@ object ShizukuStateMachine {
         val oldState = state.getAndUpdate(transform)
         val newState = transform(oldState)
         if (oldState != newState) {
-            val stamp = if (newState == State.STARTING || newState == State.RUNNING) BootTimeline.suffix() else ""
-            Diag.info("ShizukuStateMachine", "${oldState.name} -> ${newState.name}$stamp")
-            // After the line, so the RUNNING that ends the first start is itself stamped.
-            if (newState == State.RUNNING) BootTimeline.markRunning()
+            Log.event(ServerStateChange(oldState.logged(), newState.logged()))
             if (newState == State.STARTING) startingSince = SystemClock.elapsedRealtime()
             if (newState == State.RUNNING) {
                 ShizukuSettings.setManuallyStopped(false)
@@ -84,7 +96,7 @@ object ShizukuStateMachine {
                 // Blocks are platform state lost with the framework; the lists are ours to put back.
                 LabsReapply.putBack()
                 runCatching { ShizukuReceiverStarter.onServerRunning(appContext) }
-                    .onFailure { Diag.warn("ShizukuStateMachine", "Could not drop the queued start", it) }
+                    .onFailure { noteFailure(StateMachineWhat.QUEUED_START_DROP_FAILED, it) }
                 // Not for a server already up at process start: that would keep undoing the user's changes.
                 if (oldState == State.STARTING) {
                     disableDebuggingTogglesAfterStartIfAsked()
@@ -103,8 +115,7 @@ object ShizukuStateMachine {
                 else -> Unit
             }
             listeners.forEach { listener ->
-                runCatching { listener(newState) }
-                    .onFailure { Diag.warn("ShizukuStateMachine", "A state listener failed", it) }
+                runCatching { listener(newState) }.onFailure { noteFailure(StateMachineWhat.LISTENER_FAILED, it) }
             }
         }
     }
@@ -118,9 +129,12 @@ object ShizukuStateMachine {
                 addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND)
             }
         runCatching { appContext.sendBroadcast(intent) }
-            .onSuccess { Diag.info("ShizukuStateMachine", "status broadcast sent: $status") }
-            .onFailure { Diag.warn("ShizukuStateMachine", "Could not send the status broadcast", it) }
+            .onSuccess { Log.event(StateMachineEvent(StateMachineWhat.STATUS_BROADCAST_SENT, status = status)) }
+            .onFailure { noteFailure(StateMachineWhat.STATUS_BROADCAST_FAILED, it) }
     }
+
+    private fun noteFailure(what: StateMachineWhat, error: Throwable) =
+        Log.event(StateMachineEvent(what, error = ErrorClass.of(error)))
 
     fun set(newState: State) = transition { newState }
 
@@ -146,7 +160,7 @@ object ShizukuStateMachine {
                 Settings.Global.putInt(appContext.contentResolver, "adb_wifi_enabled", 0)
             }
         } catch (e: SecurityException) {
-            Log.w("ShizukuStateMachine", "Failed to disable the debugging toggles", e)
+            noteFailure(StateMachineWhat.TOGGLES_OFF_FAILED, e)
         }
     }
 
@@ -183,14 +197,11 @@ object ShizukuStateMachine {
             StartConfigPolicy.UsbAfterStart.LEAVE -> false
             StartConfigPolicy.UsbAfterStart.TURN_OFF -> true
             StartConfigPolicy.UsbAfterStart.KEEP_ONLY_SWITCH -> {
-                Diag.info("ShizukuStateMachine", "USB debugging left on: it is the only switch keeping Shizuku running")
+                Log.event(StateMachineEvent(StateMachineWhat.USB_LEFT_ON_ONLY_SWITCH))
                 false
             }
             StartConfigPolicy.UsbAfterStart.KEEP_UNTIL_UNLOCK -> {
-                Diag.info(
-                    "ShizukuStateMachine",
-                    "USB debugging left on: before the unlock Android drops wireless debugging without a network",
-                )
+                Log.event(StateMachineEvent(StateMachineWhat.USB_LEFT_ON_UNTIL_UNLOCK))
                 false
             }
         }
@@ -201,16 +212,16 @@ object ShizukuStateMachine {
         try {
             // Developer options first: that keeps the active transports on for the two below to judge.
             if (developer && !applyAdbWithoutDeveloperOptions(appContext)) {
-                Diag.warn("ShizukuStateMachine", "Could not hide Developer options after the start")
+                Log.event(StateMachineEvent(StateMachineWhat.DEVELOPER_OPTIONS_HIDE_FAILED))
             }
             if (usb && !appContext.writeGlobalSetting(Settings.Global.ADB_ENABLED, 0)) {
-                Diag.warn("ShizukuStateMachine", "Could not disable USB debugging after the start")
+                Log.event(StateMachineEvent(StateMachineWhat.USB_OFF_FAILED))
             }
             if (wireless && !appContext.writeGlobalSetting("adb_wifi_enabled", 0)) {
-                Diag.warn("ShizukuStateMachine", "Could not disable wireless debugging after the start")
+                Log.event(StateMachineEvent(StateMachineWhat.WIRELESS_OFF_FAILED))
             }
         } catch (e: Exception) {
-            Log.w("ShizukuStateMachine", "Failed to disable the debugging toggles after the start", e)
+            noteFailure(StateMachineWhat.TOGGLES_OFF_FAILED, e)
         }
     }
 

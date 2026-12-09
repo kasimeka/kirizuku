@@ -19,7 +19,10 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.app.AppActivity
 import moe.shizuku.manager.databinding.ConfirmationDialogBinding
 import moe.shizuku.manager.ktx.toHtml
-import moe.shizuku.manager.utils.Logger.LOGGER
+import moe.shizuku.manager.log.ClientEvent
+import moe.shizuku.manager.log.ClientWhat
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import rikka.core.res.resolveColor
 import rikka.html.text.HtmlCompat
@@ -50,7 +53,7 @@ class RequestPermissionActivity : AppActivity() {
         try {
             ShizukuManager.dispatchPermissionConfirmationResult(requestUid, requestPid, requestCode, decision)
         } catch (e: Exception) {
-            LOGGER.e(e, "dispatchPermissionConfirmationResult")
+            Log.event(ClientEvent(ClientWhat.PERMISSION_RESULT_FAILED, error = ErrorClass.of(e)))
         }
     }
 
@@ -93,7 +96,7 @@ class RequestPermissionActivity : AppActivity() {
                 }
                 true
             } catch (e: TimeoutCancellationException) {
-                LOGGER.e(e, "Binder not received in 5s")
+                Log.event(ClientEvent(ClientWhat.BINDER_TIMEOUT, error = ErrorClass.of(e)))
                 false
             }
         }

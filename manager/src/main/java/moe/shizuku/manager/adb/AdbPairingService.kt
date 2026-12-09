@@ -12,7 +12,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.util.Log
 import android.widget.Toast
 import androidx.annotation.RequiresApi
 import androidx.lifecycle.Observer
@@ -22,9 +21,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.AppConstants
-import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.Pairing
+import moe.shizuku.manager.log.PairingEvent
+import moe.shizuku.manager.log.PairingOutcome
+import moe.shizuku.manager.log.PairingRoute
+import moe.shizuku.manager.log.PairingStep
+import moe.shizuku.manager.log.PairingWhat
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
 import rikka.core.ktx.unsafeLazy
@@ -38,8 +44,6 @@ class AdbPairingService : Service() {
 
         const val NOTIFICATION_CHANNEL = "adb_pairing"
         const val NOTIFICATION_ID = 1
-
-        private const val TAG = "AdbPairingService"
 
         private const val REPLY_REQUEST_ID = 1
         private const val STOP_REQUEST_ID = 2
@@ -70,7 +74,6 @@ class AdbPairingService : Service() {
 
     private val observer =
         Observer<Pair<String, Int>> { (host, port) ->
-            if (BuildConfig.DEBUG) Log.i(TAG, "Pairing service host: $host, port: $port")
             if (port <= 0) return@Observer
 
             // Since the service could be killed before user finishing input,
@@ -131,9 +134,9 @@ class AdbPairingService : Service() {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST)
             }
         } catch (e: IllegalStateException) {
-            Log.e(TAG, "startForeground failed", e)
+            Log.event(PairingEvent(PairingWhat.FOREGROUND_REFUSED, ErrorClass.of(e)))
         } catch (e: SecurityException) {
-            Log.e(TAG, "startForeground failed", e)
+            Log.event(PairingEvent(PairingWhat.FOREGROUND_REFUSED, ErrorClass.of(e)))
         }
     }
 
@@ -142,7 +145,7 @@ class AdbPairingService : Service() {
         try {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST)
         } catch (e: ForegroundServiceStartNotAllowedException) {
-            Log.e(TAG, "startForeground failed", e)
+            Log.event(PairingEvent(PairingWhat.FOREGROUND_REFUSED, ErrorClass.of(e)))
             notificationManager.notify(NOTIFICATION_ID, notification)
         }
     }
@@ -177,40 +180,47 @@ class AdbPairingService : Service() {
     @OptIn(DelicateCoroutinesApi::class)
     private fun onInput(code: String, host: String, port: Int): Notification {
         GlobalScope.launch(Dispatchers.IO) {
-            val key =
-                runCatching { appAdbKey() }
-                    .getOrElse {
-                        Log.w(TAG, "Failed to load adb key", it)
-                        return@launch
-                    }
+            val record = Pairing(PairingRoute.NOTIFICATION)
+            Log.work(record) {
+                val key =
+                    runCatching { appAdbKey() }
+                        .getOrElse {
+                            record.outcome = PairingOutcome.KEY_STORE
+                            record.error = ErrorClass.of(it)
+                            return@launch
+                        }
+                record.steps.add(PairingStep.KEY_LOADED)
 
-            handleResult(AdbPairingClient(host, port, code, key).runCatching { start() })
+                handleResult(AdbPairingClient(host, port, code, key).runCatching { start() }, record)
+            }
         }
 
         return workingNotification
     }
 
-    private fun handleResult(result: Result<Boolean>) {
+    private fun handleResult(result: Result<Boolean>, record: Pairing) {
         stopForeground(STOP_FOREGROUND_DETACH)
 
         val success = result.getOrDefault(false)
         val title: String
         val text: String?
         if (success) {
-            Log.i(TAG, "Pair succeed")
+            record.outcome = PairingOutcome.PAIRED
+            record.steps.add(PairingStep.PAIRED)
             title = getString(R.string.notification_adb_pairing_succeed_title)
             text = getString(R.string.notification_adb_pairing_succeed_text)
             stopSearch()
         } else {
             val exception = result.exceptionOrNull()
-            Log.w(TAG, "Pair failed", exception)
+            record.outcome = exception?.let(::pairingOutcomeOf) ?: PairingOutcome.FAILED
+            record.error = exception?.let(ErrorClass::of)
             title = getString(R.string.notification_adb_pairing_failed_title)
             text =
                 when (exception) {
                     is ConnectException -> getString(R.string.cannot_connect_port)
                     is AdbInvalidPairingCodeException -> getString(R.string.paring_code_is_wrong)
                     is AdbKeyException -> getString(R.string.adb_error_key_store)
-                    else -> exception?.let { Log.getStackTraceString(it) }
+                    else -> exception?.let { it.localizedMessage ?: it.javaClass.simpleName }
                 }
         }
 

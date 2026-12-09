@@ -10,7 +10,10 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 import moe.shizuku.manager.ktx.ensureWorkManager
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.UpdateEvent
+import moe.shizuku.manager.log.UpdateWhat
 import moe.shizuku.manager.utils.UpdateHelper
 import moe.shizuku.manager.utils.UpdateNotifier
 
@@ -26,12 +29,12 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
     override suspend fun doWork(): Result {
         if (!UpdateHelper.isCheckForUpdatesEnabled()) return Result.success()
 
-        runCatching { UpdateHelper.checkAndNotify() }.onFailure { Diag.warn(TAG, "Background update check failed", it) }
+        runCatching { UpdateHelper.checkAndNotify() }
+            .onFailure { Log.event(UpdateEvent(UpdateWhat.CHECK_FAILED, ErrorClass.of(it))) }
         return Result.success()
     }
 
     companion object {
-        private const val TAG = "UpdateCheckWorker"
         private const val UNIQUE_WORK_NAME = "update_check"
         private const val INTERVAL_HOURS = 12L
 
@@ -69,7 +72,7 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
                     )
                 }
                 .onFailure {
-                    Diag.warn(TAG, "Could not schedule background update checks", it)
+                    Log.event(UpdateEvent(UpdateWhat.SCHEDULE_FAILED, ErrorClass.of(it)))
                 }
         }
     }

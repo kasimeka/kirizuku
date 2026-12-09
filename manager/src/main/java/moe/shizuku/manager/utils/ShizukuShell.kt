@@ -1,10 +1,11 @@
 package moe.shizuku.manager.utils
 
-import android.util.Log
 import java.io.IOException
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.ShellEvent
+import moe.shizuku.manager.log.ShellWhat
 import rikka.shizuku.Shizuku
-
-private const val TAG = "ShizukuShell"
 
 /**
  * Runs [cmd] as shell through Shizuku and returns its output, or null when it couldn't run at all (server down,
@@ -19,7 +20,7 @@ fun runShellCommand(cmd: String): String? {
     return try {
         process.inputStream.bufferedReader().use { it.readText() }.trim().ifEmpty { null }
     } catch (e: IOException) {
-        Log.w(TAG, "Shell command via Shizuku failed: $cmd", e)
+        Log.event(ShellEvent(ShellWhat.COMMAND_FAILED, error = ErrorClass.of(e)))
         null
     } finally {
         runCatching { process.destroy() }
@@ -42,7 +43,7 @@ fun newShellProcess(cmd: String): Process? {
     return try {
         Shizuku.newProcess(listOf("sh", "-c", cmd))
     } catch (e: RuntimeException) {
-        Log.w(TAG, "Could not start a shell process via Shizuku: $cmd", e)
+        Log.event(ShellEvent(ShellWhat.PROCESS_FAILED, error = ErrorClass.of(e)))
         null
     }
 }

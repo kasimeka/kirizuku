@@ -8,13 +8,15 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
-import kotlin.time.Duration.Companion.milliseconds
 import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.WatchdogServiceEvent
+import moe.shizuku.manager.log.WatchdogServiceWhat
 import moe.shizuku.manager.service.WatchdogService
 import moe.shizuku.manager.service.WatchdogService.Companion.createStoppedChannel
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.pendingActivity
 import moe.shizuku.manager.utils.pendingBroadcast
 
@@ -29,7 +31,7 @@ class WatchdogAlarmReceiver : BroadcastReceiver() {
         val now = System.currentTimeMillis()
         synchronized(FIRED_LOCK) {
             if (now - lastFiredAt < DEBOUNCE_MS) {
-                Diag.debug(TAG, "Re-arm fired again within ${DEBOUNCE_MS.milliseconds.inWholeSeconds}s, ignored")
+                Log.event(WatchdogServiceEvent(WatchdogServiceWhat.ALARM_REPEATED))
                 return
             }
             lastFiredAt = now
@@ -37,17 +39,17 @@ class WatchdogAlarmReceiver : BroadcastReceiver() {
 
         val app = context.applicationContext
         if (!ShizukuSettings.getWatchdog()) {
-            Diag.debug(TAG, "Watchdog is off, not re-arming")
+            Log.event(WatchdogServiceEvent(WatchdogServiceWhat.ALARM_WATCHDOG_OFF))
             return
         }
 
         if (!WatchdogService.isRunning()) {
             if (WatchdogService.start(app)) {
-                Diag.warn(TAG, "The watchdog is not running; the alarm started it again")
+                Log.event(WatchdogServiceEvent(WatchdogServiceWhat.ALARM_REVIVED))
             } else {
                 // Expected from the background without an exact alarm (not granted by default on 14+); the notice's
                 // tap is a user action, from which the start is allowed.
-                Diag.error(TAG, "The watchdog is not running and the platform refused to start it")
+                Log.event(WatchdogServiceEvent(WatchdogServiceWhat.ALARM_REVIVE_REFUSED))
                 showNotRunningNotification(app)
             }
         }
@@ -77,8 +79,6 @@ class WatchdogAlarmReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        private const val TAG = "ShizukuWatchdog"
-
         /** WorkManager's minimum periodic interval; shorter would only cost battery. */
         private const val INTERVAL_MS = 15 * 60 * 1000L
 
@@ -103,11 +103,11 @@ class WatchdogAlarmReceiver : BroadcastReceiver() {
             try {
                 // Non-wakeup: wireless debugging cannot recover with the screen off anyway.
                 manager.set(AlarmManager.ELAPSED_REALTIME, at, pending)
-                Diag.debug(TAG, "Watchdog backstop armed for ${INTERVAL_MS.milliseconds.inWholeMinutes} minutes' time")
+                Log.event(WatchdogServiceEvent(WatchdogServiceWhat.BACKSTOP_ARMED))
             } catch (e: SecurityException) {
-                Diag.warn(TAG, "Could not arm the watchdog backstop", e)
+                Log.event(WatchdogServiceEvent(WatchdogServiceWhat.BACKSTOP_ARM_FAILED, ErrorClass.of(e)))
             } catch (e: IllegalStateException) {
-                Diag.warn(TAG, "Could not arm the watchdog backstop", e)
+                Log.event(WatchdogServiceEvent(WatchdogServiceWhat.BACKSTOP_ARM_FAILED, ErrorClass.of(e)))
             }
         }
 

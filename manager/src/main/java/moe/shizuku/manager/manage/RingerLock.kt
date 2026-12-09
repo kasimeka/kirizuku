@@ -4,10 +4,12 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.media.AudioManager
 import android.os.Build
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.RingerLockEvent
+import moe.shizuku.manager.log.RingerLockWhat
 import moe.shizuku.manager.service.RingerLockService
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.newShellProcess
 import rikka.shizuku.Shizuku
 
@@ -68,7 +70,7 @@ object RingerLock {
         return try {
             process.waitFor() == 0
         } catch (e: InterruptedException) {
-            Diag.warn(AppConstants.TAG, "Could not set the ringer mode", e)
+            Log.event(RingerLockEvent(RingerLockWhat.SET_FAILED, error = ErrorClass.of(e)))
             false
         } finally {
             runCatching { process.destroy() }

@@ -99,6 +99,7 @@ import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.adb.AdbStarter
+import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.manage.LabSwitch
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.settings.BugReportDialogActivity
@@ -1131,7 +1132,7 @@ private fun RestartDialog(state: SettingsState, open: SettingsDialog.Restart) {
                     context,
                     forceStart = true,
                     userInitiated = true,
-                    reason = "settings",
+                    trigger = StartTrigger.SETTINGS,
                 )
             },
         ) {

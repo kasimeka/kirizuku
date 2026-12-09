@@ -3,7 +3,10 @@ package moe.shizuku.manager.authorization
 import android.content.pm.PackageInfo
 import android.os.Bundle
 import android.os.Parcel
-import moe.shizuku.manager.utils.Logger.LOGGER
+import moe.shizuku.manager.log.ClientEvent
+import moe.shizuku.manager.log.ClientWhat
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
 import rikka.parcelablelist.ParcelableListSlice
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuManager
@@ -69,7 +72,7 @@ object AuthorizationManager {
                 slice.list.orEmpty().mapNotNull(::clientProcess)
             }
         } catch (e: Exception) {
-            LOGGER.w(e, "getClientProcesses")
+            Log.event(ClientEvent(ClientWhat.PROCESSES_FAILED, error = ErrorClass.of(e)))
             emptyList()
         }
     }
@@ -102,7 +105,7 @@ object AuthorizationManager {
                 reply.readInt() == 1
             }
         } catch (e: Exception) {
-            LOGGER.w(e, "stopClientProcess")
+            Log.event(ClientEvent(ClientWhat.STOP_FAILED, error = ErrorClass.of(e)))
             false
         }
     }

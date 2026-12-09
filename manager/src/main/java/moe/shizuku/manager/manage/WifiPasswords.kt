@@ -6,7 +6,10 @@ import android.net.wifi.WifiConfiguration
 import android.os.Build
 import android.os.Bundle
 import androidx.annotation.RequiresApi
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.WifiEvent
+import moe.shizuku.manager.log.WifiWhat
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import rikka.shizuku.Shizuku
@@ -18,8 +21,6 @@ import rikka.shizuku.SystemServices
  * through [HiddenApiBypass]. Read only.
  */
 object WifiPasswords {
-
-    private const val TAG = "WifiPasswords"
 
     /** The service checks the package name against the calling uid. */
     private const val SHELL_PACKAGE = "com.android.shell"
@@ -54,7 +55,7 @@ object WifiPasswords {
         return try {
             Outcome.Networks(networks())
         } catch (t: Exception) {
-            Diag.warn(TAG, "reading the saved wifi networks failed", t)
+            Log.event(WifiEvent(WifiWhat.PASSWORDS_READ_FAILED, error = ErrorClass.of(t)))
             Outcome.Failed
         }
     }

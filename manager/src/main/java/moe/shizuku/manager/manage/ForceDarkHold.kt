@@ -2,13 +2,13 @@ package moe.shizuku.manager.manage
 
 import androidx.core.content.edit
 import moe.shizuku.manager.ShizukuSettings
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.log.HidingEvent
+import moe.shizuku.manager.log.HidingWhat
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.utils.runShellCommand
 
 /** What is held is on disk, so whichever process makes the next pass can let go. */
 object ForceDarkHold {
-
-    private const val TAG = "ForceDark"
 
     private const val PREF_SAVED_NIGHT_MODE = "force_dark_saved_night_mode"
 
@@ -49,11 +49,7 @@ object ForceDarkHold {
 
     private fun apply(on: Boolean) {
         val theme = if (ForceDark.usesSystemTheme()) systemTheme(on) else ""
-        Diag.info(
-            TAG,
-            if (on) "forcing dark${if (ForceDark.usesSystemTheme()) " (and the system theme)" else ""}"
-            else "letting go",
-        )
+        Log.event(HidingEvent(if (on) HidingWhat.FORCE_DARK_ON else HidingWhat.FORCE_DARK_OFF))
         runShellCommand(switches(on) + theme)
         prefs().edit { putBoolean(PREF_APPLIED, on) }
     }

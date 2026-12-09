@@ -15,11 +15,15 @@ import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import moe.shizuku.manager.adb.AdbPairingService
 import moe.shizuku.manager.home.showAccessibilityDialog
+import moe.shizuku.manager.log.AppEvent
+import moe.shizuku.manager.log.AppWhat
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.ui.ShizukuApp
 import moe.shizuku.manager.ui.screen.SetupScreen
 import moe.shizuku.manager.ui.theme.ShizukuTheme
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.notificationManager
 
@@ -87,7 +91,12 @@ class MainActivity : FragmentActivity() {
 
         if (intent.getBooleanExtra(AppConstants.EXTRA_START_SERVICE_VIA_WADB, false)) {
             notificationManager.cancel(AdbPairingService.NOTIFICATION_ID)
-            ShizukuReceiverStarter.start(this, forceStart = true, userInitiated = true, reason = "wadb-intent")
+            ShizukuReceiverStarter.start(
+                this,
+                forceStart = true,
+                userInitiated = true,
+                trigger = StartTrigger.WADB_INTENT,
+            )
         }
 
         if (intent.getBooleanExtra(AppConstants.EXTRA_SHOW_PAIRING_DIALOG, false)) {
@@ -96,7 +105,7 @@ class MainActivity : FragmentActivity() {
             // the service back off - which is how it looked on TV. The home screen guards the
             // same call the same way.
             runCatching { showAccessibilityDialog() }
-                .onFailure { Diag.warn(AppConstants.TAG, "Could not show the pairing dialog", it) }
+                .onFailure { Log.event(AppEvent(AppWhat.PAIRING_DIALOG_FAILED, ErrorClass.of(it))) }
         }
     }
 }

@@ -4,10 +4,12 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.core.content.edit
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.log.HidingEvent
+import moe.shizuku.manager.log.HidingWhat
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.PackageName
 import moe.shizuku.manager.utils.runShellCommand
 
 /**
@@ -15,8 +17,6 @@ import moe.shizuku.manager.utils.runShellCommand
  * by asking the same client for it.
  */
 object HidingVpn {
-
-    private const val TAG = AppConstants.TAG
 
     private const val PREF_VPN_CLIENT = "hiding_vpn_client"
 
@@ -76,8 +76,7 @@ object HidingVpn {
                 // device without the VPN it had and with one it did not ask for.
                 val candidates = vpnCandidates()
                 candidates.singleOrNull().also {
-                    if (it == null)
-                        Diag.warn(TAG, "a VPN is up and ${candidates.size} clients could hold it: $candidates")
+                    if (it == null) Log.event(HidingEvent(HidingWhat.VPN_CLIENT_AMBIGUOUS, count = candidates.size))
                 }
             }
 
@@ -115,7 +114,7 @@ object HidingVpn {
 
         val client = vpnClientPackage()
         if (client == null) {
-            Diag.warn(TAG, "a VPN is up and the client behind it was not identified")
+            Log.event(HidingEvent(HidingWhat.VPN_CLIENT_UNKNOWN))
             return false
         }
 
@@ -145,7 +144,7 @@ object HidingVpn {
         if (!Hiding.shellAvailable()) return false
 
         val command = VPN_START[client] ?: "monkey -p $client -c android.intent.category.LAUNCHER 1"
-        Diag.info(TAG, "asking $client for the tunnel back")
+        Log.event(HidingEvent(HidingWhat.VPN_ASKED_BACK, app = PackageName(client)))
         runShellCommand(command)
         forgetVpnClient()
         return true

@@ -182,6 +182,8 @@ def kishDex = moduleDex("kishDex", ":kish-loader", "kish.dex")
 tasks.withType(Test).configureEach {
     def stubDexDir = stubDex.flatMap { it.outputDir }
     inputs.dir(stubDexDir)
+    // SchemaTest compares it with the record types.
+    inputs.files(rootProject.file("docs/log-schema.json"))
     doFirst { systemProperty "kirizuku.stubDex", new File(stubDexDir.get().asFile, "stub_shizuku.dex").path }
 }
 
@@ -223,6 +225,8 @@ configurations.configureEach {
 }
 
 dependencies {
+    lintChecks project(":lint-rules")
+
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2"
 

@@ -2,17 +2,18 @@ package moe.shizuku.manager.start
 
 import android.content.Context
 import android.os.Build
-import android.util.Log
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.log.AdbPortEvent
+import moe.shizuku.manager.log.AdbPortWhat
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.shell.ShellSession
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.ShizukuStateMachine
 
 /**
@@ -43,31 +44,24 @@ object AdbPortPersistence {
             val port = wantedPort(enable)
             if (!ShizukuStateMachine.isRunning()) return@withContext Outcome.UNAVAILABLE
 
-            val output = StringBuilder()
             val session = ShellSession()
             val code =
-                runCatching {
-                        session.run("setprop $KEY $port") { line -> output.append(line.text) }
-                    }
+                runCatching { session.run("setprop $KEY $port") {} }
                     .getOrElse { throwable ->
-                        Log.w(AppConstants.TAG, "Could not run the write to $KEY", throwable)
+                        Log.event(AdbPortEvent(AdbPortWhat.WRITE_DID_NOT_RUN, port, error = ErrorClass.of(throwable)))
                         return@withContext Outcome.UNKNOWN
                     }
 
             val readBack = read()
             val outcome = writeOutcome(code, readBack, port)
-            when (outcome) {
-                Outcome.APPLIED -> Log.i(AppConstants.TAG, "$KEY is $port; the port will outlive a reboot")
-
-                Outcome.REFUSED ->
-                    Log.w(
-                        AppConstants.TAG,
-                        "$KEY was refused (exit $code, reads back ${readBack ?: "nothing"}): " +
-                            output.toString().trim(),
-                    )
-
-                else -> Log.w(AppConstants.TAG, "Could not confirm $KEY (exit $code): the property is unreadable")
-            }
+            val what =
+                when (outcome) {
+                    Outcome.APPLIED -> AdbPortWhat.APPLIED
+                    Outcome.REFUSED -> AdbPortWhat.REFUSED
+                    Outcome.UNKNOWN,
+                    Outcome.UNAVAILABLE -> AdbPortWhat.UNCONFIRMED
+                }
+            Log.event(AdbPortEvent(what, port, exitCode = code))
             outcome
         }
 
@@ -150,10 +144,10 @@ object AdbPortPersistence {
             Outcome.APPLIED -> {
                 ShizukuSettings.setPersistAdbPort(false)
                 ShizukuSettings.setPersistAdbPortAuto(false)
-                Diag.info(AppConstants.TAG, "The start no longer needs the ADB port after a reboot; $KEY is cleared")
+                Log.event(AdbPortEvent(AdbPortWhat.CLEARED))
             }
 
-            else -> Diag.warn(AppConstants.TAG, "Could not clear $KEY the fallback wrote")
+            else -> Log.event(AdbPortEvent(AdbPortWhat.CLEAR_FAILED))
         }
     }
 
@@ -180,24 +174,15 @@ object AdbPortPersistence {
             Outcome.APPLIED -> {
                 ShizukuSettings.setPersistAdbPort(true)
                 if (!userOwned) ShizukuSettings.setPersistAdbPortAuto(true)
-                Diag.info(
-                    AppConstants.TAG,
-                    "Start without Wi-Fi: the TCP port $wanted stays open after a reboot, " +
-                        "so this device starts without a network",
-                )
+                Log.event(AdbPortEvent(AdbPortWhat.FALLBACK_KEPT, wanted))
             }
 
             Outcome.REFUSED -> {
                 ShizukuSettings.setPersistAdbPortRefusedBuild(Build.FINGERPRINT)
-                Diag.info(
-                    AppConstants.TAG,
-                    "Start without Wi-Fi: the platform refused $KEY; this build will not be asked " +
-                        "again, and a start here needs Wi-Fi",
-                )
+                Log.event(AdbPortEvent(AdbPortWhat.FALLBACK_REFUSED, wanted))
             }
 
-            Outcome.UNKNOWN ->
-                Diag.warn(AppConstants.TAG, "Start without Wi-Fi: could not confirm $KEY; a later start will try again")
+            Outcome.UNKNOWN -> Log.event(AdbPortEvent(AdbPortWhat.FALLBACK_UNCONFIRMED, wanted))
 
             Outcome.UNAVAILABLE -> Unit
         }

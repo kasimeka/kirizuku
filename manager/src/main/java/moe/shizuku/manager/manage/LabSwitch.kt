@@ -28,14 +28,16 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.SettingsWrite
+import moe.shizuku.manager.log.SettingsWriteWhat
+import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.start.stopShizuku
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.runShellCommand
@@ -126,7 +128,7 @@ enum class LabSwitch(
         when (this) {
             SERVICE ->
                 if (on) {
-                    ShizukuReceiverStarter.start(context, userInitiated = true, reason = "switch")
+                    ShizukuReceiverStarter.start(context, userInitiated = true, trigger = StartTrigger.SWITCH)
                     true
                 } else if (stopShizuku(context)) {
                     false
@@ -218,10 +220,7 @@ enum class LabSwitch(
             EnvironmentUtils.isDebugSwitchReadRedacted(key) -> if (direct) on else null
             readGlobal(key) == on -> on
             Looper.myLooper() == Looper.getMainLooper() -> {
-                Diag.warn(
-                    AppConstants.TAG,
-                    "Could not write the $key setting, and the shell fallback cannot run on the main thread",
-                )
+                Log.event(SettingsWrite(SettingsWriteWhat.MAIN_THREAD, key))
                 null
             }
             else -> {

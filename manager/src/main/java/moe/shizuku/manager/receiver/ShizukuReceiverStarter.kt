@@ -8,12 +8,21 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.net.toUri
 import androidx.work.WorkManager
-import kotlin.time.Duration.Companion.milliseconds
 import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ktx.ensureWorkManager
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
+import moe.shizuku.manager.log.CancelReason
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.RecordId
+import moe.shizuku.manager.log.RequestDecision
+import moe.shizuku.manager.log.RequestHandling
+import moe.shizuku.manager.log.StartRequest
+import moe.shizuku.manager.log.StartTrigger
+import moe.shizuku.manager.log.StateMachineEvent
+import moe.shizuku.manager.log.StateMachineWhat
 import moe.shizuku.manager.service.LockedBootStartService
 import moe.shizuku.manager.service.WatchdogGuard
 import moe.shizuku.manager.start.AdbStartRun
@@ -24,8 +33,7 @@ import moe.shizuku.manager.start.StartTransport
 import moe.shizuku.manager.start.canWriteSecureSettings
 import moe.shizuku.manager.start.needsWriteSecureSettingsFor
 import moe.shizuku.manager.start.startMethodLabelRes
-import moe.shizuku.manager.utils.BootTimeline
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.start.startMethodOf
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.SettingsPage
 import moe.shizuku.manager.utils.ShizukuStateMachine
@@ -63,25 +71,33 @@ object ShizukuReceiverStarter {
         forceStart: Boolean = false,
         userInitiated: Boolean = false,
         @ShizukuSettings.StartMethod startMethod: Int = ShizukuSettings.getStartMethod(),
-        reason: String = "unspecified",
+        trigger: StartTrigger = StartTrigger.UNSPECIFIED,
         replaceInFlight: Boolean = false,
-    ) = start(context, Request(forceStart, userInitiated, startMethod, reason, replaceInFlight))
+    ) = start(context, Request(forceStart, userInitiated, startMethod, trigger, replaceInFlight))
 
     private data class Request(
         val forceStart: Boolean,
         val userInitiated: Boolean,
         val startMethod: Int,
-        val reason: String,
+        val trigger: StartTrigger,
         val replaceInFlight: Boolean,
+        val afterCancellingStartBeforeUnlock: Boolean = false,
     )
 
     private fun start(context: Context, request: Request) {
-        Diag.info(
-            AppConstants.TAG,
-            "Start requested by ${request.reason} (forced=${request.forceStart}, user=${request.userInitiated})" +
-                BootTimeline.suffix(),
-        )
+        val record =
+            StartRequest(
+                trigger = request.trigger,
+                method = startMethodOf(request.startMethod),
+                forced = request.forceStart,
+                userInitiated = request.userInitiated,
+                replacesInFlight = request.userInitiated || request.replaceInFlight,
+                afterCancellingStartBeforeUnlock = request.afterCancellingStartBeforeUnlock,
+            )
+        Log.work(record) { id -> decide(context, request, record, id) }
+    }
 
+    private fun decide(context: Context, request: Request, record: StartRequest, id: RecordId) {
         ShizukuSettings.setManuallyStopped(false)
         ShizukuSettings.setServerRanSinceBoot(true)
 
@@ -99,23 +115,21 @@ object ShizukuReceiverStarter {
                 startInFlight = inFlightAgeMs != null,
                 unlock = unlockState(context, request.startMethod),
             )
+        record.inFlightAgeMs = inFlightAgeMs
+        record.decision =
+            when (decision) {
+                StartDecision.IGNORE_RUNNING -> RequestDecision.IGNORED_RUNNING
+                StartDecision.JOIN_IN_FLIGHT -> RequestDecision.JOINED_IN_FLIGHT
+                StartDecision.DEFER_UNTIL_UNLOCK -> RequestDecision.DEFERRED_UNTIL_UNLOCK
+                StartDecision.START -> RequestDecision.STARTED
+                StartDecision.START_LOCKED -> RequestDecision.STARTED_BEFORE_UNLOCK
+            }
         when (decision) {
-            StartDecision.IGNORE_RUNNING -> Diag.info(AppConstants.TAG, "Start ignored: the service is already running")
-            StartDecision.JOIN_IN_FLIGHT ->
-                Diag.info(
-                    AppConstants.TAG,
-                    "Start requested by ${request.reason} joined the one already in flight " +
-                        "(${(inFlightAgeMs ?: 0L).milliseconds.inWholeSeconds} s old)",
-                )
-            StartDecision.DEFER_UNTIL_UNLOCK ->
-                Diag.info(
-                    AppConstants.TAG,
-                    "Start requested by ${request.reason} deferred: the user has not unlocked yet and " +
-                        "method ${request.startMethod} cannot start before that" +
-                        BootTimeline.suffix(),
-                )
-            StartDecision.START -> startReplacing(context, request)
-            StartDecision.START_LOCKED -> begin(context, request, lockedStart = true)
+            StartDecision.IGNORE_RUNNING,
+            StartDecision.JOIN_IN_FLIGHT,
+            StartDecision.DEFER_UNTIL_UNLOCK -> Unit
+            StartDecision.START -> startReplacing(context, request, record, id)
+            StartDecision.START_LOCKED -> begin(context, request, lockedStart = true, record, id)
         }
     }
 
@@ -132,32 +146,24 @@ object ShizukuReceiverStarter {
      * The foreground-service start is not queued work, so it is cancelled here, and the new start waits for it to end:
      * cancelling does not interrupt its blocking calls, and a second starter kills the first one's server.
      */
-    private fun startReplacing(context: Context, request: Request) {
+    private fun startReplacing(context: Context, request: Request, record: StartRequest, id: RecordId) {
         if (LockedBootStartService.isRunning()) {
-            LockedBootStartService.cancelRun("replaced by a restart requested by ${request.reason}") {
-                start(
-                    context,
-                    request.copy(
-                        reason = "${request.reason} (after cancelling the start begun before the unlock)",
-                        replaceInFlight = false,
-                    ),
-                )
+            record.handling = RequestHandling.REPLACING_START_BEFORE_UNLOCK
+            LockedBootStartService.cancelRun(CancelReason.REPLACED_BY_RESTART) {
+                start(context, request.copy(replaceInFlight = false, afterCancellingStartBeforeUnlock = true))
             }
         } else {
-            begin(context, request, lockedStart = false)
+            begin(context, request, lockedStart = false, record, id)
         }
     }
 
-    private fun begin(context: Context, request: Request, lockedStart: Boolean) {
+    private fun begin(context: Context, request: Request, lockedStart: Boolean, record: StartRequest, id: RecordId) {
         // The old server's death is ours, not a crash. Marked even when no server is visible (it may already be gone);
         // the mark's deadline bounds the cost to ignoring one real death within half a minute.
-        if (request.forceStart) {
-            Diag.info(AppConstants.TAG, "Forced start: the server's death is expected")
-            WatchdogGuard.expectDeath()
-        }
+        if (request.forceStart) WatchdogGuard.expectDeath()
 
         StartStatusReporter.starting()
-        adbStart(context, request.userInitiated, request.startMethod, lockedStart)
+        adbStart(context, request, lockedStart, record, id)
     }
 
     private class NetworkPlan(
@@ -174,26 +180,30 @@ object ShizukuReceiverStarter {
             get() = needsNetwork && !immediate
     }
 
-    private fun adbStart(context: Context, userInitiated: Boolean, startMethod: Int, lockedStart: Boolean) {
-        if (!canStart(context, startMethod)) return
+    private fun adbStart(context: Context, request: Request, lockedStart: Boolean, record: StartRequest, id: RecordId) {
+        val startMethod = request.startMethod
+        if (!canStart(context, startMethod, record)) return
 
-        val plan = networkPlan(userInitiated, startMethod)
+        val plan = networkPlan(request.userInitiated, startMethod)
         when {
             // Unattended starts wait instead: Wi-Fi routinely arrives seconds after boot, and the worker has the
             // constraint.
-            userInitiated && plan.missingWifi ->
+            request.userInitiated && plan.missingWifi -> {
+                record.handling = RequestHandling.WIFI_REQUIRED
                 StartStatusReporter.failed(
                     context.getString(R.string.start_failed_wifi_required),
                     StartFailureKind.WIFI,
                 )
-            lockedStart -> startLocked(context, startMethod, plan)
-            else -> enqueue(context, startMethod, plan)
+            }
+            lockedStart -> startLocked(context, startMethod, plan, record, id)
+            else -> enqueue(context, startMethod, plan, record, id)
         }
     }
 
-    private fun canStart(context: Context, startMethod: Int): Boolean =
+    private fun canStart(context: Context, startMethod: Int, record: StartRequest): Boolean =
         when {
             context.needsWriteSecureSettingsFor(startMethod) && !context.canWriteSecureSettings() -> {
+                record.handling = RequestHandling.SECURE_SETTINGS_MISSING
                 StartStatusReporter.failed(
                     context.getString(R.string.start_failed_write_secure_settings, context.packageName),
                     StartFailureKind.SETTINGS,
@@ -234,21 +244,23 @@ object ShizukuReceiverStarter {
         )
     }
 
-    private fun startLocked(context: Context, startMethod: Int, plan: NetworkPlan) {
+    private fun startLocked(context: Context, startMethod: Int, plan: NetworkPlan, record: StartRequest, id: RecordId) {
         // The service makes one attempt with no network constraint; the unlock's queued work waits instead.
-        if (plan.waitsForNetwork && plan.missingWifi) {
-            StartStatusReporter.clear()
-            Diag.info(
-                AppConstants.TAG,
-                "Start before the unlock left for the unlock: it needs Wi-Fi and there is none yet",
-            )
-        } else if (!LockedBootStartService.start(context, startMethod)) {
-            StartStatusReporter.clear()
-        }
+        record.handling =
+            when {
+                plan.waitsForNetwork && plan.missingWifi -> RequestHandling.LEFT_FOR_UNLOCK_NEEDS_WIFI
+                LockedBootStartService.start(context, startMethod, record.trigger, id) ->
+                    RequestHandling.BEFORE_UNLOCK_SERVICE
+                else -> RequestHandling.BEFORE_UNLOCK_SERVICE_REFUSED
+            }
+        if (record.handling != RequestHandling.BEFORE_UNLOCK_SERVICE) StartStatusReporter.clear()
     }
 
-    private fun enqueue(context: Context, startMethod: Int, plan: NetworkPlan) {
-        if (AdbStartWorker.enqueue(context, startMethod = startMethod, immediate = plan.immediate)) {
+    private fun enqueue(context: Context, startMethod: Int, plan: NetworkPlan, record: StartRequest, id: RecordId) {
+        val refused = AdbStartWorker.enqueue(context, startMethod, plan.immediate, record, id)
+        record.handling =
+            refused ?: if (plan.waitsForNetwork) RequestHandling.QUEUED_WAITING_FOR_WIFI else RequestHandling.QUEUED
+        if (refused == null) {
             updateNotification(
                 context,
                 if (plan.waitsForNetwork) WorkerState.AWAITING_WIFI else WorkerState.RUNNING,
@@ -268,7 +280,9 @@ object ShizukuReceiverStarter {
             runCatching {
                     WorkManager.getInstance(context).cancelUniqueWork(AdbStartWorker.UNIQUE_WORK_NAME)
                 }
-                .onFailure { Diag.warn(AppConstants.TAG, "Could not drop the queued start", it) }
+                .onFailure {
+                    Log.event(StateMachineEvent(StateMachineWhat.QUEUED_START_DROP_FAILED, error = ErrorClass.of(it)))
+                }
         }
         context.notificationManager.cancel(NOTIFICATION_ID)
     }

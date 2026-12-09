@@ -85,6 +85,10 @@ import moe.shizuku.manager.files.PrivilegedFiles
 import moe.shizuku.manager.files.icon
 import moe.shizuku.manager.files.kindOf
 import moe.shizuku.manager.files.mimeOf
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.FilesEvent
+import moe.shizuku.manager.log.FilesWhat
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.ConfirmDialog
 import moe.shizuku.manager.ui.component.DetailTopBar
@@ -100,7 +104,6 @@ import moe.shizuku.manager.ui.component.ScrollToTopButton
 import moe.shizuku.manager.ui.component.SegmentedCard
 import moe.shizuku.manager.ui.component.SegmentedListItem
 import moe.shizuku.manager.ui.component.SelectionTopBar
-import moe.shizuku.manager.utils.Diag
 
 /** Folders are always first, whatever this says. */
 private enum class Sort {
@@ -740,7 +743,7 @@ private fun loadPreview(path: String): Preview =
     try {
         ParcelFileDescriptor.AutoCloseInputStream(PrivilegedFiles.openRead(path)).use { input -> readHead(input, path) }
     } catch (e: Exception) {
-        Diag.info(TAG, "no preview of $path", e)
+        Log.event(FilesEvent(FilesWhat.NO_PREVIEW, ErrorClass.of(e)))
         Preview.Unreadable(path)
     }
 
@@ -869,5 +872,3 @@ private fun sizeText(bytes: Long): String {
 private const val KIB = 1024L
 
 private val SizeUnits = listOf("GB" to KIB * KIB * KIB, "MB" to KIB * KIB, "KB" to KIB)
-
-private const val TAG = "FilesScreen"

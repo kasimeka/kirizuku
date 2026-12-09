@@ -29,8 +29,14 @@ import moe.shizuku.manager.adb.AdbKeyException
 import moe.shizuku.manager.adb.AdbMdns
 import moe.shizuku.manager.adb.AdbPairingClient
 import moe.shizuku.manager.adb.appAdbKey
+import moe.shizuku.manager.adb.pairingOutcomeOf
 import moe.shizuku.manager.databinding.AdbPairDialogBinding
-import moe.shizuku.manager.utils.Logger.LOGGER
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.Pairing
+import moe.shizuku.manager.log.PairingOutcome
+import moe.shizuku.manager.log.PairingRoute
+import moe.shizuku.manager.log.PairingStep
 import moe.shizuku.manager.utils.SettingsHelper
 
 class AdbPairDialogFragment : DialogFragment() {
@@ -144,32 +150,38 @@ class ViewModel(application: Application) : AndroidViewModel(application) {
 
     fun run(port: Int, password: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val host = resolvedHost
-            val key = loadKey() ?: return@launch
+            val record = Pairing(PairingRoute.DIALOG)
+            Log.work(record) {
+                val host = resolvedHost
+                val key = loadKey(record) ?: return@launch
+                record.steps.add(PairingStep.KEY_LOADED)
 
-            AdbPairingClient(host, port, password, key)
-                .runCatching {
-                    start()
-                }
-                .onFailure {
-                    _result.postValue(it)
-                    LOGGER.w(it, "ADB pairing failed")
-                }
-                .onSuccess {
-                    if (it) {
-                        _result.postValue(null)
+                AdbPairingClient(host, port, password, key)
+                    .runCatching { start() }
+                    .onFailure {
+                        record.outcome = pairingOutcomeOf(it)
+                        record.error = ErrorClass.of(it)
+                        _result.postValue(it)
                     }
-                }
+                    .onSuccess {
+                        record.outcome = if (it) PairingOutcome.PAIRED else PairingOutcome.FAILED
+                        if (it) {
+                            record.steps.add(PairingStep.PAIRED)
+                            _result.postValue(null)
+                        }
+                    }
+            }
         }
     }
 
     // The keystore and its ciphers fail in ways of their own; every failure is the same answer to the user.
     @Suppress("TooGenericExceptionCaught")
-    private fun loadKey(): AdbKey? =
+    private fun loadKey(record: Pairing): AdbKey? =
         try {
             appAdbKey()
         } catch (e: Exception) {
-            LOGGER.w(e, "Could not load the ADB key")
+            record.outcome = PairingOutcome.KEY_STORE
+            record.error = ErrorClass.of(e)
             _result.postValue(AdbKeyException(e))
             null
         }

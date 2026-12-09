@@ -47,6 +47,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.io.File
 import moe.shizuku.manager.R
+import moe.shizuku.manager.log.AppEvent
+import moe.shizuku.manager.log.AppWhat
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.stealth.Action
 import moe.shizuku.manager.stealth.ApkType
 import moe.shizuku.manager.stealth.MAX_DISPLAY_NAME_LENGTH
@@ -62,7 +66,6 @@ import moe.shizuku.manager.ui.component.ScrollToTopButton
 import moe.shizuku.manager.ui.component.SegmentedColumn
 import moe.shizuku.manager.ui.component.SegmentedListItem
 import moe.shizuku.manager.ui.component.televisionTextInput
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.ORIGINAL_PACKAGE_NAME
 import moe.shizuku.manager.utils.buildApkFilename
 import moe.shizuku.manager.utils.installPackage
@@ -363,7 +366,7 @@ private fun DisplayNameField(value: String, onValue: (String) -> Unit, @PluralsR
 private fun saveClone(context: Context, dir: Uri, apk: File): Result<Unit> =
     runCatching { exportApk(context, dir, apk) }
         .onFailure {
-            Diag.error("Stealth", "Could not save the repackaged APK", it)
+            Log.event(AppEvent(AppWhat.STEALTH_SAVE_FAILED, ErrorClass.of(it)))
         }
 
 private fun installStub(context: Context, apk: File, onDone: () -> Unit, onError: (String) -> Unit) {

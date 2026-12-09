@@ -17,15 +17,18 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import java.util.concurrent.TimeUnit
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ktx.ensureWorkManager
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.RecordId
+import moe.shizuku.manager.log.RequestHandling
+import moe.shizuku.manager.log.StartRequest
+import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter.WorkerState
 import moe.shizuku.manager.start.AdbStartRun
 import moe.shizuku.manager.start.StartRetryRule
 import moe.shizuku.manager.start.StartTransport
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.notificationManager
 
@@ -36,36 +39,35 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     override suspend fun doWork(): Result {
         requestedMethod = inputData.getInt(KEY_START_METHOD, ShizukuSettings.StartMethod.WIRELESS)
-        return when (AdbStartRun(applicationContext, this).execute(requestedMethod)) {
+        val trigger =
+            inputData.getString(KEY_TRIGGER).let { name -> StartTrigger.entries.firstOrNull { it.name == name } }
+        val request = (inputData.keyValueMap[KEY_REQUEST] as? Long)?.let(::RecordId)
+        val attempt = runAttemptCount + 1
+        val run =
+            AdbStartRun(
+                applicationContext,
+                this,
+                requestedMethod,
+                trigger ?: StartTrigger.UNSPECIFIED,
+                request,
+                attempt = attempt,
+                lastAttempt = !StartRetryRule.shouldRetry(forced(), attempt),
+            )
+        return when (run.execute()) {
             AdbStartRun.Outcome.SUCCESS -> Result.success()
             AdbStartRun.Outcome.FAILURE -> Result.failure()
             AdbStartRun.Outcome.RETRY -> retryOrGiveUp()
         }
     }
 
+    private fun forced(): Boolean = requestedMethod == ShizukuSettings.StartMethod.LOOPBACK
+
     /**
      * A forced start (no network constraint) is expensive, so its unattended retries are capped per request (#302). One
-     * with a network constraint retries freely: it waits for Wi-Fi instead.
+     * with a network constraint retries freely: it waits for Wi-Fi instead. The start's record says which this was.
      */
     private fun retryOrGiveUp(): Result {
-        val forced = requestedMethod == ShizukuSettings.StartMethod.LOOPBACK
-        val attemptsMade = runAttemptCount + 1
-        if (StartRetryRule.shouldRetry(forced, attemptsMade)) {
-            if (forced) {
-                Diag.info(
-                    AppConstants.TAG,
-                    "Loopback start failed (attempt $attemptsMade of " +
-                        "${StartRetryRule.LOOPBACK_ATTEMPTS}); retrying",
-                )
-            }
-            return Result.retry()
-        }
-
-        Diag.warn(
-            AppConstants.TAG,
-            "Forced wireless start gave up: ${StartRetryRule.LOOPBACK_ATTEMPTS} attempts could " +
-                "not turn wireless debugging on without a network",
-        )
+        if (StartRetryRule.shouldRetry(forced(), runAttemptCount + 1)) return Result.retry()
         applicationContext.notificationManager.cancel(ShizukuReceiverStarter.NOTIFICATION_ID)
         return Result.failure()
     }
@@ -117,11 +119,19 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     companion object {
         private const val KEY_START_METHOD = "start_method"
+        private const val KEY_TRIGGER = "trigger"
+        private const val KEY_REQUEST = "request"
 
         const val UNIQUE_WORK_NAME = "adb_start_worker"
 
-        /** False without a WorkManager (a process started before the first unlock). */
-        fun enqueue(context: Context, startMethod: Int, immediate: Boolean): Boolean {
+        /** The handling of [request] if it could not be queued, or null when it was. */
+        fun enqueue(
+            context: Context,
+            startMethod: Int,
+            immediate: Boolean,
+            request: StartRequest,
+            requestId: RecordId,
+        ): RequestHandling? {
             val cb = Constraints.Builder()
             // A kept TCP port needs no network; a user's start never waits.
             val needsNetwork =
@@ -133,7 +143,12 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
             if (needsNetwork && !immediate) cb.setRequiredNetworkType(NetworkType.UNMETERED)
             val constraints = cb.build()
 
-            val inputData = workDataOf(KEY_START_METHOD to startMethod)
+            val inputData =
+                workDataOf(
+                    KEY_START_METHOD to startMethod,
+                    KEY_TRIGGER to request.trigger.name,
+                    KEY_REQUEST to requestId.value,
+                )
 
             val requestBuilder =
                 OneTimeWorkRequestBuilder<AdbStartWorker>()
@@ -146,24 +161,21 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 requestBuilder.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             }
 
-            val request = requestBuilder.build()
+            val workRequest = requestBuilder.build()
 
-            if (!context.ensureWorkManager()) {
-                Diag.warn("AdbStartWorker", "No WorkManager to queue a start with")
-                return false
-            }
+            if (!context.ensureWorkManager()) return RequestHandling.QUEUE_FAILED
             return runCatching {
                     WorkManager.getInstance(context)
                         .enqueueUniqueWork(
                             UNIQUE_WORK_NAME,
                             ExistingWorkPolicy.REPLACE,
-                            request,
+                            workRequest,
                         )
-                    true
+                    null
                 }
                 .getOrElse {
-                    Diag.error("AdbStartWorker", "Could not queue the start", it)
-                    false
+                    request.error = ErrorClass.of(it)
+                    RequestHandling.QUEUE_FAILED
                 }
         }
 

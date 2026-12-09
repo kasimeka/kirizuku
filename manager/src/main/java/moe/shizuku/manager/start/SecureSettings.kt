@@ -5,10 +5,11 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Looper
 import android.provider.Settings
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.SettingsWrite
+import moe.shizuku.manager.log.SettingsWriteWhat
 import moe.shizuku.manager.utils.DebugSwitchState
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.runShellCommand
 import rikka.shizuku.Shizuku
@@ -47,10 +48,7 @@ private fun Context.writeGlobal(key: String, value: String, direct: () -> Unit):
     return when {
         if (redacted) directWritten else readGlobalSetting(key) == value -> true
         Looper.myLooper() == Looper.getMainLooper() -> {
-            Diag.warn(
-                AppConstants.TAG,
-                "Could not write the $key setting, and the shell fallback cannot run on the main thread",
-            )
+            Log.event(SettingsWrite(SettingsWriteWhat.MAIN_THREAD, key))
             false
         }
         redacted -> writeRedactedThroughShell(key, value)
@@ -62,14 +60,14 @@ private fun Context.writeGlobal(key: String, value: String, direct: () -> Unit):
 private fun writeRedactedThroughShell(key: String, value: String): Boolean {
     val written =
         runCatching { runShellCommand("settings put global $key $value && echo ok") }.getOrNull()?.trim() == "ok"
-    if (!written) Diag.warn(AppConstants.TAG, "Could not write the $key setting (WRITE_SECURE_SETTINGS missing?)")
+    if (!written) Log.event(SettingsWrite(SettingsWriteWhat.FAILED, key))
     return written
 }
 
 private fun Context.writeThroughShell(key: String, value: String): Boolean {
     runCatching { runShellCommand("settings put global $key $value") }
     val written = readGlobalSetting(key) == value
-    if (!written) Diag.warn(AppConstants.TAG, "Could not write the $key setting (WRITE_SECURE_SETTINGS missing?)")
+    if (!written) Log.event(SettingsWrite(SettingsWriteWhat.FAILED, key))
     return written
 }
 

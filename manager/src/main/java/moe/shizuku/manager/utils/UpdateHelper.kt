@@ -15,6 +15,10 @@ import kotlinx.serialization.json.Json
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.UpdateEvent
+import moe.shizuku.manager.log.UpdateWhat
 
 object UpdateHelper {
     private val app = ShizukuApplication.application
@@ -155,10 +159,7 @@ object UpdateHelper {
 
     /** A failed install must not spend the prompt, or the update never comes back. */
     fun clearPromptedVersion() {
-        Diag.info(
-            "UpdateHelper",
-            "the update offer was handed back after an attempt that did not install",
-        )
+        Log.event(UpdateEvent(UpdateWhat.OFFER_HANDED_BACK))
         ShizukuSettings.setLastPromptedVersion("")
     }
 
@@ -172,7 +173,7 @@ object UpdateHelper {
             apk == null -> clearPromptedVersion()
             // The server installs without a dialog; the session installer always asks.
             installWithShizuku(apk) -> {
-                Diag.info("UpdateHelper", "the update was installed through the server, with no prompt")
+                Log.event(UpdateEvent(UpdateWhat.INSTALLED_THROUGH_SERVER))
                 UpdateNotifier.cancel(appContext)
                 showToast(appContext.getString(R.string.update_success))
             }
@@ -216,7 +217,7 @@ object UpdateHelper {
                     ),
             )
         } catch (e: Exception) {
-            Diag.warn("UpdateHelper", "could not rebuild the update as $apkPackageName", e)
+            Log.event(UpdateEvent(UpdateWhat.REBUILD_FAILED, ErrorClass.of(e)))
             null
         }
     }
@@ -234,15 +235,10 @@ object UpdateHelper {
                 process.waitFor()
 
                 val installed = output.contains("Success")
-                if (!installed) {
-                    Diag.warn(
-                        "UpdateHelper",
-                        "the server did not install the update: ${output.trim().takeLast(INSTALL_OUTPUT_TAIL)}",
-                    )
-                }
+                if (!installed) Log.event(UpdateEvent(UpdateWhat.SERVER_REFUSED))
                 installed
             } catch (e: Exception) {
-                Diag.warn("UpdateHelper", "the server could not install the update", e)
+                Log.event(UpdateEvent(UpdateWhat.SERVER_FAILED, ErrorClass.of(e)))
                 false
             } finally {
                 runCatching { process.destroy() }
@@ -251,8 +247,6 @@ object UpdateHelper {
 
     /** GitHub allows 60 unauthenticated requests an hour, and the home screen asks on every visit. */
     private const val CACHE_TTL_MS = 5 * 60 * 1000L
-
-    private const val INSTALL_OUTPUT_TAIL = 300
 
     private const val HTTP_TOO_MANY_REQUESTS = 429
 
@@ -337,14 +331,14 @@ object UpdateHelper {
             try {
                 SimpleHttp.get(url).use { response -> apkFile.outputStream().use { response.byteStream().copyTo(it) } }
             } catch (e: IOException) {
-                Diag.warn("UpdateHelper", "could not download the update", e)
+                Log.event(UpdateEvent(UpdateWhat.DOWNLOAD_FAILED, ErrorClass.of(e)))
                 return@withContext null
             }
 
             if ("sha256:" + apkFile.sha256() == digest) {
                 apkFile
             } else {
-                Diag.warn("UpdateHelper", "the downloaded update does not match the digest GitHub reports")
+                Log.event(UpdateEvent(UpdateWhat.DIGEST_MISMATCH))
                 null
             }
         }

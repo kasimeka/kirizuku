@@ -1,5 +1,6 @@
 package moe.shizuku.manager.ui.screen
 
+import android.content.Context
 import android.content.pm.PackageInfo
 import android.os.Process
 import android.widget.Toast
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
@@ -74,14 +76,23 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.log.Entry
+import moe.shizuku.manager.log.Imported
+import moe.shizuku.manager.log.Level
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.manage.InstalledPackages
 import moe.shizuku.manager.manage.Logcat
+import moe.shizuku.manager.manage.clockTime
 import moe.shizuku.manager.ui.component.AppFilterChip
 import moe.shizuku.manager.ui.component.BackButton
 import moe.shizuku.manager.ui.component.CancelDialog
@@ -97,7 +108,6 @@ import moe.shizuku.manager.ui.component.rowKey
 import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.ui.component.watchWindowHeight
 import moe.shizuku.manager.ui.theme.LocalWatch
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.runShellCommand
 import moe.shizuku.manager.utils.shareAppLog
@@ -160,25 +170,26 @@ fun LogScreen(bottomPadding: Dp, onBack: () -> Unit) {
     }
 }
 
-/** The last day of this app's lines, and a pull that brings in the Shizuku tags other processes write. */
+/** The last day of this app's records, and a pull that brings in the Shizuku tags other processes write. */
 @Composable
 private fun AppLogTab(bottomPadding: Dp) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
 
-    var entries by remember { mutableStateOf<List<Diag.Entry>>(emptyList()) }
+    var entries by remember { mutableStateOf<List<Entry>>(emptyList()) }
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(LogFilter.ALL) }
     var tag by remember { mutableStateOf<String?>(null) }
     var pulling by remember { mutableStateOf(false) }
     var version by remember { mutableIntStateOf(0) }
+    var opened by remember { mutableStateOf<Entry?>(null) }
 
     LaunchedEffect(version) {
-        entries = withContext(Dispatchers.IO) { Diag.entries() }
+        entries = withContext(Dispatchers.IO) { Log.entries() }
     }
 
-    val tags = remember(entries) { Diag.tags().take(6) }
+    val tags = remember(entries) { mostFrequentEvents(entries) }
     val shown = remember(entries, query, filter, tag) { filterEntries(entries, query, filter, tag) }
 
     fun toast(message: String, length: Int = Toast.LENGTH_SHORT) {
@@ -209,7 +220,7 @@ private fun AppLogTab(bottomPadding: Dp) {
             tags.forEach { name ->
                 AppFilterChip(
                     label = name,
-                    count = entries.count { it.tag == name },
+                    count = entries.count { it.event == name },
                     selected = tag == name,
                     fill = false,
                     onClick = { tag = if (tag == name) null else name },
@@ -232,24 +243,28 @@ private fun AppLogTab(bottomPadding: Dp) {
                 }
             }
             IconAction(Icons.Outlined.SaveAlt, contentDescription = stringResource(R.string.save)) {
-                val file = Diag.export()
-                toast(
-                    if (file == null) resources.getString(R.string.log_nothing_to_save)
-                    else resources.getString(R.string.log_saved, file.name),
-                    Toast.LENGTH_LONG,
-                )
+                scope.launch {
+                    val file = withContext(Dispatchers.IO) { exportLog(context) }
+                    toast(
+                        if (file == null) resources.getString(R.string.log_nothing_to_save)
+                        else resources.getString(R.string.log_saved, file.name),
+                        Toast.LENGTH_LONG,
+                    )
+                }
             }
-            // The whole day of lines, not the tail a bug report carries.
+            // The whole day of records, not the tail a bug report carries.
             IconAction(Icons.Outlined.Share, contentDescription = stringResource(R.string.log_session_share)) {
                 scope.launch {
                     if (!shareAppLog(context)) toast(resources.getString(R.string.log_share_failed))
                 }
             }
             IconAction(Icons.Outlined.DeleteSweep, contentDescription = stringResource(R.string.clear)) {
-                Diag.clear()
-                setPulledUpTo(0L)
-                version++
-                toast(resources.getString(R.string.log_cleared))
+                scope.launch {
+                    withContext(Dispatchers.IO) { Log.clear() }
+                    setPulledUpTo(0L)
+                    version++
+                    toast(resources.getString(R.string.log_cleared))
+                }
             }
         }
 
@@ -262,6 +277,7 @@ private fun AppLogTab(bottomPadding: Dp) {
                 lines = rows,
                 query = query,
                 bottomPadding = bottomPadding,
+                onOpen = { id -> opened = shown.getOrNull(id.toInt()) },
             )
 
             if (shown.isEmpty()) {
@@ -273,34 +289,57 @@ private fun AppLogTab(bottomPadding: Dp) {
             }
         }
     }
+
+    opened?.let { entry -> RecordDialog(entry, onDismiss = { opened = null }) }
 }
 
-private fun filterEntries(
-    entries: List<Diag.Entry>,
-    query: String,
-    filter: LogFilter,
-    tag: String?,
-): List<Diag.Entry> {
+/** The whole record, a tap away from its line. */
+@Composable
+private fun RecordDialog(entry: Entry, onDismiss: () -> Unit) {
+    CancelDialog(entry.event, onDismiss = onDismiss) {
+        Text(
+            text = entry.prettyJson(),
+            modifier = Modifier.horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState()),
+            fontFamily = FontFamily.Monospace,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+        )
+    }
+}
+
+/** Shared storage, as Save always put it; a bug report uses the cache instead (see [shareAppLog]). */
+private fun exportLog(context: Context): File? {
+    val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+    val dir = context.getExternalFilesDir(null) ?: context.filesDir
+    return File(dir, "kirizuku-log-$stamp.jsonl").takeIf { Log.export(it) }
+}
+
+/** The most frequent events, for the filter chips. */
+private fun mostFrequentEvents(entries: List<Entry>): List<String> =
+    entries.groupingBy { it.event }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.take(EVENT_CHIPS)
+
+private const val EVENT_CHIPS = 6
+
+private fun filterEntries(entries: List<Entry>, query: String, filter: LogFilter, event: String?): List<Entry> {
     val byKind =
         when (filter) {
             LogFilter.ALL,
             LogFilter.CRASHES -> entries
             LogFilter.PROBLEMS -> entries.filter { it.isProblem() }
         }
-    val byTag = if (tag == null) byKind else byKind.filter { it.tag == tag }
+    val byEvent = if (event == null) byKind else byKind.filter { it.event == event }
     val trimmed = query.trim()
     val matching =
         if (trimmed.isBlank()) {
-            byTag
+            byEvent
         } else {
-            byTag.filter {
-                it.message.contains(trimmed, ignoreCase = true) || it.tag.contains(trimmed, ignoreCase = true)
+            byEvent.filter {
+                it.line.contains(trimmed, ignoreCase = true) || it.event.contains(trimmed, ignoreCase = true)
             }
         }
     return matching.reversed()
 }
 
-private fun Diag.Entry.isProblem() = level == 'W' || level == 'E'
+private fun Entry.isProblem() = level == Level.ERROR
 
 private fun Logcat.Line.isProblem() = level == 'W' || level == 'E'
 
@@ -773,6 +812,8 @@ private fun LogLineList(
     query: String,
     bottomPadding: Dp,
     listState: LazyListState = rememberLazyListState(),
+    /** Opens the line with this id; lines are not tappable without it. */
+    onOpen: ((Long) -> Unit)? = null,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -783,7 +824,7 @@ private fun LogLineList(
         ) {
             // Keyed on identity: a log holds lines identical in every field, and a repeated key crashes.
             items(lines, key = { it.id }) { line ->
-                LogLine(line, query)
+                LogLine(line, query, onOpen)
             }
         }
 
@@ -796,7 +837,7 @@ private fun LogLineList(
 }
 
 @Composable
-private fun LogLine(line: Logcat.Line, query: String) {
+private fun LogLine(line: Logcat.Line, query: String, onOpen: ((Long) -> Unit)?) {
     val tone =
         when {
             line.crash -> MaterialTheme.colorScheme.error
@@ -807,13 +848,14 @@ private fun LogLine(line: Logcat.Line, query: String) {
         }
 
     Surface(
-        color = if (line.crash) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f) else Color.Transparent
+        color = if (line.crash) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f) else Color.Transparent,
+        modifier = if (onOpen == null) Modifier else Modifier.clickable { onOpen(line.id) },
     ) {
         Text(
             text =
                 buildAnnotatedString {
                     withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-                        append("${Diag.stamp(line.at)}  ")
+                        append("${clockTime(line.at)}  ")
                     }
                     withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(line.tag) }
                     append("  ")
@@ -853,30 +895,39 @@ private fun setPulledUpTo(at: Long) {
     ShizukuSettings.getPreferences().edit { putLong(PREF_PULLED_UP_TO, at) }
 }
 
-/** The API's and the server's lines only exist in logcat; this app's own are skipped, [Diag] has them. Blocking. */
+/** The API's and the server's lines only exist in logcat; this app's own are its records. Blocking. */
 private fun pullLogcat(): Int {
     val filter = SHIZUKU_TAGS.joinToString(" ") { "$it:V" }
     val out = runShellCommand("logcat -d -v epoch -t 600 $filter '*:S' 2>/dev/null") ?: return 0
 
     val since = pulledUpTo()
-    var newest = since
-    var added = 0
-    out.lineSequence().forEach { line ->
-        val match = LOGCAT.find(line)?.groupValues ?: return@forEach
-        val pid = match[GROUP_PID].toIntOrNull()
-        val tag = match[GROUP_TAG].trim()
-        if (OWN_TAGS.any { tag.startsWith(it) }) return@forEach
-        // Every app embedding the API writes this tag on each server start; only ours belongs here (#122).
-        if (tag == "ShizukuApplication" && pid != Process.myPid()) return@forEach
-        val at = match[GROUP_EPOCH].toDoubleOrNull()?.times(1000)?.toLong() ?: return@forEach
-        if (at <= since) return@forEach
-        Diag.store(at, match[GROUP_LEVEL].firstOrNull() ?: 'I', tag, match[GROUP_MESSAGE].trim())
-        if (at > newest) newest = at
-        added++
-    }
-    if (newest > since) setPulledUpTo(newest)
-    return added
+    val pulled =
+        out.lineSequence()
+            .mapNotNull { line ->
+                val match = LOGCAT.find(line)?.groupValues ?: return@mapNotNull null
+                val pid = match[GROUP_PID].toIntOrNull()
+                val tag = match[GROUP_TAG].trim()
+                val at = match[GROUP_EPOCH].toDoubleOrNull()?.times(MILLIS_PER_SECOND)?.toLong()
+                when {
+                    at == null || at <= since -> null
+                    OWN_TAGS.any { tag.startsWith(it) } -> null
+                    // Every app embedding the API writes this tag on each server start; only ours belongs here (#122).
+                    tag == "ShizukuApplication" && pid != Process.myPid() -> null
+                    else -> {
+                        val level = if (match[GROUP_LEVEL] in ERROR_LEVELS) Level.ERROR else Level.INFO
+                        Imported(at, level, tag, match[GROUP_MESSAGE].trim())
+                    }
+                }
+            }
+            .toList()
+    Log.import(pulled)
+    pulled.maxOfOrNull { it.timeMs }?.let(::setPulledUpTo)
+    return pulled.size
 }
+
+private val ERROR_LEVELS = setOf("E", "F")
+
+private const val MILLIS_PER_SECOND = 1000
 
 private val SHIZUKU_TAGS =
     listOf(
@@ -901,8 +952,15 @@ private val LOGCAT = Regex("""^\s*(\d+\.\d+)\s+(\d+)\s+\d+\s+([VDIWEF])\s+(.+?):
 
 private val OWN_TAGS = listOf(AppConstants.TAG, "ShizukuWatchdog", "ShizukuStateMachine")
 
-private fun Diag.Entry.toRow(id: Long) =
-    Logcat.Line(at = at, level = level, pid = 0, tag = tag, message = message, id = id)
+private fun Entry.toRow(id: Long) =
+    Logcat.Line(
+        at = timeMs,
+        level = if (level == Level.ERROR) 'E' else 'I',
+        pid = 0,
+        tag = event,
+        message = if (unfinished) "$line, and never finished" else line,
+        id = id,
+    )
 
 private const val KIB = 1024L
 private const val MIB = KIB * KIB

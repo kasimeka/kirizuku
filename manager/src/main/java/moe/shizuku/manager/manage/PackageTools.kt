@@ -5,16 +5,16 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.PermissionInfo
-import android.util.Log
 import androidx.annotation.StringRes
 import java.security.MessageDigest
 import moe.shizuku.manager.R
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.ShellEvent
+import moe.shizuku.manager.log.ShellWhat
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.ShizukuSystemApis
 import moe.shizuku.manager.utils.UserHandleCompat
 import moe.shizuku.manager.utils.runShellCommand
-
-private const val TAG = "PackageTools"
 
 /** `PermissionInfo.PROTECTION_INTERNAL`, which the SDK only exposes from API 33. */
 private const val PROTECTION_INTERNAL = 4
@@ -426,6 +426,6 @@ private fun shellExit(cmd: String): Int? =
 
 internal fun shellOk(cmd: String): Boolean {
     val code = shellExit(cmd)
-    if (code != 0) Log.w(TAG, "Shell command failed ($code): $cmd")
+    if (code != 0) Log.event(ShellEvent(ShellWhat.COMMAND_FAILED, exitCode = code))
     return code == 0
 }

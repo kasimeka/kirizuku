@@ -4,13 +4,19 @@ import android.content.ContentResolver
 import android.provider.Settings
 import androidx.annotation.StringRes
 import androidx.core.content.edit
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.log.HidingEnd
+import moe.shizuku.manager.log.HidingEvent
+import moe.shizuku.manager.log.HidingInterval
+import moe.shizuku.manager.log.HidingSignal
+import moe.shizuku.manager.log.HidingWhat
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.Opened
+import moe.shizuku.manager.log.PackageName
 import moe.shizuku.manager.start.AdbEnvironment
 import moe.shizuku.manager.start.liveAdbEnvironment
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.EnvironmentUtils
 import rikka.shizuku.Shizuku
 
@@ -78,8 +84,6 @@ enum class Signal(
  * write is read back, and originals are restored exactly (a never-set key is deleted, not emptied).
  */
 object Hiding {
-
-    private const val TAG = AppConstants.TAG
 
     private const val PREF_PREFIX_ORIGINALS = "hiding_originals_"
     private const val PREF_HIDDEN_KEYS = "hiding_hidden_keys"
@@ -162,7 +166,7 @@ object Hiding {
         val held = Signal.entries.map { applyRule(it, inFront) }
         val hidingFor = if (held.any { it }) inFront else null
 
-        noteHideEnded(hidingFor, foreground, opening)
+        noteHideEnded(hidingFor)
         lastHidingFor = hidingFor
 
         if (hidingFor == null) {
@@ -187,7 +191,7 @@ object Hiding {
                 false
             }
             inFront != null && inFront in apps -> {
-                if (!isHidden(signal)) hide(signal)
+                if (!isHidden(signal)) hide(signal, inFront)
                 isHidden(signal)
             }
             else -> {
@@ -197,21 +201,56 @@ object Hiding {
         }
     }
 
-    /** The hidden window cannot be watched over adb, so this line is the only account of why a hide ended. */
-    private fun noteHideEnded(hidingFor: String?, foreground: String?, opening: String?) {
+    /**
+     * The hidden window cannot be watched over adb, so the interval's record is the only account of why a hide ended.
+     */
+    private fun noteHideEnded(hidingFor: String?) {
         val wasHidingFor = lastHidingFor
         if (wasHidingFor == null || hidingFor != null) return
 
         val closedAt = HidingCloses.recordClose(wasHidingFor, hiddenSince())
-        Diag.info(
-            TAG,
-            "stopped hiding for $wasHidingFor: foreground=${foreground ?: "nothing"}, " +
-                "opening=${opening ?: "none"}, " +
-                "closedByUser=${closedAt != null}",
-        )
+        endInterval(if (closedAt != null) HidingEnd.CLOSED_BY_USER else HidingEnd.LEFT)
     }
 
     private var lastHidingFor: String? = null
+
+    /** The interval being hidden for, written once when it ends. */
+    private var interval: Opened<HidingInterval>? = null
+
+    /** The interval for [app], begun at its first hide; one for another app ends first. */
+    @Synchronized
+    private fun intervalFor(app: String): HidingInterval {
+        val open = interval
+        if (open != null && open.record.app.value == app) return open.record
+        if (open != null) endInterval(HidingEnd.OTHER_APP_LISTED)
+        return Log.open(HidingInterval(PackageName(app))).also { interval = it }.record
+    }
+
+    @Synchronized
+    private fun endInterval(end: HidingEnd) {
+        val open = interval ?: return
+        interval = null
+        open.record.end = end
+        open.end()
+    }
+
+    /** Puts back what an interval hid, or what one left behind when the process died during it. */
+    @Synchronized
+    private fun noteRestore(signal: Signal, restored: Boolean) {
+        val open = interval
+        val logged = signal.logged()
+        when {
+            open != null && restored -> open.record.restored.add(logged)
+            open != null -> open.record.restoreFailed.add(logged)
+            restored -> Log.event(HidingEvent(HidingWhat.LEFTOVER_RESTORED, signal = logged))
+            else -> Log.event(HidingEvent(HidingWhat.LEFTOVER_RESTORE_FAILED, signal = logged))
+        }
+    }
+
+    @Synchronized
+    private fun noteSkippedRestore(signal: Signal) {
+        interval?.record?.restoreSkipped?.add(signal.logged())
+    }
 
     /** The server is a child of adbd, so switching off its transport kills it mid-hide, and the watchdog loops. */
     private fun stopsShizuku(event: AdbEnvironment.Event): Boolean =
@@ -287,7 +326,14 @@ object Hiding {
     private const val LOOPBACK_STOP_SLACK_MS = 3_000L
 
     /** Originals are recorded before the first write and never overwritten, so a second hide cannot record the lie. */
-    internal fun hide(signal: Signal): Boolean {
+    internal fun hide(signal: Signal, app: String): Boolean {
+        val record = intervalFor(app)
+        val hidden = hideSignal(signal)
+        if (hidden) record.hidden.add(signal.logged()) else record.hideFailed.add(signal.logged())
+        return hidden
+    }
+
+    private fun hideSignal(signal: Signal): Boolean {
         if (signal == Signal.VPN) return HidingVpn.takeVpnDown()
         if (isHidden(signal)) return true
 
@@ -309,11 +355,7 @@ object Hiding {
         val written =
             signal.keys.map { key ->
                 val wrote = writeKey(key, key.hidden)
-                if (!wrote) {
-                    Diag.warn(TAG, "hiding ${signal.name} would not take: ${key.id}")
-                } else if (isRedacted(key)) {
-                    markHidden(key, true)
-                }
+                if (wrote && isRedacted(key)) markHidden(key, true)
                 wrote
             }
         return written.all { it }
@@ -321,12 +363,12 @@ object Hiding {
 
     /** A key that will not go back keeps its recorded value, so the restore is tried again. */
     private fun restore(signal: Signal): Boolean {
-        if (signal == Signal.VPN) return HidingVpn.bringVpnBack()
+        if (signal == Signal.VPN) return HidingVpn.bringVpnBack().also { noteRestore(signal, it) }
 
         val saved = originals(signal)
         val restored = signal.keys.map { restoreKey(it, saved) }
         writeOriginals(signal, saved)
-        return restored.all { it }
+        return restored.all { it }.also { noteRestore(signal, it) }
     }
 
     private fun restoreKey(key: SettingKey, saved: MutableMap<String, String?>): Boolean {
@@ -344,7 +386,7 @@ object Hiding {
 
         val visible = key.visible
         val written = visible != null && writeKey(key, visible)
-        if (written) markHidden(key, false) else Diag.warn(TAG, "bringing ${key.id} back would not take")
+        if (written) markHidden(key, false)
         return written
     }
 
@@ -352,22 +394,37 @@ object Hiding {
     private fun writeBack(key: SettingKey, value: String?): Boolean {
         if (isRedacted(key) && key.visible == null) return true
         if (!isRedacted(key) && !trustworthy(key, value)) {
-            Diag.warn(TAG, "not restoring ${key.id}: the remembered value is the hidden one")
+            Signal.entries.firstOrNull { key in it.keys }?.let(::noteSkippedRestore)
             return true
         }
 
         val restoreTo = if (isRedacted(key)) key.visible else value
         val written = writeKey(key, restoreTo)
-        if (written) markHidden(key, false) else Diag.warn(TAG, "restoring ${key.id} would not take")
+        if (written) markHidden(key, false)
         return written
     }
 
-    fun restoreAll(): Boolean = Signal.entries.fold(true) { all, signal -> restore(signal) && all }
+    /** Puts back everything hidden, and ends the interval hidden for with [end]. */
+    fun restoreAll(end: HidingEnd): Boolean =
+        Signal.entries
+            .filter(::hasRecord)
+            .fold(true) { all, signal -> restore(signal) && all }
+            .also { endInterval(end) }
 
     /** Only what this app hid: an unrecorded off setting is the user's (or "Disable Developer options"). */
     private fun putBack(signal: Signal) {
         if (hasRecord(signal)) restore(signal)
     }
+
+    private fun Signal.logged(): HidingSignal =
+        when (this) {
+            Signal.DEVELOPER_OPTIONS -> HidingSignal.DEVELOPER_OPTIONS
+            Signal.USB_DEBUGGING -> HidingSignal.USB_DEBUGGING
+            Signal.WIRELESS_DEBUGGING -> HidingSignal.WIRELESS_DEBUGGING
+            Signal.ACCESSIBILITY -> HidingSignal.ACCESSIBILITY
+            Signal.PRIVATE_DNS -> HidingSignal.PRIVATE_DNS
+            Signal.VPN -> HidingSignal.VPN
+        }
 
     /** A value equal to the hidden one was read mid-hide and is the lie, not an original. */
     private fun trustworthy(key: SettingKey, value: String?): Boolean = value != key.hidden

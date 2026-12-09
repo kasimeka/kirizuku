@@ -56,6 +56,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.WifiEvent
+import moe.shizuku.manager.log.WifiWhat
 import moe.shizuku.manager.manage.WifiBackup
 import moe.shizuku.manager.manage.WifiCli
 import moe.shizuku.manager.manage.WifiControl
@@ -71,7 +74,6 @@ import moe.shizuku.manager.ui.component.ScrollingList
 import moe.shizuku.manager.ui.component.SearchField
 import moe.shizuku.manager.ui.component.SegmentedCard
 import moe.shizuku.manager.ui.component.SegmentedListItem
-import moe.shizuku.manager.utils.Diag
 
 /** The key comes from the privileged read and the id from `cmd wifi`; neither has both, so they join on the name. */
 private data class WifiRow(
@@ -135,8 +137,8 @@ fun WifiPasswordsScreen(bottomPadding: Dp, onBack: () -> Unit) {
         }
     }
 
-    fun importFailed(log: String) {
-        Diag.warn(TAG, log)
+    fun importFailed() {
+        Log.event(WifiEvent(WifiWhat.BACKUP_UNREADABLE))
         toast(context, resources.getString(R.string.wifi_backup_unreadable))
     }
 
@@ -173,8 +175,7 @@ fun WifiPasswordsScreen(bottomPadding: Dp, onBack: () -> Unit) {
                         dialog = WifiDialog.ImportPassword(bytes)
                     }
 
-                    WifiBackup.Decoded.Failed ->
-                        importFailed("import failed: ${bytes.size} bytes, ${WifiBackup.kind(bytes)}")
+                    WifiBackup.Decoded.Failed -> importFailed()
                 }
             }
         }
@@ -284,7 +285,7 @@ fun WifiPasswordsScreen(bottomPadding: Dp, onBack: () -> Unit) {
                         if (decoded is WifiBackup.Decoded.Networks) {
                             importNetworks(decoded.networks)
                         } else {
-                            importFailed("import failed with a password: $decoded")
+                            importFailed()
                         }
                     }
                 },
@@ -671,8 +672,6 @@ internal fun breakable(password: String): String = password.chunked(BREAK_EVERY)
 private fun toast(context: Context, message: String) {
     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 }
-
-private const val TAG = "WifiBackup"
 
 /** The export is gzip or ciphertext, not JSON. */
 private const val EXPORT_MIME = "application/octet-stream"

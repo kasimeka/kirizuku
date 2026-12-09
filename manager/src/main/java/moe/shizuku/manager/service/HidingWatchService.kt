@@ -22,11 +22,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.HidingEnd
+import moe.shizuku.manager.log.HidingEvent
+import moe.shizuku.manager.log.HidingWhat
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.PackageName
+import moe.shizuku.manager.log.StartTrigger
+import moe.shizuku.manager.log.WatchCause
 import moe.shizuku.manager.manage.ForceDark
 import moe.shizuku.manager.manage.ForceDarkHold
 import moe.shizuku.manager.manage.Hiding
@@ -42,7 +49,6 @@ import moe.shizuku.manager.manage.RotationOverride
 import moe.shizuku.manager.manage.Signal
 import moe.shizuku.manager.receiver.HidingRestoreReceiver
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.createChannelCompat
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
@@ -57,8 +63,6 @@ import moe.shizuku.manager.utils.startForegroundSpecialUse
 class HidingWatchService : Service() {
 
     companion object {
-        private const val TAG = AppConstants.TAG
-
         private const val CHANNEL_ID = "hiding"
         private const val NOTIFICATION_ID = 1452
 
@@ -71,7 +75,7 @@ class HidingWatchService : Service() {
         fun refresh(context: Context) {
             val intent = Intent(context, HidingWatchService::class.java)
             if (!isArmed()) {
-                Hiding.restoreAll()
+                Hiding.restoreAll(HidingEnd.LISTS_CHANGED)
                 ForceDarkHold.restore()
                 RotationLock.restore()
                 runCatching { context.stopService(intent) }
@@ -79,18 +83,20 @@ class HidingWatchService : Service() {
             }
 
             runCatching { ContextCompat.startForegroundService(context, intent) }
-                .onFailure { Diag.warn(TAG, "could not start the hiding watch", it) }
+                .onFailure {
+                    Log.event(HidingEvent(HidingWhat.WATCH_START_FAILED, error = ErrorClass.of(it)))
+                }
             wake()
         }
 
         fun isArmed(): Boolean = HidingLists.hasWorkToDo() || ForceDark.hasWorkToDo() || RotationOverride.hasForceWork()
 
         /** Not direct-boot aware, so before the first unlock the platform does not find it; the unlock calls again. */
-        fun startIfArmed(context: Context, reason: String) {
+        fun startIfArmed(context: Context, cause: WatchCause) {
             if (!context.isUserUnlockedCompat() || !isArmed()) return
             val app = context.applicationContext
             thread(name = "hiding-watch-start") {
-                Diag.info(TAG, "starting the hiding watch: $reason")
+                Log.event(HidingEvent(HidingWhat.WATCH_STARTING, cause = cause))
                 refresh(app)
             }
         }
@@ -117,9 +123,6 @@ class HidingWatchService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var lastStartAttempt = 0L
-
-    /** Hiding a transport cuts adb, so logcat is the only record of the hidden window: one line per change. */
-    private var lastLoggedState: String? = null
 
     /**
      * Restarted once per launch, not on a cooldown: the relaunch comes straight back to the front. Cleared when another
@@ -203,7 +206,7 @@ class HidingWatchService : Service() {
         // Rotation and force dark apply whether or not hiding is paused.
         val foreground =
             runCatching { HidingForeground.foregroundPackage() }
-                .onFailure { Diag.warn(TAG, "the foreground read failed", it) }
+                .onFailure { note(HidingWhat.FOREGROUND_READ_FAILED, it) }
                 .getOrNull()
         holdRotationAndDark(foreground)
 
@@ -213,7 +216,7 @@ class HidingWatchService : Service() {
     private fun disarm(): Next {
         holding.set(null)
         HidingActivityWatcher.detach()
-        Hiding.restoreAll()
+        Hiding.restoreAll(HidingEnd.DISARMED)
         ForceDarkHold.restore()
         RotationLock.restore()
         notify(notification(hidingFor = null, paused = false))
@@ -223,7 +226,7 @@ class HidingWatchService : Service() {
 
     private fun stopUnavailable(): Next {
         HidingActivityWatcher.detach()
-        Hiding.restoreAll()
+        Hiding.restoreAll(HidingEnd.UNAVAILABLE)
         RotationLock.restore()
         notify(notification(hidingFor = null, paused = false, unavailable = true))
         stopSelf()
@@ -234,16 +237,18 @@ class HidingWatchService : Service() {
         runCatching {
                 if (RotationOverride.hasForceWork()) RotationLock.applyFor(foreground) else RotationLock.restore()
             }
-            .onFailure { Diag.warn(TAG, "the rotation pass failed", it) }
+            .onFailure { note(HidingWhat.ROTATION_PASS_FAILED, it) }
 
         runCatching { if (ForceDark.hasWorkToDo()) ForceDarkHold.applyFor(foreground) else ForceDarkHold.restore() }
-            .onFailure { Diag.warn(TAG, "the force dark pass failed", it) }
+            .onFailure { note(HidingWhat.FORCE_DARK_PASS_FAILED, it) }
     }
+
+    private fun note(what: HidingWhat, error: Throwable) = Log.event(HidingEvent(what, error = ErrorClass.of(error)))
 
     private fun pausedPass(): Next {
         if (!paused) {
             holding.set(null)
-            Hiding.restoreAll()
+            Hiding.restoreAll(HidingEnd.PAUSED)
             notify(notification(hidingFor = null, paused = true))
             paused = true
         }
@@ -258,13 +263,12 @@ class HidingWatchService : Service() {
             // Before the attempt: a failed force-stop would otherwise be retried every pass.
             restartedFor = restartTarget
             if (runCatching { HidingOpening.restartForLaunch(restartTarget) }.getOrDefault(false)) {
-                Diag.info(TAG, "restarted $restartTarget so it reads the hidden settings")
+                Log.event(HidingEvent(HidingWhat.RESTARTED_TO_READ_HIDDEN, app = PackageName(restartTarget)))
             }
             return Next.Sleep(POLL_MS)
         }
 
-        val hidingFor =
-            runCatching { Hiding.reconcile() }.onFailure { Diag.warn(TAG, "the hiding pass failed", it) }.getOrNull()
+        val hidingFor = runCatching { Hiding.reconcile() }.onFailure { note(HidingWhat.PASS_FAILED, it) }.getOrNull()
         holding.set(hidingFor)
 
         restartedFor = HidingOpening.restartMarkerAfter(restartedFor, foreground, packageName)
@@ -274,7 +278,6 @@ class HidingWatchService : Service() {
         }
 
         notify(notification(hidingFor, paused = false, forcingDark = ForceDarkHold.isApplied()))
-        logState(hidingFor)
         askForTheServerBack(hidingFor)
 
         return Next.Wait(
@@ -301,21 +304,6 @@ class HidingWatchService : Service() {
             Hiding.shellAvailable()
     }
 
-    private fun logState(hidingFor: String?) {
-        val state =
-            Signal.entries.joinToString(" ") { signal ->
-                when {
-                    !HidingLists.isSignalEnabled(signal) -> "${signal.name}=off"
-                    HidingLists.appsFor(signal).isEmpty() -> "${signal.name}=off-list"
-                    Hiding.isHidden(signal) -> "${signal.name}=HIDDEN"
-                    else -> "${signal.name}=visible"
-                }
-            }
-        if (state == lastLoggedState) return
-        lastLoggedState = state
-        Diag.info(TAG, "hiding for ${hidingFor ?: "nothing"} | $state")
-    }
-
     /**
      * The watchdog's armed retry waits for an unlock that does not come while the phone is in hand; this watch is what
      * knows the transport is back.
@@ -330,9 +318,11 @@ class HidingWatchService : Service() {
         if (now - lastStartAttempt < START_RETRY_MS) return
         lastStartAttempt = now
 
-        Diag.info(TAG, "nothing is hidden and the server is down: asking for a start")
-        runCatching { ShizukuReceiverStarter.start(applicationContext, forceStart = true, reason = "hiding-watch") }
-            .onFailure { Diag.warn(TAG, "asking for a start failed", it) }
+        Log.event(HidingEvent(HidingWhat.SERVER_ASKED_BACK))
+        runCatching {
+                ShizukuReceiverStarter.start(applicationContext, forceStart = true, trigger = StartTrigger.HIDING_WATCH)
+            }
+            .onFailure { note(HidingWhat.SERVER_ASK_FAILED, it) }
     }
 
     private fun notify(notification: Notification) {

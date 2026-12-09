@@ -50,3 +50,18 @@ style:
     ignorePropertyDeclaration: true
     ignoreLocalVariableDeclaration: true
     ignoreEnums: true
+  # kirizuku logs only through moe.shizuku.manager.log.Log; Android lint's DirectLogging check covers println and
+  # System.out/err too, which need type resolution this run does not have.
+  ForbiddenImport:
+    # Active by name: --all-rules leaves a rule with its own settings off.
+    active: true
+    imports:
+      - value: 'android.util.Log'
+        reason: 'Log through moe.shizuku.manager.log.Log, the only logger.'
+      - value: 'java.lang.System.out'
+        reason: 'Log through moe.shizuku.manager.log.Log, the only logger.'
+      - value: 'java.lang.System.err'
+        reason: 'Log through moe.shizuku.manager.log.Log, the only logger.'
+    # The app only, for now: the server's logger is ticket 04's.
+    includes: ['**/manager/src/**']
+    excludes: ['**/moe/shizuku/manager/log/**']

@@ -32,6 +32,8 @@ import stub.dalvik.system.VMRuntimeHidden;
  * kish-loader module), which found the APK, or straight from the APK on the class path where pm path works (adb). It asks the manager for the server's binder, makes sure the terminal app may use it, and runs
  * the remote shell.
  */
+// A command-line tool: its stderr is what the person at the terminal reads, not a log.
+@SuppressWarnings("DirectLogging")
 public final class kish {
 
     /** How long the manager has to answer the broadcast before the activity is asked as well. */

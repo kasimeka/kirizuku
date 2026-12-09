@@ -3,7 +3,6 @@ package moe.shizuku.manager.ui.screen
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -57,8 +56,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import moe.shizuku.manager.AppConstants
-import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.R
 import moe.shizuku.manager.manage.APP_OPS
 import moe.shizuku.manager.manage.AppOpChoice
@@ -163,7 +160,6 @@ private class ManageState(private val context: Context, private val scope: Corou
         if (!refreshing && loadedFor == version) return
 
         loading = true
-        if (BuildConfig.DEBUG) Log.d(AppConstants.TAG, "Manage: reading the installed packages")
         apps =
             withContext(Dispatchers.IO) {
                 @Suppress("DEPRECATION") InstalledPackages.all(context, PackageManager.MATCH_UNINSTALLED_PACKAGES)

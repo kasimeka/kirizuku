@@ -11,10 +11,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.log.ClientWifiEvent
+import moe.shizuku.manager.log.ClientWifiWhat
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.manage.WifiControl
-import moe.shizuku.manager.utils.Diag
 
 /**
  * Single-radio devices (FYT 7870, Android 13) drop the Wi-Fi client for a hotspot, and adbd's wireless server needs
@@ -89,7 +90,7 @@ object ClientWifi {
             val end = System.currentTimeMillis() + RESTORE_GRACE_MS
             while (System.currentTimeMillis() < end) {
                 if (isEnabled(appContext) != false) {
-                    Diag.info(AppConstants.TAG, "Wi-Fi is on after the hotspot")
+                    Log.event(ClientWifiEvent(ClientWifiWhat.ON_AFTER_HOTSPOT))
                     return@launch
                 }
                 delay(POLL_MS)
@@ -102,26 +103,23 @@ object ClientWifi {
                     }
                     .getOrDefault(-1)
             if (toggle == WIFI_DISABLED || toggle == WIFI_DISABLED_AIRPLANE_ON) {
-                Diag.info(AppConstants.TAG, "Wi-Fi was switched off after the hotspot; leaving it off")
+                Log.event(ClientWifiEvent(ClientWifiWhat.LEFT_OFF))
                 return@launch
             }
 
-            Diag.warn(AppConstants.TAG, "Wi-Fi did not come back after the hotspot closed; switching it on")
             @Suppress("DEPRECATION")
             val viaApi = runCatching { wifi(appContext)?.setWifiEnabled(true) == true }.getOrDefault(false)
             if (viaApi && isEnabled(appContext) != false) {
-                Diag.info(AppConstants.TAG, "Wi-Fi switched back on through the Wi-Fi service")
+                Log.event(ClientWifiEvent(ClientWifiWhat.ON_THROUGH_SERVICE))
                 return@launch
             }
-            val viaShell = WifiControl.enable()
-            Diag.info(
-                AppConstants.TAG,
-                when (viaShell) {
-                    true -> "Wi-Fi switched back on through the shell"
-                    false -> "the shell could not switch Wi-Fi back on"
-                    null -> "Wi-Fi is off and there is no shell yet to switch it on with"
-                },
-            )
+            val what =
+                when (WifiControl.enable()) {
+                    true -> ClientWifiWhat.ON_THROUGH_SHELL
+                    false -> ClientWifiWhat.SHELL_FAILED
+                    null -> ClientWifiWhat.NO_SHELL
+                }
+            Log.event(ClientWifiEvent(what))
         }
     }
 }

@@ -2,7 +2,10 @@ package moe.shizuku.manager.manage
 
 import androidx.core.content.edit
 import moe.shizuku.manager.ShizukuSettings
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.log.HidingEvent
+import moe.shizuku.manager.log.HidingWhat
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.PackageName
 import moe.shizuku.manager.utils.runShellCommand
 
 /**
@@ -18,8 +21,6 @@ import moe.shizuku.manager.utils.runShellCommand
  * Apps targeting API 29+ and Material themes opt out, so on modern phones only the system dark theme fallback works.
  */
 object ForceDark {
-
-    private const val TAG = "ForceDark"
 
     private const val PREF_ENABLED = "force_dark_enabled"
     private const val PREF_APPS = "force_dark_apps"
@@ -54,6 +55,6 @@ object ForceDark {
     fun restart(packageName: String) {
         if (packageName.isBlank()) return
         runShellCommand("am force-stop $packageName")
-        Diag.info(TAG, "restarted $packageName so it picks the switches up")
+        Log.event(HidingEvent(HidingWhat.FORCE_DARK_RESTARTED, app = PackageName(packageName)))
     }
 }

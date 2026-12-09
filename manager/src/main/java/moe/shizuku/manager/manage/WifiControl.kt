@@ -2,14 +2,15 @@ package moe.shizuku.manager.manage
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.WifiEvent
+import moe.shizuku.manager.log.WifiWhat
 import moe.shizuku.manager.shell.ShellSession
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.ShizukuStateMachine
 
 /** Writes through `cmd wifi`, which exits 0 either way, so every write is read back. Keys come from [WifiPasswords]. */
 object WifiControl {
-
-    private const val TAG = "WifiControl"
 
     data class Entry(val id: Int, val ssid: String, val security: String)
 
@@ -39,7 +40,7 @@ object WifiControl {
         return when (val read = if (first is StatusRead.Unreadable) readStatus() else first) {
             is StatusRead.Read -> read.state
             is StatusRead.Unreadable -> {
-                Diag.warn(TAG, "$STATUS said neither line twice: " + read.printed.trim().replace('\n', ' '))
+                Log.event(WifiEvent(WifiWhat.STATUS_UNREADABLE))
                 null
             }
             StatusRead.Failed -> null
@@ -51,7 +52,7 @@ object WifiControl {
         if (code != 0) return StatusRead.Failed
         val state = WifiCli.stateOf(printed) ?: return StatusRead.Unreadable(printed)
 
-        Diag.info(TAG, "$STATUS: exit $code, ${printed.lines().size} lines, state $state")
+        Log.event(WifiEvent(WifiWhat.STATUS_READ, exitCode = code, joined = state.connected != null))
         return StatusRead.Read(state)
     }
 
@@ -60,7 +61,7 @@ object WifiControl {
         runCommand(LIST)?.let { (code, printed) ->
             if (code != 0) return@let null
             val entries = WifiCli.entries(printed)
-            Diag.info(TAG, "$LIST: exit $code, ${printed.lines().size} lines, ${entries.size} rows")
+            Log.event(WifiEvent(WifiWhat.LIST_READ, exitCode = code, count = entries.size))
             entries
         }
 
@@ -68,7 +69,7 @@ object WifiControl {
     suspend fun connect(ssid: String, security: String, password: String): Join {
         val before = state()
         return if (before?.enabled == false) {
-            Diag.info(TAG, "connect to $ssid: not attempted, the radio is off")
+            Log.event(WifiEvent(WifiWhat.CONNECT_RADIO_OFF))
             Join.RADIO_OFF
         } else {
             join(ssid, security, password, before?.enabled)
@@ -84,10 +85,7 @@ object WifiControl {
 
         val answer = if (verdict == Join.FAILED && after?.enabled == false) Join.RADIO_OFF else verdict
 
-        Diag.info(
-            TAG,
-            "connect to $ssid: exit ${result.first}, joined now: ${after?.connected ?: "nothing"}, $answer",
-        )
+        Log.event(WifiEvent(WifiWhat.CONNECTED, exitCode = result.first, joined = answer == Join.CONNECTED))
         return answer
     }
 
@@ -99,7 +97,7 @@ object WifiControl {
         }
 
         val result = runCommand(command) ?: return false
-        if (result.first != 0) Diag.warn(TAG, "adding ${network.ssid} exited ${result.first}")
+        if (result.first != 0) Log.event(WifiEvent(WifiWhat.ADD_FAILED, exitCode = result.first))
         return result.first == 0
     }
 
@@ -109,7 +107,7 @@ object WifiControl {
 
         val names = saved().orEmpty().map { it.ssid.lowercase() }.toSet()
         val present = networks.count { it.ssid.lowercase() in names }
-        Diag.info(TAG, "import: ${networks.size} in the file, $present on the phone now")
+        Log.event(WifiEvent(WifiWhat.IMPORTED, count = present, total = networks.size))
         return present
     }
 
@@ -117,7 +115,7 @@ object WifiControl {
     suspend fun forget(id: Int): Boolean {
         val result = runCommand("cmd wifi forget-network $id") ?: return false
         val gone = saved()?.none { it.id == id } == true
-        Diag.info(TAG, "forget $id: exit ${result.first}, gone: $gone")
+        Log.event(WifiEvent(WifiWhat.FORGOTTEN, exitCode = result.first, count = if (gone) 1 else 0))
         return gone
     }
 
@@ -133,7 +131,7 @@ object WifiControl {
             runCommand("cmd wifi forget-network ${entry.id}")
             saved()?.none { it.id == entry.id } == true
         }
-        Diag.info(TAG, "forget all: $forgotten of ${before.size} gone")
+        Log.event(WifiEvent(WifiWhat.ALL_FORGOTTEN, count = forgotten, total = before.size))
         return forgotten
     }
 
@@ -151,11 +149,12 @@ object WifiControl {
                         }
                     }
                     .getOrElse { throwable ->
-                        Diag.warn(TAG, "$command did not run", throwable)
+                        Log.event(WifiEvent(WifiWhat.COMMAND_DID_NOT_RUN, error = ErrorClass.of(throwable)))
                         return@withContext null
                     }
 
-            if (code != 0) Diag.warn(TAG, "$command exited $code: ${printed.toString().trim()}")
+            // Never the command: it can carry a network's password.
+            if (code != 0) Log.event(WifiEvent(WifiWhat.COMMAND_FAILED, exitCode = code))
             code to printed.toString()
         }
 }

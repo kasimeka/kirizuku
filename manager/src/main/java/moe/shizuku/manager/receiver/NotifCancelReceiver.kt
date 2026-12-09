@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.work.WorkManager
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ktx.ensureWorkManager
+import moe.shizuku.manager.log.CancelReason
 import moe.shizuku.manager.service.LockedBootStartService
 import moe.shizuku.manager.start.clearStartingStatus
 import moe.shizuku.manager.utils.notificationManager
@@ -23,7 +24,7 @@ class NotifCancelReceiver : BroadcastReceiver() {
                 WorkManager.getInstance(context).cancelUniqueWork(AdbStartWorker.UNIQUE_WORK_NAME)
             }
         }
-        LockedBootStartService.cancelRun("cancelled from the notification") {}
+        LockedBootStartService.cancelRun(CancelReason.CANCELLED_FROM_NOTIFICATION) {}
         clearStartingStatus()
         val nm = context.notificationManager
         nm.cancel(ShizukuReceiverStarter.NOTIFICATION_ID)

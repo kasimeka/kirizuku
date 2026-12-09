@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import android.util.Log
 import androidx.core.content.edit
 import java.math.BigInteger
 import java.net.Socket
@@ -33,17 +32,17 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLEngine
 import javax.net.ssl.X509ExtendedKeyManager
 import javax.net.ssl.X509ExtendedTrustManager
-import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.log.AdbEvent
+import moe.shizuku.manager.log.AdbWhat
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.utils.SelfSignedX509
 import rikka.core.ktx.unsafeLazy
 
 fun appAdbKey(): AdbKey = AdbKey(PreferenceAdbKeyStore(ShizukuSettings.getPreferences()), "kirizuku")
-
-private const val TAG = "AdbKey"
 
 class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
 
@@ -116,7 +115,7 @@ class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
         val fromKeyStore =
             runCatching { getOrCreateKeyStoreKey() }
                 .onFailure {
-                    Diag.warn(TAG, "AndroidKeyStore cannot make the ADB key encryption key", it)
+                    Log.event(AdbEvent(AdbWhat.KEY_STORE_UNAVAILABLE, ErrorClass.of(it)))
                 }
                 .getOrNull()
         if (fromKeyStore != null) {
@@ -241,25 +240,12 @@ class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
                     keyTypes: Array<out String>,
                     issuers: Array<out Principal>?,
                     socket: Socket?,
-                ): String? {
-                    if (BuildConfig.DEBUG) {
-                        Log.d(
-                            TAG,
-                            "chooseClientAlias: keyType=${keyTypes.contentToString()}, issuers=${issuers?.contentToString()}",
-                        )
-                    }
-                    return if ("RSA" in keyTypes) alias else null
-                }
+                ): String? = if ("RSA" in keyTypes) alias else null
 
-                override fun getCertificateChain(alias: String?): Array<X509Certificate>? {
-                    if (BuildConfig.DEBUG) Log.d(TAG, "getCertificateChain: alias=$alias")
-                    return if (alias == this.alias) arrayOf(certificate) else null
-                }
+                override fun getCertificateChain(alias: String?): Array<X509Certificate>? =
+                    if (alias == this.alias) arrayOf(certificate) else null
 
-                override fun getPrivateKey(alias: String?): PrivateKey? {
-                    if (BuildConfig.DEBUG) Log.d(TAG, "getPrivateKey: alias=$alias")
-                    return if (alias == this.alias) privateKey else null
-                }
+                override fun getPrivateKey(alias: String?): PrivateKey? = if (alias == this.alias) privateKey else null
 
                 override fun getClientAliases(keyType: String?, issuers: Array<out Principal>?): Array<String>? = null
 

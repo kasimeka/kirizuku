@@ -11,8 +11,11 @@ import java.util.zip.ZipFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.files.PrivilegedFiles
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.InstallEvent
+import moe.shizuku.manager.log.InstallWhat
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.module.shellQuote
-import moe.shizuku.manager.utils.Diag
 
 /**
  * What a package says about itself, before any of it is installed.
@@ -31,8 +34,6 @@ import moe.shizuku.manager.utils.Diag
  * has to be asked about, and nothing is left behind.
  */
 object PackageInspect {
-
-    private const val TAG = "PackageInspect"
 
     /** What a package is, as its own manifest declares it. */
     data class Details(
@@ -116,7 +117,7 @@ object PackageInspect {
                     permissions = info.requestedPermissions?.toList().orEmpty(),
                 )
             } catch (t: Exception) {
-                Diag.warn(TAG, "reading ${path.substringAfterLast('/')} failed", t)
+                Log.event(InstallEvent(InstallWhat.INSPECT_FAILED, error = ErrorClass.of(t)))
                 null
             } finally {
                 // The copies exist to be parsed and nothing else; a cache full of other people's

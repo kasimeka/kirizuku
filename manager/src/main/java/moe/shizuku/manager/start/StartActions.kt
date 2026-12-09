@@ -6,6 +6,12 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.adb.AdbPairingRequiredException
 import moe.shizuku.manager.adb.AdbStarter
+import moe.shizuku.manager.log.CancelReason
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.Start
+import moe.shizuku.manager.log.StartMethod
+import moe.shizuku.manager.log.StartOutcome
+import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.service.LockedBootStartService
 import moe.shizuku.manager.utils.EnvironmentUtils
@@ -37,7 +43,7 @@ fun stopShizuku(context: Context): Boolean {
     ShizukuSettings.setManuallyStopped(true)
     WorkManager.getInstance(context).cancelUniqueWork(AdbStartWorker.UNIQUE_WORK_NAME)
     // And the start the foreground service began before the unlock, if it is still going.
-    LockedBootStartService.cancelRun("stopped by the user") {}
+    LockedBootStartService.cancelRun(CancelReason.STOPPED_BY_USER) {}
 
     clearStartingStatus()
 
@@ -62,8 +68,13 @@ fun clearStartingStatus() {
 suspend fun openAdbPortAndStart(context: Context) {
     StartStatusReporter.starting()
 
+    val record = Start(StartMethod.USB, StartTrigger.OPEN_TCP_PORT)
     val result = runCatching {
-        AdbStarter.openTcpPort(context, ShizukuSettings.getTcpPort())
+        Log.work(record) {
+            AdbStarter.openTcpPort(context, ShizukuSettings.getTcpPort(), record).also { opened ->
+                if (!opened) record.outcome = StartOutcome.FAILED
+            }
+        }
     }
 
     if (result.getOrDefault(false)) {
@@ -71,7 +82,7 @@ suspend fun openAdbPortAndStart(context: Context) {
             context,
             userInitiated = true,
             startMethod = ShizukuSettings.StartMethod.USB,
-            reason = "start-actions",
+            trigger = StartTrigger.START_ACTIONS,
         )
         return
     }

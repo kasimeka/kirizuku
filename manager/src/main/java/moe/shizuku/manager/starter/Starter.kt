@@ -1,6 +1,5 @@
 package moe.shizuku.manager.starter
 
-import android.util.Log
 import androidx.lifecycle.asFlow
 import java.io.File
 import java.util.concurrent.TimeoutException
@@ -11,9 +10,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.StateMachineEvent
+import moe.shizuku.manager.log.StateMachineWhat
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import rikka.shizuku.server.ServerConstants
 
@@ -57,7 +58,7 @@ object Starter {
                     ShizukuStateMachine.get() != ShizukuStateMachine.State.STARTING &&
                     !ShizukuSettings.getManuallyStopped()
             ) {
-                Log.i(AppConstants.TAG, "The service started and then went away again")
+                Log.event(StateMachineEvent(StateMachineWhat.SERVICE_WENT_AWAY))
             }
         }
     }

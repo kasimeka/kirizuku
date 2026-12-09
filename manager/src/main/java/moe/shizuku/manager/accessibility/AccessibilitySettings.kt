@@ -7,7 +7,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
-import android.util.Log
+import moe.shizuku.manager.log.AccessibilityListEvent
+import moe.shizuku.manager.log.AccessibilityWhat
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.manage.Hiding
 import moe.shizuku.manager.manage.Signal
 import moe.shizuku.manager.service.HidingWatchService
@@ -34,7 +37,6 @@ data class AccessibilityServiceEntry(
  */
 object AccessibilitySettings {
 
-    private const val TAG = "AccessibilitySettings"
     private const val SERVICES = Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
     private const val ENABLED = Settings.Secure.ACCESSIBILITY_ENABLED
 
@@ -132,7 +134,7 @@ object AccessibilitySettings {
         return try {
             process.waitFor() == 0
         } catch (e: Exception) {
-            Log.w(TAG, "Accessibility list could not be written through the shell", e)
+            Log.event(AccessibilityListEvent(AccessibilityWhat.LIST_WRITE_FAILED, ErrorClass.of(e)))
             false
         }
     }

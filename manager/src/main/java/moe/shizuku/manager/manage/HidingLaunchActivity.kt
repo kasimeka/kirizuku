@@ -8,8 +8,11 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityManager
 import kotlin.concurrent.thread
-import moe.shizuku.manager.AppConstants
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.HidingEvent
+import moe.shizuku.manager.log.HidingWhat
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.PackageName
 
 /**
  * Hides, then opens: the second half of [HidingOpening.restartForLaunch].
@@ -29,7 +32,6 @@ class HidingLaunchActivity : Activity() {
 
     companion object {
         const val EXTRA_PACKAGE = "moe.shizuku.manager.extra.HIDING_PACKAGE"
-        private const val TAG = AppConstants.TAG
         private const val SETTLE_LIMIT_MS = 3_000L
         private const val SETTLE_POLL_MS = 100L
     }
@@ -53,10 +55,10 @@ class HidingLaunchActivity : Activity() {
         // the main thread; the opening comes back to it, while this activity is still in front.
         thread(name = "hiding-launch") {
             runCatching { HidingOpening.hideAllFor(packageName) }
-                .onFailure { Diag.warn(TAG, "hiding before reopening $packageName failed", it) }
+                .onFailure { note(HidingWhat.REOPEN_HIDE_FAILED, packageName, it) }
             if (Hiding.isAccessibilityHiddenFor(packageName)) waitForAccessibilityToSettle()
             runOnUiThread {
-                runCatching { startActivity(launch) }.onFailure { Diag.warn(TAG, "could not reopen $packageName", it) }
+                runCatching { startActivity(launch) }.onFailure { note(HidingWhat.REOPEN_FAILED, packageName, it) }
                 finish()
                 @Suppress("DEPRECATION") overridePendingTransition(0, 0)
             }
@@ -86,6 +88,9 @@ class HidingLaunchActivity : Activity() {
             if (settled) return
             SystemClock.sleep(SETTLE_POLL_MS)
         }
-        Diag.warn(TAG, "accessibility services still bound after ${SETTLE_LIMIT_MS}ms; reopening")
+        Log.event(HidingEvent(HidingWhat.ACCESSIBILITY_STILL_BOUND))
     }
+
+    private fun note(what: HidingWhat, packageName: String, error: Throwable) =
+        Log.event(HidingEvent(what, app = PackageName(packageName), error = ErrorClass.of(error)))
 }

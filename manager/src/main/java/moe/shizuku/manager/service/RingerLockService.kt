@@ -18,14 +18,17 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.ktx.registerNotExportedReceiver
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.RingerLockEvent
+import moe.shizuku.manager.log.RingerLockWhat
+import moe.shizuku.manager.log.WatchCause
 import moe.shizuku.manager.manage.RingerLock
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.createChannelCompat
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
@@ -40,7 +43,6 @@ import moe.shizuku.manager.utils.startForegroundSpecialUse
 class RingerLockService : Service() {
 
     companion object {
-        private const val TAG = AppConstants.TAG
         private const val CHANNEL_ID = "ringer_lock"
         private const val NOTIFICATION_ID = 1453
         private const val RETRY_DELAY_MS = 1_000L
@@ -56,7 +58,7 @@ class RingerLockService : Service() {
             if (!context.isUserUnlockedCompat()) return
 
             runCatching { ContextCompat.startForegroundService(context, intent) }
-                .onFailure { Diag.warn(TAG, "could not start the sound lock", it) }
+                .onFailure { Log.event(RingerLockEvent(RingerLockWhat.START_FAILED, error = ErrorClass.of(it))) }
         }
 
         /**
@@ -65,9 +67,9 @@ class RingerLockService : Service() {
          * Not before the first unlock: the service is not direct-boot aware, and its watch has nothing to do until the
          * keyguard can be read.
          */
-        fun startIfEnabled(context: Context, reason: String) {
+        fun startIfEnabled(context: Context, cause: WatchCause) {
             if (!RingerLock.hasWorkToDo() || !context.isUserUnlockedCompat()) return
-            Diag.info(TAG, "starting the sound lock: $reason")
+            Log.event(RingerLockEvent(RingerLockWhat.STARTING, cause = cause))
             refresh(context)
         }
     }
@@ -156,13 +158,9 @@ class RingerLockService : Service() {
     }
 
     private suspend fun putBack(held: Int, current: Int) {
-        Diag.info(
-            TAG,
-            "ringer mode changed to ${RingerLock.modeName(current)} while locked; " +
-                "putting it back to ${RingerLock.modeName(held)}",
-        )
+        Log.event(RingerLockEvent(RingerLockWhat.PUTTING_BACK, held = held, current = current))
         if (RingerLock.setMode(held)) return
-        Diag.warn(TAG, "could not put the ringer mode back; retrying once")
+        Log.event(RingerLockEvent(RingerLockWhat.PUT_BACK_FAILED, held = held, current = current))
         delay(RETRY_DELAY_MS)
         if (RingerLock.locked(this) && RingerLock.currentMode(this) != held) RingerLock.setMode(held)
     }

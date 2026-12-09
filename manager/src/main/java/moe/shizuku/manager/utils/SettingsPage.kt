@@ -6,7 +6,10 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.service.quicksettings.TileService
-import android.util.Log
+import moe.shizuku.manager.log.AppEvent
+import moe.shizuku.manager.log.AppWhat
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.service.WatchdogService
 
 sealed class SettingsPage(
@@ -44,9 +47,7 @@ sealed class SettingsPage(
                     .recoverCatching {
                         HighlightWirelessDebugging.launch(context)
                     }
-                    .onFailure { e ->
-                        Log.e("SettingsUtils", "Failed to start Settings activity", e)
-                    }
+                    .onFailure { e -> Log.event(AppEvent(AppWhat.SETTINGS_PAGE_FAILED, ErrorClass.of(e))) }
             }
         }
     }
@@ -119,8 +120,6 @@ sealed class SettingsPage(
         runCatching {
                 context.startActivity(buildIntent(context))
             }
-            .onFailure { e ->
-                Log.e("SettingsUtils", "Failed to start Settings activity", e)
-            }
+            .onFailure { e -> Log.event(AppEvent(AppWhat.SETTINGS_PAGE_FAILED, ErrorClass.of(e))) }
     }
 }

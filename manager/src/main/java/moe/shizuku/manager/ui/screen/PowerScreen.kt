@@ -28,14 +28,15 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.R
+import moe.shizuku.manager.log.AppEvent
+import moe.shizuku.manager.log.AppWhat
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.DetailTopBar
 import moe.shizuku.manager.ui.component.ScrollingList
 import moe.shizuku.manager.ui.component.SegmentedColumn
 import moe.shizuku.manager.ui.component.SegmentedListItem
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.runShellCommand
 
@@ -107,7 +108,7 @@ fun PowerScreen(bottomPadding: Dp, onBack: () -> Unit) {
             return
         }
 
-        Diag.info(AppConstants.TAG, "power: ${action.name}")
+        Log.event(AppEvent(AppWhat.POWER_ACTION))
         scope.launch {
             withContext(Dispatchers.IO) { runShellCommand(action.command) }
         }

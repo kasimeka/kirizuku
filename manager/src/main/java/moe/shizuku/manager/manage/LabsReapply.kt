@@ -4,9 +4,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.ShizukuApplication
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.FirewallEvent
+import moe.shizuku.manager.log.FirewallWhat
+import moe.shizuku.manager.log.Log
 
 /**
  * Putting back whatever the platform has lost.
@@ -42,9 +44,9 @@ object LabsReapply {
         scope.launch {
             val restored =
                 runCatching { AppFirewall.reapplyNetworkBlocked(context) }
-                    .onFailure { Diag.warn(AppConstants.TAG, "Could not put the firewall list back", it) }
+                    .onFailure { Log.event(FirewallEvent(FirewallWhat.REAPPLY_FAILED, error = ErrorClass.of(it))) }
                     .getOrDefault(0)
-            Diag.info(AppConstants.TAG, "Firewall: $restored of the blocked apps had to be put back")
+            Log.event(FirewallEvent(FirewallWhat.REAPPLIED, count = restored))
         }
     }
 }

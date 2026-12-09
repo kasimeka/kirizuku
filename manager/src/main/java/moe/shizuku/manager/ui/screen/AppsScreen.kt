@@ -3,7 +3,6 @@ package moe.shizuku.manager.ui.screen
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import android.util.Log
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -56,12 +55,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.Helps
 import moe.shizuku.manager.R
 import moe.shizuku.manager.authorization.AuthorizationManager
 import moe.shizuku.manager.authorization.ClientProcessInfo
 import moe.shizuku.manager.authorization.GrantAuthenticator
+import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.AppFilterChip
@@ -138,7 +137,6 @@ private class AppsState(
         if (!refreshing && loadedFor == (running to version)) return
 
         loading = true
-        Log.d(AppConstants.TAG, "Apps: reading the authorised apps")
         val loaded =
             withContext(Dispatchers.IO) {
                 runCatching { AuthorizationManager.getPackages(exclude = listOf(context.packageName)) }
@@ -663,7 +661,9 @@ private fun AppsEmptyState(state: AppsState) {
         )
         Button(
             modifier = Modifier.padding(top = 12.dp),
-            onClick = { ShizukuReceiverStarter.start(context, userInitiated = true, reason = "apps-screen") },
+            onClick = {
+                ShizukuReceiverStarter.start(context, userInitiated = true, trigger = StartTrigger.APPS_SCREEN)
+            },
         ) {
             Text(stringResource(R.string.start))
         }

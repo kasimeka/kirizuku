@@ -1,0 +1,1637 @@
+{
+    "schema": 1,
+    "event": {
+        "type": "enum",
+        "values": [
+            "accessibility",
+            "activities",
+            "adb",
+            "adb_port",
+            "app",
+            "begun",
+            "boot",
+            "capture",
+            "client",
+            "client_wifi",
+            "crash",
+            "files",
+            "firewall",
+            "hiding",
+            "hiding_event",
+            "imported",
+            "install",
+            "labs",
+            "legacy",
+            "locked_boot",
+            "locked_boot_service",
+            "log_cleared",
+            "module",
+            "pairing",
+            "pairing_event",
+            "ringer_lock",
+            "server_state",
+            "settings_write",
+            "shell",
+            "start",
+            "start_request",
+            "state_machine",
+            "tcp_port_close",
+            "unlock",
+            "update",
+            "watchdog",
+            "watchdog_restart",
+            "watchdog_service",
+            "wifi"
+        ]
+    },
+    "shared": {
+        "schema": {
+            "type": "integer",
+            "required": true
+        },
+        "id": {
+            "type": "integer",
+            "required": true
+        },
+        "parent_id": {
+            "type": "integer",
+            "required": false
+        },
+        "level": {
+            "type": "enum",
+            "values": [
+                "info",
+                "error"
+            ],
+            "required": true
+        },
+        "time_ms": {
+            "type": "integer",
+            "required": true
+        },
+        "uptime_ms": {
+            "type": "integer",
+            "required": false
+        },
+        "duration_ms": {
+            "type": "integer",
+            "required": false
+        },
+        "boot_count": {
+            "type": "integer",
+            "required": false
+        },
+        "process": {
+            "type": "enum",
+            "values": [
+                "app",
+                "starter",
+                "server",
+                "kish"
+            ],
+            "required": true
+        },
+        "pid": {
+            "type": "integer",
+            "required": false
+        },
+        "app_version_name": {
+            "type": "string",
+            "required": false
+        },
+        "app_version_code": {
+            "type": "integer",
+            "required": false
+        },
+        "api_level": {
+            "type": "integer",
+            "required": false
+        },
+        "abi": {
+            "type": "string",
+            "required": false
+        },
+        "device": {
+            "type": "string",
+            "required": false
+        },
+        "build_fingerprint": {
+            "type": "string",
+            "required": false
+        },
+        "user_unlocked": {
+            "type": "boolean",
+            "required": false
+        },
+        "refused": {
+            "type": "list",
+            "items": {
+                "type": "string"
+            },
+            "required": false
+        },
+        "mirrored_late": {
+            "type": "boolean",
+            "required": false
+        },
+        "logcat": {
+            "type": "enum",
+            "values": [
+                "pending",
+                "done"
+            ],
+            "required": false
+        }
+    },
+    "events": {
+        "accessibility": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "list_write_failed",
+                    "keep_alive_start_failed",
+                    "check_failed",
+                    "pinned_restored"
+                ],
+                "required": true
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "activities": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "started",
+                    "intent_started",
+                    "broadcast_as_shell",
+                    "broadcast_from_app",
+                    "assistant_not_saved",
+                    "elevated_asked",
+                    "elevated_not_asked",
+                    "elevated_failed",
+                    "assist_in_process",
+                    "assist_started_in_process",
+                    "assist_through_shell",
+                    "assistant_restore_failed",
+                    "assistant_restored",
+                    "launch_unfinished"
+                ],
+                "required": true
+            },
+            "component": {
+                "type": "string",
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "adb": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "mdns_start_failed",
+                    "mdns_stop_failed",
+                    "mdns_resolve_failed",
+                    "close_failed",
+                    "key_store_unavailable",
+                    "pairing_header_invalid",
+                    "peer_info_too_large"
+                ],
+                "required": true
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "adb_port": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "write_did_not_run",
+                    "applied",
+                    "refused",
+                    "unconfirmed",
+                    "cleared",
+                    "clear_failed",
+                    "fallback_kept",
+                    "fallback_refused",
+                    "fallback_unconfirmed",
+                    "reconcile_failed"
+                ],
+                "required": true
+            },
+            "port": {
+                "type": "integer",
+                "required": false
+            },
+            "exit_code": {
+                "type": "integer",
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "app": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "process_started",
+                    "log_share_failed",
+                    "pairing_dialog_failed",
+                    "settings_page_failed",
+                    "work_manager_missing",
+                    "stealth_save_failed",
+                    "stealth_prepare_failed",
+                    "start_failure_dropped",
+                    "shell_output_copy_failed",
+                    "power_action"
+                ],
+                "required": true
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "begun": {
+            "work": {
+                "type": "enum",
+                "values": [
+                    "start",
+                    "hiding",
+                    "locked_boot"
+                ],
+                "required": true
+            }
+        },
+        "boot": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "locked_boot_completed",
+                    "boot_completed",
+                    "locked_start_skipped_stopped",
+                    "locked_start_skipped_not_wanted"
+                ],
+                "required": true
+            }
+        },
+        "capture": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "started",
+                    "read_failed",
+                    "stopped",
+                    "stopped_size",
+                    "stopped_time",
+                    "stopped_ended"
+                ],
+                "required": true
+            },
+            "kilobytes": {
+                "type": "integer",
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "client": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "user_service_send_failed",
+                    "binder_timeout",
+                    "user_service_attach_failed",
+                    "processes_failed",
+                    "stop_failed",
+                    "permission_result_failed",
+                    "binder_requested",
+                    "binder_request_starts_server",
+                    "binder_request_no_start_stopped",
+                    "binder_request_no_start_not_wanted",
+                    "shell_binder_unavailable",
+                    "shell_binder_send_failed"
+                ],
+                "required": true
+            },
+            "app": {
+                "type": "string",
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "client_wifi": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "hotspot_close_failed",
+                    "on_after_hotspot",
+                    "left_off",
+                    "on_through_service",
+                    "on_through_shell",
+                    "shell_failed",
+                    "no_shell"
+                ],
+                "required": true
+            }
+        },
+        "crash": {
+            "thread": {
+                "type": "string",
+                "required": true
+            },
+            "error": {
+                "type": "string",
+                "required": true
+            },
+            "causes": {
+                "type": "list",
+                "items": {
+                    "type": "string"
+                },
+                "required": true
+            },
+            "frames": {
+                "type": "list",
+                "items": {
+                    "type": "string"
+                },
+                "required": true
+            }
+        },
+        "files": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "bind_failed",
+                    "bind_timeout",
+                    "no_preview"
+                ],
+                "required": true
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "firewall": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "stale_block_dropped",
+                    "no_uid",
+                    "set_by_command",
+                    "interface_refused",
+                    "set_by_interface",
+                    "interface_unreachable",
+                    "interface_call_failed",
+                    "reapply_failed",
+                    "reapplied"
+                ],
+                "required": true
+            },
+            "app": {
+                "type": "string",
+                "required": false
+            },
+            "blocked": {
+                "type": "boolean",
+                "required": false
+            },
+            "written": {
+                "type": "boolean",
+                "required": false
+            },
+            "read_back": {
+                "type": "boolean",
+                "required": false
+            },
+            "count": {
+                "type": "integer",
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "hiding": {
+            "app": {
+                "type": "string",
+                "required": true
+            },
+            "hidden": {
+                "type": "list",
+                "items": {
+                    "type": "enum",
+                    "values": [
+                        "developer_options",
+                        "usb_debugging",
+                        "wireless_debugging",
+                        "accessibility",
+                        "private_dns",
+                        "vpn"
+                    ]
+                },
+                "required": true
+            },
+            "hide_failed": {
+                "type": "list",
+                "items": {
+                    "type": "enum",
+                    "values": [
+                        "developer_options",
+                        "usb_debugging",
+                        "wireless_debugging",
+                        "accessibility",
+                        "private_dns",
+                        "vpn"
+                    ]
+                },
+                "required": true
+            },
+            "restored": {
+                "type": "list",
+                "items": {
+                    "type": "enum",
+                    "values": [
+                        "developer_options",
+                        "usb_debugging",
+                        "wireless_debugging",
+                        "accessibility",
+                        "private_dns",
+                        "vpn"
+                    ]
+                },
+                "required": true
+            },
+            "restore_failed": {
+                "type": "list",
+                "items": {
+                    "type": "enum",
+                    "values": [
+                        "developer_options",
+                        "usb_debugging",
+                        "wireless_debugging",
+                        "accessibility",
+                        "private_dns",
+                        "vpn"
+                    ]
+                },
+                "required": true
+            },
+            "restore_skipped": {
+                "type": "list",
+                "items": {
+                    "type": "enum",
+                    "values": [
+                        "developer_options",
+                        "usb_debugging",
+                        "wireless_debugging",
+                        "accessibility",
+                        "private_dns",
+                        "vpn"
+                    ]
+                },
+                "required": true
+            },
+            "end": {
+                "type": "enum",
+                "values": [
+                    "left",
+                    "closed_by_user",
+                    "other_app_listed",
+                    "restored_by_hand",
+                    "paused",
+                    "disarmed",
+                    "unavailable",
+                    "lists_changed"
+                ],
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "hiding_event": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "watch_start_failed",
+                    "watch_starting",
+                    "foreground_read_failed",
+                    "rotation_pass_failed",
+                    "force_dark_pass_failed",
+                    "pass_failed",
+                    "restarted_to_read_hidden",
+                    "server_asked_back",
+                    "server_ask_failed",
+                    "pre_launch_hidden",
+                    "pre_launch_attached",
+                    "pre_launch_bind_failed",
+                    "open_hidden_failed",
+                    "restart_not_a_package",
+                    "restart_no_shell",
+                    "restart_nothing_to_launch",
+                    "restart_force_stop_failed",
+                    "restart_did_not_take",
+                    "grants_missing",
+                    "vpn_client_ambiguous",
+                    "vpn_client_unknown",
+                    "vpn_asked_back",
+                    "reopen_hide_failed",
+                    "reopen_failed",
+                    "accessibility_still_bound",
+                    "restore_action_failed",
+                    "leftover_restored",
+                    "leftover_restore_failed",
+                    "force_dark_restarted",
+                    "force_dark_on",
+                    "force_dark_off"
+                ],
+                "required": true
+            },
+            "app": {
+                "type": "string",
+                "required": false
+            },
+            "signal": {
+                "type": "enum",
+                "values": [
+                    "developer_options",
+                    "usb_debugging",
+                    "wireless_debugging",
+                    "accessibility",
+                    "private_dns",
+                    "vpn"
+                ],
+                "required": false
+            },
+            "count": {
+                "type": "integer",
+                "required": false
+            },
+            "cause": {
+                "type": "enum",
+                "values": [
+                    "process_start",
+                    "boot_completed",
+                    "user_unlocked"
+                ],
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "imported": {
+            "tag": {
+                "type": "string",
+                "required": true
+            },
+            "line": {
+                "type": "string",
+                "required": true
+            },
+            "severity": {
+                "type": "enum",
+                "values": [
+                    "info",
+                    "error"
+                ],
+                "required": true
+            }
+        },
+        "install": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "unreadable",
+                    "installing",
+                    "refused",
+                    "installed",
+                    "failed",
+                    "inspect_failed"
+                ],
+                "required": true
+            },
+            "app": {
+                "type": "string",
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "labs": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "setting_main_thread",
+                    "toggle_failed",
+                    "bulk_toggle_failed",
+                    "rotation_mode_failed",
+                    "rotation_switch_failed"
+                ],
+                "required": true
+            },
+            "feature": {
+                "type": "string",
+                "required": false
+            },
+            "app": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "legacy": {
+            "line": {
+                "type": "string",
+                "required": true
+            }
+        },
+        "locked_boot": {
+            "method": {
+                "type": "enum",
+                "values": [
+                    "wireless",
+                    "usb",
+                    "loopback"
+                ],
+                "required": true
+            },
+            "starts": {
+                "type": "integer",
+                "required": true
+            },
+            "steps": {
+                "type": "list",
+                "items": {
+                    "type": "enum",
+                    "values": [
+                        "start_again",
+                        "stop",
+                        "stopped_deliberately",
+                        "hand_over",
+                        "give_up"
+                    ]
+                },
+                "required": true
+            },
+            "end": {
+                "type": "enum",
+                "values": [
+                    "running_at_hand_over",
+                    "started_normally_after_unlock",
+                    "left_for_unlock",
+                    "stopped_deliberately",
+                    "gave_up",
+                    "cancelled"
+                ],
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "locked_boot_service": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "already_running",
+                    "service_refused",
+                    "foreground_refused",
+                    "cancelling"
+                ],
+                "required": true
+            },
+            "reason": {
+                "type": "enum",
+                "values": [
+                    "stopped_by_user",
+                    "replaced_by_restart",
+                    "not_starting_in_time",
+                    "attempt_now_from_notification",
+                    "cancelled_from_notification"
+                ],
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "log_cleared": {},
+        "module": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "service_started",
+                    "service_exited"
+                ],
+                "required": true
+            },
+            "module": {
+                "type": "string",
+                "required": true
+            }
+        },
+        "pairing": {
+            "route": {
+                "type": "enum",
+                "values": [
+                    "notification",
+                    "accessibility",
+                    "dialog"
+                ],
+                "required": true
+            },
+            "steps": {
+                "type": "list",
+                "items": {
+                    "type": "enum",
+                    "values": [
+                        "dialog_read",
+                        "address_from_dialog",
+                        "address_discovered",
+                        "key_loaded",
+                        "paired",
+                        "start_asked"
+                    ]
+                },
+                "required": true
+            },
+            "outcome": {
+                "type": "enum",
+                "values": [
+                    "paired",
+                    "no_endpoint",
+                    "key_store",
+                    "cannot_connect",
+                    "wrong_code",
+                    "failed"
+                ],
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "pairing_event": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "accessibility_connected",
+                    "accessibility_connected_tv",
+                    "accessibility_unbound",
+                    "accessibility_unbound_paired",
+                    "bring_up_failed",
+                    "no_pairing_row",
+                    "foreground_refused",
+                    "service_start_failed"
+                ],
+                "required": true
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "ringer_lock": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "start_failed",
+                    "starting",
+                    "putting_back",
+                    "put_back_failed",
+                    "set_failed"
+                ],
+                "required": true
+            },
+            "cause": {
+                "type": "enum",
+                "values": [
+                    "process_start",
+                    "boot_completed",
+                    "user_unlocked"
+                ],
+                "required": false
+            },
+            "held": {
+                "type": "integer",
+                "required": false
+            },
+            "current": {
+                "type": "integer",
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "server_state": {
+            "from": {
+                "type": "enum",
+                "values": [
+                    "starting",
+                    "running",
+                    "stopping",
+                    "stopped",
+                    "crashed"
+                ],
+                "required": true
+            },
+            "to": {
+                "type": "enum",
+                "values": [
+                    "starting",
+                    "running",
+                    "stopping",
+                    "stopped",
+                    "crashed"
+                ],
+                "required": true
+            }
+        },
+        "settings_write": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "main_thread",
+                    "failed",
+                    "shell_failed",
+                    "adb_without_developer_options_failed",
+                    "tcp_mode_on",
+                    "tcp_mode_off",
+                    "battery_whitelist_failed",
+                    "permission_granted",
+                    "permission_grant_failed",
+                    "app_settings_failed"
+                ],
+                "required": true
+            },
+            "setting": {
+                "type": "string",
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "shell": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "command_failed",
+                    "process_failed",
+                    "session_command_failed",
+                    "packages_from_app",
+                    "packages_failed"
+                ],
+                "required": true
+            },
+            "exit_code": {
+                "type": "integer",
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "start": {
+            "method": {
+                "type": "enum",
+                "values": [
+                    "wireless",
+                    "usb",
+                    "loopback"
+                ],
+                "required": true
+            },
+            "trigger": {
+                "type": "enum",
+                "values": [
+                    "unspecified",
+                    "apps_screen",
+                    "binder_request",
+                    "boot",
+                    "hiding_watch",
+                    "home_restart",
+                    "home_start",
+                    "home_method",
+                    "locked_boot",
+                    "locked_start_failed",
+                    "locked_start_stalled",
+                    "manual_start",
+                    "notification_retry",
+                    "open_tcp_port",
+                    "pairing_accessibility",
+                    "second_connect",
+                    "settings",
+                    "setup_loopback",
+                    "setup_wireless",
+                    "start_actions",
+                    "switch",
+                    "user_unlocked",
+                    "wadb_intent",
+                    "watchdog_direct",
+                    "watchdog_fallback",
+                    "watchdog_notification",
+                    "watchdog_restart"
+                ],
+                "required": true
+            },
+            "before_unlock": {
+                "type": "boolean",
+                "required": true
+            },
+            "attempt": {
+                "type": "integer",
+                "required": false
+            },
+            "switched": {
+                "type": "list",
+                "items": {
+                    "type": "enum",
+                    "values": [
+                        "tcp_mode_on",
+                        "usb_debugging_on",
+                        "adb_key_kept",
+                        "wireless_debugging_bounced",
+                        "tcp_port_closed",
+                        "tcp_port_opened",
+                        "adbd_switched_to_tcp",
+                        "wireless_debugging_off_after",
+                        "wireless_debugging_off_after_failed"
+                    ]
+                },
+                "required": true
+            },
+            "hotspot_displaces_wifi": {
+                "type": "boolean",
+                "required": false
+            },
+            "selinux_enforced": {
+                "type": "boolean",
+                "required": false
+            },
+            "tcp_port_fallback": {
+                "type": "boolean",
+                "required": false
+            },
+            "tcp_port_property": {
+                "type": "integer",
+                "required": false
+            },
+            "tls_port_property": {
+                "type": "integer",
+                "required": false
+            },
+            "ports": {
+                "type": "list",
+                "items": {
+                    "type": "object",
+                    "fields": {
+                        "port": {
+                            "type": "integer",
+                            "required": true
+                        },
+                        "source": {
+                            "type": "enum",
+                            "values": [
+                                "tcp_port_property",
+                                "tls_property",
+                                "remembered",
+                                "app_setting",
+                                "mdns"
+                            ],
+                            "required": true
+                        },
+                        "verdict": {
+                            "type": "enum",
+                            "values": [
+                                "answered",
+                                "announced",
+                                "not_answering",
+                                "from_another_boot",
+                                "no_boot_recorded",
+                                "connection_failed"
+                            ],
+                            "required": true
+                        }
+                    }
+                },
+                "required": true
+            },
+            "searches": {
+                "type": "integer",
+                "required": true
+            },
+            "adbd_lost_rounds": {
+                "type": "integer",
+                "required": true
+            },
+            "loopback": {
+                "type": "list",
+                "items": {
+                    "type": "enum",
+                    "values": [
+                        "awaiting_adbd",
+                        "verifying_adbd",
+                        "adbd_ready",
+                        "adbd_lost"
+                    ]
+                },
+                "required": true
+            },
+            "hotspot": {
+                "type": "enum",
+                "values": [
+                    "up",
+                    "refused",
+                    "did_not_come_up",
+                    "no_wifi_service",
+                    "avoided_it_displaces_wifi",
+                    "given_up_it_displaced_wifi"
+                ],
+                "required": false
+            },
+            "hotspot_refusal": {
+                "type": "enum",
+                "values": [
+                    "no_channel",
+                    "generic",
+                    "incompatible_mode",
+                    "tethering_disallowed",
+                    "unknown",
+                    "no_answer",
+                    "threw"
+                ],
+                "required": false
+            },
+            "hotspot_attempts": {
+                "type": "integer",
+                "required": true
+            },
+            "hotspot_error": {
+                "type": "string",
+                "required": false
+            },
+            "foreground_error": {
+                "type": "string",
+                "required": false
+            },
+            "search_error": {
+                "type": "string",
+                "required": false
+            },
+            "wireless_passes": {
+                "type": "integer",
+                "required": true
+            },
+            "wireless_writes": {
+                "type": "integer",
+                "required": true
+            },
+            "wireless_write_failed": {
+                "type": "boolean",
+                "required": true
+            },
+            "wifi_wait_asks": {
+                "type": "integer",
+                "required": false
+            },
+            "tcp_port_wanted": {
+                "type": "integer",
+                "required": false
+            },
+            "tcp_port_read_back": {
+                "type": "integer",
+                "required": false
+            },
+            "tcp_port_open": {
+                "type": "enum",
+                "values": [
+                    "opened",
+                    "not_listening_after",
+                    "no_wifi_to_borrow",
+                    "no_wireless_port",
+                    "failed"
+                ],
+                "required": false
+            },
+            "tcp_port_open_error": {
+                "type": "string",
+                "required": false
+            },
+            "connect_failure": {
+                "type": "enum",
+                "values": [
+                    "refused_or_closed",
+                    "tls",
+                    "pairing",
+                    "other"
+                ],
+                "required": false
+            },
+            "port": {
+                "type": "integer",
+                "required": false
+            },
+            "transport": {
+                "type": "enum",
+                "values": [
+                    "tcp",
+                    "tls"
+                ],
+                "required": false
+            },
+            "old_servers_found": {
+                "type": "integer",
+                "required": true
+            },
+            "old_servers_killed": {
+                "type": "integer",
+                "required": true
+            },
+            "old_servers_unkillable": {
+                "type": "integer",
+                "required": true
+            },
+            "server_pid": {
+                "type": "integer",
+                "required": false
+            },
+            "server_watch": {
+                "type": "enum",
+                "values": [
+                    "running",
+                    "exited",
+                    "signalled"
+                ],
+                "required": false
+            },
+            "server_exit_code": {
+                "type": "integer",
+                "required": false
+            },
+            "server_signal": {
+                "type": "integer",
+                "required": false
+            },
+            "watched_ms": {
+                "type": "integer",
+                "required": false
+            },
+            "starter_fatal": {
+                "type": "enum",
+                "values": [
+                    "wrong_uid",
+                    "pipe",
+                    "fork",
+                    "app_process",
+                    "apk_path",
+                    "other"
+                ],
+                "required": false
+            },
+            "starter_warnings": {
+                "type": "integer",
+                "required": true
+            },
+            "starter_log_writable": {
+                "type": "boolean",
+                "required": false
+            },
+            "adbd_pid": {
+                "type": "integer",
+                "required": false
+            },
+            "previous_server_ran_s": {
+                "type": "integer",
+                "required": false
+            },
+            "adbd_restarted": {
+                "type": "boolean",
+                "required": false
+            },
+            "outcome": {
+                "type": "enum",
+                "values": [
+                    "started",
+                    "deferred_for_hiding",
+                    "already_running",
+                    "skipped_other_start_under_way",
+                    "failed",
+                    "failed_will_retry",
+                    "cancelled"
+                ],
+                "required": false
+            },
+            "failure": {
+                "type": "enum",
+                "values": [
+                    "pairing_required",
+                    "timed_out",
+                    "adbd_lost",
+                    "not_authorised",
+                    "connection_lost",
+                    "usb_without_port",
+                    "no_wireless_port",
+                    "other"
+                ],
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "start_request": {
+            "trigger": {
+                "type": "enum",
+                "values": [
+                    "unspecified",
+                    "apps_screen",
+                    "binder_request",
+                    "boot",
+                    "hiding_watch",
+                    "home_restart",
+                    "home_start",
+                    "home_method",
+                    "locked_boot",
+                    "locked_start_failed",
+                    "locked_start_stalled",
+                    "manual_start",
+                    "notification_retry",
+                    "open_tcp_port",
+                    "pairing_accessibility",
+                    "second_connect",
+                    "settings",
+                    "setup_loopback",
+                    "setup_wireless",
+                    "start_actions",
+                    "switch",
+                    "user_unlocked",
+                    "wadb_intent",
+                    "watchdog_direct",
+                    "watchdog_fallback",
+                    "watchdog_notification",
+                    "watchdog_restart"
+                ],
+                "required": true
+            },
+            "method": {
+                "type": "enum",
+                "values": [
+                    "wireless",
+                    "usb",
+                    "loopback"
+                ],
+                "required": true
+            },
+            "forced": {
+                "type": "boolean",
+                "required": true
+            },
+            "user_initiated": {
+                "type": "boolean",
+                "required": true
+            },
+            "replaces_in_flight": {
+                "type": "boolean",
+                "required": true
+            },
+            "after_cancelling_start_before_unlock": {
+                "type": "boolean",
+                "required": true
+            },
+            "decision": {
+                "type": "enum",
+                "values": [
+                    "ignored_running",
+                    "joined_in_flight",
+                    "deferred_until_unlock",
+                    "started",
+                    "started_before_unlock"
+                ],
+                "required": false
+            },
+            "in_flight_age_ms": {
+                "type": "integer",
+                "required": false
+            },
+            "handling": {
+                "type": "enum",
+                "values": [
+                    "queued",
+                    "queued_waiting_for_wifi",
+                    "queue_failed",
+                    "wifi_required",
+                    "secure_settings_missing",
+                    "before_unlock_service",
+                    "before_unlock_service_refused",
+                    "left_for_unlock_needs_wifi",
+                    "replacing_start_before_unlock"
+                ],
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "state_machine": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "status_broadcast_sent",
+                    "status_broadcast_failed",
+                    "listener_failed",
+                    "queued_start_drop_failed",
+                    "usb_left_on_only_switch",
+                    "usb_left_on_until_unlock",
+                    "developer_options_hide_failed",
+                    "usb_off_failed",
+                    "wireless_off_failed",
+                    "toggles_off_failed",
+                    "service_went_away"
+                ],
+                "required": true
+            },
+            "status": {
+                "type": "integer",
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "tcp_port_close": {
+            "port": {
+                "type": "integer",
+                "required": true
+            },
+            "outcome": {
+                "type": "enum",
+                "values": [
+                    "closed",
+                    "not_listening",
+                    "key_store",
+                    "failed"
+                ],
+                "required": true
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "unlock": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "waiting",
+                    "unlocked",
+                    "start_skipped_stopped",
+                    "locked_start_stalled"
+                ],
+                "required": true
+            }
+        },
+        "update": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "offer_handed_back",
+                    "installed_through_server",
+                    "rebuild_failed",
+                    "server_refused",
+                    "server_failed",
+                    "download_failed",
+                    "digest_mismatch",
+                    "check_failed",
+                    "schedule_failed"
+                ],
+                "required": true
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "watchdog": {
+            "trigger": {
+                "type": "enum",
+                "values": [
+                    "server_died",
+                    "screen_unlocked",
+                    "recovery_poll",
+                    "service_command",
+                    "service_created",
+                    "shutdown",
+                    "notification_start"
+                ],
+                "required": true
+            },
+            "seen": {
+                "type": "enum",
+                "values": [
+                    "starting",
+                    "running",
+                    "stopping",
+                    "stopped",
+                    "crashed"
+                ],
+                "required": false
+            },
+            "decision": {
+                "type": "enum",
+                "values": [
+                    "nothing_shutting_down",
+                    "nothing_expected_death",
+                    "nothing_stopped_on_purpose",
+                    "wait_for_hiding",
+                    "nothing_server_running",
+                    "nothing_not_allowed_since_boot",
+                    "noted_shutdown",
+                    "watching",
+                    "breaker_reset_and_start",
+                    "skip_shutting_down",
+                    "skip_deliberate",
+                    "skip_not_run_since_boot",
+                    "defer_until_unlock",
+                    "skip_breaker_open",
+                    "skip_hiding",
+                    "skip_start_in_flight",
+                    "skip_cooldown",
+                    "skip_restart_in_flight",
+                    "restart",
+                    "restart_over_stale_claim",
+                    "give_up"
+                ],
+                "required": false
+            },
+            "retry_armed": {
+                "type": "boolean",
+                "required": true
+            },
+            "breaker_attempts": {
+                "type": "integer",
+                "required": true
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "watchdog_restart": {
+            "queued_start": {
+                "type": "enum",
+                "values": [
+                    "cancelled",
+                    "failed",
+                    "no_work_manager"
+                ],
+                "required": false
+            },
+            "route": {
+                "type": "enum",
+                "values": [
+                    "direct",
+                    "queued",
+                    "fallback_queued"
+                ],
+                "required": false
+            },
+            "direct_error": {
+                "type": "string",
+                "required": false
+            },
+            "outcome": {
+                "type": "enum",
+                "values": [
+                    "back",
+                    "not_back",
+                    "stopped_by_user"
+                ],
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "watchdog_service": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "not_found",
+                    "not_found_locked",
+                    "start_refused",
+                    "alarm_repeated",
+                    "alarm_watchdog_off",
+                    "alarm_revived",
+                    "alarm_revive_refused",
+                    "backstop_armed",
+                    "backstop_arm_failed"
+                ],
+                "required": true
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "wifi": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "status_unreadable",
+                    "status_read",
+                    "list_read",
+                    "connect_radio_off",
+                    "connected",
+                    "add_failed",
+                    "imported",
+                    "forgotten",
+                    "all_forgotten",
+                    "command_did_not_run",
+                    "command_failed",
+                    "passwords_read_failed",
+                    "backup_unreadable"
+                ],
+                "required": true
+            },
+            "exit_code": {
+                "type": "integer",
+                "required": false
+            },
+            "count": {
+                "type": "integer",
+                "required": false
+            },
+            "total": {
+                "type": "integer",
+                "required": false
+            },
+            "joined": {
+                "type": "boolean",
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        }
+    },
+    "forbidden": {
+        "name_words": [
+            "password",
+            "passcode",
+            "secret",
+            "token",
+            "auth",
+            "authorization",
+            "cookie",
+            "credential",
+            "key"
+        ],
+        "name_parts": [
+            "pairing_code",
+            "pair_code",
+            "private_",
+            "public_key"
+        ],
+        "value_shapes": [
+            "a pairing code: six digits, alone or as two groups of three",
+            "a key or token: 24 or more characters of letters, digits and +/=_- with at least two digits",
+            "a PEM block",
+            "an authorization header: Bearer, Basic or Authorization:"
+        ]
+    }
+}

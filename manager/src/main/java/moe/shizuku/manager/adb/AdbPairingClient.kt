@@ -1,6 +1,5 @@
 package moe.shizuku.manager.adb
 
-import android.util.Log
 import com.android.org.conscrypt.Conscrypt
 import java.io.Closeable
 import java.io.DataInputStream
@@ -9,9 +8,9 @@ import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.net.ssl.SSLSocket
-import moe.shizuku.manager.BuildConfig
-
-private const val TAG = "AdbPairClient"
+import moe.shizuku.manager.log.AdbEvent
+import moe.shizuku.manager.log.AdbWhat
+import moe.shizuku.manager.log.Log
 
 private const val CURRENT_KEY_HEADER_VERSION = 1.toByte()
 private const val MIN_SUPPORTED_KEY_HEADER_VERSION = 1.toByte()
@@ -39,8 +38,6 @@ private class PeerInfo(private val type: Byte, data: ByteArray) {
             put(type)
             put(data)
         }
-
-        if (BuildConfig.DEBUG) Log.d(TAG, "write PeerInfo ${toStringShort()}")
     }
 
     override fun toString(): String = "PeerInfo(${toStringShort()})"
@@ -71,8 +68,6 @@ private class PairingPacketHeader(private val version: Byte, val type: Byte, val
             put(type)
             putInt(payload)
         }
-
-        if (BuildConfig.DEBUG) Log.d(TAG, "write PairingPacketHeader ${toStringShort()}")
     }
 
     /** What makes this header unusable, or null when it is a header this client can read on from. */
@@ -93,12 +88,10 @@ private class PairingPacketHeader(private val version: Byte, val type: Byte, val
 
         fun readFrom(buffer: ByteBuffer): PairingPacketHeader? {
             val header = PairingPacketHeader(buffer.get(), buffer.get(), buffer.int)
-            val problem = header.problem()
-            if (problem != null) {
-                Log.e(TAG, problem)
+            if (header.problem() != null) {
+                Log.event(AdbEvent(AdbWhat.PAIRING_HEADER_INVALID))
                 return null
             }
-            if (BuildConfig.DEBUG) Log.d(TAG, "read PairingPacketHeader ${header.toStringShort()}")
             return header
         }
     }
@@ -165,7 +158,6 @@ class AdbPairingClient(
         val sslSocket = key.sslContext.socketFactory.createSocket(socket, host, port, true) as SSLSocket
         this.sslSocket = sslSocket
         sslSocket.startHandshake()
-        if (BuildConfig.DEBUG) Log.d(TAG, "Handshake succeeded.")
 
         inputStream = DataInputStream(sslSocket.inputStream)
         outputStream = DataOutputStream(sslSocket.outputStream)
@@ -195,7 +187,6 @@ class AdbPairingClient(
 
         outputStream.write(buffer.array())
         outputStream.write(payload)
-        if (BuildConfig.DEBUG) Log.d(TAG, "write payload, size=${payload.size}")
     }
 
     /** The payload of the next packet, or null when its header is unusable or not of the [expected] type. */
@@ -219,11 +210,7 @@ class AdbPairingClient(
                 context.decrypt(it) ?: throw AdbInvalidPairingCodeException()
             } ?: return false
         val valid = decrypted.size == MAX_PEER_INFO_SIZE
-        if (valid) {
-            if (BuildConfig.DEBUG) Log.d(TAG, PeerInfo.readFrom(ByteBuffer.wrap(decrypted)).toString())
-        } else {
-            Log.e(TAG, "Got size=${decrypted.size} PeerInfo.size=$MAX_PEER_INFO_SIZE")
-        }
+        if (!valid) Log.event(AdbEvent(AdbWhat.PEER_INFO_TOO_LARGE))
         return valid
     }
 

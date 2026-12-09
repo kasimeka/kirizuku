@@ -8,8 +8,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.files.FileOperations
 import moe.shizuku.manager.files.PrivilegedFiles
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.InstallEvent
+import moe.shizuku.manager.log.InstallWhat
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.module.shellQuote
-import moe.shizuku.manager.utils.Diag
 
 /**
  * Installs through `pm` as the shell, for the flags a phone cannot otherwise reach. Splits run `install-create`,
@@ -17,16 +20,12 @@ import moe.shizuku.manager.utils.Diag
  */
 object AppInstall {
 
-    private const val TAG = "AppInstall"
-
     private const val ShellWorkspace = "/data/local/tmp"
 
     private const val CODE = "code="
 
     /** Zip entries read before an unnamed file is treated as a plain apk. */
     private const val MAX_PROBE_ENTRIES = 256
-
-    private const val MAX_HEADLINE_CHARS = 200
 
     /** Defaults: replace only. */
     data class Options(
@@ -81,12 +80,12 @@ object AppInstall {
                 apks.forEach { apk ->
                     damage(apk)?.let { reason ->
                         val message = "${name(apk)} cannot be read: $reason"
-                        Diag.warn(TAG, message)
+                        Log.event(InstallEvent(InstallWhat.UNREADABLE))
                         return@withContext Outcome.Failed(message)
                     }
                 }
 
-                Diag.info(TAG, "installing ${name(target)}: ${flags(options).joinToString(" ")}")
+                Log.event(InstallEvent(InstallWhat.INSTALLING))
 
                 val script =
                     if (apks.size == 1) {
@@ -100,20 +99,17 @@ object AppInstall {
                 // Some releases print "Failure..." and still exit zero.
                 val refusal = output.lineSequence().firstOrNull { it.trimStart().startsWith("Failure") }
                 if (refusal != null) {
-                    Diag.warn(TAG, "${name(target)} was refused: ${refusal.trim()}")
+                    Log.event(InstallEvent(InstallWhat.REFUSED))
                     Outcome.Failed(refusal.trim().removePrefix("Failure").trim().trim('[', ']'), flags(options))
                 } else {
-                    Diag.info(TAG, "installed ${name(target)}: ${headline(output)}")
+                    Log.event(InstallEvent(InstallWhat.INSTALLED))
                     Outcome.Done(flags(options))
                 }
             } catch (t: Exception) {
-                Diag.warn(TAG, "installing ${name(target)} failed", t)
+                Log.event(InstallEvent(InstallWhat.FAILED, error = ErrorClass.of(t)))
                 Outcome.Failed(t.message ?: "the install failed")
             }
         }
-
-    private fun headline(output: String): String =
-        output.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }?.take(MAX_HEADLINE_CHARS) ?: "no output"
 
     /**
      * Why the archive itself is broken, or null (also without `unzip`). `unzip -v` checks the entry headers without

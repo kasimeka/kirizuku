@@ -22,13 +22,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import moe.shizuku.manager.AppConstants
-import moe.shizuku.manager.start.StartTransport
+import moe.shizuku.manager.log.PortSource
+import moe.shizuku.manager.log.PortVerdict
+import moe.shizuku.manager.log.Start
 import moe.shizuku.manager.start.WirelessDebuggingRequest
-import moe.shizuku.manager.start.WirelessPortLog
 import moe.shizuku.manager.start.writeGlobalSetting
 import moe.shizuku.manager.utils.DebugSwitchState
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.EnvironmentUtils
 
 /**
@@ -39,8 +38,10 @@ import moe.shizuku.manager.utils.EnvironmentUtils
  * @param promoteForHotspot the platform only grants the hotspot to a foreground app.
  * @param failFastOnHotspot a locked start: the first refusal is what [fresh] throws.
  */
+@Suppress("LongParameterList") // Each caller names only the hooks it needs; the defaults do the rest.
 class WirelessPortHunt(
     context: Context,
+    private val start: Start,
     private val requesting: Boolean,
     private val promoteForHotspot: suspend () -> Unit = {},
     private val onForcing: () -> Unit = {},
@@ -108,7 +109,7 @@ class WirelessPortHunt(
         val discovery =
             AdbMdns(appContext, AdbMdns.TLS_CONNECT) { p ->
                 if (p.second > 0) {
-                    WirelessPortLog.resolved(p.second, StartTransport.PortSource.MDNS)
+                    start.ports.add(p.second, PortSource.MDNS, PortVerdict.ANNOUNCED)
                     state.update { it.copy(port = p.second) }
                 }
             }
@@ -133,13 +134,10 @@ class WirelessPortHunt(
             scope.launch {
                 WirelessDebuggingRequest.nudge(
                     appContext,
-                    { message -> Diag.info(AppConstants.TAG, "Requesting wireless debugging: $message") },
+                    start,
                     onFailFast =
                         if (failFastOnHotspot) {
-                            { reason ->
-                                Diag.warn(AppConstants.TAG, "Forced wireless debugging gave up: $reason")
-                                fail(IllegalStateException("the local-only hotspot was refused: $reason"))
-                            }
+                            { reason -> fail(IllegalStateException("the local-only hotspot was refused: $reason")) }
                         } else {
                             null
                         },
@@ -176,7 +174,7 @@ class WirelessPortHunt(
             val port = runCatching { EnvironmentUtils.getAdbTlsPort() }.getOrDefault(-1)
             if (port > 0 && port != reported && AdbStarter.isPortListening(port)) {
                 reported = port
-                WirelessPortLog.resolved(port, StartTransport.PortSource.TLS_PROPERTY)
+                start.ports.add(port, PortSource.TLS_PROPERTY, PortVerdict.ANSWERED)
                 state.update { it.copy(port = port) }
             }
             delay(TLS_PROPERTY_POLL_MS)

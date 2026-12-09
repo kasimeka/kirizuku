@@ -5,12 +5,15 @@ import android.content.Context
 import android.content.Intent
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
+import moe.shizuku.manager.log.BootEvent
+import moe.shizuku.manager.log.BootWhat
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.StartTrigger
+import moe.shizuku.manager.log.WatchCause
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.service.RingerLockService
 import moe.shizuku.manager.service.WatchdogService
 import moe.shizuku.manager.start.reapplyAdbWithoutDeveloperOptionsIfEnabled
-import moe.shizuku.manager.utils.BootTimeline
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.EnvironmentUtils
 
 class BootCompleteReceiver : BroadcastReceiver() {
@@ -35,7 +38,7 @@ class BootCompleteReceiver : BroadcastReceiver() {
      * armed now.
      */
     private fun onLockedBoot(context: Context) {
-        Diag.info(TAG, "Locked boot completed received${BootTimeline.suffix()}")
+        Log.event(BootEvent(BootWhat.LOCKED_BOOT_COMPLETED))
 
         // Settings.Global writes go to the system, not to this app's storage, so they do not
         // depend on the unlock, and the toggles they put back are what a start needs first.
@@ -55,12 +58,11 @@ class BootCompleteReceiver : BroadcastReceiver() {
                     ),
             )
         ) {
-            StartNowDecision.START_LOCKED -> ShizukuReceiverStarter.start(context, reason = "locked-boot")
+            StartNowDecision.START_LOCKED -> ShizukuReceiverStarter.start(context, trigger = StartTrigger.LOCKED_BOOT)
 
-            StartNowDecision.SKIP_STOPPED ->
-                Diag.info(TAG, "Start before the unlock skipped: the service was stopped deliberately")
+            StartNowDecision.SKIP_STOPPED -> Log.event(BootEvent(BootWhat.LOCKED_START_SKIPPED_STOPPED))
 
-            StartNowDecision.SKIP_NOT_WANTED -> Diag.info(TAG, "Start before the unlock skipped: start on boot is off")
+            StartNowDecision.SKIP_NOT_WANTED -> Log.event(BootEvent(BootWhat.LOCKED_START_SKIPPED_NOT_WANTED))
 
             // The method needs the unlock (or the user unlocked already, and BOOT_COMPLETED is
             // about to ask): nothing to do here.
@@ -72,7 +74,7 @@ class BootCompleteReceiver : BroadcastReceiver() {
     }
 
     private fun onBootCompleted(context: Context) {
-        Diag.info(TAG, "Boot completed received${BootTimeline.suffix()}")
+        Log.event(BootEvent(BootWhat.BOOT_COMPLETED))
 
         // A reboot clears the ADB toggles, so the setting that keeps them on has to be put
         // back before anything tries to use them.
@@ -80,19 +82,15 @@ class BootCompleteReceiver : BroadcastReceiver() {
 
         // The receiver is enabled by either start on boot or ADB without Developer options,
         // so its presence says nothing about this setting; ask the setting itself.
-        if (ShizukuSettings.startsOnBoot()) ShizukuReceiverStarter.start(context, reason = "boot")
+        if (ShizukuSettings.startsOnBoot()) ShizukuReceiverStarter.start(context, trigger = StartTrigger.BOOT)
         if (ShizukuSettings.getWatchdog()) WatchdogService.start(context)
         // A backstop for the unlock hook: a process woken before the unlock may have missed it.
         // Starting a watch that is already running only delivers it another start command.
-        HidingWatchService.startIfArmed(context, "boot completed")
-        RingerLockService.startIfEnabled(context, "boot completed")
+        HidingWatchService.startIfArmed(context, WatchCause.BOOT_COMPLETED)
+        RingerLockService.startIfEnabled(context, WatchCause.BOOT_COMPLETED)
         // Alarms do not survive a reboot, so the watchdog's backstop has to be armed again here
         // or the first process death after a restart is the one nothing comes back from. The
         // call checks the setting itself, so it is safe to make either way.
         WatchdogAlarmReceiver.schedule(context)
-    }
-
-    private companion object {
-        const val TAG = "BootCompleteReceiver"
     }
 }

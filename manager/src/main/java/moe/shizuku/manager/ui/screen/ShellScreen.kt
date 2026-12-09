@@ -7,7 +7,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
@@ -112,8 +111,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.R
+import moe.shizuku.manager.log.AppEvent
+import moe.shizuku.manager.log.AppWhat
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.manage.InstalledPackages
 import moe.shizuku.manager.shell.LibraryCommand
 import moe.shizuku.manager.shell.ShellBookmarks
@@ -599,7 +601,7 @@ internal suspend fun copyToClipboard(clipboard: Clipboard, text: String): Boolea
         clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("plain text", text)))
         true
     } catch (e: Exception) {
-        Log.w(AppConstants.TAG, "Could not copy the shell output", e)
+        Log.event(AppEvent(AppWhat.SHELL_OUTPUT_COPY_FAILED, ErrorClass.of(e)))
         false
     }
 

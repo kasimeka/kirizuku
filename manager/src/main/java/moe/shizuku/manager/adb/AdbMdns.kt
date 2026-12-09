@@ -4,16 +4,16 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
-import android.util.Log
 import androidx.lifecycle.Observer
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.util.concurrent.ConcurrentLinkedQueue
-import moe.shizuku.manager.BuildConfig
-
-private const val TAG = "AdbMdns"
+import moe.shizuku.manager.log.AdbEvent
+import moe.shizuku.manager.log.AdbWhat
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
 
 class AdbMdns(
     context: Context,
@@ -57,7 +57,7 @@ class AdbMdns(
         } catch (e: Exception) {
             // Discovery that could not be started is not discovery that is running, and a later
             // start() has to be able to try again.
-            Log.w(TAG, "onStartDiscoveryFailed: $serviceType", e)
+            Log.event(AdbEvent(AdbWhat.MDNS_START_FAILED, ErrorClass.of(e)))
             running = false
         }
     }
@@ -78,7 +78,7 @@ class AdbMdns(
         try {
             nsdManager.stopServiceDiscovery(listener)
         } catch (e: Exception) {
-            Log.w(TAG, "onStopDiscoveryFailed: $serviceType", e)
+            Log.event(AdbEvent(AdbWhat.MDNS_STOP_FAILED, ErrorClass.of(e)))
         }
     }
 
@@ -108,7 +108,7 @@ class AdbMdns(
                 ResolveListener(onFailed = { drainResolveQueue() }, onResolved = { onServiceResolved(it) }),
             )
         } catch (e: Exception) {
-            Log.w(TAG, "onResolveFailed: ${info.serviceName}", e)
+            Log.event(AdbEvent(AdbWhat.MDNS_RESOLVE_FAILED, ErrorClass.of(e)))
             drainResolveQueue()
         }
     }
@@ -165,31 +165,19 @@ class AdbMdns(
         private val onFound: (NsdServiceInfo) -> Unit,
         private val onLost: (NsdServiceInfo) -> Unit,
     ) : NsdManager.DiscoveryListener {
-        override fun onDiscoveryStarted(serviceType: String) {
-            if (BuildConfig.DEBUG) Log.v(TAG, "onDiscoveryStarted: $serviceType")
-        }
+        override fun onDiscoveryStarted(serviceType: String) = Unit
 
-        override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-            if (BuildConfig.DEBUG) Log.v(TAG, "onStartDiscoveryFailed: $serviceType, $errorCode")
-        }
+        override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) =
+            Log.event(AdbEvent(AdbWhat.MDNS_START_FAILED))
 
-        override fun onDiscoveryStopped(serviceType: String) {
-            if (BuildConfig.DEBUG) Log.v(TAG, "onDiscoveryStopped: $serviceType")
-        }
+        override fun onDiscoveryStopped(serviceType: String) = Unit
 
-        override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
-            if (BuildConfig.DEBUG) Log.v(TAG, "onStopDiscoveryFailed: $serviceType, $errorCode")
-        }
+        override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) =
+            Log.event(AdbEvent(AdbWhat.MDNS_STOP_FAILED))
 
-        override fun onServiceFound(serviceInfo: NsdServiceInfo) {
-            if (BuildConfig.DEBUG) Log.v(TAG, "onServiceFound: ${serviceInfo.serviceName}")
-            onFound(serviceInfo)
-        }
+        override fun onServiceFound(serviceInfo: NsdServiceInfo) = onFound(serviceInfo)
 
-        override fun onServiceLost(serviceInfo: NsdServiceInfo) {
-            if (BuildConfig.DEBUG) Log.v(TAG, "onServiceLost: ${serviceInfo.serviceName}")
-            onLost(serviceInfo)
-        }
+        override fun onServiceLost(serviceInfo: NsdServiceInfo) = onLost(serviceInfo)
     }
 
     private class ResolveListener(
@@ -197,7 +185,7 @@ class AdbMdns(
         private val onResolved: (NsdServiceInfo) -> Unit,
     ) : NsdManager.ResolveListener {
         override fun onResolveFailed(nsdServiceInfo: NsdServiceInfo, i: Int) {
-            Log.w(TAG, "onResolveFailed: ${nsdServiceInfo.serviceName}, code=$i")
+            Log.event(AdbEvent(AdbWhat.MDNS_RESOLVE_FAILED))
             onFailed()
         }
 

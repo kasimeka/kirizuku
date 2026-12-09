@@ -20,10 +20,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.Pairing
+import moe.shizuku.manager.log.PairingEvent
+import moe.shizuku.manager.log.PairingOutcome
+import moe.shizuku.manager.log.PairingRoute
+import moe.shizuku.manager.log.PairingStep
+import moe.shizuku.manager.log.PairingWhat
+import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.start.StartFailureKind
 import moe.shizuku.manager.start.StartStatusReporter
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.EnvironmentUtils
 
 /**
@@ -79,7 +87,11 @@ class AdbPairingAccessibilityService : AccessibilityService() {
         lastDriveTarget = null
         instance = this
 
-        Diag.info(TAG, "Connected, television: $isTelevision")
+        Log.event(
+            PairingEvent(
+                if (isTelevision) PairingWhat.ACCESSIBILITY_CONNECTED_TV else PairingWhat.ACCESSIBILITY_CONNECTED
+            )
+        )
 
         if (isTelevision) {
             // When the app enabled us it has just opened Developer options; bringing the app up would cover it.
@@ -94,7 +106,8 @@ class AdbPairingAccessibilityService : AccessibilityService() {
                         )
                         putExtra(AppConstants.EXTRA_SHOW_PAIRING_DIALOG, true)
                     }
-                runCatching { startActivity(intent) }.onFailure { Diag.warn(TAG, "Could not bring Shizuku up", it) }
+                runCatching { startActivity(intent) }
+                    .onFailure { Log.event(PairingEvent(PairingWhat.BRING_UP_FAILED, ErrorClass.of(it))) }
             }
 
             handler.postDelayed(
@@ -178,7 +191,7 @@ class AdbPairingAccessibilityService : AccessibilityService() {
             handler.postDelayed(driveAgain, DRIVE_INTERVAL_MS)
         } else {
             // Tells a Settings that names the rows differently from one the service never saw.
-            Diag.warn(TAG, "No pairing row found in Settings after $DRIVE_ATTEMPTS attempts")
+            Log.event(PairingEvent(PairingWhat.NO_PAIRING_ROW))
         }
     }
 
@@ -369,52 +382,63 @@ class AdbPairingAccessibilityService : AccessibilityService() {
         pairing = true
 
         GlobalScope.launch(Dispatchers.IO) {
-            Diag.info(TAG, "Pairing dialog read: host=${dialog.host}, port=${dialog.port}")
-            val endpoint =
-                if (dialog.host != null && dialog.port != null) {
-                    dialog.host to dialog.port
-                } else {
-                    Diag.info(TAG, "Dialog had no address, asking the device where pairing is listening")
-                    discoverPairingEndpoint()
-                }
-            if (endpoint == null) {
-                Diag.warn(TAG, "No pairing endpoint found")
-                finish(getString(R.string.cannot_connect_port))
-                return@launch
-            }
-            val (host, port) = endpoint
-
-            val key =
-                runCatching { appAdbKey() }
-                    .getOrElse { e ->
-                        Diag.warn(TAG, "Failed to load adb key", e)
-                        finish(getString(R.string.adb_error_key_store))
-                        return@launch
-                    }
-
-            AdbPairingClient(host, port, dialog.code, key)
-                .runCatching { start() }
-                .onFailure { e ->
-                    Diag.warn(TAG, "Pair failed", e)
-                    finish(
-                        when (e) {
-                            is ConnectException -> getString(R.string.cannot_connect_port)
-                            is AdbInvalidPairingCodeException -> getString(R.string.paring_code_is_wrong)
-                            is AdbKeyException -> getString(R.string.adb_error_key_store)
-                            else -> e.localizedMessage ?: e.javaClass.simpleName
-                        }
-                    )
-                }
-                .onSuccess { success ->
-                    if (!success) {
-                        finish(getString(R.string.notification_adb_pairing_failed_title))
-                        return@onSuccess
-                    }
-
-                    Diag.info(TAG, "Paired from the pairing dialog, starting Shizuku")
-                    onPaired()
-                }
+            val record = Pairing(PairingRoute.ACCESSIBILITY)
+            record.steps.add(PairingStep.DIALOG_READ)
+            Log.work(record) { pairFromDialog(dialog, record) }
         }
+    }
+
+    private suspend fun pairFromDialog(dialog: PairingDialog, record: Pairing) {
+        val endpoint =
+            if (dialog.host != null && dialog.port != null) {
+                record.steps.add(PairingStep.ADDRESS_FROM_DIALOG)
+                dialog.host to dialog.port
+            } else {
+                discoverPairingEndpoint()?.also { record.steps.add(PairingStep.ADDRESS_DISCOVERED) }
+            }
+        if (endpoint == null) {
+            record.outcome = PairingOutcome.NO_ENDPOINT
+            finish(getString(R.string.cannot_connect_port))
+            return
+        }
+        val (host, port) = endpoint
+
+        val key =
+            runCatching { appAdbKey() }
+                .getOrElse { e ->
+                    record.outcome = PairingOutcome.KEY_STORE
+                    record.error = ErrorClass.of(e)
+                    finish(getString(R.string.adb_error_key_store))
+                    return
+                }
+        record.steps.add(PairingStep.KEY_LOADED)
+
+        AdbPairingClient(host, port, dialog.code, key)
+            .runCatching { start() }
+            .onFailure { e ->
+                record.outcome = pairingOutcomeOf(e)
+                record.error = ErrorClass.of(e)
+                finish(
+                    when (e) {
+                        is ConnectException -> getString(R.string.cannot_connect_port)
+                        is AdbInvalidPairingCodeException -> getString(R.string.paring_code_is_wrong)
+                        is AdbKeyException -> getString(R.string.adb_error_key_store)
+                        else -> e.localizedMessage ?: e.javaClass.simpleName
+                    }
+                )
+            }
+            .onSuccess { success ->
+                if (!success) {
+                    record.outcome = PairingOutcome.FAILED
+                    finish(getString(R.string.notification_adb_pairing_failed_title))
+                    return@onSuccess
+                }
+
+                record.outcome = PairingOutcome.PAIRED
+                record.steps.add(PairingStep.PAIRED)
+                record.steps.add(PairingStep.START_ASKED)
+                onPaired()
+            }
     }
 
     private fun onPaired() {
@@ -425,7 +449,7 @@ class AdbPairingAccessibilityService : AccessibilityService() {
         // Replaces an attempt in flight: it may have been searching since before the phone was paired.
         ShizukuReceiverStarter.start(
             this,
-            reason = "pairing-accessibility",
+            trigger = StartTrigger.PAIRING_ACCESSIBILITY,
             replaceInFlight = true,
         )
 
@@ -437,7 +461,6 @@ class AdbPairingAccessibilityService : AccessibilityService() {
 
     private fun finish(message: String) {
         pairing = false
-        Diag.warn(TAG, "Pairing failed: $message")
         StartStatusReporter.failed(message, StartFailureKind.PAIRING)
         toast(message)
     }
@@ -467,15 +490,15 @@ class AdbPairingAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         // Tells a service switched off (this line) from one whose process died (a crash entry instead).
-        Diag.info(TAG, "Unbound, paired: $paired")
+        Log.event(
+            PairingEvent(if (paired) PairingWhat.ACCESSIBILITY_UNBOUND_PAIRED else PairingWhat.ACCESSIBILITY_UNBOUND)
+        )
         if (instance === this) instance = null
         handler.removeCallbacksAndMessages(null)
         return super.onUnbind(intent)
     }
 
     companion object {
-        private const val TAG = "AdbPairingAccessibility"
-
         private const val TV_TIMEOUT_MS = 3 * 60_000L
 
         /** Consumed on connect, so it can neither expire during a slow bind nor swallow a later manual re-enable. */

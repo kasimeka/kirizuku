@@ -4,7 +4,10 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.ShellEvent
+import moe.shizuku.manager.log.ShellWhat
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.ShizukuSystemApis
 import moe.shizuku.manager.utils.UserHandleCompat
@@ -12,8 +15,6 @@ import moe.shizuku.manager.utils.runShellCommand
 
 /** From the shell first: since Android 11 package visibility silently drops apps from the local list. */
 object InstalledPackages {
-
-    private const val TAG = "InstalledPackages"
 
     /** An empty shell answer is a failed one. */
     // The local list is the fallback, and its blind spots are the reason the shell is asked first.
@@ -26,10 +27,10 @@ object InstalledPackages {
             )
         if (fromShell.isNotEmpty()) return fromShell
 
-        Diag.info(TAG, "no shell to list the packages, asking this app's own")
+        Log.event(ShellEvent(ShellWhat.PACKAGES_FROM_APP))
 
         return runCatching { context.packageManager.getInstalledPackages(flags) }
-            .onFailure { Diag.warn(TAG, "this app could not list the packages either") }
+            .onFailure { Log.event(ShellEvent(ShellWhat.PACKAGES_FAILED, error = ErrorClass.of(it))) }
             .getOrDefault(emptyList())
     }
 

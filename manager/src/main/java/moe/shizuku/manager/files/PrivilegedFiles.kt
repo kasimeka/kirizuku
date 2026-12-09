@@ -12,7 +12,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.ShizukuApplication
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.FilesEvent
+import moe.shizuku.manager.log.FilesWhat
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import rikka.shizuku.UserServices
 import rikka.shizuku.protocol.UserServiceId
@@ -24,8 +27,6 @@ import rikka.shizuku.protocol.UserServiceOptions
  * after a death. Blocking: call off the main thread. Refusals arrive as [IOException].
  */
 object PrivilegedFiles {
-
-    private const val TAG = "PrivilegedFiles"
 
     /** Fixed: a later build finds and replaces the service an earlier one started by this tag. */
     private const val SERVICE_TAG = "shizuku-next-files"
@@ -150,7 +151,7 @@ object PrivilegedFiles {
             if (pending.starts) {
                 runCatching { UserServices.bind(options, this) }
                     .onFailure {
-                        Diag.warn(TAG, "binding the privileged file service failed", it)
+                        Log.event(FilesEvent(FilesWhat.BIND_FAILED, ErrorClass.of(it)))
                         complete(pending.latch)
                     }
             }
@@ -162,7 +163,7 @@ object PrivilegedFiles {
         private fun await(latch: CountDownLatch): IPrivilegedFiles? {
             val connected = runCatching { latch.await(BIND_TIMEOUT_SECONDS, TimeUnit.SECONDS) }.getOrDefault(false)
             if (!connected) {
-                Diag.warn(TAG, "the privileged file service did not bind in ${BIND_TIMEOUT_SECONDS}s")
+                Log.event(FilesEvent(FilesWhat.BIND_TIMEOUT))
                 complete(latch)
             }
             return alive()

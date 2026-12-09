@@ -6,7 +6,10 @@ import androidx.core.content.FileProvider
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import moe.shizuku.manager.AppConstants
+import moe.shizuku.manager.log.AppEvent
+import moe.shizuku.manager.log.AppWhat
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
 
 /**
  * Where the whole log is put before it is handed over.
@@ -16,7 +19,7 @@ import moe.shizuku.manager.AppConstants
  * modules among it - would be reachable through the same provider if that path were exposed to it. A file that exists
  * to be handed to another app once also has no business outliving the report it was made for.
  */
-private const val SHARED_LOG = "shizuku-log.txt"
+private const val SHARED_LOG = "kirizuku-log.jsonl"
 
 /**
  * [file] handed to whatever the user picks from the share sheet, which is what a log is for.
@@ -43,9 +46,7 @@ fun shareFile(context: Context, file: File): Boolean =
             context.startActivity(Intent.createChooser(intent, null))
             true
         }
-        .onFailure {
-            Diag.warn(AppConstants.TAG, "could not share a log", it)
-        }
+        .onFailure { Log.event(AppEvent(AppWhat.LOG_SHARE_FAILED, ErrorClass.of(it))) }
         .getOrDefault(false)
 
 /**
@@ -59,7 +60,7 @@ fun shareFile(context: Context, file: File): Boolean =
 suspend fun shareAppLog(context: Context): Boolean {
     val file =
         withContext(Dispatchers.IO) {
-            File(context.cacheDir, SHARED_LOG).takeIf { Diag.write(it) }
+            File(context.cacheDir, SHARED_LOG).takeIf { Log.export(it) }
         } ?: return false
 
     return shareFile(context, file)

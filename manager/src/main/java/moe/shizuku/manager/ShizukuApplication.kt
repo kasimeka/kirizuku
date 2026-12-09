@@ -5,14 +5,18 @@ import android.content.Context
 import androidx.appcompat.app.AppCompatDelegate
 import kotlin.concurrent.thread
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
+import moe.shizuku.manager.log.AppEvent
+import moe.shizuku.manager.log.AppWhat
+import moe.shizuku.manager.log.Crash
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.WatchCause
 import moe.shizuku.manager.manage.Activities
 import moe.shizuku.manager.receiver.UserUnlockedStarter
 import moe.shizuku.manager.receiver.WatchdogAlarmReceiver
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.service.RingerLockService
 import moe.shizuku.manager.service.WatchdogService
-import moe.shizuku.manager.utils.BootTimeline
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.worker.UpdateCheckWorker
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 
@@ -34,13 +38,8 @@ class ShizukuApplication : Application() {
 
     private fun init(context: Context) {
         ShizukuSettings.initialize(context)
-        // The first line of the boot timeline: what woke this process, and whether the user had
-        // unlocked by then. A start cannot begin before this line, so how late it is is how late
-        // everything after it is.
-        Diag.info(
-            "ShizukuApplication",
-            "Process started, ${BootTimeline.sinceBoot()}, user unlocked: ${context.isUserUnlockedCompat()}",
-        )
+        // The first record of the boot's timeline: its uptime and lock state say how late everything after it is.
+        Log.event(AppEvent(AppWhat.PROCESS_STARTED))
         // A reboot starts the server's run over: with start on boot off it is down on purpose,
         // and the watchdog must not read that as a crash. The app is started at boot by
         // WorkManager even when the boot receiver is disabled, so this is where it is noticed.
@@ -81,10 +80,10 @@ class ShizukuApplication : Application() {
         // main thread, because it asks the shell, and the platform may refuse a foreground service
         // started from the background - which is what the start it does is for. A process woken
         // before the first unlock cannot start it yet; UserUnlockedStarter does it at the unlock.
-        HidingWatchService.startIfArmed(context, "process start")
+        HidingWatchService.startIfArmed(context, WatchCause.PROCESS_START)
         // The sound lock has no keyguard change to listen to either, so the same process start,
         // unlock and boot paths that bring the hiding watch back bring it back too.
-        RingerLockService.startIfEnabled(context, "process start")
+        RingerLockService.startIfEnabled(context, WatchCause.PROCESS_START)
 
         // An activity launched through the assistant is swapped out and swapped back within a
         // couple of seconds, and the only way that goes wrong for good is the process dying in
@@ -98,21 +97,25 @@ class ShizukuApplication : Application() {
      *
      * A crash otherwise reaches only logcat, which a TV without a computer attached cannot read - and a crash in this
      * process is also what makes Android switch the pairing accessibility service back off the moment it is turned on,
-     * with nothing on screen to say why. The first frames go into the line, because the class and message alone rarely
-     * say where it was. The platform's own handler still runs afterwards, so the crash is reported as before.
+     * with nothing on screen to say why. The first frames go into the record, because the class alone rarely says where
+     * it was. The platform's own handler still runs afterwards, so the crash is reported as before.
      */
     private fun recordCrashes() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             runCatching {
-                val frames =
-                    generateSequence(error) { it.cause }
-                        .take(3)
-                        .joinToString(" | caused by ") { cause ->
-                            "${cause.javaClass.name}: ${cause.message} at " +
-                                cause.stackTrace.take(6).joinToString(" < ")
-                        }
-                Diag.error("Crash", "Uncaught on ${thread.name}: $frames")
+                val causes = generateSequence(error.cause) { it.cause }.take(Crash.MAX_CAUSES)
+                Log.event(
+                    Crash(
+                        thread = thread.name,
+                        error = ErrorClass.of(error),
+                        causes = causes.map(ErrorClass::of).toList(),
+                        frames =
+                            error.stackTrace.take(Crash.MAX_FRAMES).map {
+                                "${it.className}.${it.methodName}:${it.lineNumber}"
+                            },
+                    )
+                )
             }
             previous?.uncaughtException(thread, error)
         }
@@ -122,6 +125,7 @@ class ShizukuApplication : Application() {
         super.onCreate()
         application = this
         appContext = applicationContext
+        Log.init(this)
         recordCrashes()
         init(this)
     }

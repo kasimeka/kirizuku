@@ -56,6 +56,7 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.home.isAccessibilityEnabled
 import moe.shizuku.manager.home.showAccessibilityDialog
+import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.start.StartFailureKind
 import moe.shizuku.manager.start.StartStatus
@@ -382,7 +383,7 @@ private fun LoopbackPage() {
                                     context,
                                     userInitiated = true,
                                     startMethod = ShizukuSettings.StartMethod.WIRELESS,
-                                    reason = "setup-wireless",
+                                    trigger = StartTrigger.SETUP_WIRELESS,
                                 )
                             },
                             enabled = !starting,
@@ -424,7 +425,7 @@ private fun LoopbackPage() {
                             forceStart = true,
                             userInitiated = true,
                             startMethod = ShizukuSettings.StartMethod.LOOPBACK,
-                            reason = "setup-loopback",
+                            trigger = StartTrigger.SETUP_LOOPBACK,
                         )
                     },
                     enabled = !starting,

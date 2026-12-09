@@ -3,9 +3,12 @@ package moe.shizuku.manager.receiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.util.Log
 import kotlin.concurrent.thread
-import moe.shizuku.manager.AppConstants
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.HidingEnd
+import moe.shizuku.manager.log.HidingEvent
+import moe.shizuku.manager.log.HidingWhat
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.manage.Hiding
 import moe.shizuku.manager.manage.HidingLists
 import moe.shizuku.manager.service.HidingWatchService
@@ -33,7 +36,7 @@ class HidingRestoreReceiver : BroadcastReceiver() {
                 when (intent.action) {
                     Hiding.ACTION_RESTORE_HIDING -> {
                         HidingLists.setPaused(true)
-                        Hiding.restoreAll()
+                        Hiding.restoreAll(HidingEnd.RESTORED_BY_HAND)
                     }
 
                     Hiding.ACTION_RESUME_HIDING -> {
@@ -48,7 +51,7 @@ class HidingRestoreReceiver : BroadcastReceiver() {
                 // may have stood itself down while Shizuku was away.
                 HidingWatchService.refresh(app)
             } catch (e: Exception) {
-                Log.w(AppConstants.TAG, "the hiding notification action failed", e)
+                Log.event(HidingEvent(HidingWhat.RESTORE_ACTION_FAILED, error = ErrorClass.of(e)))
             } finally {
                 pending.finish()
             }

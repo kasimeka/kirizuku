@@ -3,7 +3,10 @@ package moe.shizuku.manager.manage
 import android.annotation.SuppressLint
 import android.os.Build
 import android.os.IBinder
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.FirewallEvent
+import moe.shizuku.manager.log.FirewallWhat
+import moe.shizuku.manager.log.Log
 import rikka.shizuku.ShizukuBinderWrapper
 import rikka.shizuku.SystemServices
 
@@ -12,8 +15,6 @@ import rikka.shizuku.SystemServices
  * technique (AhmetCanArslan, `f9a6ffa`); signatures from `IConnectivityManager.aidl`.
  */
 object FirewallApi {
-
-    private const val TAG = "FirewallApi"
 
     /** `ConnectivityManager.FIREWALL_CHAIN_OEM_DENY_3` (hidden; pinned by a test). */
     const val CHAIN = 9
@@ -107,11 +108,11 @@ object FirewallApi {
                         .getMethod("asInterface", IBinder::class.java)
                         .invoke(null, ShizukuBinderWrapper(binder))
                 }
-                .onFailure { Diag.warn(TAG, "the connectivity interface could not be reached", it) }
+                .onFailure { Log.event(FirewallEvent(FirewallWhat.INTERFACE_UNREACHABLE, error = ErrorClass.of(it))) }
                 .getOrNull() ?: return null
 
         return runCatching { block(service) }
-            .onFailure { Diag.warn(TAG, "the connectivity interface refused the call", it) }
+            .onFailure { Log.event(FirewallEvent(FirewallWhat.INTERFACE_CALL_FAILED, error = ErrorClass.of(it))) }
             .getOrNull()
     }
 }

@@ -12,7 +12,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +23,10 @@ import kotlinx.coroutines.launch
 import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ktx.registerNotExportedReceiver
+import moe.shizuku.manager.log.AccessibilityListEvent
+import moe.shizuku.manager.log.AccessibilityWhat
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.utils.createChannelCompat
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
@@ -44,7 +47,6 @@ import moe.shizuku.manager.utils.startForegroundSpecialUse
 class AccessibilityKeepAliveService : Service() {
 
     companion object {
-        private const val TAG = "AccessibilityKeepAlive"
         private const val CHANNEL_ID = "accessibility"
         private const val NOTIFICATION_ID = 1453
         private const val MIN_GAP_MS = 3_000L
@@ -61,7 +63,9 @@ class AccessibilityKeepAliveService : Service() {
                 return
             }
             runCatching { ContextCompat.startForegroundService(context, intent) }
-                .onFailure { Log.w(TAG, "Could not start the accessibility keep-alive", it) }
+                .onFailure {
+                    Log.event(AccessibilityListEvent(AccessibilityWhat.KEEP_ALIVE_START_FAILED, ErrorClass.of(it)))
+                }
         }
 
         fun stop(context: Context) {
@@ -146,9 +150,9 @@ class AccessibilityKeepAliveService : Service() {
 
         val restored =
             runCatching { AccessibilitySettings.restoreMissing(this) }
-                .onFailure { Log.w(TAG, "Accessibility check failed", it) }
+                .onFailure { Log.event(AccessibilityListEvent(AccessibilityWhat.CHECK_FAILED, ErrorClass.of(it))) }
                 .getOrDefault(false)
-        if (restored) Log.i(TAG, "Restored a pinned accessibility service")
+        if (restored) Log.event(AccessibilityListEvent(AccessibilityWhat.PINNED_RESTORED))
     }
 
     private fun channel() {

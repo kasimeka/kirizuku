@@ -1,12 +1,13 @@
 package moe.shizuku.manager.shell
 
 import android.annotation.SuppressLint
-import android.util.Log
 import java.io.BufferedReader
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
-import moe.shizuku.manager.AppConstants
-import moe.shizuku.manager.BuildConfig
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.ShellEvent
+import moe.shizuku.manager.log.ShellWhat
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import rikka.shizuku.Shizuku
 
@@ -82,7 +83,7 @@ class ShellSession {
             running = null
             if (stopped) -1 else code
         } catch (e: Exception) {
-            Log.w(AppConstants.TAG, "Shell command failed", e)
+            Log.event(ShellEvent(ShellWhat.SESSION_COMMAND_FAILED, error = ErrorClass.of(e)))
             sink(ShellLine(e.message ?: e.javaClass.simpleName, ShellLine.Kind.ERROR))
             running = null
             -1
@@ -130,8 +131,8 @@ class ShellSession {
         Thread {
                 try {
                     reader.useLines { lines -> lines.forEach { sink(ShellLine(it, kind)) } }
-                } catch (e: IOException) {
-                    if (BuildConfig.DEBUG) Log.d(AppConstants.TAG, "Shell stream ended: ${e.message}")
+                } catch (_: IOException) {
+                    // The stream ends this way when the process is stopped.
                 }
             }
             .apply {

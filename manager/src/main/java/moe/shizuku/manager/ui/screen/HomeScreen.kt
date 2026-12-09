@@ -97,6 +97,10 @@ import moe.shizuku.manager.Manifest
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.home.showAccessibilityDialog
+import moe.shizuku.manager.log.AppEvent
+import moe.shizuku.manager.log.AppWhat
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.manage.HidingLists
 import moe.shizuku.manager.manage.LabSwitch
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
@@ -137,7 +141,6 @@ import moe.shizuku.manager.ui.component.stopWarning
 import moe.shizuku.manager.ui.component.stripHtmlTags
 import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.ui.theme.LocalAmoledTheme
-import moe.shizuku.manager.utils.Diag
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.PermissionOwnership
 import moe.shizuku.manager.utils.SelinuxMode
@@ -337,7 +340,7 @@ internal fun clearSettledStartStatus(running: Boolean) {
                 adbPort = EnvironmentUtils.getAdbTcpPort(),
             )
     ) {
-        Diag.info(TAG, "dropping the start failure whose cause is gone: ${status.kind}")
+        Log.event(AppEvent(AppWhat.START_FAILURE_DROPPED))
         StartStatusReporter.clear()
     }
 }
@@ -467,8 +470,13 @@ private fun HomeList(
     val scope = rememberCoroutineScope()
     val startWithPermissions = rememberStartWithPermissions()
     val diagnosticsTitle = stringResource(R.string.diagnostics_title)
-    val startWith = { method: Int, reason: String ->
-        ShizukuReceiverStarter.start(context, userInitiated = true, startMethod = method, reason = reason)
+    val startWith = { method: Int ->
+        ShizukuReceiverStarter.start(
+            context,
+            userInitiated = true,
+            startMethod = method,
+            trigger = StartTrigger.HOME_METHOD,
+        )
     }
 
     LazyColumn(
@@ -533,7 +541,7 @@ private fun HomeList(
                 starting = startStatus is StartStatus.Starting,
                 onStart = {
                     startWithPermissions(ShizukuSettings.getStartMethod()) {
-                        ShizukuReceiverStarter.start(context, userInitiated = true, reason = "home-start")
+                        ShizukuReceiverStarter.start(context, userInitiated = true, trigger = StartTrigger.HOME_START)
                     }
                 },
                 // The shared stop also cancels a queued start, which a bare Shizuku.exit() cannot reach.
@@ -544,7 +552,7 @@ private fun HomeList(
                             context,
                             forceStart = true,
                             userInitiated = true,
-                            reason = "home-restart",
+                            trigger = StartTrigger.HOME_RESTART,
                         )
                     }
                 },
@@ -569,16 +577,16 @@ private fun HomeList(
                         (state.startedWithoutNetwork || ShizukuSettings.startsOverLoopback()),
                 onStartWireless = {
                     startWithPermissions(ShizukuSettings.StartMethod.WIRELESS) {
-                        startWith(ShizukuSettings.StartMethod.WIRELESS, "home-wireless")
+                        startWith(ShizukuSettings.StartMethod.WIRELESS)
                     }
                 },
                 onStartLoopback = {
                     state.startedWithoutNetwork = true
                     startWithPermissions(ShizukuSettings.StartMethod.LOOPBACK) {
-                        startWith(ShizukuSettings.StartMethod.LOOPBACK, "home-loopback")
+                        startWith(ShizukuSettings.StartMethod.LOOPBACK)
                     }
                 },
-                onStartUsb = { startWith(ShizukuSettings.StartMethod.USB, "home-usb") },
+                onStartUsb = { startWith(ShizukuSettings.StartMethod.USB) },
                 onShowAdbCommand = onShowAdbCommand,
             )
         }
@@ -1041,8 +1049,6 @@ private fun StatusFactsCard(
         }
     }
 }
-
-private const val TAG = "StartStatus"
 
 /** KernelSU's fallback for the device name: manufacturer, brand when it differs, model. */
 private fun deviceModel(): String = buildString {

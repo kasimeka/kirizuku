@@ -3,10 +3,13 @@ package moe.shizuku.manager.manage
 import android.content.Intent
 import androidx.core.content.edit
 import java.util.concurrent.atomic.AtomicReference
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.HidingEvent
+import moe.shizuku.manager.log.HidingWhat
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.PackageName
 import moe.shizuku.manager.utils.runShellCommand
 
 /**
@@ -14,8 +17,6 @@ import moe.shizuku.manager.utils.runShellCommand
  * already running read them again.
  */
 object HidingOpening {
-
-    private const val TAG = AppConstants.TAG
 
     private const val PREF_RESTART_ON_OPEN = "hiding_restart_on_open"
 
@@ -31,7 +32,7 @@ object HidingOpening {
      * hide so the next pass does not restore it before the app is in front.
      */
     fun openWithHiding(signal: Signal, packageName: String): Boolean {
-        val hidden = Hiding.hide(signal)
+        val hidden = Hiding.hide(signal, packageName)
 
         val intent =
             ShizukuApplication.appContext.packageManager
@@ -45,7 +46,7 @@ object HidingOpening {
         openingRef.set(packageName to System.currentTimeMillis())
         runCatching { ShizukuApplication.appContext.startActivity(intent) }
             .onFailure {
-                Diag.warn(TAG, "could not open $packageName with its settings hidden", it)
+                note(HidingWhat.OPEN_HIDDEN_FAILED, packageName, it)
                 forgetOpening()
             }
         return hidden
@@ -64,7 +65,7 @@ object HidingOpening {
                         packageName in HidingLists.appsFor(it) &&
                         !Hiding.carriesSession(it)
                 }
-                .map { runCatching { Hiding.hide(it) }.getOrDefault(false) }
+                .map { runCatching { Hiding.hide(it, packageName) }.getOrDefault(false) }
                 .toList()
         openingRef.set(packageName to System.currentTimeMillis())
         return hidden.any { it }
@@ -76,15 +77,15 @@ object HidingOpening {
      */
     fun restartForLaunch(packageName: String): Boolean {
         if (!PACKAGE_NAME.matches(packageName)) {
-            Diag.warn(TAG, "not restarting $packageName: not a package name")
+            Log.event(HidingEvent(HidingWhat.RESTART_NOT_A_PACKAGE))
             return false
         }
         if (!Hiding.shellAvailable()) {
-            Diag.warn(TAG, "not restarting $packageName: there is no shell to do it with")
+            note(HidingWhat.RESTART_NO_SHELL, packageName)
             return false
         }
         if (!launchable(packageName)) {
-            Diag.warn(TAG, "not restarting $packageName: it has nothing to launch")
+            note(HidingWhat.RESTART_NOTHING_TO_LAUNCH, packageName)
             return false
         }
 
@@ -95,7 +96,7 @@ object HidingOpening {
         HidingCloses.managerStops.record(packageName, stopAt)
         // Reopening a running app changes nothing. A stop that did not happen must not take the user's close.
         if (!PackageTools.forceStop(packageName)) {
-            Diag.warn(TAG, "not restarting $packageName: the force-stop did not succeed")
+            note(HidingWhat.RESTART_FORCE_STOP_FAILED, packageName)
             HidingCloses.managerStops.forget(packageName, stopAt)
             forgetOpening()
             return false
@@ -108,11 +109,14 @@ object HidingOpening {
         val started = output == null || !output.contains("Error")
 
         if (!started) {
-            Diag.warn(TAG, "restart of $packageName did not take: $output")
+            note(HidingWhat.RESTART_DID_NOT_TAKE, packageName)
             forgetOpening()
         }
         return started
     }
+
+    private fun note(what: HidingWhat, packageName: String, error: Throwable? = null) =
+        Log.event(HidingEvent(what, app = PackageName(packageName), error = error?.let(ErrorClass::of)))
 
     private fun launchable(packageName: String): Boolean =
         runCatching { ShizukuApplication.appContext.packageManager.getLaunchIntentForPackage(packageName) != null }

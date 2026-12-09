@@ -2,14 +2,15 @@ package moe.shizuku.manager.manage
 
 import android.content.Context
 import android.os.Build
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.log.FirewallEvent
+import moe.shizuku.manager.log.FirewallWhat
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.PackageName
 import moe.shizuku.manager.utils.ShizukuSystemApis
 import moe.shizuku.manager.utils.UserHandleCompat
 import moe.shizuku.manager.utils.runShellCommand
 
 object AppFirewall {
-
-    private const val TAG = "PackageTools"
 
     fun supportsMobileOnly(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
@@ -126,11 +127,12 @@ object AppFirewall {
 
     private fun dropMissing(key: String, blocked: Boolean, confirmedAbsent: Boolean): Boolean {
         val dropped = unblockMissingUidApplied(blocked, confirmedAbsent)
+        val app = PackageName(FirewallKey.packageOf(key))
         if (dropped) {
-            Diag.info(TAG, "Firewall $key: package is gone, dropping stale block")
+            Log.event(FirewallEvent(FirewallWhat.STALE_BLOCK_DROPPED, app))
             FirewallList.rememberFirewallBlocked(key, false)
         } else {
-            Diag.warn(TAG, "Firewall $key: no uid for the rule")
+            Log.event(FirewallEvent(FirewallWhat.NO_UID, app))
         }
         return dropped
     }
@@ -142,17 +144,25 @@ object AppFirewall {
             shellOk("cmd connectivity set-package-networking-enabled $value ${FirewallKey.packageOf(key)}")
         val commandRead = readNetworkBlocked(context, key)
         val applied = FirewallApi.writeApplied(commandWrote, blocked, commandRead)
-        Diag.info(TAG, "Firewall $key: block=$blocked command=$commandWrote read=$commandRead")
+        Log.event(
+            FirewallEvent(
+                FirewallWhat.SET_BY_COMMAND,
+                PackageName(FirewallKey.packageOf(key)),
+                blocked = blocked,
+                written = commandWrote,
+                readBack = commandRead,
+            )
+        )
         if (applied) FirewallList.rememberFirewallBlocked(key, blocked)
         return applied
     }
 
     private fun blockByInterface(key: String, uid: Int, chain: Int, blocked: Boolean): Boolean {
         val wrote = FirewallApi.setBlocked(uid, blocked, chain)
-        if (!wrote) Diag.warn(TAG, "Firewall $key: the interface refused the rule")
         val observed = if (wrote) FirewallApi.isBlocked(FirewallApi.blockedRule(uid, chain)) else null
         val applied = FirewallApi.writeApplied(wrote = wrote, requested = blocked, observed = observed)
-        if (wrote) Diag.info(TAG, "Firewall $key via the interface: read=$observed")
+        val what = if (wrote) FirewallWhat.SET_BY_INTERFACE else FirewallWhat.INTERFACE_REFUSED
+        Log.event(FirewallEvent(what, PackageName(FirewallKey.packageOf(key)), blocked = blocked, readBack = observed))
 
         if (applied) FirewallList.rememberFirewallBlocked(key, blocked)
         return applied

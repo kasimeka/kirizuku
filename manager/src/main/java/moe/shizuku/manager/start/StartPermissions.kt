@@ -13,10 +13,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.SettingsWrite
+import moe.shizuku.manager.log.SettingsWriteWhat
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.runShellCommand
 
@@ -55,7 +57,7 @@ fun Context.openAppSettings() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }
-        .onFailure { Diag.warn(AppConstants.TAG, "Could not open app settings", it) }
+        .onFailure { Log.event(SettingsWrite(SettingsWriteWhat.APP_SETTINGS_FAILED, error = ErrorClass.of(it))) }
 }
 
 /** NEARBY_WIFI_DEVICES from 13, still on 17, where discovery moved to ACCESS_LOCAL_NETWORK. */
@@ -80,14 +82,10 @@ internal fun grantThroughServerIfNeeded(permission: String) {
     if (context.hasPermission(permission)) return
 
     scope.launch {
-        val output = runShellCommand("pm grant ${context.packageName} $permission")
-        if (context.hasPermission(permission)) {
-            Diag.info(AppConstants.TAG, "Granted $permission through the running server")
-        } else {
-            Diag.warn(
-                AppConstants.TAG,
-                "Could not grant $permission through the server" + (output?.let { ": $it" } ?: ""),
-            )
-        }
+        runShellCommand("pm grant ${context.packageName} $permission")
+        val what =
+            if (context.hasPermission(permission)) SettingsWriteWhat.PERMISSION_GRANTED
+            else SettingsWriteWhat.PERMISSION_GRANT_FAILED
+        Log.event(SettingsWrite(what, permission))
     }
 }

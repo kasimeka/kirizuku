@@ -4,11 +4,12 @@ import android.content.Context
 import android.widget.Toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ShizukuSettings.StartMethod
-import moe.shizuku.manager.utils.Diag
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.SettingsWrite
+import moe.shizuku.manager.log.SettingsWriteWhat
 
 /** The TCP mode rule for the stored start method [method]. */
 fun tcpModeRuleFor(@StartMethod method: Int): StartConfigPolicy.Rule =
@@ -17,13 +18,13 @@ fun tcpModeRuleFor(@StartMethod method: Int): StartConfigPolicy.Rule =
 /** Turns TCP mode on, the way the Settings switch does; the screens follow the stored value. */
 fun turnOnTcpMode() {
     ShizukuSettings.setTcpMode(true)
-    Diag.info(AppConstants.TAG, "TCP mode turned on")
+    Log.event(SettingsWrite(SettingsWriteWhat.TCP_MODE_ON))
 }
 
 /** Turns TCP mode off, the way the Settings switch does. Closing the port is the caller's. */
 fun turnOffTcpMode() {
     ShizukuSettings.setTcpMode(false)
-    Diag.info(AppConstants.TAG, "TCP mode turned off")
+    Log.event(SettingsWrite(SettingsWriteWhat.TCP_MODE_OFF))
 }
 
 /** Chooses [method] for every start from now on, and turns on TCP mode when it requires it. */
