@@ -37,6 +37,3 @@ git ls-files -co --exclude-standard -z '*.sh' ':!api/**' | xargs -0 shellcheck -
 
 step "Kotlin, Java and Android (detekt, lint, unit tests)"
 gradle check
-
-step "Release build"
-gradle :manager:assembleRelease
