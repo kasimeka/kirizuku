@@ -1,0 +1,30 @@
+[package]
+name = "starter"
+description = "The starter adb runs to launch kirizuku's Shizuku server, linked by AGP as libshizuku.so"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib"]
+
+[features]
+# The server's debugger port, which only debug builds open.
+jdwp = []
+
+[dependencies]
+log.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

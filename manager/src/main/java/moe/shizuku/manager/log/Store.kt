@@ -41,10 +41,10 @@ internal interface StoreFiles {
 
     fun removeLegacy()
 
-    /** The last record collected from the server's spool, or null before the first. */
-    fun collected(): Collected?
+    /** The last record collected from [spool], or null before the first. */
+    fun collected(spool: Spooled): Collected?
 
-    fun setCollected(last: Collected)
+    fun setCollected(spool: Spooled, last: Collected)
 }
 
 /** A spooled record, by its id and event: a `begun` and the work it opens share an id. */
@@ -214,12 +214,12 @@ internal class RecordStore(
             .getOrDefault(false)
     }
 
-    override fun collect(spool: String): Int {
+    override fun collect(spool: Spooled, text: String): Int {
         val unlocked = host.userUnlocked()
-        val spooled = spool.lineSequence().mapNotNull(::parseStored).toList()
+        val spooled = text.lineSequence().mapNotNull(::parseStored).toList()
         return synchronized(lock) {
             // An unreadable cursor takes the whole spool again; the check against what is stored keeps it once.
-            val last = runCatching { files.collected() }.getOrNull()
+            val last = runCatching { files.collected(spool) }.getOrNull()
             val entries = loadLocked()
             val have = entries.mapTo(HashSet()) { Collected(it.id, it.event) }
             val fresh = after(spooled, last).filter { Collected(it.id, it.event) !in have }
@@ -229,16 +229,15 @@ internal class RecordStore(
                 pruneLocked(entries, host.wallMs())
                 persist { files.replace(entries.map(::fileLine)) }
             }
-            spooled.lastOrNull()?.let { newest -> persist { files.setCollected(Collected(newest.id, newest.event)) } }
+            spooled.lastOrNull()?.let { newest ->
+                persist { files.setCollected(spool, Collected(newest.id, newest.event)) }
+            }
             fresh.size
         }
     }
 
     companion object {
         private const val FILE = "log.jsonl"
-
-        /** Beside the store, so collection resumes where it left off across restarts. */
-        private const val COLLECTED_FILE = "log.collected"
 
         /** The text log this store replaces, in credential-encrypted storage. */
         private const val LEGACY_FILE = "shizuku-log.txt"
@@ -298,12 +297,13 @@ internal class RecordStore(
                 File(app.filesDir, LEGACY_FILE).delete()
             }
 
-            private val collected = File(file.parentFile, COLLECTED_FILE)
+            /** Beside the store, one per spool, so collection resumes where it left off across restarts. */
+            private fun cursor(spool: Spooled) = File(file.parentFile, spool.cursorFile)
 
-            override fun collected(): Collected? =
-                if (collected.exists()) Collected.parse(collected.readText()) else null
+            override fun collected(spool: Spooled): Collected? =
+                cursor(spool).takeIf { it.exists() }?.let { Collected.parse(it.readText()) }
 
-            override fun setCollected(last: Collected) = collected.writeText(last.toString())
+            override fun setCollected(spool: Spooled, last: Collected) = cursor(spool).writeText(last.toString())
         }
     }
 }

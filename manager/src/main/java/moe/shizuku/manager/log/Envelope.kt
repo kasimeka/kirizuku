@@ -24,6 +24,8 @@ internal data class Envelope(
     val userUnlocked: Boolean? = null,
     /** Fields whose values looked like a secret and were left out. */
     val refused: List<String>? = null,
+    /** Fields cut, or left out, to keep a native record within its fixed size. */
+    val truncated: List<String>? = null,
     /** Present only on a record sent to logcat after the time it was made, which [timeMs] still says. */
     val mirroredLate: Boolean? = null,
     /** In the store and its export only: whether logcat has the record yet. */

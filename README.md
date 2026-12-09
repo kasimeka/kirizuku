@@ -54,7 +54,9 @@ cd kirizuku
 nix develop -c gradle :manager:assembleRelease
 ```
 
-Run `./scripts/check.sh` for formatting (`ktfmt`, `shfmt`, `shellharden`, `nixfmt`), `shellcheck`, `detekt`, Android lint, unit tests, and the release build.
+The starter that `adb shell` runs is Rust (`manager/src/main/rust`): `no_std` with no heap, on the nightly that `rust-toolchain.toml` pins, built for every ABI by the Android Gradle plugin's CMake build through Corrosion.
+
+Run `./scripts/check.sh` for formatting (`ktfmt`, `rustfmt`, `shfmt`, `shellharden`, `nixfmt`), `shellcheck`, clippy, the Rust host tests, `cargo deny`, `cargo machete`, `detekt`, Android lint, unit tests, and a check that the native code links nothing beyond Android's own libraries.
 
 ## Credits
 

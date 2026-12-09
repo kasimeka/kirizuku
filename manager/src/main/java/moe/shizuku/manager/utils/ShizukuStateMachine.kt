@@ -94,8 +94,8 @@ object ShizukuStateMachine {
                 grantHidingAccessIfListsAreInUse()
                 // Blocks are platform state lost with the framework; the lists are ours to put back.
                 LabsReapply.putBack()
-                // The earliest the server's records can be read, a failed start's among them.
-                afterStartScope.launch { collectServerRecords() }
+                // The earliest the server's and the starter's records can be read, a failed start's among them.
+                afterStartScope.launch { collectSpooledRecords() }
                 runCatching { ShizukuReceiverStarter.onServerRunning(appContext) }
                     .onFailure { noteFailure(QUEUED_START_DROP_FAILED, it) }
                 // Not for a server already up at process start: that would keep undoing the user's changes.

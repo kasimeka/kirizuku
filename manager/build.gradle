@@ -21,7 +21,12 @@ android {
         versionName = rootProject.ext.versionName
         externalNativeBuild {
             cmake {
-                arguments = ["-DANDROID_STL=none"]
+                // The version goes into the starter's records (CMakeLists.txt).
+                arguments = [
+                    "-DANDROID_STL=none",
+                    "-DKIRIZUKU_VERSION_NAME=${rootProject.ext.versionName}",
+                    "-DKIRIZUKU_VERSION_CODE=${rootProject.ext.versionCode}",
+                ]
             }
         }
     }

@@ -25,7 +25,11 @@ step() {
   printf '\n==> %s\n' "$current"
 }
 
-step "Formatting (ktfmt, shellharden, shfmt, nixfmt)"
+rust=manager/src/main/rust
+targets=(aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android)
+
+step "Formatting (ktfmt, rustfmt, shellharden, shfmt, nixfmt)"
+cargo fmt --manifest-path "$rust/Cargo.toml" --all --check
 git ls-files -co --exclude-standard -z '*.kt' '*.kts' ':!api/**' \
   | xargs -0 ktfmt --kotlinlang-style --enable-editorconfig --dry-run --set-exit-if-changed --quiet
 git ls-files -co --exclude-standard -z '*.sh' ':!api/**' | xargs -0 shellharden --check
@@ -35,5 +39,34 @@ nixfmt --check flake.nix
 step "Shell (shellcheck)"
 git ls-files -co --exclude-standard -z '*.sh' ':!api/**' | xargs -0 shellcheck --enable=all
 
+step "Rust (clippy for every ABI and the host tests, host tests, cargo deny, cargo machete)"
+# From the workspace, so its .cargo/config.toml applies; host-clippy and host-test are its aliases.
+(
+  cd "$rust"
+  for target in "${targets[@]}"; do
+    cargo clippy --target "$target" --target-dir target/clippy -- -D warnings
+  done
+  cargo host-clippy -- -D warnings
+  cargo host-test
+  cargo deny check
+  cargo machete
+)
+
 step "Kotlin, Java and Android (detekt, lint, unit tests)"
 gradle check
+
+step "Native dependencies (one ABI's native build; nothing beyond Android's libc, libm, libdl and liblog)"
+gradle :manager:externalNativeBuildDebug
+host=$(uname -s)
+readelf="${ANDROID_NDK_ROOT:?the dev shell sets it}/toolchains/llvm/prebuilt/${host,,}-x86_64/bin/llvm-readelf"
+found=$(find manager/build/intermediates/cxx/Debug -path '*/obj/*' -name '*.so')
+mapfile -t natives <<<"$found"
+[[ -n "$found" ]]
+for native in "${natives[@]}"; do
+  needed=$("$readelf" --dynamic "$native" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
+  unexpected=$(grep -vxE 'lib(c|m|dl|log)\.so' <<<"$needed" || true)
+  if [[ -n "$unexpected" ]]; then
+    printf '%s depends on %s\n' "$native" "$unexpected" >&2
+    exit 1
+  fi
+done

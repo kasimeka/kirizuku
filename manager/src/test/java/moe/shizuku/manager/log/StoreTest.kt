@@ -206,12 +206,12 @@ class StoreTest {
         val store = store(files, host = host)
         val first = spooled(host.wallMs - 3_000, DONE)
         val second = spooled(host.wallMs - 2_000, DONE)
-        assertEquals(2, store.collect(spool(first, second)))
-        assertEquals(Collected(second.id, "server_event"), files.cursor)
+        assertEquals(2, store.collect(SERVER, spool(first, second)))
+        assertEquals(Collected(second.id, "server_event"), files.cursors[SERVER])
 
         val third = spooled(host.wallMs - 1_000, DONE)
-        assertEquals(0, store.collect(spool(first, second)))
-        assertEquals(1, store.collect(spool(first, second, third)))
+        assertEquals(0, store.collect(SERVER, spool(first, second)))
+        assertEquals(1, store.collect(SERVER, spool(first, second, third)))
         assertEquals(listOf(first.id, second.id, third.id), store.entries().map { it.id })
     }
 
@@ -220,9 +220,9 @@ class StoreTest {
         val files = FakeFiles()
         val host = FakeHost()
         val store = store(files, host = host)
-        files.cursor = Collected(RecordId(42), "server_event")
+        files.cursors[SERVER] = Collected(RecordId(42), "server_event")
         val kept = spooled(host.wallMs - 1_000, DONE)
-        assertEquals(1, store.collect(spool(kept)))
+        assertEquals(1, store.collect(SERVER, spool(kept)))
     }
 
     @Test
@@ -238,8 +238,8 @@ class StoreTest {
         }
         val begun = line(Begun(SERVER), host.wallMs - 2_000)
         val start = line(ServerStart(outcome = ServerOutcome.RUNNING), host.wallMs - 1_000)
-        assertEquals(1, store.collect(spool(begun)))
-        assertEquals(1, store.collect(spool(begun, start)))
+        assertEquals(1, store.collect(SERVER, spool(begun)))
+        assertEquals(1, store.collect(SERVER, spool(begun, start)))
         assertEquals(listOf("begun", "server"), store.entries().map { it.event })
         assertEquals(listOf(false), store.entries().filter { it.event == BEGUN }.map { it.unfinished })
     }
@@ -250,9 +250,9 @@ class StoreTest {
         val host = FakeHost()
         val store = store(files, host = host)
         val one = spooled(host.wallMs - 1_000, DONE)
-        store.collect(spool(one))
-        files.cursor = null
-        assertEquals(0, store.collect(spool(one)))
+        store.collect(SERVER, spool(one))
+        files.cursors.clear()
+        assertEquals(0, store.collect(SERVER, spool(one)))
         assertEquals(1, store.entries().size)
     }
 
@@ -262,7 +262,7 @@ class StoreTest {
         val store = store(host = host)
         store.write(BootEvent(BOOT_COMPLETED))
         val earlier = spooled(host.wallMs - 5_000, DONE)
-        store.collect(spool(earlier))
+        store.collect(SERVER, spool(earlier))
         assertEquals(listOf("server_event", "boot"), store.entries().map { it.event })
     }
 
@@ -274,7 +274,7 @@ class StoreTest {
         val store = store(files, logcat, host)
         val pending = spooled(host.wallMs - 60_000, PENDING, UNLOCK_WAIT)
         val done = spooled(host.wallMs - 30_000, DONE)
-        store.collect(spool(pending, done))
+        store.collect(SERVER, spool(pending, done))
 
         val late = logcat.written.single().second
         assertEquals("unlock_wait", field(late, "what"))
@@ -292,7 +292,7 @@ class StoreTest {
         val logcat = RecordingLogcat()
         val host = FakeHost(unlocked = false)
         val store = store(logcat = logcat, host = host)
-        store.collect(spool(spooled(host.wallMs - 1_000, PENDING)))
+        store.collect(SERVER, spool(spooled(host.wallMs - 1_000, PENDING)))
         assertTrue(logcat.written.isEmpty())
 
         host.unlocked = true
@@ -305,8 +305,8 @@ class StoreTest {
         val host = FakeHost()
         val store = store(host = host)
         val whole = spooled(host.wallMs - 1_000, DONE)
-        assertEquals(1, store.collect("\"time_ms\":1,\"pid\":2}\n" + spool(whole) + "{\"event\":"))
-        assertEquals(0, Log.collect(null))
+        assertEquals(1, store.collect(SERVER, "\"time_ms\":1,\"pid\":2}\n" + spool(whole) + "{\"event\":"))
+        assertEquals(0, Log.collect(SERVER, null))
     }
 
     @Test

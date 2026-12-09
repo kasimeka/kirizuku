@@ -15,6 +15,7 @@ __pycache__/
 /out
 /signing.properties
 /.kotlin
+/manager/src/main/rust/target
 
 # Release signing material never commit these.
 /key.jks

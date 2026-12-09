@@ -38,6 +38,7 @@
             "shell",
             "start",
             "start_request",
+            "starter_run",
             "state_machine",
             "tcp_port_close",
             "unlock",
@@ -128,6 +129,13 @@
             "required": false
         },
         "refused": {
+            "type": "list",
+            "items": {
+                "type": "string"
+            },
+            "required": false
+        },
+        "truncated": {
             "type": "list",
             "items": {
                 "type": "string"
@@ -1596,6 +1604,90 @@
                 "required": false
             },
             "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "starter_run": {
+            "uid": {
+                "type": "integer",
+                "required": false
+            },
+            "old_servers_found": {
+                "type": "integer",
+                "required": false
+            },
+            "old_servers_killed": {
+                "type": "integer",
+                "required": false
+            },
+            "old_servers_unkillable": {
+                "type": "integer",
+                "required": false
+            },
+            "server_pid": {
+                "type": "integer",
+                "required": false
+            },
+            "exec_attempts": {
+                "type": "integer",
+                "required": false
+            },
+            "server_watch": {
+                "type": "enum",
+                "values": [
+                    "running",
+                    "exited",
+                    "signalled"
+                ],
+                "required": false
+            },
+            "server_exit_code": {
+                "type": "integer",
+                "required": false
+            },
+            "server_signal": {
+                "type": "integer",
+                "required": false
+            },
+            "watched_ms": {
+                "type": "integer",
+                "required": false
+            },
+            "outcome": {
+                "type": "enum",
+                "values": [
+                    "started",
+                    "failed"
+                ],
+                "required": true
+            },
+            "exit_code": {
+                "type": "enum",
+                "values": [
+                    "success",
+                    "self_path",
+                    "set_classpath",
+                    "fork",
+                    "app_process",
+                    "wrong_uid",
+                    "apk_path"
+                ],
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            },
+            "package": {
+                "type": "string",
+                "required": false
+            },
+            "apk_path": {
+                "type": "string",
+                "required": false
+            },
+            "stdout_log": {
                 "type": "string",
                 "required": false
             }

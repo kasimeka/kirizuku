@@ -42,4 +42,5 @@ kirizuku forked from [Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next
 ## Dependencies & build toolchain
 
 - **Stripped libraries:** Dropped `material-icons-extended` and `material-icons-core` (replaced with vendored vector XMLs), BouncyCastle (-7,234 classes, replaced with pure-JDK `SelfSignedX509`), OkHttp + Okio (-424 classes, replaced with `HttpURLConnection`), and unused AndroidX/RikkaX dependencies.
+- **The starter in Rust:** The starter `adb shell` runs is `no_std` Rust with no heap, built for speed (`opt-level = 3`, ThinLTO, `-Z build-std=core`, aborting on panic) and linked against nothing but Android's `libc` and `liblog`. Its output lines, exit codes and the server's command line are unchanged. Each run also leaves one structured `starter_run` record in the shell user's device-encrypted storage (`/data/user_de/0/com.android.shell/kirizuku-starter.jsonl`), so a start before the first unlock is explained in kirizuku's log after it.
 - **Strict verification & Nix dev shell:** Pinned toolchain via `flake.nix`, Kotlin/Java/Android lint set to warnings-as-errors, `detekt --all-rules`, `ktfmt`, and `./scripts/check.sh` gating releases.

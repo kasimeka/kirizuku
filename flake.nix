@@ -1,10 +1,16 @@
 {
   description = "kirizuku build environment";
 
-  inputs.nixpkgs.url = "https://channels.nixos.org/nixpkgs-unstable/nixexprs.tar.zst";
+  inputs = {
+    nixpkgs.url = "https://channels.nixos.org/nixpkgs-unstable/nixexprs.tar.zst";
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
 
   outputs =
-    { nixpkgs, ... }:
+    { nixpkgs, rust-overlay, ... }:
     let
       systems = [
         "aarch64-darwin"
@@ -21,7 +27,11 @@
           pkgs = import nixpkgs {
             inherit system;
             config.allowUnfree = true;
+            overlays = [ rust-overlay.overlays.default ];
           };
+
+          # The pinned nightly, from the same file rustup would read; -Z build-std needs nightly and rust-src.
+          rust = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
 
           # Keep JDK/Android SDK/CMake/NDK versions in sync with build.gradle and api/ (kirizuku-api).
           jdk = pkgs.temurin-bin-21;
@@ -64,6 +74,11 @@
               pkgs.gradle_9
               pkgs.ninja
               pkgs.git
+              # The Rust natives (manager/src/main/rust), built by AGP's CMake through Corrosion
+              rust
+              pkgs.corrosion
+              pkgs.cargo-deny
+              pkgs.cargo-machete
               # Linters and formatters (README, "Checks")
               ndkClangTools
               pkgs.cppcheck
@@ -80,6 +95,8 @@
             ANDROID_HOME = sdkRoot;
             ANDROID_SDK_ROOT = sdkRoot;
             ANDROID_NDK_ROOT = ndkRoot;
+            # find_package(Corrosion) in AGP's CMake, which is the SDK's and has no Nix setup hook.
+            Corrosion_ROOT = "${pkgs.corrosion}";
 
             shellHook = ''
               if [ ! -f local.properties ]; then

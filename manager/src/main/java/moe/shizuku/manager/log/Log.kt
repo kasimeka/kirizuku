@@ -65,10 +65,11 @@ object Log {
     fun export(file: File): Boolean = sink.export(file)
 
     /**
-     * The server's records, as its spool reads (null when it could not be read): the ones after the last taken are
-     * added in time order, and those logcat may not have are mirrored now, marked late. How many were added.
+     * The records of the server's or the starter's [spool], as it reads ([text], null when it could not be read): the
+     * ones after the last taken from it are added in time order, and those logcat may not have are mirrored now, marked
+     * late. How many were added.
      */
-    fun collect(spool: String?): Int = spool?.let(sink::collect) ?: 0
+    internal fun collect(spool: Spooled, text: String?): Int = text?.let { sink.collect(spool, it) } ?: 0
 
     @PublishedApi internal const val NANOS_PER_MILLI = 1_000_000L
 }
@@ -127,7 +128,7 @@ internal interface Sink {
 
     fun export(file: File): Boolean = false
 
-    fun collect(spool: String): Int = 0
+    fun collect(spool: Spooled, text: String): Int = 0
 
     object Nowhere : Sink {
         override fun begun(id: RecordId, parent: RecordId?, kind: WorkKind) = Unit

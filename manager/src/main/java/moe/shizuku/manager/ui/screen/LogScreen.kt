@@ -103,7 +103,7 @@ import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.ui.component.watchWindowHeight
 import moe.shizuku.manager.ui.theme.LocalWatch
 import moe.shizuku.manager.utils.ShizukuStateMachine
-import moe.shizuku.manager.utils.collectServerRecords
+import moe.shizuku.manager.utils.collectSpooledRecords
 import moe.shizuku.manager.utils.shareAppLog
 import moe.shizuku.manager.utils.shareFile
 
@@ -230,7 +230,7 @@ private fun AppLogTab(bottomPadding: Dp) {
             ) {
                 scope.launch {
                     pulling = true
-                    val added = withContext(Dispatchers.IO) { collectServerRecords() }
+                    val added = withContext(Dispatchers.IO) { collectSpooledRecords() }
                     pulling = false
                     version++
                     if (added > 0) toast(resources.getQuantityString(R.plurals.log_pulled, added, added))

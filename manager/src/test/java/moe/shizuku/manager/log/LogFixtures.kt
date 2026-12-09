@@ -48,12 +48,12 @@ internal class FakeFiles(var legacy: List<String>? = null) : StoreFiles {
         legacy = null
     }
 
-    var cursor: Collected? = null
+    val cursors = mutableMapOf<Spooled, Collected>()
 
-    override fun collected(): Collected? = cursor
+    override fun collected(spool: Spooled): Collected? = cursors[spool]
 
-    override fun setCollected(last: Collected) {
-        cursor = last
+    override fun setCollected(spool: Spooled, last: Collected) {
+        cursors[spool] = last
     }
 }
 
@@ -133,6 +133,24 @@ internal fun samples(): List<Record> =
             service = "package",
             frames = listOf("a.B.c:12"),
             error = ErrorClass("x.Y"),
+        ),
+        StarterRun(
+            uid = 2000,
+            oldServersFound = 2,
+            oldServersKilled = 1,
+            oldServersUnkillable = 1,
+            serverPid = 9876,
+            execAttempts = 16,
+            serverWatch = EXITED,
+            serverExitCode = 5,
+            serverSignal = 9,
+            watchedMs = 200,
+            outcome = FAILED,
+            exitCode = SUCCESS,
+            error = "execvp: EACCES",
+            app = PackageName("moe.shizuku.privileged.api"),
+            apkPath = "/data/app/moe.shizuku.privileged.api-1/base.apk",
+            stdoutLog = "/storage/emulated/0/Android/media/moe.shizuku.privileged.api/starter.log",
         ),
         LogCleared,
         Crash(
