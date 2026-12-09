@@ -4,7 +4,11 @@ import java.io.EOFException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import javax.net.ssl.SSLException
+import moe.shizuku.manager.adb.AdbEndpoint
+import moe.shizuku.manager.adb.AdbEndpointRefusedException
 import moe.shizuku.manager.adb.AdbPairingRequiredException
+import moe.shizuku.manager.adb.HandshakeRefusal
+import moe.shizuku.manager.adb.Port
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -108,6 +112,18 @@ class WirelessPortRetryTest {
         assertEquals(ConnectFailureKind.REFUSED_OR_CLOSED, classifyConnectFailure(SocketTimeoutException()))
         assertEquals(ConnectFailureKind.TLS, classifyConnectFailure(SSLException("handshake")))
         assertEquals(ConnectFailureKind.OTHER, classifyConnectFailure(IllegalStateException()))
+    }
+
+    @Test
+    fun `a refused endpoint fails like a closed port, so the search tries the next one`() {
+        val port = checkNotNull(Port.of(37_727))
+        val refused =
+            AdbEndpointRefusedException(AdbEndpoint.WirelessDebugging(port), HandshakeRefusal.AUTH_ON_WIRELESS)
+        assertEquals(ConnectFailureKind.REFUSED_OR_CLOSED, classifyConnectFailure(refused))
+        assertEquals(
+            PortRetryDecision.SEARCH_AGAIN,
+            decideAfterConnectFailure(true, false, classifyConnectFailure(refused), 0),
+        )
     }
 
     @Test

@@ -4,6 +4,7 @@ import com.android.org.conscrypt.Conscrypt
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.IOException
 import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -143,14 +144,26 @@ class AdbPairingClient(
     private lateinit var outputStream: DataOutputStream
 
     private val peerInfo = PeerInfo(PEER_INFO_ADB_RSA_PUB_KEY, key.adbPublicKey)
-    private var pairingContext: PairingContext? = null
 
-    fun start(): Boolean {
-        val context = setupTlsConnection()
-        return doExchangeMsgs(context) && doExchangePeerInfo(context)
+    /** The native context's lifecycle; read and written only under [lock], with every native call. */
+    private sealed interface ContextState {
+        data object Unbuilt : ContextState
+
+        class Built(val context: PairingContext) : ContextState
+
+        data object Closed : ContextState
     }
 
-    private fun setupTlsConnection(): PairingContext {
+    private val lock = Any()
+    private var contextState: ContextState = ContextState.Unbuilt
+
+    /** Once per client: [close] it afterwards, which frees the native context. */
+    fun start(): Boolean {
+        setupTlsConnection()
+        return doExchangeMsgs() && doExchangePeerInfo()
+    }
+
+    private fun setupTlsConnection() {
         val socket = Socket(host, port)
         this.socket = socket
         socket.tcpNoDelay = true
@@ -163,13 +176,40 @@ class AdbPairingClient(
         outputStream = DataOutputStream(sslSocket.outputStream)
 
         val keyMaterial = Conscrypt.exportKeyingMaterial(sslSocket, EXPORTED_KEY_LABEL, null, EXPORTED_KEY_SIZE)
-        val pairingContext =
-            checkNotNull(PairingContext.create(pairCode.toByteArray() + keyMaterial)) {
-                "Unable to create PairingContext."
-            }
-        this.pairingContext = pairingContext
-        return pairingContext
+        val code = pairCode.toByteArray()
+        val password = code + keyMaterial
+        try {
+            buildContext(password)
+        } finally {
+            code.fill(0)
+            keyMaterial.fill(0)
+            password.fill(0)
+        }
     }
+
+    /** Under [close]'s lock: a close during the build waits for it, then destroys what it built. */
+    private fun buildContext(password: ByteArray) =
+        synchronized(lock) {
+            contextState =
+                when (contextState) {
+                    ContextState.Unbuilt ->
+                        ContextState.Built(
+                            checkNotNull(PairingContext.create(password)) { "Unable to create PairingContext." }
+                        )
+                    ContextState.Closed -> throw IOException("the pairing was closed before it began")
+                    is ContextState.Built -> error("a pairing client is started once")
+                }
+        }
+
+    /** [block] under the lock, so [close] cannot free the context while a native call uses it. */
+    private fun <T> withPairingContext(block: (PairingContext) -> T): T =
+        synchronized(lock) {
+            when (val state = contextState) {
+                is ContextState.Built -> block(state.context)
+                ContextState.Unbuilt,
+                ContextState.Closed -> throw IOException("the pairing is not running")
+            }
+        }
 
     private fun createHeader(type: PairingPacketHeader.Type, payloadSize: Int): PairingPacketHeader =
         PairingPacketHeader(CURRENT_KEY_HEADER_VERSION, type.value, payloadSize)
@@ -195,19 +235,20 @@ class AdbPairingClient(
         return ByteArray(header.payload).also { inputStream.readFully(it) }
     }
 
-    private fun doExchangeMsgs(context: PairingContext): Boolean {
-        writeHeader(createHeader(PairingPacketHeader.Type.SPAKE2_MSG, context.msg.size), context.msg)
+    private fun doExchangeMsgs(): Boolean {
+        val ourMessage = withPairingContext { it.msg }
+        writeHeader(createHeader(PairingPacketHeader.Type.SPAKE2_MSG, ourMessage.size), ourMessage)
         val theirMessage = readPayload(PairingPacketHeader.Type.SPAKE2_MSG) ?: return false
-        return context.initCipher(theirMessage)
+        return withPairingContext { it.initCipher(theirMessage) }
     }
 
-    private fun doExchangePeerInfo(context: PairingContext): Boolean {
-        val ourInfo = context.encrypt(peerInfoBytes()) ?: return false
+    private fun doExchangePeerInfo(): Boolean {
+        val ourInfo = withPairingContext { it.encrypt(peerInfoBytes()) } ?: return false
         writeHeader(createHeader(PairingPacketHeader.Type.PEER_INFO, ourInfo.size), ourInfo)
 
         val decrypted =
-            readPayload(PairingPacketHeader.Type.PEER_INFO)?.let {
-                context.decrypt(it) ?: throw AdbInvalidPairingCodeException()
+            readPayload(PairingPacketHeader.Type.PEER_INFO)?.let { payload ->
+                withPairingContext { it.decrypt(payload) } ?: throw AdbInvalidPairingCodeException()
             } ?: return false
         val valid = decrypted.size == MAX_PEER_INFO_SIZE
         if (!valid) Log.event(AdbEvent(AdbWhat.PEER_INFO_TOO_LARGE))
@@ -217,11 +258,21 @@ class AdbPairingClient(
     private fun peerInfoBytes(): ByteArray =
         ByteBuffer.allocate(MAX_PEER_INFO_SIZE).order(ByteOrder.BIG_ENDIAN).also(peerInfo::writeTo).array()
 
-    /** Closes the TLS socket, which closes the socket under it, and frees the native pairing state. */
+    /**
+     * Closes the TLS socket, which closes the socket under it, and frees the native pairing state once; safe from any
+     * thread and at any point, a pairing still being set up included.
+     */
     override fun close() {
         sslSocket?.let(::closeQuietly)
         socket?.let(::closeQuietly)
-        pairingContext?.destroy()
+        synchronized(lock) {
+            when (val state = contextState) {
+                is ContextState.Built -> state.context.destroy()
+                ContextState.Unbuilt,
+                ContextState.Closed -> Unit
+            }
+            contextState = ContextState.Closed
+        }
     }
 
     private companion object {

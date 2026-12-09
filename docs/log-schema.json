@@ -7,6 +7,7 @@
             "activities",
             "adb",
             "adb_port",
+            "adb_refused",
             "app",
             "begun",
             "boot",
@@ -237,6 +238,30 @@
             "error": {
                 "type": "string",
                 "required": false
+            }
+        },
+        "adb_refused": {
+            "port": {
+                "type": "integer",
+                "required": true
+            },
+            "endpoint": {
+                "type": "enum",
+                "values": [
+                    "wireless_debugging",
+                    "classic_tcp"
+                ],
+                "required": true
+            },
+            "refusal": {
+                "type": "enum",
+                "values": [
+                    "auth_on_wireless",
+                    "cnxn_on_wireless",
+                    "bad_token",
+                    "unexpected_reply"
+                ],
+                "required": true
             }
         },
         "app": {
@@ -1038,7 +1063,8 @@
                                 "not_answering",
                                 "from_another_boot",
                                 "no_boot_recorded",
-                                "connection_failed"
+                                "connection_failed",
+                                "refused"
                             ],
                             "required": true
                         }

@@ -191,7 +191,7 @@ class AdbPairingService : Service() {
                         }
                 record.steps.add(PairingStep.KEY_LOADED)
 
-                handleResult(AdbPairingClient(host, port, code, key).runCatching { start() }, record)
+                handleResult(AdbPairingClient(host, port, code, key).use { it.runCatching { start() } }, record)
             }
         }
 

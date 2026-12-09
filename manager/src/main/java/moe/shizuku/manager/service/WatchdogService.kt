@@ -26,7 +26,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.adb.AdbEndpoint
 import moe.shizuku.manager.adb.AdbStarter
+import moe.shizuku.manager.adb.Port
 import moe.shizuku.manager.ktx.ensureWorkManager
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.ErrorClass
@@ -304,15 +306,15 @@ class WatchdogService : Service() {
     @Suppress("TooGenericExceptionCaught") // Any failure of the direct start falls back to the ordinary one.
     private suspend fun restartNow(restart: WatchdogRestart, restartId: RecordId) {
         try {
-            val tcpPort = EnvironmentUtils.getAdbTcpPort()
+            val tcpPort = Port.of(EnvironmentUtils.getAdbTcpPort())
             val usbMethod = ShizukuSettings.getStartMethod() == ShizukuSettings.StartMethod.USB
             // Only for USB: a wireless setup restarted over the TCP port would report itself as USB debugging.
-            if (usbMethod && tcpPort > 0 && EnvironmentUtils.isAdbEnabled()) {
+            if (usbMethod && tcpPort != null && EnvironmentUtils.isAdbEnabled()) {
                 pendingRestart = false
                 restart.route = RestartRoute.DIRECT
                 val start = Start(StartMethod.USB, StartTrigger.WATCHDOG_DIRECT)
                 Log.work(start, restartId) {
-                    AdbStarter.startAdb(applicationContext, tcpPort, start)
+                    AdbStarter.startAdb(applicationContext, AdbEndpoint.ClassicTcp(tcpPort), start)
                     Starter.waitForBinder()
                     AdbStarter.recordStartedPids(start)
                     start.outcome = StartOutcome.STARTED

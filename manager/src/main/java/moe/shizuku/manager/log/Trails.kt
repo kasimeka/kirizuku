@@ -154,6 +154,7 @@ enum class PortVerdict {
     FROM_ANOTHER_BOOT,
     NO_BOOT_RECORDED,
     CONNECTION_FAILED,
+    REFUSED,
 }
 
 /** The ports a start tried, each (port, source, verdict) once, in order. */

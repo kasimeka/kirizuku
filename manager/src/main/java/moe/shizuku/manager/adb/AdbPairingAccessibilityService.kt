@@ -414,7 +414,7 @@ class AdbPairingAccessibilityService : AccessibilityService() {
         record.steps.add(PairingStep.KEY_LOADED)
 
         AdbPairingClient(host, port, dialog.code, key)
-            .runCatching { start() }
+            .use { it.runCatching { start() } }
             .onFailure { e ->
                 record.outcome = pairingOutcomeOf(e)
                 record.error = ErrorClass.of(e)

@@ -55,7 +55,7 @@ object AdbStarter {
     @Suppress("LongParameterList") // Each caller names only the options it sets; the defaults do the rest.
     suspend fun startAdb(
         context: Context,
-        port: Int,
+        endpoint: AdbEndpoint,
         start: Start,
         openTcpPort: Boolean = false,
         progress: StartProgress? = null,
@@ -67,20 +67,16 @@ object AdbStarter {
         withContext(Dispatchers.IO) {
             val key = loadKey()
 
-            val tcpPort = ShizukuSettings.getTcpPort()
             // Only with USB debugging already on, or restarts get tied to a toggle that is off; and only for a USB
             // start, or a wireless one gets reported as USB debugging.
             val usbDebugging = EnvironmentUtils.isAdbEnabled()
-            val switchToTcp = openTcpPort && usbDebugging && port != tcpPort
-            val viaTcp =
-                switchToTcp ||
-                    !EnvironmentUtils.isTlsSupported() ||
-                    (port > 0 && port == EnvironmentUtils.getAdbTcpPort())
+            val switchTo =
+                Port.of(ShizukuSettings.getTcpPort())?.takeIf { openTcpPort && usbDebugging && it != endpoint.port }
 
-            if (switchToTcp) switchToTcpMode(key, port, tcpPort, start)
-            val activePort = if (switchToTcp) tcpPort else port
+            if (switchTo != null) switchToTcpMode(key, endpoint, switchTo, start)
+            val active = switchTo?.let { AdbEndpoint.ClassicTcp(it) } ?: endpoint
 
-            AdbClient(LOCALHOST, activePort, key).use { client ->
+            AdbClient(LOCALHOST, active, key).use { client ->
                 connectWithRetry(client, connectAttempts)
                 // A start replaced while it connected must not run a second starter over the replacement's.
                 currentCoroutineContext().ensureActive()
@@ -88,7 +84,7 @@ object AdbStarter {
                 client.runStarter(start)
             }
 
-            recordStart(context, activePort, viaTcp, start)
+            recordStart(context, active, start)
         }
     }
 
@@ -96,21 +92,21 @@ object AdbStarter {
         runCatching { appAdbKey() }
             .getOrElse { if (it is CancellationException) throw it else throw AdbKeyException(it) }
 
-    private suspend fun switchToTcpMode(key: AdbKey, port: Int, tcpPort: Int, start: Start) {
-        AdbClient(LOCALHOST, port, key).use { client ->
+    private suspend fun switchToTcpMode(key: AdbKey, endpoint: AdbEndpoint, tcpPort: Port, start: Start) {
+        AdbClient(LOCALHOST, endpoint, key).use { client ->
             client.connectForPairing()
 
             start.switched.add(Switched.ADBD_SWITCHED_TO_TCP)
             try {
-                client.command("tcpip:$tcpPort")
+                client.command("tcpip:${tcpPort.value}")
             } catch (_: EOFException) {
                 // adbd restarts and drops the connection.
             } catch (_: SocketException) {
                 // The same restart, seen as a reset.
             }
 
-            if (!waitForPortAvailable(LOCALHOST, tcpPort)) {
-                start.ports.add(tcpPort, PortSource.APP_SETTING, PortVerdict.NOT_ANSWERING)
+            if (!waitForPortAvailable(LOCALHOST, tcpPort.value)) {
+                start.ports.add(tcpPort.value, PortSource.APP_SETTING, PortVerdict.NOT_ANSWERING)
             }
         }
     }
@@ -122,7 +118,9 @@ object AdbStarter {
         lines.flush()
     }
 
-    private fun recordStart(context: Context, activePort: Int, viaTcp: Boolean, start: Start) {
+    private fun recordStart(context: Context, active: AdbEndpoint, start: Start) {
+        val viaTcp = !active.isWirelessDebugging
+        val activePort = active.port.value
         ShizukuSettings.setLastAdbTransport(
             if (viaTcp) ShizukuSettings.ADB_TRANSPORT_TCP else ShizukuSettings.ADB_TRANSPORT_TLS
         )
@@ -177,13 +175,13 @@ object AdbStarter {
     /** Sends `usb:` unconditionally; callers confirm with the user first. */
     suspend fun stopTcp(port: Int): CloseOutcome =
         withContext(Dispatchers.IO) {
-            if (port <= 0) return@withContext CloseOutcome.NOT_LISTENING
+            val tcpPort = Port.of(port) ?: return@withContext CloseOutcome.NOT_LISTENING
 
             // Resolved by update() below; a STOPPING left behind would suppress the watchdog's dead-check.
             ShizukuStateMachine.set(ShizukuStateMachine.State.STOPPING)
 
             val result = runCatching {
-                AdbClient(LOCALHOST, port, appAdbKey()).use { client ->
+                AdbClient(LOCALHOST, AdbEndpoint.ClassicTcp(tcpPort), appAdbKey()).use { client ->
                     connectWithRetry(client)
                     client.command("usb:")
                 }
@@ -213,15 +211,15 @@ object AdbStarter {
      * Opens the TCP port over a borrowed wireless connection (only `tcpip` over a live one can, and a reboot clears
      * it). False when there is nothing to borrow; throws [AdbPairingRequiredException] when pairing is needed first.
      *
-     * [knownWirelessPort] is used as it is when it answers (the search has failed on phones whose port answered all
-     * along); otherwise fresh ports are searched for, at most [MAX_FRESH_PORT_SEARCHES], never the same twice. [hunt]
+     * [known] is used as it is when it answers (the search has failed on phones whose port answered all along);
+     * otherwise fresh wireless ports are searched for, at most [MAX_FRESH_PORT_SEARCHES], never the same twice. [hunt]
      * is the caller's search, which for Loopback is also what keeps the port alive.
      */
     suspend fun openTcpPort(
         context: Context,
         port: Int,
         start: Start,
-        knownWirelessPort: Int? = null,
+        known: AdbEndpoint? = null,
         hunt: WirelessPortHunt? = null,
     ): Boolean =
         withContext(Dispatchers.IO) {
@@ -235,17 +233,17 @@ object AdbStarter {
 
             val key = appAdbKey()
             val rounds = WirelessPortRounds(context, hunt, start)
-            var candidate = knownWirelessPort
+            var candidate = known
 
             // Each round after the first is a search the previous failure paid for.
             repeat(MAX_FRESH_PORT_SEARCHES + 1) {
-                val wirelessPort =
+                val borrowed =
                     rounds.next(candidate)
                         ?: run {
                             start.tcpPortOpen = TcpPortOpen.NO_WIRELESS_PORT
                             return@withContext false
                         }
-                when (openOver(key, wirelessPort, port, rounds.searches, start)) {
+                when (openOver(key, borrowed, port, rounds.searches, start)) {
                     OpenAttempt.SENT -> {
                         val available = waitForPortAvailable(LOCALHOST, port)
                         start.tcpPortOpen = if (available) TcpPortOpen.OPENED else TcpPortOpen.NOT_LISTENING_AFTER
@@ -253,7 +251,7 @@ object AdbStarter {
                         return@withContext available
                     }
                     OpenAttempt.TRY_ANOTHER_PORT -> {
-                        rounds.failed += wirelessPort
+                        rounds.failed += borrowed.port.value
                         candidate = null
                     }
                     OpenAttempt.FAILED -> return@withContext false
@@ -271,12 +269,12 @@ object AdbStarter {
         var searches = 0
             private set
 
-        /** [candidate] when it answers, else a fresh port, or null when no search is left. */
-        suspend fun next(candidate: Int?): Int? {
-            if (candidate != null && isPortListening(candidate)) return candidate
+        /** [candidate] when it answers, else a fresh wireless port, or null when no search is left. */
+        suspend fun next(candidate: AdbEndpoint?): AdbEndpoint? {
+            if (candidate != null && isPortListening(candidate.port.value)) return candidate
             if (candidate != null) {
-                start.ports.add(candidate, PortSource.REMEMBERED, PortVerdict.NOT_ANSWERING)
-                failed += candidate
+                start.ports.add(candidate.port.value, PortSource.REMEMBERED, PortVerdict.NOT_ANSWERING)
+                failed += candidate.port.value
             }
             if (searches >= MAX_FRESH_PORT_SEARCHES) return null
             searches++
@@ -294,11 +292,11 @@ object AdbStarter {
     /** Throws [AdbPairingRequiredException] when another port would not change that answer. */
     // classifyConnectFailure decides; the socket, TLS and protocol layers each throw their own kind.
     @Suppress("TooGenericExceptionCaught")
-    private fun openOver(key: AdbKey, wirelessPort: Int, port: Int, searchesUsed: Int, start: Start): OpenAttempt {
+    private fun openOver(key: AdbKey, borrowed: AdbEndpoint, port: Int, searchesUsed: Int, start: Start): OpenAttempt {
         // Once `tcpip:` is out adbd is restarting, and sending it again would restart it over the new port.
         var tcpipSent = false
         return try {
-            AdbClient(LOCALHOST, wirelessPort, key).use { client ->
+            AdbClient(LOCALHOST, borrowed, key).use { client ->
                 client.connectForPairing()
                 tcpipSent = true
                 client.commandRestartingAdbd("tcpip:$port")
@@ -356,10 +354,10 @@ object AdbStarter {
         timeoutMs: Long,
         hunt: WirelessPortHunt?,
         start: Start,
-    ): Int? {
+    ): AdbEndpoint.WirelessDebugging? {
         val search = hunt ?: WirelessPortHunt(context, start, requesting = false)
         return try {
-            search.fresh(exclude, timeoutMs)
+            search.fresh(exclude, timeoutMs)?.let { Port.of(it) }?.let { AdbEndpoint.WirelessDebugging(it) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -445,7 +443,13 @@ object AdbStarter {
         client.connectForPairing()
     }
 
-    /** Retrying cannot make the device trust our key, and only hides the reason behind a dead-socket error. */
+    /**
+     * Retrying cannot make the device trust our key, and only hides the reason behind a dead-socket error; a refused
+     * endpoint answers the same way again.
+     */
     private fun Throwable.isWorthRetrying(): Boolean =
-        this is Exception && this !is SocketTimeoutException && this !is AdbPairingRequiredException
+        this is Exception &&
+            this !is SocketTimeoutException &&
+            this !is AdbPairingRequiredException &&
+            this !is AdbEndpointRefusedException
 }

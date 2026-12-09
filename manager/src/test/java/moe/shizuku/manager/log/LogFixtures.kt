@@ -122,6 +122,7 @@ internal fun samples(): List<Record> =
         ClientWifiEvent(ClientWifiWhat.ON_THROUGH_SHELL),
         AdbPortEvent(AdbPortWhat.APPLIED, port = 5555, exitCode = 0, error = ErrorClass("x.Y")),
         AdbEvent(AdbWhat.MDNS_RESOLVE_FAILED, ErrorClass("x.Y")),
+        AdbRefused(37_727, EndpointKind.WIRELESS_DEBUGGING, AdbRefusal.AUTH_ON_WIRELESS),
         Watchdog(
             WatchdogTrigger.SERVER_DIED,
             seen = ServerState.CRASHED,

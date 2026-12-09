@@ -70,16 +70,13 @@ class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
         /** 2048-01-01, the end of the certificate's validity. */
         private const val CERTIFICATE_NOT_AFTER_MS = 2_461_449_600_000L
 
-        private const val SHA1_SIZE_IN_BYTES = 20
-
         /** PKCS#1 v1.5 padding and SHA-1 DigestInfo before adbd's 20-byte token. */
         private val PADDING: ByteArray = run {
             val blockType = byteArrayOf(0x00, 0x01)
             val separator = byteArrayOf(0x00)
             val digestInfo =
                 byteArrayOf(0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14)
-            val fill =
-                ANDROID_PUBKEY_MODULUS_SIZE - SHA1_SIZE_IN_BYTES - digestInfo.size - blockType.size - separator.size
+            val fill = ANDROID_PUBKEY_MODULUS_SIZE - AuthToken.SIZE - digestInfo.size - blockType.size - separator.size
             blockType + ByteArray(fill) { 0xFF.toByte() } + separator + digestInfo
         }
     }
@@ -224,11 +221,11 @@ class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
         return privateKey
     }
 
-    fun sign(data: ByteArray?): ByteArray {
+    internal fun sign(token: AuthToken): ByteArray {
         val cipher = Cipher.getInstance("RSA/ECB/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, privateKey)
         cipher.update(PADDING)
-        return cipher.doFinal(data)
+        return cipher.doFinal(token.copyBytes())
     }
 
     private val keyManager

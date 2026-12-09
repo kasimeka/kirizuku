@@ -1,5 +1,7 @@
 package moe.shizuku.manager.start
 
+import moe.shizuku.manager.adb.AdbEndpoint
+import moe.shizuku.manager.adb.Port
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -30,7 +32,7 @@ class StartTransportTest {
 
     @Test
     fun `the TCP port is a fallback whenever there is one`() {
-        assertEquals(5555, StartTransport.tcpPortFallback(5555))
+        assertEquals(port(5555), StartTransport.tcpPortFallback(5555))
     }
 
     @Test
@@ -175,18 +177,18 @@ class StartTransportTest {
     }
 
     @Test
-    fun `candidates keep the order and say where each came from`() {
+    fun `candidates keep the order and say where each came from, and what kind of port it is`() {
         assertEquals(
             listOf(
-                StartTransport.PortCandidate(5555, StartTransport.PortSource.TCP_PORT_PROPERTY),
-                StartTransport.PortCandidate(40001, StartTransport.PortSource.TLS_PROPERTY),
-                StartTransport.PortCandidate(43279, StartTransport.PortSource.REMEMBERED),
-                StartTransport.PortCandidate(5556, StartTransport.PortSource.APP_SETTING),
+                StartTransport.PortCandidate(classic(5555), StartTransport.PortSource.TCP_PORT_PROPERTY),
+                StartTransport.PortCandidate(wireless(40001), StartTransport.PortSource.TLS_PROPERTY),
+                StartTransport.PortCandidate(wireless(43279), StartTransport.PortSource.REMEMBERED),
+                StartTransport.PortCandidate(classic(5556), StartTransport.PortSource.APP_SETTING),
             ),
             StartTransport.candidatePorts(
                 configured = 5555,
                 tlsProperty = 40001,
-                remembered = 43279,
+                remembered = wireless(43279),
                 appTcpPort = 5556,
             ),
         )
@@ -195,13 +197,21 @@ class StartTransportTest {
     @Test
     fun `a port two guesses agree on is asked once, under the first`() {
         assertEquals(
-            listOf(StartTransport.PortCandidate(5555, StartTransport.PortSource.TCP_PORT_PROPERTY)),
+            listOf(StartTransport.PortCandidate(classic(5555), StartTransport.PortSource.TCP_PORT_PROPERTY)),
             StartTransport.candidatePorts(
                 configured = 5555,
                 tlsProperty = -1,
-                remembered = 5555,
+                remembered = classic(5555),
                 appTcpPort = 5555,
             ),
+        )
+    }
+
+    @Test
+    fun `numbers outside the port range are no candidates`() {
+        assertTrue(
+            StartTransport.candidatePorts(configured = 65_536, tlsProperty = 70_000, remembered = null, appTcpPort = 0)
+                .isEmpty()
         )
     }
 
@@ -221,7 +231,7 @@ class StartTransportTest {
     @Test
     fun `a wireless port from an earlier boot is not remembered`() {
         assertEquals(
-            StartTransport.RememberedPort.OTHER_BOOT,
+            StartTransport.RememberedPort.OtherBoot,
             StartTransport.rememberedPortVerdict(
                 lastPort = 36371,
                 lastWasClassic = false,
@@ -233,9 +243,9 @@ class StartTransportTest {
     }
 
     @Test
-    fun `a wireless port from this boot is remembered`() {
+    fun `a wireless port from this boot is remembered as wireless debugging`() {
         assertEquals(
-            StartTransport.RememberedPort.USABLE,
+            StartTransport.RememberedPort.Usable(wireless(36371)),
             StartTransport.rememberedPortVerdict(
                 lastPort = 36371,
                 lastWasClassic = false,
@@ -249,7 +259,7 @@ class StartTransportTest {
     @Test
     fun `a wireless port with no boot recorded is not trusted`() {
         assertEquals(
-            StartTransport.RememberedPort.UNKNOWN_BOOT,
+            StartTransport.RememberedPort.UnknownBoot,
             StartTransport.rememberedPortVerdict(
                 lastPort = 36371,
                 lastWasClassic = false,
@@ -259,7 +269,7 @@ class StartTransportTest {
             ),
         )
         assertEquals(
-            StartTransport.RememberedPort.UNKNOWN_BOOT,
+            StartTransport.RememberedPort.UnknownBoot,
             StartTransport.rememberedPortVerdict(
                 lastPort = 36371,
                 lastWasClassic = false,
@@ -271,11 +281,11 @@ class StartTransportTest {
     }
 
     @Test
-    fun `the TCP port survives a restart`() {
+    fun `the TCP port survives a restart, as the classic TCP port`() {
         assertEquals(
-            StartTransport.RememberedPort.USABLE,
+            StartTransport.RememberedPort.Usable(classic(5556)),
             StartTransport.rememberedPortVerdict(
-                lastPort = 5555,
+                lastPort = 5556,
                 lastWasClassic = true,
                 lastBoot = 41,
                 currentBoot = 42,
@@ -284,7 +294,7 @@ class StartTransportTest {
         )
         // Saved by a version that did not record the transport's boot, but it is the app's own port.
         assertEquals(
-            StartTransport.RememberedPort.USABLE,
+            StartTransport.RememberedPort.Usable(classic(5555)),
             StartTransport.rememberedPortVerdict(
                 lastPort = 5555,
                 lastWasClassic = false,
@@ -298,7 +308,7 @@ class StartTransportTest {
     @Test
     fun `nothing recorded is nothing remembered`() {
         assertEquals(
-            StartTransport.RememberedPort.NONE,
+            StartTransport.RememberedPort.None,
             StartTransport.rememberedPortVerdict(
                 lastPort = -1,
                 lastWasClassic = false,
@@ -308,4 +318,10 @@ class StartTransportTest {
             ),
         )
     }
+
+    private fun port(value: Int) = checkNotNull(Port.of(value))
+
+    private fun classic(value: Int) = AdbEndpoint.ClassicTcp(port(value))
+
+    private fun wireless(value: Int) = AdbEndpoint.WirelessDebugging(port(value))
 }

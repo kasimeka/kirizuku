@@ -157,7 +157,7 @@ class ViewModel(application: Application) : AndroidViewModel(application) {
                 record.steps.add(PairingStep.KEY_LOADED)
 
                 AdbPairingClient(host, port, password, key)
-                    .runCatching { start() }
+                    .use { it.runCatching { start() } }
                     .onFailure {
                         record.outcome = pairingOutcomeOf(it)
                         record.error = ErrorClass.of(it)

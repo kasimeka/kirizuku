@@ -1,5 +1,8 @@
 package moe.shizuku.manager.start
 
+import moe.shizuku.manager.adb.AdbEndpoint
+import moe.shizuku.manager.adb.Port
+
 /** The wireless (TLS) port needs mDNS and so a network; the TCP port kept by TCP mode needs none. Decided together. */
 object StartTransport {
 
@@ -18,7 +21,7 @@ object StartTransport {
         portListening: Boolean,
     ): Boolean = usbMethod || !tlsSupported || (tcpMode && tcpPortFallback(tcpPort) != null && portListening)
 
-    fun tcpPortFallback(tcpPort: Int): Int? = tcpPort.takeIf { it > 0 }
+    fun tcpPortFallback(tcpPort: Int): Port? = Port.of(tcpPort)
 
     enum class PortSource(val label: String) {
         TCP_PORT_PROPERTY("TCP port property"),
@@ -28,18 +31,24 @@ object StartTransport {
         MDNS("mDNS"),
     }
 
-    data class PortCandidate(val port: Int, val source: PortSource)
+    data class PortCandidate(val endpoint: AdbEndpoint, val source: PortSource) {
+        val port: Int
+            get() = endpoint.port.value
+    }
 
-    enum class RememberedPort {
-        USABLE,
-        NONE,
-        OTHER_BOOT,
-        UNKNOWN_BOOT,
+    sealed interface RememberedPort {
+        data class Usable(val endpoint: AdbEndpoint) : RememberedPort
+
+        data object None : RememberedPort
+
+        data object OtherBoot : RememberedPort
+
+        data object UnknownBoot : RememberedPort
     }
 
     /**
      * A wireless port is random per boot, so one from another (or an unknown, -1) boot is stale; judged by boot, not by
-     * probing, since anything may listen there now. A TCP port stays a candidate.
+     * probing, since anything may listen there now. A TCP port stays a candidate, and stays a TCP port.
      */
     fun rememberedPortVerdict(
         lastPort: Int,
@@ -47,30 +56,31 @@ object StartTransport {
         lastBoot: Int,
         currentBoot: Int,
         appTcpPort: Int,
-    ): RememberedPort =
-        when {
-            lastPort <= 0 -> RememberedPort.NONE
-            lastWasClassic || lastPort == appTcpPort -> RememberedPort.USABLE
-            lastBoot <= 0 || currentBoot <= 0 -> RememberedPort.UNKNOWN_BOOT
-            lastBoot != currentBoot -> RememberedPort.OTHER_BOOT
-            else -> RememberedPort.USABLE
+    ): RememberedPort {
+        val port = Port.of(lastPort) ?: return RememberedPort.None
+        return when {
+            lastWasClassic || lastPort == appTcpPort -> RememberedPort.Usable(AdbEndpoint.ClassicTcp(port))
+            lastBoot <= 0 || currentBoot <= 0 -> RememberedPort.UnknownBoot
+            lastBoot != currentBoot -> RememberedPort.OtherBoot
+            else -> RememberedPort.Usable(AdbEndpoint.WirelessDebugging(port))
         }
+    }
 
     /**
-     * In order: TCP property, TLS property (cleared with adbd), [remembered], the app's port; positive, deduplicated.
+     * In order: TCP property, TLS property (cleared with adbd), [remembered], the app's port; valid ports only, each
+     * once, under the first that names it.
      */
     fun candidatePorts(
         configured: Int,
         tlsProperty: Int,
-        remembered: Int?,
+        remembered: AdbEndpoint?,
         appTcpPort: Int,
     ): List<PortCandidate> =
-        listOf(
-                PortCandidate(configured, PortSource.TCP_PORT_PROPERTY),
-                PortCandidate(tlsProperty, PortSource.TLS_PROPERTY),
-                PortCandidate(remembered ?: -1, PortSource.REMEMBERED),
-                PortCandidate(appTcpPort, PortSource.APP_SETTING),
+        listOfNotNull(
+                Port.of(configured)?.let { PortCandidate(AdbEndpoint.ClassicTcp(it), PortSource.TCP_PORT_PROPERTY) },
+                Port.of(tlsProperty)?.let { PortCandidate(AdbEndpoint.WirelessDebugging(it), PortSource.TLS_PROPERTY) },
+                remembered?.let { PortCandidate(it, PortSource.REMEMBERED) },
+                Port.of(appTcpPort)?.let { PortCandidate(AdbEndpoint.ClassicTcp(it), PortSource.APP_SETTING) },
             )
-            .filter { it.port > 0 }
             .distinctBy { it.port }
 }

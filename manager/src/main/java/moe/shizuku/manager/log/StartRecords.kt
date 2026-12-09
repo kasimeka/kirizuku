@@ -347,3 +347,27 @@ enum class AdbWhat(override val text: String, override val failed: Boolean = fal
     PAIRING_HEADER_INVALID("a pairing packet had an invalid header", failed = true),
     PEER_INFO_TOO_LARGE("the pairing peer's information was too large", failed = true),
 }
+
+enum class EndpointKind {
+    WIRELESS_DEBUGGING,
+    CLASSIC_TCP,
+}
+
+/** An ADB port that answered the way its kind never does, refused before anything was signed. */
+@Serializable
+@SerialName("adb_refused")
+data class AdbRefused(val port: Int, val endpoint: EndpointKind, val refusal: AdbRefusal) : Record {
+    override val level
+        get() = level(refusal.failed)
+
+    override fun readable() = describe(refusal, "port" to port, "kind" to endpoint.name.lowercase())
+}
+
+enum class AdbRefusal(override val text: String, override val failed: Boolean = true) : Happening {
+    AUTH_ON_WIRELESS(
+        "a port posing as wireless debugging asked to be signed in with kirizuku's key, so it was refused"
+    ),
+    CNXN_ON_WIRELESS("a port posing as wireless debugging skipped encryption, so it was refused"),
+    BAD_TOKEN("an ADB port asked kirizuku to sign something of the wrong size, so it was refused"),
+    UNEXPECTED_REPLY("an ADB port answered out of turn, so it was refused"),
+}

@@ -7,6 +7,7 @@
 #include <openssl/curve25519.h>
 #include <openssl/hkdf.h>
 #include <openssl/evp.h>
+#include <openssl/mem.h>
 #include "adb_pairing.h"
 
 #define LOG_TAG "AdbPairClient"
@@ -22,6 +23,14 @@ static const uint8_t kClientName[] = "adb pair client";
 static const uint8_t kServerName[] = "adb pair server";
 
 static constexpr size_t kHkdfKeyLength = 16;
+
+// Secret bytes on the stack, wiped on every return path; OPENSSL_cleanse is not optimised away like memset.
+template <size_t N>
+struct WipedBytes {
+    uint8_t bytes[N];
+
+    ~WipedBytes() { OPENSSL_cleanse(bytes, N); }
+};
 
 struct PairingContextNative {
     SPAKE2_CTX *spake2_ctx;
@@ -66,14 +75,15 @@ static jlong PairingContext_Constructor(JNIEnv *env, jclass clazz, jboolean isCl
     size_t key_size = 0;
     uint8_t key[SPAKE2_MAX_MSG_SIZE];
     int status = SPAKE2_generate_msg(spake2_ctx, key, &key_size, SPAKE2_MAX_MSG_SIZE, (uint8_t *) pswd, pswd_size);
+    // The elements may be a copy of the Java array: wiped before the release, which writes the zeros back.
+    OPENSSL_cleanse(pswd, pswd_size);
+    env->ReleaseByteArrayElements(jPassword, pswd, 0);
     if (status != 1 || key_size == 0) {
         LOGE("Unable to generate the SPAKE2 public key.");
 
-        env->ReleaseByteArrayElements(jPassword, pswd, 0);
         SPAKE2_CTX_free(spake2_ctx);
         return 0;
     }
-    env->ReleaseByteArrayElements(jPassword, pswd, 0);
 
     auto ctx = (PairingContextNative *) malloc(sizeof(PairingContextNative));
     memset(ctx, 0, sizeof(PairingContextNative));
@@ -105,9 +115,9 @@ static jboolean PairingContext_InitCipher(JNIEnv *env, jobject obj, jlong ptr, j
     auto their_msg = env->GetByteArrayElements(jTheirMsg, nullptr);
 
     size_t key_material_len = 0;
-    uint8_t key_material[SPAKE2_MAX_KEY_SIZE];
-    int status = SPAKE2_process_msg(spake2_ctx, key_material, &key_material_len,
-                                    sizeof(key_material), (uint8_t *) their_msg, their_msg_size);
+    WipedBytes<SPAKE2_MAX_KEY_SIZE> key_material;
+    int status = SPAKE2_process_msg(spake2_ctx, key_material.bytes, &key_material_len,
+                                    sizeof(key_material.bytes), (uint8_t *) their_msg, their_msg_size);
 
     env->ReleaseByteArrayElements(jTheirMsg, their_msg, 0);
 
@@ -117,17 +127,17 @@ static jboolean PairingContext_InitCipher(JNIEnv *env, jobject obj, jlong ptr, j
     }
 
     // --------
-    uint8_t key[kHkdfKeyLength];
+    WipedBytes<kHkdfKeyLength> key;
     uint8_t info[] = "adb pairing_auth aes-128-gcm key";
 
-    status = HKDF(key, sizeof(key), EVP_sha256(), key_material, key_material_len, nullptr, 0, info,
+    status = HKDF(key.bytes, sizeof(key.bytes), EVP_sha256(), key_material.bytes, key_material_len, nullptr, 0, info,
                   sizeof(info) - 1);
     if (status != 1) {
         LOGE("HKDF");
         return JNI_FALSE;
     }
 
-    ctx->aes_ctx = EVP_AEAD_CTX_new(EVP_aead_aes_128_gcm(), key, sizeof(key), EVP_AEAD_DEFAULT_TAG_LENGTH);
+    ctx->aes_ctx = EVP_AEAD_CTX_new(EVP_aead_aes_128_gcm(), key.bytes, sizeof(key.bytes), EVP_AEAD_DEFAULT_TAG_LENGTH);
 
     if (!ctx->aes_ctx) {
         LOGE("EVP_AEAD_CTX_new");
@@ -199,6 +209,7 @@ static jbyteArray PairingContext_Decrypt(JNIEnv *env, jobject obj, jlong ptr, jb
     return jOut;
 }
 
+// Called once per context: AdbPairingClient destroys under the lock it creates under, then forgets the pointer.
 static void PairingContext_Destroy(JNIEnv *env, jobject obj, jlong ptr) {
     auto ctx = (PairingContextNative *) ptr;
     SPAKE2_CTX_free(ctx->spake2_ctx);
