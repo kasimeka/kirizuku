@@ -15,6 +15,7 @@ enum class HidingSignal {
 enum class HidingEnd {
     LEFT,
     CLOSED_BY_USER,
+    GRACE_EXPIRED,
     OTHER_APP_LISTED,
     RESTORED_BY_HAND,
     PAUSED,
@@ -71,6 +72,8 @@ data class HidingEvent(
     val count: Int? = null,
     val cause: WatchCause? = null,
     val error: ErrorClass? = null,
+    /** A hold's grace, when one starts counting down. */
+    val graceMinutes: Int? = null,
 ) : Record {
     override val level
         get() = level(what.failed)
@@ -82,6 +85,7 @@ data class HidingEvent(
             "signal" to signal?.name?.lowercase(),
             "count" to count,
             "because" to cause?.name?.lowercase(),
+            "grace minutes" to graceMinutes,
             "error" to error?.value,
         )
 }
@@ -118,4 +122,11 @@ enum class HidingWhat(override val text: String, override val failed: Boolean = 
     FORCE_DARK_RESTARTED("an app was restarted so it picks up force dark"),
     FORCE_DARK_ON("force dark is on"),
     FORCE_DARK_OFF("force dark was let go"),
+    HOLD_STARTED("an app left the front and its settings stay hidden for its grace"),
+    HOLD_EXPIRED("an app's grace ran out"),
+    HOLD_CLOSED_BY_USER("an app's grace ended because it was closed"),
+    HOLD_UNLISTED("an app's grace ended because it is on no switched-on list"),
+    HOLD_RESTORED_NOW("an app's grace ended with Restore now"),
+    HOLD_EXTENDED("an app's grace was given a minute more"),
+    HOLD_ALARM_FAILED("the alarm that ends a grace could not be set", failed = true),
 }

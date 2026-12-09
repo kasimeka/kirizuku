@@ -164,6 +164,7 @@ internal fun samples(): List<Record> =
             count = 2,
             cause = WatchCause.BOOT_COMPLETED,
             error = ErrorClass("x.Y"),
+            graceMinutes = 1,
         ),
         Pairing(PairingRoute.ACCESSIBILITY, outcome = PairingOutcome.PAIRED, error = ErrorClass("x.Y")).also {
             it.steps.add(PairingStep.DIALOG_READ)

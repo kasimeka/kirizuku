@@ -114,6 +114,20 @@ class HidingWatchCoreTest {
     }
 
     @Test
+    fun `a hold's deadline wakes the watch when it is sooner than anything else`() {
+        val deadline = WatchDelay.PollAfter(500)
+        val poll = WatchDelay.PollAfter(HidingWatchCore.RESTORE_POLL_MS)
+        assertEquals(deadline, HidingWatchCore.earliest(WatchDelay.WaitForEvent, deadline))
+        assertEquals(deadline, HidingWatchCore.earliest(deadline, WatchDelay.WaitForEvent))
+        assertEquals(deadline, HidingWatchCore.earliest(poll, deadline))
+        assertEquals(poll, HidingWatchCore.earliest(poll, WatchDelay.PollAfter(60_000)))
+        assertEquals(
+            WatchDelay.WaitForEvent,
+            HidingWatchCore.earliest(WatchDelay.WaitForEvent, WatchDelay.WaitForEvent),
+        )
+    }
+
+    @Test
     fun `fast-hide matches listed package only when not paused`() {
         val listed = setOf("com.emcrey.cibpay")
         assertTrue(HidingWatchCore.shouldFastHide("com.emcrey.cibpay", listed, paused = false))

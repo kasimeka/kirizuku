@@ -563,6 +563,25 @@
     <string name="settings_section_startup">Startup</string>
     <string name="settings_section_startup_summary">Boot start, watchdog and start method</string>
     <string name="settings_section_wireless_summary">Wireless debugging, TCP mode and the TCP port</string>
+    <string name="settings_section_hiding_summary">Settings hidden from the apps you choose, and for how long</string>
+    <string name="hiding_signals">Settings to hide</string>
+    <string name="hiding_grace">Grace period</string>
+    <string name="hiding_grace_summary">Settings stay hidden for %1$s after the app leaves the screen.</string>
+    <string name="hiding_grace_off_summary">Settings come back as soon as the app leaves the screen.</string>
+    <plurals name="hiding_grace_minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
+    <string name="hiding_grace_per_app">Grace per app</string>
+    <string name="hiding_grace_default">Default (%1$s)</string>
+    <string name="hiding_grace_no_apps">Add an app to a list above to give it its own grace.</string>
+    <string name="hiding_hold_notification">Countdown notification</string>
+    <string name="hiding_hold_notification_summary">Shows how long settings stay hidden, with Restore now and +1 min.</string>
+    <string name="hiding_exact_alarm_needed">Allow kirizuku to set alarms so settings come back on time while the screen is off.</string>
+    <string name="hiding_hold_notification_title">Settings are still hidden</string>
+    <string name="hiding_hold_notification_text">They stay hidden for %1$s until the timer ends.</string>
+    <string name="hiding_restore_now">Restore now</string>
+    <string name="hiding_add_minute">+1 min</string>
     <string name="settings_section_tools">Tools</string>
     <string name="settings_section_tools_summary">Permissions, setup, backup, terminal and intents</string>
     <string name="settings_backup_section">Backup and restore</string>

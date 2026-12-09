@@ -129,7 +129,6 @@ import moe.shizuku.manager.ui.screen.DeviceInfoScreen
 import moe.shizuku.manager.ui.screen.DisplayScreen
 import moe.shizuku.manager.ui.screen.FilesScreen
 import moe.shizuku.manager.ui.screen.ForceDarkScreen
-import moe.shizuku.manager.ui.screen.HidingScreen
 import moe.shizuku.manager.ui.screen.HomeScreen
 import moe.shizuku.manager.ui.screen.InstallerScreen
 import moe.shizuku.manager.ui.screen.IntentsScreen
@@ -162,8 +161,7 @@ enum class Detail(
     FIREWALL(AppToggleFeature.FIREWALL),
     AUTOSTART(AppToggleFeature.AUTOSTART),
 
-    /** The six hiding modes as one tile; each mode below is reached through it. */
-    HIDING,
+    /** The six hiding lists, each reached from the Hiding page in Settings. */
     HIDE_DEVELOPER_OPTIONS(AppToggleFeature.HIDE_DEVELOPER_OPTIONS),
     HIDE_USB_DEBUGGING(AppToggleFeature.HIDE_USB_DEBUGGING),
     HIDE_WIRELESS_DEBUGGING(AppToggleFeature.HIDE_WIRELESS_DEBUGGING),
@@ -258,7 +256,7 @@ fun ShizukuApp(onRunSetup: () -> Unit) {
                         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
                 ) {
                     // Held above the detail/tabs switch and saveable, so closing a detail or rotating keeps both.
-                    // Newest last: one opened from another (a hiding mode from Hiding) goes back to it.
+                    // Newest last: one opened from another goes back to it.
                     var details by rememberSaveable { mutableStateOf(listOf<Detail>()) }
                     val openDetail: (Detail) -> Unit = { details = details + it }
                     val closeDetail: () -> Unit = { details = details.dropLast(1) }
@@ -291,7 +289,7 @@ fun ShizukuApp(onRunSetup: () -> Unit) {
                                 Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
                                     .padding(bottom = if (LocalWatch.current) 24.dp else 0.dp)
                         ) {
-                            DetailScreen(current, openDetail, closeDetail)
+                            DetailScreen(current, closeDetail)
                         }
                     } else if (LocalTelevision.current) {
                         TelevisionTabs(
@@ -328,11 +326,10 @@ fun ShizukuApp(onRunSetup: () -> Unit) {
 }
 
 @Composable
-private fun DetailScreen(detail: Detail, openDetail: (Detail) -> Unit, closeDetail: () -> Unit) {
+private fun DetailScreen(detail: Detail, closeDetail: () -> Unit) {
     when (detail) {
         Detail.APP_OPS -> ManageScreen(bottomPadding = 0.dp, onBack = closeDetail)
         Detail.SHELL -> ShellScreen(bottomPadding = 0.dp, onBack = closeDetail)
-        Detail.HIDING -> HidingScreen(bottomPadding = 0.dp, onBack = closeDetail, onOpenDetail = openDetail)
         Detail.FIREWALL,
         Detail.AUTOSTART,
         Detail.HIDE_DEVELOPER_OPTIONS,

@@ -539,6 +539,7 @@
                 "values": [
                     "left",
                     "closed_by_user",
+                    "grace_expired",
                     "other_app_listed",
                     "restored_by_hand",
                     "paused",
@@ -587,7 +588,14 @@
                     "leftover_restore_failed",
                     "force_dark_restarted",
                     "force_dark_on",
-                    "force_dark_off"
+                    "force_dark_off",
+                    "hold_started",
+                    "hold_expired",
+                    "hold_closed_by_user",
+                    "hold_unlisted",
+                    "hold_restored_now",
+                    "hold_extended",
+                    "hold_alarm_failed"
                 ],
                 "required": true
             },
@@ -622,6 +630,10 @@
             },
             "error": {
                 "type": "string",
+                "required": false
+            },
+            "grace_minutes": {
+                "type": "integer",
                 "required": false
             }
         },

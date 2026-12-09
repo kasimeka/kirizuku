@@ -1,11 +1,13 @@
 package moe.shizuku.manager.service
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
@@ -19,8 +21,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
@@ -34,16 +40,22 @@ import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.PackageName
 import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.log.WatchCause
+import moe.shizuku.manager.manage.Deadline
+import moe.shizuku.manager.manage.ElapsedMs
 import moe.shizuku.manager.manage.ForceDark
 import moe.shizuku.manager.manage.ForceDarkHold
+import moe.shizuku.manager.manage.GraceState
 import moe.shizuku.manager.manage.Hiding
 import moe.shizuku.manager.manage.HidingActivityWatcher
 import moe.shizuku.manager.manage.HidingCloses
 import moe.shizuku.manager.manage.HidingForeground
+import moe.shizuku.manager.manage.HidingGrace
+import moe.shizuku.manager.manage.HidingGraceSettings
 import moe.shizuku.manager.manage.HidingGrants
 import moe.shizuku.manager.manage.HidingLists
 import moe.shizuku.manager.manage.HidingOpening
 import moe.shizuku.manager.manage.HidingWatchCore
+import moe.shizuku.manager.manage.HoldNotice
 import moe.shizuku.manager.manage.RotationLock
 import moe.shizuku.manager.manage.RotationOverride
 import moe.shizuku.manager.manage.Signal
@@ -56,15 +68,20 @@ import moe.shizuku.manager.utils.pendingBroadcast
 import moe.shizuku.manager.utils.startForegroundSpecialUse
 
 /**
- * Holds the hiding lists, force dark and forced rotation for exactly as long as their app is in front. A foreground
- * service, because a process killed between polls would leave the device hidden. Polls: the shell has no foreground-app
- * API to listen to, and one filtered dumpsys is ~20 ms.
+ * Holds the hiding lists while their app is in front and through its grace, and force dark and forced rotation for
+ * exactly as long as their app is in front. A foreground service, because a process killed between polls would leave
+ * the device hidden. Polls: the shell has no foreground-app API to listen to, and one filtered dumpsys is ~20 ms.
  */
 class HidingWatchService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "hiding"
         private const val NOTIFICATION_ID = 1452
+        private const val HOLD_NOTIFICATION_ID = 1453
+
+        private const val RESTORE_NOW_REQUEST = 2
+        private const val ADD_MINUTE_REQUEST = 3
+        private const val DEADLINE_REQUEST = 4
 
         private const val POLL_MS = 1200L
 
@@ -105,19 +122,39 @@ class HidingWatchService : Service() {
 
         /**
          * A start now would write the held debugging toggle back on. Includes a hide-then-open's hold, which hides from
-         * the launch activity before any pass of this watch has set [holding].
+         * the launch activity before any pass of this watch has set [hidingFor].
          */
-        fun holding(): Boolean = (holding.get() ?: HidingOpening.pendingOpening()) != null
+        fun holding(): Boolean = hidingFor.get().isNotEmpty() || HidingOpening.pendingOpening() != null
 
-        private val holding = AtomicReference<String?>(null)
+        private val hidingFor = AtomicReference<Set<String>>(emptySet())
 
         private val running = AtomicBoolean(false)
 
         private val wakeSignal = Channel<Unit>(Channel.CONFLATED)
 
+        /** Counts finished passes, so a caller can wait for the one its wake asked for. */
+        private val passes = MutableStateFlow(0L)
+
         fun wake() {
             wakeSignal.trySend(Unit)
         }
+
+        /**
+         * Runs a pass now and waits for it, for a caller that holds the phone awake only while it runs: a broadcast,
+         * such as a hold's alarm with the screen off. Off the main thread.
+         */
+        fun passNow(context: Context) {
+            if (!running.get()) {
+                refresh(context)
+                return
+            }
+            val before = passes.value
+            wake()
+            runBlocking { withTimeoutOrNull(PASS_WAIT_MS) { passes.first { it > before } } }
+        }
+
+        /** Within the ten seconds a broadcast is given. */
+        private const val PASS_WAIT_MS = 8_000L
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -143,7 +180,7 @@ class HidingWatchService : Service() {
 
         val notification =
             notification(
-                hidingFor = null,
+                hiding = false,
                 paused = HidingLists.isPaused(),
                 forcingDark = ForceDarkHold.isApplied(),
             )
@@ -157,7 +194,8 @@ class HidingWatchService : Service() {
 
     override fun onDestroy() {
         running.set(false)
-        holding.set(null)
+        hidingFor.set(emptySet())
+        showHolds(GraceState.EMPTY)
         runCatching { HidingActivityWatcher.detach() }
         // Device-wide; without a shell restore keeps its saved base for the next watch.
         runCatching { RotationLock.restore() }
@@ -177,7 +215,9 @@ class HidingWatchService : Service() {
 
     private suspend fun watch() {
         while (scope.isActive) {
-            when (val next = pass()) {
+            val next = pass()
+            passes.update { it + 1 }
+            when (next) {
                 Next.Stop -> return
                 is Next.Sleep -> delay(next.ms)
                 is Next.Wait ->
@@ -214,12 +254,13 @@ class HidingWatchService : Service() {
     }
 
     private fun disarm(): Next {
-        holding.set(null)
+        hidingFor.set(emptySet())
         HidingActivityWatcher.detach()
         Hiding.restoreAll(HidingEnd.DISARMED)
+        showHolds(GraceState.EMPTY)
         ForceDarkHold.restore()
         RotationLock.restore()
-        notify(notification(hidingFor = null, paused = false))
+        notify(notification(hiding = false, paused = false))
         stopSelf()
         return Next.Stop
     }
@@ -227,8 +268,9 @@ class HidingWatchService : Service() {
     private fun stopUnavailable(): Next {
         HidingActivityWatcher.detach()
         Hiding.restoreAll(HidingEnd.UNAVAILABLE)
+        showHolds(GraceState.EMPTY)
         RotationLock.restore()
-        notify(notification(hidingFor = null, paused = false, unavailable = true))
+        notify(notification(hiding = false, paused = false, unavailable = true))
         stopSelf()
         return Next.Stop
     }
@@ -247,9 +289,10 @@ class HidingWatchService : Service() {
 
     private fun pausedPass(): Next {
         if (!paused) {
-            holding.set(null)
+            hidingFor.set(emptySet())
             Hiding.restoreAll(HidingEnd.PAUSED)
-            notify(notification(hidingFor = null, paused = true))
+            showHolds(GraceState.EMPTY)
+            notify(notification(hiding = false, paused = true))
             paused = true
         }
         return Next.Wait(HidingWatchCore.WatchDelay.PollAfter(IDLE_MS))
@@ -268,8 +311,10 @@ class HidingWatchService : Service() {
             return Next.Sleep(POLL_MS)
         }
 
-        val hidingFor = runCatching { Hiding.reconcile() }.onFailure { note(HidingWhat.PASS_FAILED, it) }.getOrNull()
-        holding.set(hidingFor)
+        val reconciled = runCatching { Hiding.reconcile() }.onFailure { note(HidingWhat.PASS_FAILED, it) }.getOrNull()
+        val hiding = reconciled?.hidingFor.orEmpty()
+        hidingFor.set(hiding)
+        showHolds(reconciled?.grace?.state ?: GraceState.EMPTY)
 
         restartedFor = HidingOpening.restartMarkerAfter(restartedFor, foreground, packageName)
         // A close ends the session even while the app is still named in front.
@@ -277,26 +322,105 @@ class HidingWatchService : Service() {
             if (restartedFor == closed.first) restartedFor = null
         }
 
-        notify(notification(hidingFor, paused = false, forcingDark = ForceDarkHold.isApplied()))
-        askForTheServerBack(hidingFor)
+        notify(notification(hiding.isNotEmpty(), paused = false, forcingDark = ForceDarkHold.isApplied()))
+        askForTheServerBack(hiding.isNotEmpty())
 
-        return Next.Wait(
+        val watch =
             HidingWatchCore.nextWatchDelay(
-                holding = hidingFor != null || HidingOpening.pendingOpening() != null,
+                // Only the app in front is watched for leaving; a hold waits for its deadline, not a poll.
+                holding = reconciled?.front in hiding || HidingOpening.pendingOpening() != null,
                 hasFastHideHook = HidingActivityWatcher.isAttached(),
                 hasAuxWork = ForceDark.hasWorkToDo() || RotationOverride.hasForceWork(),
                 trigger = restoreTrigger,
             )
+        return Next.Wait(
+            HidingWatchCore.earliest(watch, reconciled?.grace?.next ?: HidingWatchCore.WatchDelay.WaitForEvent)
         )
     }
 
     /**
+     * The one countdown notification, and the one alarm at the earliest deadline. The alarm is exact and allowed while
+     * idle and wakes the phone: the coroutine's wait stops with the CPU when the screen is off, and an inexact or
+     * windowed alarm may come minutes after the hold should have ended. Without the exact-alarm grant it falls back to
+     * the inexact one, which may come late.
+     */
+    @Synchronized
+    private fun showHolds(state: GraceState) {
+        armAlarm(HidingGrace.wakeAt(state))
+
+        val notice = HidingGrace.notice(state)?.takeIf { HidingGraceSettings.isNotificationOn() }
+        if (notice == shownNotice) return
+        shownNotice = notice
+        if (notice == null) {
+            runCatching { notificationManager.cancel(HOLD_NOTIFICATION_ID) }
+        } else {
+            notify(HOLD_NOTIFICATION_ID, holdNotification(notice))
+        }
+    }
+
+    private var shownNotice: HoldNotice? = null
+
+    private var alarmAt: Deadline? = null
+
+    private fun armAlarm(at: Deadline?) {
+        if (at == alarmAt) return
+        alarmAt = at
+        val manager = getSystemService(AlarmManager::class.java) ?: return
+        val pending = broadcast(Hiding.ACTION_HOLD_DEADLINE, DEADLINE_REQUEST)
+        runCatching {
+                when {
+                    at == null -> manager.cancel(pending)
+                    canSetExact(manager) ->
+                        manager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at.elapsedMs, pending)
+                    else -> manager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at.elapsedMs, pending)
+                }
+            }
+            .onFailure { note(HidingWhat.HOLD_ALARM_FAILED, it) }
+    }
+
+    private fun canSetExact(manager: AlarmManager) =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
+
+    private fun holdNotification(notice: HoldNotice): Notification {
+        val remaining = notice.endsAt.millisAfter(ElapsedMs(SystemClock.elapsedRealtime())).coerceAtLeast(0L)
+        val names = notice.apps.joinToString(", ") { app -> label(app) }
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_system_icon)
+            .setContentTitle(getString(R.string.hiding_hold_notification_title))
+            .setContentText(getString(R.string.hiding_hold_notification_text, names))
+            .setContentIntent(pendingActivity(0, Intent(this, MainActivity::class.java)))
+            .setWhen(System.currentTimeMillis() + remaining)
+            .setShowWhen(true)
+            .setUsesChronometer(true)
+            .setChronometerCountDown(true)
+            .setTimeoutAfter(remaining)
+            .setOnlyAlertOnce(true)
+            .addAction(
+                0,
+                getString(R.string.hiding_restore_now),
+                broadcast(Hiding.ACTION_RESTORE_HOLDS, RESTORE_NOW_REQUEST),
+            )
+            .addAction(
+                0,
+                getString(R.string.hiding_add_minute),
+                broadcast(Hiding.ACTION_ADD_MINUTE, ADD_MINUTE_REQUEST),
+            )
+            .build()
+    }
+
+    private fun label(app: String): String =
+        runCatching { packageManager.getApplicationInfo(app, 0).loadLabel(packageManager).toString() }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: app
+
+    /**
      * A listed app that came to the front has already read the settings; only a new process reads the hidden ones.
-     * Asked before the pass hides anything: hiding Shizuku's transport kills the shell the restart needs.
+     * Asked before the pass hides anything: hiding Shizuku's transport kills the shell the restart needs. A held app
+     * coming back was hidden for all along, so it is not restarted.
      */
     private fun restartTarget(foreground: String?): String? = foreground?.takeIf {
         it != restartedFor &&
-            it != holding.get() &&
+            it !in hidingFor.get() &&
             HidingOpening.isRestartOnOpenEnabled() &&
             !HidingOpening.isOpening(it) &&
             Hiding.isListed(it) &&
@@ -308,8 +432,8 @@ class HidingWatchService : Service() {
      * The watchdog's armed retry waits for an unlock that does not come while the phone is in hand; this watch is what
      * knows the transport is back.
      */
-    private fun askForTheServerBack(hidingFor: String?) {
-        if (hidingFor != null) return
+    private fun askForTheServerBack(hiding: Boolean) {
+        if (hiding) return
         if (Hiding.shellAvailable()) return
         // The starter clears this flag, so asking would turn the user's stop into a start.
         if (ShizukuSettings.getManuallyStopped()) return
@@ -325,8 +449,10 @@ class HidingWatchService : Service() {
             .onFailure { note(HidingWhat.SERVER_ASK_FAILED, it) }
     }
 
-    private fun notify(notification: Notification) {
-        runCatching { notificationManager.notify(NOTIFICATION_ID, notification) }
+    private fun notify(notification: Notification) = notify(NOTIFICATION_ID, notification)
+
+    private fun notify(id: Int, notification: Notification) {
+        runCatching { notificationManager.notify(id, notification) }
     }
 
     private fun channel() {
@@ -339,7 +465,7 @@ class HidingWatchService : Service() {
     }
 
     private fun notification(
-        hidingFor: String?,
+        hiding: Boolean,
         paused: Boolean,
         unavailable: Boolean = false,
         forcingDark: Boolean = false,
@@ -362,7 +488,7 @@ class HidingWatchService : Service() {
                     .setContentTitle(getString(R.string.hiding_notification_paused_title))
                     .setContentText(getString(R.string.hiding_notification_paused_text))
                     .addAction(0, getString(R.string.hiding_resume), broadcast(Hiding.ACTION_RESUME_HIDING, 1))
-            hidingFor == null -> idleContent(builder, forcingDark)
+            !hiding -> idleContent(builder, forcingDark)
             else ->
                 builder
                     .setContentTitle(getString(R.string.hiding_notification_title))

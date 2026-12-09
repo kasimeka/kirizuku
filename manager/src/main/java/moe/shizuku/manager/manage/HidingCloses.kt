@@ -7,9 +7,6 @@ import moe.shizuku.manager.ShizukuApplication
 object HidingCloses {
 
     /** Needs DUMP, without which the exit records come back empty. */
-    fun closedByUserSince(packageName: String, sinceMillis: Long): Boolean =
-        userCloseSince(packageName, sinceMillis) != null
-
     private fun userCloseSince(packageName: String, sinceMillis: Long): Long? {
         if (sinceMillis == 0L) return null
 

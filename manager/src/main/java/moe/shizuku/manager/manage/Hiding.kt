@@ -1,9 +1,11 @@
 package moe.shizuku.manager.manage
 
 import android.content.ContentResolver
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.annotation.StringRes
 import androidx.core.content.edit
+import java.util.concurrent.atomic.AtomicReference
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
@@ -19,6 +21,23 @@ import moe.shizuku.manager.start.AdbEnvironment
 import moe.shizuku.manager.start.liveAdbEnvironment
 import moe.shizuku.manager.utils.EnvironmentUtils
 import rikka.shizuku.Shizuku
+
+/** A wall-clock time, the clock exit records use, so it cannot be mixed with an [ElapsedMs]. */
+@JvmInline value class WallMs(val value: Long)
+
+/** What a pass decided: the app in front, every app something is hidden for, and the grace's own pass. */
+data class Reconciled(val front: String?, val hidingFor: Set<String>, val grace: GracePass)
+
+/** What the countdown notification asked of the next pass, which is the only thing that changes a hold. */
+object HoldRequests {
+    private val pending = AtomicReference<Set<GraceRequest>>(emptySet())
+
+    fun ask(request: GraceRequest) {
+        pending.updateAndGet { it + request }
+    }
+
+    internal fun take(): Set<GraceRequest> = pending.getAndSet(emptySet())
+}
 
 /** One setting a restrictive app reads, and [hidden], the value it should see instead. */
 data class SettingKey(
@@ -80,8 +99,9 @@ enum class Signal(
 }
 
 /**
- * Lists are a rule, not a state: [reconcile] hides the signals naming the app in front and puts back the rest. Every
- * write is read back, and originals are restored exactly (a never-set key is deleted, not emptied).
+ * Lists are a rule, not a state: [reconcile] hides the signals naming the app in front or an app still in its grace,
+ * and puts back the rest. Every write is read back, and originals are restored exactly (a never-set key is deleted, not
+ * emptied).
  */
 object Hiding {
 
@@ -91,6 +111,9 @@ object Hiding {
 
     const val ACTION_RESTORE_HIDING = "moe.shizuku.manager.action.RESTORE_HIDING"
     const val ACTION_RESUME_HIDING = "moe.shizuku.manager.action.RESUME_HIDING"
+    const val ACTION_RESTORE_HOLDS = "moe.shizuku.manager.action.RESTORE_HOLDS"
+    const val ACTION_ADD_MINUTE = "moe.shizuku.manager.action.ADD_HOLD_MINUTE"
+    const val ACTION_HOLD_DEADLINE = "moe.shizuku.manager.action.HOLD_DEADLINE"
 
     private fun originalsPref(signal: Signal) = "$PREF_PREFIX_ORIGINALS${signal.name}"
 
@@ -146,8 +169,12 @@ object Hiding {
         ShizukuSettings.getPreferences().edit { remove(PREF_HIDDEN_SINCE) }
     }
 
-    /** Derived from the foreground each pass rather than tracked, so a process killed mid-hide recovers next pass. */
-    fun reconcile(): String? {
+    /**
+     * Derived from the foreground each pass rather than tracked, so a process killed mid-hide recovers next pass. Only
+     * the grace's holds are carried between passes, and only in memory: a restarted process restores.
+     */
+    @Synchronized
+    fun reconcile(): Reconciled {
         val foreground = HidingForeground.foregroundPackage()
 
         // An app we just launched counts as in front until it is: by then it may already have read the settings.
@@ -156,42 +183,113 @@ object Hiding {
         HidingCloses.forgetCloseOnceReopened(foreground)
 
         // A system overlay such as BiometricPrompt leaves no foreground; the hide holds until another app resumes.
-        val candidate = foreground ?: lastHidingFor
-        val inFront =
-            opening
-                ?: candidate?.takeIf {
-                    !HidingCloses.closedByUserSince(it, hiddenSince()) && HidingCloses.mayActFor(it)
-                }
+        val candidate = foreground ?: lastFront
+        val closed = closedSinceHiding(setOfNotNull(candidate, lastFront) + holds.holds.keys)
+        val inFront = opening ?: candidate?.takeIf { it !in closed && HidingCloses.mayActFor(it) }
 
-        val held = Signal.entries.map { applyRule(it, inFront) }
-        val hidingFor = if (held.any { it }) inFront else null
+        val observation =
+            GraceObservation(
+                now = ElapsedMs(SystemClock.elapsedRealtime()),
+                front = inFront,
+                listed = listedGraces(),
+                closed = closed,
+                requests = HoldRequests.take(),
+            )
+        val pass = HidingGrace.pass(holds, observation)
+        holds = pass.state
 
-        noteHideEnded(hidingFor)
-        lastHidingFor = hidingFor
+        val held = Signal.entries.map { applyRule(it, pass.hideFor, inFront) }
+        val hidingFor = if (held.any { it }) pass.hideFor else emptySet()
 
-        if (hidingFor == null) {
+        pass.changes.forEach { Log.event(it.logged()) }
+        if (hidingBefore && hidingFor.isEmpty()) endInterval(endOf(pass.changes, closed))
+        hidingBefore = hidingFor.isNotEmpty()
+        lastFront = inFront?.takeIf { it in hidingFor }
+        noteEpisodes(hidingFor)
+
+        if (hidingFor.isEmpty()) {
             forgetHiddenSince()
             HidingCloses.managerStops.clear()
         }
-        return hidingFor
+        return Reconciled(inFront, hidingFor, pass)
     }
 
-    /** Whether [signal] is hidden for [inFront] afterwards. */
-    private fun applyRule(signal: Signal, inFront: String?): Boolean {
+    /** Written only from [HidingGrace.pass]'s result, or emptied with everything else in [restoreAll]. */
+    private var holds = GraceState.EMPTY
+
+    private var hidingBefore = false
+
+    /**
+     * When each app hidden for joined, in wall time to compare with exit records: a close before that is history, and
+     * one after ends its hold.
+     */
+    private val episodes = HashMap<String, WallMs>()
+
+    private fun noteEpisodes(hidingFor: Set<String>) {
+        episodes.keys.retainAll(hidingFor)
+        val now = WallMs(System.currentTimeMillis())
+        hidingFor.forEach { episodes.putIfAbsent(it, now) }
+    }
+
+    /** Recorded as closes, so a closed app still named in front is not acted for until it is opened again. */
+    private fun closedSinceHiding(apps: Set<String>): Set<String> =
+        apps.filterTo(mutableSetOf()) { app ->
+            episodes[app]?.let { HidingCloses.recordClose(app, it.value) } != null
+        }
+
+    private fun listedGraces(): Map<String, Grace> {
+        val default = HidingGraceSettings.default()
+        val overrides = HidingGraceSettings.overrides()
+        return activeListedPackages().associateWith { HidingGrace.graceFor(it, default, overrides) }
+    }
+
+    /** The hidden window cannot be watched over adb, so the interval's record is the only account of why it ended. */
+    private fun endOf(changes: List<HoldChange>, closed: Set<String>): HidingEnd {
+        val ends = changes.mapNotNullTo(mutableSetOf()) { (it as? HoldChange.Ended)?.why }
+        return when {
+            closed.isNotEmpty() || HoldEnd.CLOSED_BY_USER in ends -> HidingEnd.CLOSED_BY_USER
+            HoldEnd.RESTORED_NOW in ends -> HidingEnd.RESTORED_BY_HAND
+            HoldEnd.EXPIRED in ends -> HidingEnd.GRACE_EXPIRED
+            HoldEnd.UNLISTED in ends -> HidingEnd.LISTS_CHANGED
+            else -> HidingEnd.LEFT
+        }
+    }
+
+    private fun HoldChange.logged(): HidingEvent {
+        val name = PackageName(app)
+        return when (this) {
+            is HoldChange.Started -> HidingEvent(HidingWhat.HOLD_STARTED, name, graceMinutes = grace.value)
+            is HoldChange.Extended -> HidingEvent(HidingWhat.HOLD_EXTENDED, name)
+            is HoldChange.Ended ->
+                HidingEvent(
+                    when (why) {
+                        HoldEnd.EXPIRED -> HidingWhat.HOLD_EXPIRED
+                        HoldEnd.CLOSED_BY_USER -> HidingWhat.HOLD_CLOSED_BY_USER
+                        HoldEnd.UNLISTED -> HidingWhat.HOLD_UNLISTED
+                        HoldEnd.RESTORED_NOW -> HidingWhat.HOLD_RESTORED_NOW
+                    },
+                    name,
+                )
+        }
+    }
+
+    /** Whether [signal] is hidden afterwards: while the app in front or any held app lists it. */
+    private fun applyRule(signal: Signal, hideFor: Set<String>, inFront: String?): Boolean {
         val apps = HidingLists.appsFor(signal)
+        val owner = inFront?.takeIf { it in apps && it in hideFor } ?: hideFor.firstOrNull { it in apps }
         return when {
             !HidingLists.isSignalEnabled(signal) -> {
                 putBack(signal)
                 false
             }
             apps.isEmpty() -> false
-            // Never cut the connection the watch works through, whatever a list says.
+            // Never cut the connection the watch works through, whatever a list or a hold says.
             carriesSession(signal) -> {
                 putBack(signal)
                 false
             }
-            inFront != null && inFront in apps -> {
-                if (!isHidden(signal)) hide(signal, inFront)
+            owner != null -> {
+                if (!isHidden(signal)) hide(signal, owner)
                 isHidden(signal)
             }
             else -> {
@@ -201,18 +299,7 @@ object Hiding {
         }
     }
 
-    /**
-     * The hidden window cannot be watched over adb, so the interval's record is the only account of why a hide ended.
-     */
-    private fun noteHideEnded(hidingFor: String?) {
-        val wasHidingFor = lastHidingFor
-        if (wasHidingFor == null || hidingFor != null) return
-
-        val closedAt = HidingCloses.recordClose(wasHidingFor, hiddenSince())
-        endInterval(if (closedAt != null) HidingEnd.CLOSED_BY_USER else HidingEnd.LEFT)
-    }
-
-    private var lastHidingFor: String? = null
+    private var lastFront: String? = null
 
     /** The interval being hidden for, written once when it ends. */
     private var interval: Opened<HidingInterval>? = null
@@ -404,12 +491,22 @@ object Hiding {
         return written
     }
 
-    /** Puts back everything hidden, and ends the interval hidden for with [end]. */
-    fun restoreAll(end: HidingEnd): Boolean =
-        Signal.entries
+    /** Puts back everything hidden, ends every hold, and ends the interval hidden for with [end]. */
+    @Synchronized
+    fun restoreAll(end: HidingEnd): Boolean {
+        forgetHolds()
+        return Signal.entries
             .filter(::hasRecord)
             .fold(true) { all, signal -> restore(signal) && all }
             .also { endInterval(end) }
+    }
+
+    private fun forgetHolds() {
+        holds = GraceState.EMPTY
+        episodes.clear()
+        hidingBefore = false
+        lastFront = null
+    }
 
     /** Only what this app hid: an unrecorded off setting is the user's (or "Disable Developer options"). */
     private fun putBack(signal: Signal) {

@@ -1,0 +1,390 @@
+package moe.shizuku.manager.ui.screen
+
+import android.app.AlarmManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.MonitorHeart
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import moe.shizuku.manager.R
+import moe.shizuku.manager.manage.Grace
+import moe.shizuku.manager.manage.GraceMinutes
+import moe.shizuku.manager.manage.Hiding
+import moe.shizuku.manager.manage.HidingGraceSettings
+import moe.shizuku.manager.manage.HidingGrants
+import moe.shizuku.manager.manage.HidingLists
+import moe.shizuku.manager.manage.HidingOpening
+import moe.shizuku.manager.manage.Signal
+import moe.shizuku.manager.service.HidingWatchService
+import moe.shizuku.manager.ui.Detail
+import moe.shizuku.manager.ui.component.CancelDialog
+import moe.shizuku.manager.ui.component.ChoiceRow
+import moe.shizuku.manager.ui.component.ExpressiveSwitch
+import moe.shizuku.manager.ui.component.FeaturePlateIcon
+import moe.shizuku.manager.ui.component.SectionHeader
+import moe.shizuku.manager.ui.component.SegmentedColumn
+import moe.shizuku.manager.ui.component.SegmentedListItem
+import moe.shizuku.manager.ui.televisionReturnFocus
+
+/** No hidden/shown state: that changes with the foreground app and would be stale within the second. */
+private data class ModeRow(
+    val signal: Signal,
+    val enabled: Boolean,
+    val listed: Int,
+    /** Applying it would take down the Shizuku session riding that same wire. */
+    val carriesSession: Boolean,
+)
+
+/** An app on a switched-on list, for its own grace. */
+private data class GraceApp(val packageName: String, val label: String)
+
+private data class HidingPage(
+    val rows: List<ModeRow>,
+    val restartOnOpen: Boolean,
+    val defaultGrace: Grace,
+    val overrides: Map<String, Grace>,
+    val apps: List<GraceApp>,
+    val holdNotification: Boolean,
+    val exactAlarms: Boolean,
+)
+
+private sealed interface GraceDialog {
+    data object Default : GraceDialog
+
+    data class ForApp(val app: GraceApp) : GraceDialog
+}
+
+private fun readPage(context: Context): HidingPage {
+    val pm = context.packageManager
+    return HidingPage(
+        rows =
+            Signal.entries.map { signal ->
+                ModeRow(
+                    signal = signal,
+                    enabled = HidingLists.isSignalEnabled(signal),
+                    listed = HidingLists.appsFor(signal).size,
+                    carriesSession = Hiding.carriesSession(signal),
+                )
+            },
+        restartOnOpen = HidingOpening.isRestartOnOpenEnabled(),
+        defaultGrace = HidingGraceSettings.default(),
+        overrides = HidingGraceSettings.overrides(),
+        apps =
+            HidingLists.appsOnEnabledLists()
+                .map { app ->
+                    val label =
+                        runCatching { pm.getApplicationInfo(app, 0).loadLabel(pm).toString() }
+                            .getOrNull()
+                            ?.takeIf { it.isNotBlank() } ?: app
+                    GraceApp(app, label)
+                }
+                .sortedBy { it.label.lowercase() },
+        holdNotification = HidingGraceSettings.isNotificationOn(),
+        exactAlarms =
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() != false,
+    )
+}
+
+/** Hiding's one home, a page of Settings: the settings to hide, each opening its list, then how hiding behaves. */
+@Composable
+internal fun HidingSection(onOpenDetail: (Detail) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var page by remember { mutableStateOf<HidingPage?>(null) }
+    var refresh by remember { mutableIntStateOf(0) }
+    var dialog by remember { mutableStateOf<GraceDialog?>(null) }
+
+    // The lists have switches too, and the alarm grant is given in Android's settings, so re-read on return.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
+
+    LaunchedEffect(refresh) {
+        page =
+            withContext(Dispatchers.IO) {
+                // Most people reach hiding here first, so the grants are asked for quietly.
+                HidingGrants.ensureQuietly()
+                readPage(context)
+            }
+    }
+
+    /** The control moves with the tap and the read-back settles it; the watch picks the change up at once. */
+    fun write(change: (HidingPage) -> HidingPage, apply: () -> Unit) {
+        page = page?.let(change)
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                apply()
+                HidingWatchService.refresh(context)
+            }
+            refresh++
+        }
+    }
+
+    val current = page ?: return
+
+    Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
+        SectionHeader(stringResource(R.string.hiding_signals))
+        SignalRows(current.rows, onOpenDetail) { signal, enabled ->
+            write(
+                {
+                    it.copy(
+                        rows = it.rows.map { row -> if (row.signal == signal) row.copy(enabled = enabled) else row }
+                    )
+                },
+                { HidingLists.setSignalEnabled(signal, enabled) },
+            )
+        }
+
+        SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
+            item {
+                SegmentedListItem(
+                    centerSlots = true,
+                    leadingContent = { PageIcon(Icons.Outlined.RestartAlt) },
+                    headlineContent = { Text(stringResource(R.string.hiding_restart_on_open)) },
+                    supportingContent = { Text(stringResource(R.string.hiding_restart_on_open_summary)) },
+                    switchState = current.restartOnOpen,
+                    onSwitchChange = { checked ->
+                        write({ it.copy(restartOnOpen = checked) }, { HidingOpening.setRestartOnOpen(checked) })
+                    },
+                )
+            }
+            item {
+                SegmentedListItem(
+                    centerSlots = true,
+                    leadingContent = { PageIcon(Icons.Outlined.History) },
+                    headlineContent = { Text(stringResource(R.string.hiding_grace)) },
+                    supportingContent = { Text(graceSummary(current.defaultGrace)) },
+                    trailingContent = { Chevron() },
+                    onClick = { dialog = GraceDialog.Default },
+                )
+            }
+            if (!current.exactAlarms) {
+                item {
+                    SegmentedListItem(
+                        centerSlots = true,
+                        leadingContent = { PageIcon(Icons.Outlined.Info) },
+                        headlineContent = {
+                            Text(
+                                stringResource(R.string.hiding_exact_alarm_needed),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        },
+                        trailingContent = { Chevron() },
+                        onClick = { openExactAlarmSettings(context) },
+                    )
+                }
+            }
+            item {
+                SegmentedListItem(
+                    centerSlots = true,
+                    leadingContent = { PageIcon(Icons.Outlined.MonitorHeart) },
+                    headlineContent = { Text(stringResource(R.string.hiding_hold_notification)) },
+                    supportingContent = { Text(stringResource(R.string.hiding_hold_notification_summary)) },
+                    switchState = current.holdNotification,
+                    onSwitchChange = { checked ->
+                        write({ it.copy(holdNotification = checked) }, { HidingGraceSettings.setNotification(checked) })
+                    },
+                )
+            }
+        }
+
+        SectionHeader(stringResource(R.string.hiding_grace_per_app), Modifier.padding(top = 12.dp))
+        SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
+            if (current.apps.isEmpty()) {
+                item { SegmentedListItem(headlineContent = { Text(stringResource(R.string.hiding_grace_no_apps)) }) }
+            }
+            current.apps.forEach { app ->
+                item {
+                    val own = current.overrides[app.packageName]
+                    SegmentedListItem(
+                        centerSlots = true,
+                        headlineContent = { Text(app.label) },
+                        supportingContent = {
+                            Text(
+                                if (own == null) {
+                                    stringResource(R.string.hiding_grace_default, graceLabel(current.defaultGrace))
+                                } else {
+                                    graceLabel(own)
+                                }
+                            )
+                        },
+                        trailingContent = { Chevron() },
+                        onClick = { dialog = GraceDialog.ForApp(app) },
+                    )
+                }
+            }
+        }
+    }
+
+    when (val open = dialog) {
+        null -> Unit
+        GraceDialog.Default ->
+            GraceChoiceDialog(
+                title = stringResource(R.string.hiding_grace),
+                options = graceOptions(),
+                selected = current.defaultGrace,
+                onDismiss = { dialog = null },
+            ) { grace ->
+                dialog = null
+                // A default is always a grace; null is only offered per app.
+                if (grace != null) write({ it.copy(defaultGrace = grace) }, { HidingGraceSettings.setDefault(grace) })
+            }
+        is GraceDialog.ForApp ->
+            GraceChoiceDialog(
+                title = open.app.label,
+                options =
+                    listOf(null to stringResource(R.string.hiding_grace_default, graceLabel(current.defaultGrace))) +
+                        graceOptions(),
+                selected = current.overrides[open.app.packageName],
+                onDismiss = { dialog = null },
+            ) { grace ->
+                dialog = null
+                val app = open.app.packageName
+                write(
+                    { it.copy(overrides = if (grace == null) it.overrides - app else it.overrides + (app to grace)) },
+                    { HidingGraceSettings.setOverride(app, grace) },
+                )
+            }
+    }
+}
+
+@Composable
+private fun SignalRows(rows: List<ModeRow>, onOpenDetail: (Detail) -> Unit, onEnabled: (Signal, Boolean) -> Unit) {
+    SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
+        rows.forEach { row ->
+            val feature = AppToggleFeature.entries.firstOrNull { it.signal == row.signal }
+            val detail = feature?.let { Detail.of(it) }
+            item {
+                SegmentedListItem(
+                    modifier = detail?.let { Modifier.televisionReturnFocus(it) } ?: Modifier,
+                    centerSlots = true,
+                    leadingContent = { feature?.let { FeaturePlateIcon(it.icon) } },
+                    headlineContent = { Text(stringResource(row.signal.labelRes)) },
+                    supportingContent = {
+                        Column {
+                            Text(
+                                if (row.enabled) {
+                                    stringResource(R.string.hiding_hidden_count, row.listed)
+                                } else {
+                                    stringResource(R.string.disabled)
+                                }
+                            )
+                            // Over this wire, the mode can do nothing.
+                            if (row.carriesSession) {
+                                Text(
+                                    stringResource(
+                                        if (row.signal == Signal.WIRELESS_DEBUGGING) {
+                                            R.string.hiding_carries_session_wireless
+                                        } else {
+                                            R.string.hiding_carries_session_usb
+                                        }
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    },
+                    trailingContent = {
+                        ExpressiveSwitch(checked = row.enabled, onCheckedChange = { onEnabled(row.signal, it) })
+                    },
+                    onClick = detail?.let { { onOpenDetail(it) } },
+                    focusableOnTelevision = false,
+                )
+            }
+        }
+    }
+}
+
+/** Off first, then every minute the grace allows. */
+@Composable
+private fun graceOptions(): List<Pair<Grace?, String>> =
+    listOf<Grace>(Grace.Off).plus(GraceMinutes.all.map(Grace::For)).map { it to graceLabel(it) }
+
+@Composable
+private fun graceLabel(grace: Grace): String =
+    when (grace) {
+        Grace.Off -> stringResource(R.string.off)
+        is Grace.For -> pluralStringResource(R.plurals.hiding_grace_minutes, grace.minutes.value, grace.minutes.value)
+    }
+
+@Composable
+private fun graceSummary(grace: Grace): String =
+    when (grace) {
+        Grace.Off -> stringResource(R.string.hiding_grace_off_summary)
+        is Grace.For -> stringResource(R.string.hiding_grace_summary, graceLabel(grace))
+    }
+
+@Composable
+private fun GraceChoiceDialog(
+    title: String,
+    options: List<Pair<Grace?, String>>,
+    selected: Grace?,
+    onDismiss: () -> Unit,
+    onSelect: (Grace?) -> Unit,
+) {
+    CancelDialog(title, onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            options.forEach { (grace, label) ->
+                ChoiceRow(selected = grace == selected, label = label, onClick = { onSelect(grace) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun PageIcon(icon: ImageVector) {
+    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun Chevron() {
+    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+}
+
+private fun openExactAlarmSettings(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    runCatching {
+        context.startActivity(
+            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.fromParts("package", context.packageName, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+}

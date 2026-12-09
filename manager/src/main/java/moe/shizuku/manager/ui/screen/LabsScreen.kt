@@ -29,7 +29,6 @@ import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -61,7 +60,6 @@ import moe.shizuku.manager.manage.AppOps
 import moe.shizuku.manager.manage.FirewallChain
 import moe.shizuku.manager.manage.FirewallList
 import moe.shizuku.manager.manage.ForceDark
-import moe.shizuku.manager.manage.HidingLists
 import moe.shizuku.manager.manage.RingerLock
 import moe.shizuku.manager.manage.RotationOverride
 import moe.shizuku.manager.ui.Detail
@@ -112,7 +110,6 @@ fun LabsScreen(bottomPadding: Dp, active: Boolean = true, onOpenDetail: (Detail)
                 AppToggleFeature.AUTOSTART.icon,
                 Detail.AUTOSTART,
             ),
-            LabEntry(R.string.hiding, Icons.Outlined.VisibilityOff, Detail.HIDING),
             LabEntry(R.string.tab_log, Icons.AutoMirrored.Outlined.ReceiptLong, Detail.LOG),
             LabEntry(R.string.tab_device_info, Icons.Outlined.PhoneAndroid, Detail.DEVICE_INFO),
             LabEntry(R.string.tab_force_dark, Icons.Outlined.DarkMode, Detail.FORCE_DARK),
@@ -194,26 +191,19 @@ fun LabsScreen(bottomPadding: Dp, active: Boolean = true, onOpenDetail: (Detail)
  * state. Autostart asks the platform, so this runs off the main thread. Browsers like app ops have no state to report.
  */
 private fun activeFeatures(context: Context): Set<Detail> = buildSet {
-    AppToggleFeature.entries.forEach { feature ->
-        // All six hiding modes light the one Hiding row.
-        val detail =
-            if (feature.signal != null) {
-                Detail.HIDING
-            } else {
-                Detail.of(feature) ?: return@forEach
-            }
-
-        val count =
-            when {
-                feature.signal != null ->
-                    if (HidingLists.isSignalEnabled(feature.signal)) HidingLists.appsFor(feature.signal).size else 0
-
-                feature == AppToggleFeature.AUTOSTART -> AppOps.readOpDeniedInstalled(feature.op).size
-                else -> FirewallList.readFirewallBlockedInstalled().size
-            }
-
-        if (count > 0) add(detail)
-    }
+    // Hiding lives in Settings, so only the two app-op lists light a row here.
+    AppToggleFeature.entries
+        .filter { it.signal == null }
+        .forEach { feature ->
+            val detail = Detail.of(feature) ?: return@forEach
+            val count =
+                if (feature == AppToggleFeature.AUTOSTART) {
+                    AppOps.readOpDeniedInstalled(feature.op).size
+                } else {
+                    FirewallList.readFirewallBlockedInstalled().size
+                }
+            if (count > 0) add(detail)
+        }
 
     if (ForceDark.hasWorkToDo()) add(Detail.FORCE_DARK)
 

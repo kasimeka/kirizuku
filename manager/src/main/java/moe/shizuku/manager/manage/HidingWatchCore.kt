@@ -62,6 +62,17 @@ object HidingWatchCore {
             else -> WatchDelay.PollAfter(IDLE_POLL_MS)
         }
 
+    /** The sooner of two waits; waiting for an event is the latest of all. */
+    fun earliest(a: WatchDelay, b: WatchDelay): WatchDelay =
+        when (a) {
+            WatchDelay.WaitForEvent -> b
+            is WatchDelay.PollAfter ->
+                when (b) {
+                    WatchDelay.WaitForEvent -> a
+                    is WatchDelay.PollAfter -> if (a.delayMs <= b.delayMs) a else b
+                }
+        }
+
     fun shouldFastHide(
         packageName: String?,
         listedPackages: Set<String>,

@@ -81,8 +81,46 @@ object HidingLists {
     fun setOnList(signal: Signal, packageName: String, listed: Boolean): Boolean {
         val apps = if (listed) appsFor(signal) + packageName else appsFor(signal) - packageName
         ShizukuSettings.getPreferences().edit { putStringSet(appsPref(signal), apps) }
+        // An override outlives no list: a later listing starts from the default again.
+        if (Signal.entries.none { packageName in appsFor(it) }) HidingGraceSettings.setOverride(packageName, null)
         // Changing a list is asking for the rule to run, so it also ends a suspension.
         setPaused(false)
         return appsFor(signal).contains(packageName) == listed
+    }
+
+    /** Apps on a switched-on list, whether or not that list can apply now. */
+    fun appsOnEnabledLists(): Set<String> =
+        Signal.entries.filter(::isSignalEnabled).flatMapTo(sortedSetOf()) { appsFor(it) }
+}
+
+/** The grace settings, kept with the lists (so they travel with them in a settings export). */
+object HidingGraceSettings {
+
+    private const val PREF_DEFAULT = "hiding_grace_default"
+
+    private const val PREF_APPS = "hiding_grace_apps"
+
+    private const val PREF_NOTIFICATION = "hiding_hold_notification"
+
+    fun default(): Grace = Grace.parse(ShizukuSettings.getPreferences().getString(PREF_DEFAULT, null)) ?: Grace.DEFAULT
+
+    fun setDefault(grace: Grace) {
+        ShizukuSettings.getPreferences().edit { putString(PREF_DEFAULT, Grace.render(grace)) }
+    }
+
+    fun overrides(): Map<String, Grace> =
+        Grace.parseOverrides(ShizukuSettings.getPreferences().getStringSet(PREF_APPS, emptySet()).orEmpty())
+
+    /** Null goes back to the default. */
+    fun setOverride(packageName: String, grace: Grace?) {
+        val others = overrides() - packageName
+        val next = if (grace == null) others else others + (packageName to grace)
+        ShizukuSettings.getPreferences().edit { putStringSet(PREF_APPS, Grace.renderOverrides(next)) }
+    }
+
+    fun isNotificationOn(): Boolean = ShizukuSettings.getPreferences().getBoolean(PREF_NOTIFICATION, false)
+
+    fun setNotification(on: Boolean) {
+        ShizukuSettings.getPreferences().edit { putBoolean(PREF_NOTIFICATION, on) }
     }
 }

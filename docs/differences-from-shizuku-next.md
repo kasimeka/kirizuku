@@ -24,6 +24,7 @@ kirizuku forked from [Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next
 
 - **Event-driven pre-launch hiding:** Uses a hybrid synchronous `IActivityController` hook plus an event-driven watch service (`HidingWatchService`) instead of polling, hiding configured signals right as a listed app launches.
 - **Overlay hold & system apps:** Keeps signals hidden across overlays such as biometric prompts, and adds a system-apps filter to hiding lists.
+- **Grace through app handoffs:** A listed app's signals stay hidden for a grace after it leaves the front (1 minute by default, 1–30 minutes or off, per app), each app with its own deadline; the watch wakes once at the earliest deadline with an exact alarm, also with the screen off. Hiding's settings live on a Settings page instead of Labs.
 - **Clean restore (`putBack`):** Only restores settings that kirizuku actually recorded turning off, never re-enabling switches that were already off.
 
 ## Power efficiency & performance

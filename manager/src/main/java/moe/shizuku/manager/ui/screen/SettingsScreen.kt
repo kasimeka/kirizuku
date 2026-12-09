@@ -206,6 +206,11 @@ private enum class SettingsSection(
         R.string.settings_section_wireless_summary,
         Icons.Outlined.Wifi,
     ),
+    HIDING(
+        R.string.hiding,
+        R.string.settings_section_hiding_summary,
+        Icons.Outlined.VisibilityOff,
+    ),
     TOOLS(
         R.string.settings_section_tools,
         R.string.settings_section_tools_summary,
@@ -515,6 +520,7 @@ fun SettingsScreen(
                 }
                 SettingsSection.STARTUP -> item { StartupSection(state) }
                 SettingsSection.WIRELESS -> item { WirelessSection(state, selinuxPermissive) }
+                SettingsSection.HIDING -> item { HidingSection(onOpenDetail) }
                 SettingsSection.TOOLS -> {
                     item { ToolsSection(state, onOpenDetail, onRunSetup) }
                     item {
