@@ -81,6 +81,8 @@ object HidingLists {
     fun setOnList(signal: Signal, packageName: String, listed: Boolean): Boolean {
         val apps = if (listed) appsFor(signal) + packageName else appsFor(signal) - packageName
         ShizukuSettings.getPreferences().edit { putStringSet(appsPref(signal), apps) }
+        // Picking an app is asking for it to be hidden from, so a mode switched off comes back on.
+        if (listed) setSignalEnabled(signal, enabled = true)
         // An override outlives no list: a later listing starts from the default again.
         if (Signal.entries.none { packageName in appsFor(it) }) HidingGraceSettings.setOverride(packageName, null)
         // Changing a list is asking for the rule to run, so it also ends a suspension.

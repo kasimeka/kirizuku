@@ -135,6 +135,8 @@ private class ToggleListState(
 ) {
     var apps by mutableStateOf<List<PackageInfo>>(emptyList())
     var blocked by mutableStateOf<Set<String>>(emptySet())
+    /** [blocked] as the page loaded: rows sort by it, so a toggle leaves its row under the finger. */
+    var loadedBlocked by mutableStateOf<Set<String>>(emptySet())
     var mobileOnly by mutableStateOf<Set<String>>(emptySet())
     var launcherless by mutableStateOf<Set<String>>(emptySet())
     var loading by mutableStateOf(true)
@@ -158,6 +160,10 @@ private class ToggleListState(
 
     val canReachPlatform: Boolean
         get() = !feature.needsShell || running
+
+    /** A hiding list stays open while its mode is off: picking an app is what switches the mode back on. */
+    val listEditable: Boolean
+        get() = gateOn || feature.signal != null
 
     private fun readGate(): Boolean =
         feature.signal?.let { HidingLists.isSignalEnabled(it) } ?: BlockedGates.isEnabled(feature.name)
@@ -185,6 +191,7 @@ private class ToggleListState(
                 }
             }
         blocked = readBlockedOffMain()
+        loadedBlocked = blocked
         mobileOnly =
             withContext(Dispatchers.IO) {
                 if (feature == FIREWALL) FirewallList.readFirewallMobileOnly() else emptySet()
@@ -232,6 +239,7 @@ private class ToggleListState(
                 withContext(Dispatchers.IO) { HidingWatchService.refresh(context) }
             }
             blocked = readBlockedOffMain()
+            gateOn = readGate()
         }
     }
 
@@ -326,6 +334,7 @@ private class ToggleListState(
                 }
             }
             blocked = readBlockedOffMain()
+            gateOn = readGate()
             bulkToggle = BulkToggleState.Finished(request, failed)
         }
     }
@@ -376,7 +385,7 @@ private fun shownApps(
     // Stable sorts: pinned first, then (unless kept in place) the apps the mode applies to.
     val ordered = searched.sortedForDisplay(sort.order) { label(it) }
     val pinnedFirst = ordered.sortedBy { it.packageName !in state.pinned }
-    return if (sort.keepInPlace) pinnedFirst else pinnedFirst.sortedBy { state.slotKey(it) !in state.blocked }
+    return if (sort.keepInPlace) pinnedFirst else pinnedFirst.sortedBy { state.slotKey(it) !in state.loadedBlocked }
 }
 
 @Composable
@@ -400,6 +409,7 @@ fun LabsToggleScreen(
         remember(
             state.apps,
             state.blocked,
+            state.loadedBlocked,
             state.launcherless,
             kinds,
             state.query,
@@ -417,7 +427,7 @@ fun LabsToggleScreen(
     // On a watch the header has no room, so the menu sits on the chip row.
     val bulkActions: @Composable (Modifier) -> Unit = { modifier -> BulkMenu(state, shown, modifier) }
 
-    val contentAlpha = if (state.gateOn) 1f else GATE_OFF_ALPHA
+    val contentAlpha = if (state.listEditable) 1f else GATE_OFF_ALPHA
 
     Column(modifier = Modifier.fillMaxSize()) {
         ToggleTopBar(state, sort, onBack, bulkActions)
@@ -436,7 +446,7 @@ fun LabsToggleScreen(
             hint = stringResource(R.string.search_apps),
             watchOpen = state.searchOpen,
             modifier = Modifier.alpha(contentAlpha),
-            enabled = state.gateOn,
+            enabled = state.listEditable,
         )
 
         ScrollingList(
@@ -537,7 +547,7 @@ private fun BulkMenu(state: ToggleListState, shown: List<PackageInfo>, modifier:
         enabled = shown.isNotEmpty() || state.pinned.isNotEmpty(),
     ) {
         val canBulk =
-            state.gateOn &&
+            state.listEditable &&
                 !state.carriesSession &&
                 state.canReachPlatform &&
                 shown.any { it.packageName !in state.pinned }
@@ -628,7 +638,7 @@ private fun KindChips(state: ToggleListState, kinds: PackageKinds, modifier: Mod
                 label = stringResource(option.labelRes()),
                 count = kinds.count(option, state.launcherless),
                 selected = state.kind == option,
-                enabled = state.gateOn,
+                enabled = state.listEditable,
                 onClick = { state.kind = option },
             )
         }
@@ -643,7 +653,7 @@ private fun StateChips(state: ToggleListState, modifier: Modifier, bulkActions: 
             label = stringResource(state.feature.offLabelRes),
             count = state.apps.count { state.slotKey(it) !in state.blocked },
             selected = state.filter == ALLOWED,
-            enabled = state.gateOn,
+            enabled = state.listEditable,
             onClick = { state.filter = toggled(state.filter, ALLOWED) },
         )
         AppFilterChip(
@@ -651,7 +661,7 @@ private fun StateChips(state: ToggleListState, modifier: Modifier, bulkActions: 
             label = stringResource(state.feature.onLabelRes),
             count = state.apps.count { state.slotKey(it) in state.blocked },
             selected = state.filter == BLOCKED,
-            enabled = state.gateOn,
+            enabled = state.listEditable,
             onClick = { state.filter = toggled(state.filter, BLOCKED) },
         )
         if (LocalWatch.current) {
@@ -716,7 +726,7 @@ private fun ToggleRow(state: ToggleListState, pi: PackageInfo) {
                     if (!watch) RowExtras(state, pi, slot, isBlocked)
                     ExpressiveSwitch(
                         checked = isBlocked,
-                        enabled = state.canReachPlatform && !state.carriesSession && state.gateOn,
+                        enabled = state.canReachPlatform && !state.carriesSession && state.listEditable,
                         onCheckedChange = { checked -> state.toggle(slot, checked) },
                     )
                 }

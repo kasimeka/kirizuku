@@ -64,7 +64,8 @@ import moe.shizuku.manager.ui.televisionReturnFocus
 /** No hidden/shown state: that changes with the foreground app and would be stale within the second. */
 private data class ModeRow(
     val signal: Signal,
-    val listed: Int,
+    /** Apps it is hidden from: none while its own switch is off, whatever the list holds. */
+    val hiddenFrom: Int,
     /** Applying it would take down the Shizuku session riding that same wire. */
     val carriesSession: Boolean,
 )
@@ -95,7 +96,7 @@ private fun readPage(context: Context): HidingPage {
             Signal.entries.map { signal ->
                 ModeRow(
                     signal = signal,
-                    listed = HidingLists.appsFor(signal).size,
+                    hiddenFrom = if (HidingLists.isSignalEnabled(signal)) HidingLists.appsFor(signal).size else 0,
                     carriesSession = Hiding.carriesSession(signal),
                 )
             },
@@ -284,7 +285,7 @@ private fun SignalRows(rows: List<ModeRow>, onOpenDetail: (Detail) -> Unit) {
                     headlineContent = { Text(stringResource(row.signal.labelRes)) },
                     supportingContent = {
                         Column {
-                            Text(stringResource(R.string.hiding_hidden_count, row.listed))
+                            Text(stringResource(R.string.hiding_hidden_count, row.hiddenFrom))
                             // Over this wire, the mode can do nothing.
                             if (row.carriesSession) {
                                 Text(
