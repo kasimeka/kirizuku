@@ -77,6 +77,8 @@ android {
     }
     androidResources {
         noCompress += "arsc"
+        // Lists the translations for Android 13's per-app language setting; the default is in res/resources.properties.
+        generateLocaleConfig = true
     }
     dependenciesInfo {
         includeInApk = false

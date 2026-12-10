@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources xmlns:tools="http://schemas.android.com/tools">
+<!-- DuplicateStrings: Chinese uses one word where English has several (apply, apps and app are all 应用). -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="DuplicateStrings">
     <string name="repo_url">https://github.com/kasimeka/kirizuku</string>
     <string name="help_url">https://github.com/kasimeka/kirizuku/wiki</string>
     <string name="diagnostics_write_secure">WRITE_SECURE_SETTINGS</string>
@@ -111,7 +112,7 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="home_permission_owned_by">应用通过其权限查找 Shizuku，而 Android 称 %1$s 声明了该权限——那是 Shizuku 的一份副本，或是其残留。在将其卸载并重启设备之前，那些应用都会向它询问。</string>
     <string name="home_permission_not_registered">应用通过其权限查找 Shizuku，而 Android 尚未注册该权限——重新安装后可能会留下这种情况，直到设备重启。Shizuku 本身不受影响；其他应用可能找不到它。</string>
     <string name="app_management_dialog_adb_is_limited_title">ADB 权限受限</string>
-    <string name="app_management_dialog_adb_is_limited_message">这很可能是因为你的设备制造商限制了 ADB 权限。&lt;p>你的系统可能在&lt;b>&lt;a href=\"%1$s\">本文档&lt;/a>&lt;/b>中找到解决办法。</string>
+    <string name="app_management_dialog_adb_is_limited_message"><![CDATA[这很可能是因为你的设备制造商限制了 ADB 权限。<p>你的系统可能在<b><a href=\"%1$s\">本文档</a></b>中找到解决办法。]]></string>
     <string name="app_management_toggle_all">切换全部</string>
     <string name="search_apps">搜索应用</string>
     <string name="sort">排序</string>
@@ -390,14 +391,14 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="log_search_hint">搜索日志</string>
     <string name="log_empty">过去 24 小时内没有记录任何日志。</string>
     <string name="log_filter_problems">错误</string>
-    <string name="log_refresh">从 logcat 拉取最新日志</string>
+    <string name="log_refresh">从 Shizuku 获取最新记录</string>
     <string name="clear">清除</string>
     <string name="log_cleared">日志已清除</string>
     <string name="log_saved">已保存为 %1$s，位于共享存储中的应用文件夹中</string>
     <string name="log_nothing_to_save">没有可保存的内容。</string>
     <string name="log_share_failed">无法分享日志</string>
     <plurals name="log_pulled">
-        <item quantity="other">已从 logcat 拉取 %1$d 行</item>
+        <item quantity="other">已从 Shizuku 获取 %1$d 条新记录</item>
     </plurals>
     <string name="log_tab_app">本应用</string>
     <string name="log_tab_capture">记录</string>
@@ -445,6 +446,25 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="hiding_notification_stopped_text">Shizuku 未运行，隐藏功能无法检测当前打开的是哪个应用。所有已隐藏的设置均已恢复。</string>
     <string name="hiding_carries_session_wireless">未应用：Shizuku 正在使用无线调试，隐藏它会使 Shizuku 停止。</string>
     <string name="hiding_carries_session_usb">未应用：Shizuku 正在使用 USB 调试，隐藏它会使 Shizuku 停止。</string>
+    <string name="hiding_status_channel">隐藏状态</string>
+    <string name="hiding_signals">要隐藏的设置</string>
+    <string name="hiding_grace">宽限期</string>
+    <string name="hiding_grace_summary">应用离开屏幕后，设置仍保持隐藏 %1$s。</string>
+    <string name="hiding_grace_off_summary">应用一离开屏幕，设置就会恢复。</string>
+    <string name="hiding_grace_default">默认（%1$s）</string>
+    <plurals name="hiding_grace_minutes">
+        <item quantity="other">%d 分钟</item>
+    </plurals>
+    <string name="hiding_grace_per_app">各应用的宽限期</string>
+    <string name="hiding_grace_no_apps">将应用添加到上方的列表，即可为它单独设置宽限期。</string>
+    <string name="hiding_exact_alarm_needed">允许 kirizuku 设置闹钟，这样息屏时设置也能按时恢复。</string>
+    <string name="hiding_hold_notification">倒计时通知</string>
+    <string name="hiding_hold_notification_summary">显示设置还会隐藏多久，并提供“立即恢复”和“+1 分钟”。</string>
+    <string name="hiding_hold_notification_title">设置仍处于隐藏状态</string>
+    <string name="hiding_hold_notification_text">对 %1$s 的隐藏将持续到 %2$s。</string>
+    <string name="hiding_hold_extended">设置将保持隐藏，直到 %1$s。</string>
+    <string name="hiding_restore_now">立即恢复</string>
+    <string name="hiding_add_minute">+1 分钟</string>
     <string name="settings">设置</string>
     <string name="default_label">默认</string>
     <string name="uid">UID</string>
@@ -563,6 +583,7 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="settings_section_startup">启动</string>
     <string name="settings_section_startup_summary">开机自启、看门狗和启动方式</string>
     <string name="settings_section_wireless_summary">无线调试、TCP 模式和 TCP 端口</string>
+    <string name="settings_section_hiding_summary">对你选择的应用隐藏的设置，以及隐藏多久</string>
     <string name="settings_section_tools">工具</string>
     <string name="settings_section_tools_summary">权限、设置向导、备份、终端和 Intent</string>
     <string name="settings_backup_section">备份和恢复</string>
@@ -586,6 +607,7 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="settings_section_appearance">外观</string>
     <string name="settings_section_appearance_summary">主题、颜色、语言和导航栏</string>
     <string name="settings_theme">主题</string>
+    <string name="settings_language">语言</string>
     <string name="settings_theme_system">跟随系统</string>
     <string name="settings_theme_light">浅色</string>
     <string name="settings_theme_dark">深色</string>
