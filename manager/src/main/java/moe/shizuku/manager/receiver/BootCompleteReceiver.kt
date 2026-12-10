@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.authorization.TemporaryGrants
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.BootEvent
 import moe.shizuku.manager.log.Log
@@ -68,6 +69,7 @@ class BootCompleteReceiver : BroadcastReceiver() {
         }
 
         WatchdogAlarmReceiver.schedule(context)
+        TemporaryGrants.scheduleNext(context)
     }
 
     private fun onBootCompleted(context: Context) {
@@ -89,5 +91,6 @@ class BootCompleteReceiver : BroadcastReceiver() {
         // or the first process death after a restart is the one nothing comes back from. The
         // call checks the setting itself, so it is safe to make either way.
         WatchdogAlarmReceiver.schedule(context)
+        TemporaryGrants.scheduleNext(context)
     }
 }

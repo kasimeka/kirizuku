@@ -717,6 +717,11 @@
             android:enabled="true"
             android:exported="false" />
 
+        <receiver
+            android:name=".receiver.TemporaryGrantReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
         <receiver android:name=".receiver.NotifAttemptReceiver" />
         <receiver android:name=".receiver.NotifCancelReceiver" />
         <receiver android:name=".receiver.NotifRestoreReceiver" />

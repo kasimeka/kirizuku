@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.appcompat.app.AppCompatDelegate
 import kotlin.concurrent.thread
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
+import moe.shizuku.manager.authorization.TemporaryGrants
 import moe.shizuku.manager.log.AppEvent
 import moe.shizuku.manager.log.Crash
 import moe.shizuku.manager.log.ErrorClass
@@ -65,6 +66,7 @@ class ShizukuApplication : Application() {
         // would lose the backstop until its next reboot, which is exactly the kind of window the
         // backstop exists to close. Safe to call when the watchdog is off - it checks.
         WatchdogAlarmReceiver.schedule(context)
+        TemporaryGrants.scheduleNext(context)
 
         // The background update check looks for a release and offers it in a notification.
         // WorkManager needs the unlock, so a process that woke earlier leaves it to the next
