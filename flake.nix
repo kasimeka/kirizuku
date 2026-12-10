@@ -64,15 +64,6 @@
           sdk = android.androidsdk;
           sdkRoot = "${sdk}/libexec/android-sdk";
           ndkRoot = "${sdkRoot}/ndk/29.0.14206865";
-          # The NDK ships its host tools for x86_64 only (Rosetta on Apple silicon).
-          ndkHost = if pkgs.stdenv.hostPlatform.isDarwin then "darwin" else "linux";
-          ndkBin = "${ndkRoot}/toolchains/llvm/prebuilt/${ndkHost}-x86_64/bin";
-          # The NDK's own clang-tidy and clang-format, the same LLVM as the compiler that builds the native code. A package of
-          # their own, so they come before the stdenv's clang tools on PATH.
-          ndkClangTools = pkgs.runCommand "ndk-clang-tools" { } ''
-            mkdir -p $out/bin
-            ln -s ${ndkBin}/clang-tidy ${ndkBin}/clang-format $out/bin/
-          '';
         in
         {
           default = pkgs.mkShell {
@@ -92,8 +83,6 @@
               # Pairing's build script builds BoringSSL with CMake and binds it with libclang
               pkgs.cmake
               # Linters and formatters (README, "Checks")
-              ndkClangTools
-              pkgs.cppcheck
               pkgs.detekt
               pkgs.ktfmt
               pkgs.shellcheck
