@@ -30,7 +30,7 @@
     <TextView
         android:id="@android:id/button1"
         style="@style/GrantPermissionsButtons.Top"
-        android:text="@string/grant_dialog_button_allow_always" />
+        android:text="@string/grant_dialog_button_allow_duration" />
 
     <TextView
         android:id="@android:id/button2"

@@ -276,6 +276,7 @@ fun AppStatusChips(
     modifier: Modifier = Modifier,
     removed: Boolean = false,
     oneTime: Boolean = false,
+    temporaryLabel: String? = null,
 ) {
     val chips = appStatusChips(pi, hidden, removed, oneTime)
 
@@ -286,6 +287,9 @@ fun AppStatusChips(
     ) {
         chips.forEach { (label, emphasis) ->
             StatusChip(stringResource(label), emphasis = emphasis)
+        }
+        if (temporaryLabel != null) {
+            StatusChip(temporaryLabel, emphasis = ChipEmphasis.SOFT)
         }
     }
 }

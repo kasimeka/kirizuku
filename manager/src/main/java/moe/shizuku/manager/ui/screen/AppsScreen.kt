@@ -40,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.Helps
@@ -63,6 +65,11 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.authorization.AuthorizationManager
 import moe.shizuku.manager.authorization.ClientProcessInfo
 import moe.shizuku.manager.authorization.GrantAuthenticator
+import moe.shizuku.manager.authorization.GrantChoice
+import moe.shizuku.manager.authorization.GrantLifetime
+import moe.shizuku.manager.authorization.RemainingTime
+import moe.shizuku.manager.authorization.TemporaryGrants
+import moe.shizuku.manager.authorization.remainingTime
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.AppFilterChip
@@ -132,6 +139,9 @@ private class AppsState(
     var clientProcessesByUid by mutableStateOf<Map<Int, List<ClientProcessInfo>>>(emptyMap())
     var expandedProcessUid by mutableStateOf<Int?>(null)
     var pendingStopProcess by mutableStateOf<ClientProcessInfo?>(null)
+    var pendingGrant by mutableStateOf<PackageInfo?>(null)
+    var temporaryExpiries by mutableStateOf<Map<Int, Long>>(emptyMap())
+    var clockMs by mutableLongStateOf(System.currentTimeMillis())
 
     private var loadedFor: Pair<Boolean, Int>? = null
     var permanentGrantedNames by mutableStateOf(emptySet<String>())
@@ -157,6 +167,12 @@ private class AppsState(
                 if (uids.isEmpty()) emptyMap() else AuthorizationManager.getClientProcesses(uids).groupBy { it.uid }
             }
         expandedProcessUid = null
+        temporaryExpiries =
+            withContext(Dispatchers.IO) {
+                TemporaryGrants.sweepExpired(context)
+                TemporaryGrants.expiries(context)
+            }
+        clockMs = System.currentTimeMillis()
         loadedFor = running to version
         loading = false
         refreshing = false
@@ -223,15 +239,20 @@ private class AppsState(
         }
     }
 
-    /** Granting asks for the device's authentication first; revoking only takes access away. */
+    /** Revoking only takes access away; granting asks how long it should last before authenticating. */
     fun updateGrant(pi: PackageInfo, grant: Boolean) {
         if (!grant) {
             val result = runCatching { AuthorizationManager.revoke(pi.applicationInfo!!.uid) }
+            if (result.isSuccess) TemporaryGrants.clear(context, pi.applicationInfo!!.uid)
             if (result.exceptionOrNull() is SecurityException) permissionLimited = true
             version++
             return
         }
+        pendingGrant = pi
+    }
 
+    fun grantWithLifetime(pi: PackageInfo, lifetime: GrantLifetime) {
+        pendingGrant = null
         val host = context as? FragmentActivity ?: return
         scope.launch {
             if (!GrantAuthenticator.authenticate(host)) return@launch
@@ -239,6 +260,7 @@ private class AppsState(
                 withContext(Dispatchers.IO) {
                     runCatching { AuthorizationManager.grant(pi.applicationInfo!!.uid) }
                 }
+            if (result.isSuccess) TemporaryGrants.record(context, pi.applicationInfo!!.uid, lifetime)
             if (result.exceptionOrNull() is SecurityException) permissionLimited = true
             version++
         }
@@ -280,9 +302,10 @@ private class AppsState(
         apps
             .map { pi ->
                 runCatching {
-                    if (grant) AuthorizationManager.grant(pi.applicationInfo!!.uid)
-                    else AuthorizationManager.revoke(pi.applicationInfo!!.uid)
-                }
+                        if (grant) AuthorizationManager.grant(pi.applicationInfo!!.uid)
+                        else AuthorizationManager.revoke(pi.applicationInfo!!.uid)
+                    }
+                    .onSuccess { TemporaryGrants.clear(context, pi.applicationInfo!!.uid) }
             }
             .any { it.exceptionOrNull() is SecurityException }
 }
@@ -357,6 +380,20 @@ fun AppsScreen(
         if (active || warmUp) state.load()
     }
     LaunchedEffect(state.all, state.version, active, warmUp) { state.deriveGranted(enabled = active || warmUp) }
+    LaunchedEffect(state.temporaryExpiries, active) {
+        if (!active || state.temporaryExpiries.isEmpty()) return@LaunchedEffect
+        val nearest = state.temporaryExpiries.values.minOrNull() ?: return@LaunchedEffect
+        while (true) {
+            val now = System.currentTimeMillis()
+            state.clockMs = now
+            val untilExpiry = nearest - now
+            if (untilExpiry <= 0L) {
+                state.refresh()
+                return@LaunchedEffect
+            }
+            delay(minOf(untilExpiry + 1_000L, 60_000L))
+        }
+    }
 
     val oneTimeNames =
         remember(state.all, state.clientProcessesByUid, state.permanentGrantedNames) {
@@ -664,7 +701,12 @@ private fun AppRow(state: AppsState, pi: PackageInfo, oneTime: Boolean) {
                                 onClick = { state.toggleProcesses(uid) },
                             )
                         }
-                        AppStatusChips(pi, hidden = false, oneTime = oneTime)
+                        AppStatusChips(
+                            pi,
+                            hidden = false,
+                            oneTime = oneTime,
+                            temporaryLabel = temporaryRemainingLabel(state, uid, permanentGranted),
+                        )
                         if (selectionMode) {
                             Checkbox(checked = isSelected, onCheckedChange = null)
                         } else {
@@ -753,6 +795,8 @@ private fun AppsDialogs(state: AppsState, shown: List<PackageInfo>) {
         )
     }
 
+    state.pendingGrant?.let { pi -> GrantDurationDialog(state, pi) }
+
     state.pendingStopProcess?.let { process -> StopProcessDialog(state, process) }
 }
 
@@ -803,5 +847,41 @@ private fun StopProcessDialog(state: AppsState, process: ClientProcessInfo) {
         onDismiss = { state.pendingStopProcess = null },
         onConfirm = { state.stopProcess(process) },
         confirmLabel = stringResource(R.string.apps_process_stop),
+    )
+}
+
+@Composable
+private fun temporaryRemainingLabel(state: AppsState, uid: Int, permanentGranted: Boolean): String? {
+    if (!permanentGranted) return null
+    val expiry = state.temporaryExpiries[uid] ?: return null
+    return when (val left = remainingTime(expiry, state.clockMs)) {
+        null -> null
+        is RemainingTime.Minutes -> stringResource(R.string.apps_status_temporary_minutes, left.value)
+        is RemainingTime.Hours -> stringResource(R.string.apps_status_temporary_hours, left.value)
+    }
+}
+
+@Composable
+private fun GrantDurationDialog(state: AppsState, pi: PackageInfo) {
+    AppAlertDialog(
+        onDismissRequest = { state.pendingGrant = null },
+        title = { Text(stringResource(R.string.grant_duration_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                GrantChoice.entries.forEach { choice ->
+                    PillButton(
+                        onClick = { state.grantWithLifetime(pi, choice.lifetime) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(choice.labelRes))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            PillButtonQuiet(onClick = { state.pendingGrant = null }) {
+                Text(stringResource(android.R.string.cancel))
+            }
+        },
     )
 }

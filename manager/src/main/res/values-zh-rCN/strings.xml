@@ -130,6 +130,8 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="apps_sort_keep_in_place">保持应用位置不变</string>
     <string name="apps_process_pid">PID %1$d</string>
     <string name="apps_status_one_time">一次性</string>
+    <string name="apps_status_temporary_minutes">还剩 %1$d 分钟</string>
+    <string name="apps_status_temporary_hours">还剩 %1$d 小时</string>
     <string name="apps_process_stop">停止进程</string>
     <string name="apps_process_stop_title">停止进程？</string>
     <string name="apps_process_stop_message" tools:ignore="PluralsCandidate">停止 %2$s 的 PID %1$d？该应用可能会再次启动它。</string>

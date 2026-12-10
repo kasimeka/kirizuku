@@ -124,14 +124,7 @@ class RequestPermissionActivity : AppActivity() {
 
         val binding =
             ConfirmationDialogBinding.inflate(layoutInflater).apply {
-                button1.setOnClickListener {
-                    lifecycleScope.launch {
-                        if (GrantAuthenticator.authenticate(this@RequestPermissionActivity)) {
-                            setResult(uid, pid, requestCode, allowed = true, onetime = false)
-                            dialog.dismiss()
-                        }
-                    }
-                }
+                button1.setOnClickListener { showDurationPicker(uid, pid, requestCode) }
                 button2.setOnClickListener {
                     // This grant lasts only as long as the requesting process, but it still lets
                     // another app borrow the shell, so it asks for the same confirmation as a
@@ -165,6 +158,23 @@ class RequestPermissionActivity : AppActivity() {
                 .create()
         dialog.setCanceledOnTouchOutside(false)
         dialog.show()
+    }
+
+    private fun showDurationPicker(uid: Int, pid: Int, requestCode: Int) {
+        val choices = GrantChoice.entries
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.grant_duration_title)
+            .setItems(choices.map { getString(it.labelRes) }.toTypedArray()) { _, which ->
+                lifecycleScope.launch {
+                    if (GrantAuthenticator.authenticate(this@RequestPermissionActivity)) {
+                        TemporaryGrants.record(this@RequestPermissionActivity, uid, choices[which].lifetime)
+                        setResult(uid, pid, requestCode, allowed = true, onetime = false)
+                        dialog.dismiss()
+                    }
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     // Reads another app's resources, which a broken APK can fail in any way; its package name will do.
