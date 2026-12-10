@@ -55,6 +55,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -152,9 +154,14 @@ private class AppsState(
 
     suspend fun load() {
         // A pull re-reads by definition; everything else reads once per version.
-        if (!refreshing && loadedFor == (running to version)) return
+        val isRefresh = refreshing
+        if (!isRefresh && loadedFor == (running to version)) return
 
         loading = true
+        val (revoked, expiries) =
+            withContext(Dispatchers.IO) {
+                TemporaryGrants.sweepExpired(context) to TemporaryGrants.expiries(context)
+            }
         val loaded =
             withContext(Dispatchers.IO) {
                 runCatching { AuthorizationManager.getPackages(exclude = listOf(context.packageName)) }
@@ -168,12 +175,9 @@ private class AppsState(
                 if (uids.isEmpty()) emptyMap() else AuthorizationManager.getClientProcesses(uids).groupBy { it.uid }
             }
         expandedProcessUid = null
-        temporaryExpiries =
-            withContext(Dispatchers.IO) {
-                TemporaryGrants.sweepExpired(context)
-                TemporaryGrants.expiries(context)
-            }
+        temporaryExpiries = expiries
         clockMs = System.currentTimeMillis()
+        if (revoked > 0 || isRefresh) version++
         loadedFor = running to version
         loading = false
         refreshing = false
@@ -243,10 +247,16 @@ private class AppsState(
     /** Revoking only takes access away; granting asks how long it should last before authenticating. */
     fun updateGrant(pi: PackageInfo, grant: Boolean) {
         if (!grant) {
-            val result = runCatching { AuthorizationManager.revoke(pi.applicationInfo!!.uid) }
-            if (result.isSuccess) TemporaryGrants.clear(context, pi.applicationInfo!!.uid)
-            if (result.exceptionOrNull() is SecurityException) permissionLimited = true
-            version++
+            val uid = pi.applicationInfo!!.uid
+            scope.launch {
+                val result =
+                    withContext(Dispatchers.IO) {
+                        runCatching { AuthorizationManager.revoke(uid) }
+                            .onSuccess { TemporaryGrants.clear(context, uid) }
+                    }
+                if (result.exceptionOrNull() is SecurityException) permissionLimited = true
+                version++
+            }
             return
         }
         pendingGrant = pi
@@ -255,13 +265,14 @@ private class AppsState(
     fun grantWithLifetime(pi: PackageInfo, lifetime: GrantLifetime) {
         pendingGrant = null
         val host = context as? FragmentActivity ?: return
+        val uid = pi.applicationInfo!!.uid
         scope.launch {
             if (!GrantAuthenticator.authenticate(host)) return@launch
             val result =
                 withContext(Dispatchers.IO) {
-                    runCatching { AuthorizationManager.grant(pi.applicationInfo!!.uid) }
+                    runCatching { AuthorizationManager.grant(uid) }
+                        .onSuccess { TemporaryGrants.record(context, uid, lifetime) }
                 }
-            if (result.isSuccess) TemporaryGrants.record(context, pi.applicationInfo!!.uid, lifetime)
             if (result.exceptionOrNull() is SecurityException) permissionLimited = true
             version++
         }
@@ -299,16 +310,21 @@ private class AppsState(
     }
 
     /** Whether the server refused any for lack of permission. */
-    private fun setGrants(apps: List<PackageInfo>, grant: Boolean): Boolean =
-        apps
-            .map { pi ->
-                runCatching {
-                        if (grant) AuthorizationManager.grant(pi.applicationInfo!!.uid)
-                        else AuthorizationManager.revoke(pi.applicationInfo!!.uid)
-                    }
-                    .onSuccess { TemporaryGrants.clear(context, pi.applicationInfo!!.uid) }
-            }
-            .any { it.exceptionOrNull() is SecurityException }
+    private fun setGrants(apps: List<PackageInfo>, grant: Boolean): Boolean {
+        val succeededUids = mutableListOf<Int>()
+        val limited =
+            apps
+                .map { pi ->
+                    val uid = pi.applicationInfo!!.uid
+                    runCatching {
+                            if (grant) AuthorizationManager.grant(uid) else AuthorizationManager.revoke(uid)
+                        }
+                        .onSuccess { succeededUids += uid }
+                }
+                .any { it.exceptionOrNull() is SecurityException }
+        TemporaryGrants.clearAll(context, succeededUids)
+        return limited
+    }
 }
 
 /** A temporary grant lives in an attached process, not the saved flags; it still counts as granted. */
@@ -381,6 +397,13 @@ fun AppsScreen(
         if (active || warmUp) state.load()
     }
     LaunchedEffect(state.all, state.version, active, warmUp) { state.deriveGranted(enabled = active || warmUp) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (!active || state.temporaryExpiries.isEmpty()) return@LifecycleEventEffect
+        val now = System.currentTimeMillis()
+        state.clockMs = now
+        val nearest = state.temporaryExpiries.values.minOrNull() ?: return@LifecycleEventEffect
+        if (nearest <= now) state.refresh()
+    }
     LaunchedEffect(state.temporaryExpiries, active) {
         if (!active || state.temporaryExpiries.isEmpty()) return@LaunchedEffect
         val nearest = state.temporaryExpiries.values.minOrNull() ?: return@LaunchedEffect
@@ -392,7 +415,7 @@ fun AppsScreen(
                 state.refresh()
                 return@LaunchedEffect
             }
-            delay(minOf(untilExpiry + 1_000L, 60_000L))
+            delay(minOf(untilExpiry + EXPIRY_SWEEP_SLACK_MS, COUNTDOWN_TICK_MS))
         }
     }
 
@@ -850,6 +873,9 @@ private fun StopProcessDialog(state: AppsState, process: ClientProcessInfo) {
         confirmLabel = stringResource(R.string.apps_process_stop),
     )
 }
+
+private const val EXPIRY_SWEEP_SLACK_MS = 1_000L
+private const val COUNTDOWN_TICK_MS = 60_000L
 
 @Composable
 private fun temporaryRemainingLabel(state: AppsState, uid: Int, permanentGranted: Boolean): String? {
