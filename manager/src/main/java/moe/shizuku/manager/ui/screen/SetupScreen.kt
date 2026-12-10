@@ -57,12 +57,14 @@ import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.home.isAccessibilityEnabled
 import moe.shizuku.manager.home.showAccessibilityDialog
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
+import moe.shizuku.manager.start.NOTIFICATIONS_PERMISSION
 import moe.shizuku.manager.start.StartStatusReporter
 import moe.shizuku.manager.start.canWriteSecureSettings
 import moe.shizuku.manager.start.chooseStartMethod
 import moe.shizuku.manager.start.hasPermission
 import moe.shizuku.manager.start.isPermissionPermanentlyDenied
 import moe.shizuku.manager.start.localNetworkPermission
+import moe.shizuku.manager.start.notificationsAllowed
 import moe.shizuku.manager.start.openAppSettings
 import moe.shizuku.manager.ui.component.ErrorActionButton
 import moe.shizuku.manager.ui.component.ErrorCard

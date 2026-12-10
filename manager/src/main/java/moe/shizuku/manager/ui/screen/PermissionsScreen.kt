@@ -1,12 +1,8 @@
 package moe.shizuku.manager.ui.screen
 
 import android.Manifest.permission.WRITE_SECURE_SETTINGS
-import android.annotation.SuppressLint
 import android.content.Context
-import android.os.Build
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -58,24 +54,19 @@ import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 import moe.shizuku.manager.home.isAccessibilityEnabled
 import moe.shizuku.manager.manage.HidingGrants
+import moe.shizuku.manager.start.NOTIFICATIONS_PERMISSION
 import moe.shizuku.manager.start.hasPermission
-import moe.shizuku.manager.start.isPermissionPermanentlyDenied
 import moe.shizuku.manager.start.localHotspotPermission
 import moe.shizuku.manager.start.localNetworkPermission
-import moe.shizuku.manager.start.openAppSettings
+import moe.shizuku.manager.start.notificationsAllowed
 import moe.shizuku.manager.ui.component.DetailTopBar
 import moe.shizuku.manager.ui.component.PillButton
 import moe.shizuku.manager.ui.component.ScrollToTopButton
 import moe.shizuku.manager.ui.component.SegmentedCard
+import moe.shizuku.manager.ui.component.rememberPermissionRequester
 import moe.shizuku.manager.utils.SettingsHelper
 import moe.shizuku.manager.utils.SettingsPage
 import rikka.core.util.ClipboardUtils
-
-// Inlined; only asked for where [notificationsAllowed] says the release has it, which lint cannot follow.
-@SuppressLint("InlinedApi") internal const val NOTIFICATIONS_PERMISSION = android.Manifest.permission.POST_NOTIFICATIONS
-
-internal fun Context.notificationsAllowed(): Boolean =
-    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || hasPermission(NOTIFICATIONS_PERMISSION)
 
 /**
  * Everything the app needs permission for, across runtime permissions, adb-only grants and the battery whitelist, in
@@ -95,32 +86,8 @@ fun PermissionsScreen(onBack: () -> Unit) {
         grants = readGrants(context, hotspotPermission)
     }
 
-    var askedPermission by remember { mutableStateOf<String?>(null) }
-    var stuckPermissions by remember { mutableStateOf(emptySet<String>()) }
     val scope = rememberCoroutineScope()
-
-    val permissionLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            val asked = askedPermission
-            askedPermission = null
-            // No rationale left means the dialog will never show again, so the row offers settings instead.
-            if (!granted && asked != null && context.isPermissionPermanentlyDenied(asked)) {
-                stuckPermissions = stuckPermissions + asked
-                Toast.makeText(context, resources.getString(R.string.permissions_open_settings_hint), Toast.LENGTH_LONG)
-                    .show()
-                context.openAppSettings()
-            }
-            refresh()
-        }
-
-    fun askFor(permission: String, action: () -> Unit) {
-        if (permission in stuckPermissions) {
-            context.openAppSettings()
-        } else {
-            askedPermission = permission
-            action()
-        }
-    }
+    val requester = rememberPermissionRequester(onResult = ::refresh)
 
     LaunchedEffect(Unit) { refresh() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh() }
@@ -144,10 +111,8 @@ fun PermissionsScreen(onBack: () -> Unit) {
                         headline = R.string.permissions_notifications,
                         reason = R.string.permissions_notifications_summary,
                         granted = grants.notifications,
-                        stuck = NOTIFICATIONS_PERMISSION in stuckPermissions,
-                        onAction = {
-                            askFor(NOTIFICATIONS_PERMISSION) { permissionLauncher.launch(NOTIFICATIONS_PERMISSION) }
-                        },
+                        stuck = requester.isStuck(NOTIFICATIONS_PERMISSION),
+                        onAction = { requester.request(NOTIFICATIONS_PERMISSION) },
                     )
                 }
 
@@ -159,10 +124,8 @@ fun PermissionsScreen(onBack: () -> Unit) {
                             headline = R.string.permissions_nearby,
                             reason = R.string.permissions_nearby_summary,
                             granted = grants.localNetwork,
-                            stuck = discoveryPermission in stuckPermissions,
-                            onAction = {
-                                askFor(discoveryPermission) { permissionLauncher.launch(discoveryPermission) }
-                            },
+                            stuck = requester.isStuck(discoveryPermission),
+                            onAction = { requester.request(discoveryPermission) },
                         )
                     }
                 }
@@ -175,10 +138,8 @@ fun PermissionsScreen(onBack: () -> Unit) {
                             headline = R.string.permissions_hotspot,
                             reason = R.string.permissions_hotspot_summary,
                             granted = grants.hotspot,
-                            stuck = permission in stuckPermissions,
-                            onAction = {
-                                askFor(permission) { permissionLauncher.launch(permission) }
-                            },
+                            stuck = requester.isStuck(permission),
+                            onAction = { requester.request(permission) },
                         )
                     }
                 }

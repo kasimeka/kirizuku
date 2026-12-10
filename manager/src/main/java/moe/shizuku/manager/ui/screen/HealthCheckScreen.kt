@@ -4,12 +4,7 @@ import android.app.ActivityManager
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -52,7 +47,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -76,16 +70,18 @@ import moe.shizuku.manager.health.HealthSnapshot
 import moe.shizuku.manager.health.HealthStatus
 import moe.shizuku.manager.health.LocalNetworkState
 import moe.shizuku.manager.health.evaluateHealth
+import moe.shizuku.manager.start.NOTIFICATIONS_PERMISSION
 import moe.shizuku.manager.start.hasPermission
 import moe.shizuku.manager.start.hasWriteSecureSettings
-import moe.shizuku.manager.start.isPermissionPermanentlyDenied
 import moe.shizuku.manager.start.localNetworkPermission
+import moe.shizuku.manager.start.notificationsAllowed
 import moe.shizuku.manager.start.openAppSettings
 import moe.shizuku.manager.ui.component.DetailTopBar
 import moe.shizuku.manager.ui.component.PillButton
 import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.ui.component.ScrollToTopButton
 import moe.shizuku.manager.ui.component.SegmentedCard
+import moe.shizuku.manager.ui.component.rememberPermissionRequester
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.SettingsHelper
 import moe.shizuku.manager.utils.SettingsPage
@@ -133,32 +129,11 @@ private fun readHealthSnapshot(context: Context): HealthSnapshot {
 fun HealthCheckScreen(onBack: () -> Unit, onOpenPermissions: () -> Unit) {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
-    var stuckPermissions by remember { mutableStateOf(emptySet<String>()) }
-    var askedPermission by remember { mutableStateOf<String?>(null) }
-
-    val permissionLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            val asked = askedPermission
-            askedPermission = null
-            if (!granted && asked != null && context.isPermissionPermanentlyDenied(asked)) {
-                stuckPermissions = stuckPermissions + asked
-                context.openAppSettings()
-            }
-            refresh++
-        }
-
-    fun askFor(permission: String) {
-        if (permission in stuckPermissions) {
-            context.openAppSettings()
-        } else {
-            askedPermission = permission
-            permissionLauncher.launch(permission)
-        }
-    }
+    val requester = rememberPermissionRequester(onResult = { refresh++ })
 
     fun dispatch(action: HealthAction) {
         when (action) {
-            HealthAction.OpenDeveloperOptions -> SettingsPage.Developer.HighlightWirelessDebugging.launch(context)
+            HealthAction.OpenDeveloperOptions -> SettingsPage.Developer.Root.launch(context)
             HealthAction.OpenWirelessDebugging -> SettingsHelper.launchOrHighlightWirelessDebugging(context)
             HealthAction.OpenPermissions -> onOpenPermissions()
             HealthAction.FixBattery ->
@@ -169,12 +144,12 @@ fun HealthCheckScreen(onBack: () -> Unit, onOpenPermissions: () -> Unit) {
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                         !context.hasPermission(NOTIFICATIONS_PERMISSION)
                 ) {
-                    askFor(NOTIFICATIONS_PERMISSION)
+                    requester.request(NOTIFICATIONS_PERMISSION)
                 } else {
                     SettingsPage.Notifications.NotificationSettings.launch(context)
                 }
-            HealthAction.OpenExactAlarms -> openExactAlarmSettings(context)
-            is HealthAction.RequestPermission -> askFor(action.permission)
+            HealthAction.OpenExactAlarms -> SettingsPage.ExactAlarms.launch(context)
+            is HealthAction.RequestPermission -> requester.request(action.permission)
         }
     }
 
@@ -412,8 +387,8 @@ private fun detailFor(detail: HealthDetail): Int =
 @StringRes
 private fun actionLabelFor(action: HealthAction): Int =
     when (action) {
-        HealthAction.OpenDeveloperOptions,
-        HealthAction.OpenWirelessDebugging -> R.string.health_check_open_developer_options
+        HealthAction.OpenDeveloperOptions -> R.string.health_check_open_developer_options
+        HealthAction.OpenWirelessDebugging -> R.string.wireless_debugging
         HealthAction.OpenPermissions -> R.string.health_check_open_permissions
         HealthAction.FixBattery -> R.string.snackbar_action_fix
         HealthAction.OpenAppInfo -> R.string.app_info
@@ -421,17 +396,3 @@ private fun actionLabelFor(action: HealthAction): Int =
         HealthAction.OpenExactAlarms -> R.string.settings
         is HealthAction.RequestPermission -> R.string.allow
     }
-
-private fun openExactAlarmSettings(context: Context) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-    val _ =
-        runCatching {
-            context.startActivity(
-                Intent(
-                        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                        Uri.fromParts("package", context.packageName, null),
-                    )
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        }
-}

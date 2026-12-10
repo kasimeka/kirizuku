@@ -1,9 +1,11 @@
 package moe.shizuku.manager.utils
 
+import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import android.service.quicksettings.TileService
 import moe.shizuku.manager.log.AppEvent
@@ -20,6 +22,8 @@ sealed class SettingsPage(
         action: String = Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
         fragmentArg: String? = null,
     ) : SettingsPage(action, fragmentArg) {
+
+        object Root : Developer()
 
         object HighlightWirelessDebugging : Developer(fragmentArg = "toggle_adb_wireless")
 
@@ -99,6 +103,21 @@ sealed class SettingsPage(
      * has this page, and it is where somebody who never set Shizuku up would go anyway.
      */
     object UsageAccess : SettingsPage(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+
+    // Inlined; launch() guards on SDK >= S, which lint cannot follow through the superclass constructor argument.
+    @SuppressLint("InlinedApi")
+    object ExactAlarms : SettingsPage(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM) {
+        override fun buildIntent(context: Context): Intent {
+            return super.buildIntent(context).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+            }
+        }
+
+        override fun launch(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+            super.launch(context)
+        }
+    }
 
     protected val defaultFlags =
         Intent.FLAG_ACTIVITY_NEW_TASK or

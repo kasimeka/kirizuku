@@ -1,6 +1,7 @@
 package moe.shizuku.manager.start
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -21,6 +22,12 @@ import moe.shizuku.manager.log.SettingsWrite
 import moe.shizuku.manager.log.SettingsWriteWhat
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.runShellCommand
+
+// Inlined; only asked for where [notificationsAllowed] says the release has it, which lint cannot follow.
+@SuppressLint("InlinedApi") const val NOTIFICATIONS_PERMISSION = Manifest.permission.POST_NOTIFICATIONS
+
+fun Context.notificationsAllowed(): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || hasPermission(NOTIFICATIONS_PERMISSION)
 
 /** NEARBY_WIFI_DEVICES on 16, ACCESS_LOCAL_NETWORK on 17; without it the OS shows its own device picker. */
 fun localNetworkPermission(): String? =
