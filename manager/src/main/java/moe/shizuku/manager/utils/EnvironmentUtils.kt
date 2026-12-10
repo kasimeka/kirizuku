@@ -69,20 +69,16 @@ object EnvironmentUtils {
     fun getBootCount(): Int = Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, -1)
 
     /** The platform switch, unlike `isDeveloperOptionsEnabled`. Reads on where Android 17 redacts it. */
-    fun isDeveloperOptionsSwitchOn(): Boolean = isDebugSwitchOn(DEVELOPMENT_SETTINGS_ENABLED)
+    fun isDeveloperOptionsSwitchOn(): Boolean = developerOptionsState() != OFF
+
+    fun developerOptionsState(): DebugSwitchState = debugSwitchState(DEVELOPMENT_SETTINGS_ENABLED)
 
     /** Assumed on where Android 17 redacts it. */
-    fun isAdbEnabled(): Boolean = isDebugSwitchOn(Settings.Global.ADB_ENABLED)
+    fun isAdbEnabled(): Boolean = usbDebuggingState() != OFF
 
-    fun wirelessDebuggingState(): DebugSwitchState =
-        debugSwitchState(
-            ADB_WIFI_ENABLED,
-            runCatching {
-                    Settings.Global.getInt(appContext.contentResolver, ADB_WIFI_ENABLED, 0) != 0
-                }
-                .getOrNull(),
-            Build.VERSION.SDK_INT,
-        )
+    fun usbDebuggingState(): DebugSwitchState = debugSwitchState(Settings.Global.ADB_ENABLED)
+
+    fun wirelessDebuggingState(): DebugSwitchState = debugSwitchState(ADB_WIFI_ENABLED)
 
     /** Unknown counts as on. */
     fun isWirelessDebuggingEnabled(): Boolean = wirelessDebuggingState() != OFF
@@ -112,7 +108,7 @@ object EnvironmentUtils {
         return platformDebugSwitchState(key, rawOn, sdkInt)
     }
 
-    private fun isDebugSwitchOn(key: String): Boolean =
+    private fun debugSwitchState(key: String): DebugSwitchState =
         debugSwitchState(
             key,
             runCatching {
@@ -120,7 +116,7 @@ object EnvironmentUtils {
                 }
                 .getOrNull(),
             Build.VERSION.SDK_INT,
-        ) != OFF
+        )
 
     fun isWifiConnected(): Boolean {
         val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager

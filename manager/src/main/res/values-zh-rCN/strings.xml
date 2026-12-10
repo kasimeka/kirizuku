@@ -568,10 +568,10 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="intents_title">Intents</string>
     <string name="check_for_updates_now">立即检查</string>
     <string name="start_failed">无法启动 Shizuku</string>
-    <string name="start_failed_write_secure_settings">没有 WRITE_SECURE_SETTINGS 权限，Shizuku 无法开启无线调试。请自行在开发者选项 > 无线调试中打开，或用 <b>adb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS</b> 授予该权限。Shizuku 运行后会自行保留该权限，因此只需操作一次。</string>
+    <string name="start_failed_write_secure_settings">没有 WRITE_SECURE_SETTINGS 权限，Shizuku 无法开启无线调试。请自行在开发者选项 > 无线调试中打开，或用 <b>adb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS</b> 授予该权限。Shizuku 运行后会自行保留该权限，因此只需操作一次。\n【重要】OPPO / 一加 / realme 请在开发者选项中开启“禁用权限监控”；小米 / 红米 / POCO 请开启“USB 调试（安全设置）”，否则授予会被系统拒绝。</string>
     <string name="start_failed_wifi_required">请连接到 Wi-Fi 网络：没有 Wi-Fi 时系统会关闭无线调试。或使用下方的 ADB 命令从电脑启动。</string>
     <string name="start_failed_no_port">未找到无线调试端口。请确保无线调试已启用且 Wi-Fi 已连接。</string>
-    <string name="start_failed_no_port_no_permission">未找到无线调试端口，并且 Shizuku 在没有 WRITE_SECURE_SETTINGS 的情况下无法开启无线调试：<b>adb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS</b>。或者通过 USB 调试启动一次 Shizuku；之后它会自行授予该权限。</string>
+    <string name="start_failed_no_port_no_permission">未找到无线调试端口，并且 Shizuku 在没有 WRITE_SECURE_SETTINGS 的情况下无法开启无线调试：<b>adb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS</b>。或者通过 USB 调试启动一次 Shizuku；之后它会自行授予该权限。\n【重要】OPPO / 一加 / realme 请在开发者选项中开启“禁用权限监控”；小米 / 红米 / POCO 请开启“USB 调试（安全设置）”，否则授予会被系统拒绝。</string>
     <string name="start_failed_no_auth">当前网络不允许使用无线调试。请重新配对设备。</string>
     <string name="action_dismiss">关闭</string>
     <string name="connect">连接</string>
