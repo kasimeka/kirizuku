@@ -53,7 +53,6 @@ import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.ui.Detail
 import moe.shizuku.manager.ui.component.CancelDialog
 import moe.shizuku.manager.ui.component.ChoiceRow
-import moe.shizuku.manager.ui.component.ExpressiveSwitch
 import moe.shizuku.manager.ui.component.FeaturePlateIcon
 import moe.shizuku.manager.ui.component.SectionHeader
 import moe.shizuku.manager.ui.component.SegmentedColumn
@@ -63,7 +62,6 @@ import moe.shizuku.manager.ui.televisionReturnFocus
 /** No hidden/shown state: that changes with the foreground app and would be stale within the second. */
 private data class ModeRow(
     val signal: Signal,
-    val enabled: Boolean,
     val listed: Int,
     /** Applying it would take down the Shizuku session riding that same wire. */
     val carriesSession: Boolean,
@@ -95,7 +93,6 @@ private fun readPage(context: Context): HidingPage {
             Signal.entries.map { signal ->
                 ModeRow(
                     signal = signal,
-                    enabled = HidingLists.isSignalEnabled(signal),
                     listed = HidingLists.appsFor(signal).size,
                     carriesSession = Hiding.carriesSession(signal),
                 )
@@ -158,16 +155,7 @@ internal fun HidingSection(onOpenDetail: (Detail) -> Unit) {
 
     Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
         SectionHeader(stringResource(R.string.hiding_signals))
-        SignalRows(current.rows, onOpenDetail) { signal, enabled ->
-            write(
-                {
-                    it.copy(
-                        rows = it.rows.map { row -> if (row.signal == signal) row.copy(enabled = enabled) else row }
-                    )
-                },
-                { HidingLists.setSignalEnabled(signal, enabled) },
-            )
-        }
+        SignalRows(current.rows, onOpenDetail)
 
         SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
             item {
@@ -283,7 +271,7 @@ internal fun HidingSection(onOpenDetail: (Detail) -> Unit) {
 }
 
 @Composable
-private fun SignalRows(rows: List<ModeRow>, onOpenDetail: (Detail) -> Unit, onEnabled: (Signal, Boolean) -> Unit) {
+private fun SignalRows(rows: List<ModeRow>, onOpenDetail: (Detail) -> Unit) {
     SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
         rows.forEach { row ->
             val feature = AppToggleFeature.entries.firstOrNull { it.signal == row.signal }
@@ -296,13 +284,7 @@ private fun SignalRows(rows: List<ModeRow>, onOpenDetail: (Detail) -> Unit, onEn
                     headlineContent = { Text(stringResource(row.signal.labelRes)) },
                     supportingContent = {
                         Column {
-                            Text(
-                                if (row.enabled) {
-                                    stringResource(R.string.hiding_hidden_count, row.listed)
-                                } else {
-                                    stringResource(R.string.disabled)
-                                }
-                            )
+                            Text(stringResource(R.string.hiding_hidden_count, row.listed))
                             // Over this wire, the mode can do nothing.
                             if (row.carriesSession) {
                                 Text(
@@ -319,9 +301,7 @@ private fun SignalRows(rows: List<ModeRow>, onOpenDetail: (Detail) -> Unit, onEn
                             }
                         }
                     },
-                    trailingContent = {
-                        ExpressiveSwitch(checked = row.enabled, onCheckedChange = { onEnabled(row.signal, it) })
-                    },
+                    trailingContent = { Chevron() },
                     onClick = detail?.let { { onOpenDetail(it) } },
                     focusableOnTelevision = false,
                 )
