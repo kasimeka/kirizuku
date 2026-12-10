@@ -34,10 +34,10 @@ fun Context.hasPermission(permission: String): Boolean =
     checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
 /** USB only when the TCP port is closed and a wireless connection must be borrowed to open it. */
-fun Context.needsLocalNetworkPermissionFor(@ShizukuSettings.StartMethod method: Int): Boolean {
+fun Context.needsLocalNetworkPermissionFor(method: ShizukuSettings.StartMethod): Boolean {
     val permission = localNetworkPermission() ?: return false
     if (hasPermission(permission)) return false
-    return method == ShizukuSettings.StartMethod.WIRELESS || EnvironmentUtils.getAdbTcpPort() <= 0
+    return method == WIRELESS || EnvironmentUtils.getAdbTcpPort() <= 0
 }
 
 /** Only meaningful after a denied request: before the first one it answers the same. */
@@ -64,10 +64,10 @@ fun Context.openAppSettings() {
 fun localHotspotPermission(): String? =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.NEARBY_WIFI_DEVICES else null
 
-fun Context.needsLocalHotspotPermissionFor(@ShizukuSettings.StartMethod method: Int): Boolean {
+fun Context.needsLocalHotspotPermissionFor(method: ShizukuSettings.StartMethod): Boolean {
     val permission = localHotspotPermission() ?: return false
     if (hasPermission(permission)) return false
-    return method == ShizukuSettings.StartMethod.LOOPBACK
+    return method == LOOPBACK
 }
 
 /** For starts with no activity to ask from (boot, watchdog, pairing). */

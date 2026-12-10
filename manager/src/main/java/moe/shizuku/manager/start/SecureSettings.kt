@@ -22,9 +22,8 @@ fun Context.canWriteSecureSettings(): Boolean = hasWriteSecureSettings() || Shiz
  * Wireless starts with the toggle definitely off. Android 17 QPR3 redacts it, and unknown goes ahead: the start's
  * timeout reports the permission (#224).
  */
-fun Context.needsWriteSecureSettingsFor(@ShizukuSettings.StartMethod startMethod: Int): Boolean =
-    (startMethod == ShizukuSettings.StartMethod.WIRELESS || startMethod == ShizukuSettings.StartMethod.LOOPBACK) &&
-        EnvironmentUtils.wirelessDebuggingState() == OFF
+fun Context.needsWriteSecureSettingsFor(startMethod: ShizukuSettings.StartMethod): Boolean =
+    (startMethod == WIRELESS || startMethod == LOOPBACK) && EnvironmentUtils.wirelessDebuggingState() == OFF
 
 /** Only ADB can grant it, and the server is ADB. At most once per install. */
 fun grantWriteSecureSettingsIfNeeded() = grantThroughServerIfNeeded(WRITE_SECURE_SETTINGS)

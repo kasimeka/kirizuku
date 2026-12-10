@@ -7,11 +7,11 @@ import moe.shizuku.manager.log.PortSource
 import moe.shizuku.manager.log.StartMethod
 
 /** The start slice's own values as a start record carries them. */
-internal fun startMethodOf(@ShizukuSettings.StartMethod method: Int): StartMethod =
+internal fun startMethodOf(method: ShizukuSettings.StartMethod): StartMethod =
     when (method) {
         ShizukuSettings.StartMethod.USB -> StartMethod.USB
         ShizukuSettings.StartMethod.LOOPBACK -> StartMethod.LOOPBACK
-        else -> StartMethod.WIRELESS
+        ShizukuSettings.StartMethod.WIRELESS -> StartMethod.WIRELESS
     }
 
 internal fun StartTransport.PortSource.logged(): PortSource =

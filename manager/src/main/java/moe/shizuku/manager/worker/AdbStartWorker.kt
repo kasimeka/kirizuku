@@ -35,10 +35,13 @@ import moe.shizuku.manager.utils.notificationManager
 /** [AdbStartRun] as unique work: the queue, the Wi-Fi constraint, the backoff and the foreground promotion. */
 class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params), AdbStartRun.Host {
 
-    private var requestedMethod = ShizukuSettings.StartMethod.WIRELESS
+    private var requestedMethod: ShizukuSettings.StartMethod = WIRELESS
+
+    private fun inputMethod(default: ShizukuSettings.StartMethod): ShizukuSettings.StartMethod =
+        ShizukuSettings.StartMethod.fromStored(inputData.getInt(KEY_START_METHOD, default.stored)) ?: default
 
     override suspend fun doWork(): Result {
-        requestedMethod = inputData.getInt(KEY_START_METHOD, ShizukuSettings.StartMethod.WIRELESS)
+        requestedMethod = inputMethod(WIRELESS)
         val trigger =
             inputData.getString(KEY_TRIGGER).let { name -> StartTrigger.entries.firstOrNull { it.name == name } }
         val request = (inputData.keyValueMap[KEY_REQUEST] as? Long)?.let(::RecordId)
@@ -60,7 +63,7 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
     }
 
-    private fun forced(): Boolean = requestedMethod == ShizukuSettings.StartMethod.LOOPBACK
+    private fun forced(): Boolean = requestedMethod == LOOPBACK
 
     /**
      * A forced start (no network constraint) is expensive, so its unattended retries are capped per request (#302). One
@@ -83,7 +86,7 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     /** Required for expedited work on Android 11 and lower, or setExpedited crashes. */
     override suspend fun getForegroundInfo(): ForegroundInfo {
-        requestedMethod = inputData.getInt(KEY_START_METHOD, requestedMethod)
+        requestedMethod = inputMethod(requestedMethod)
         return buildForegroundInfo()
     }
 
@@ -127,7 +130,7 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
         /** The handling of [request] if it could not be queued, or null when it was. */
         fun enqueue(
             context: Context,
-            startMethod: Int,
+            startMethod: ShizukuSettings.StartMethod,
             immediate: Boolean,
             request: StartRequest,
             requestId: RecordId,
@@ -138,14 +141,14 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 StartTransport.wifiRequired(
                     EnvironmentUtils.getAdbTcpPort(),
                     ShizukuSettings.getTcpMode(),
-                    startMethod == ShizukuSettings.StartMethod.LOOPBACK,
+                    startMethod == LOOPBACK,
                 )
             if (needsNetwork && !immediate) cb.setRequiredNetworkType(NetworkType.UNMETERED)
             val constraints = cb.build()
 
             val inputData =
                 workDataOf(
-                    KEY_START_METHOD to startMethod,
+                    KEY_START_METHOD to startMethod.stored,
                     KEY_TRIGGER to request.trigger.name,
                     KEY_REQUEST to requestId.value,
                 )

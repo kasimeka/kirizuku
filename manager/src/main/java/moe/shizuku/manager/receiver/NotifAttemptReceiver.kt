@@ -15,10 +15,8 @@ class NotifAttemptReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         // Retry the method the start was asked for, not whatever is default now.
         val startMethod =
-            intent.getIntExtra(
-                AppConstants.EXTRA_START_METHOD,
-                ShizukuSettings.getStartMethod(),
-            )
+            ShizukuSettings.StartMethod.fromStored(intent.getIntExtra(AppConstants.EXTRA_START_METHOD, -1))
+                ?: ShizukuSettings.getStartMethod()
 
         // User-initiated ("Retry now") never wait for Wi-Fi. It replaces the start in flight, and
         // one the foreground service began before the unlock is not queued work for the enqueue

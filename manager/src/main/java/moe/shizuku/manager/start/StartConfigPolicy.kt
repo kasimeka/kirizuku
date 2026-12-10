@@ -23,12 +23,11 @@ object StartConfigPolicy {
         USB;
 
         companion object {
-            fun fromInt(@StartMethod raw: Int): TransportMethod =
-                when (raw) {
+            fun of(method: StartMethod): TransportMethod =
+                when (method) {
                     StartMethod.WIRELESS -> WIRELESS
                     StartMethod.LOOPBACK -> LOOPBACK
                     StartMethod.USB -> USB
-                    else -> WIRELESS
                 }
         }
     }

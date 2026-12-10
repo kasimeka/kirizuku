@@ -1,0 +1,536 @@
+package rikka.shizuku.server
+
+import android.Manifest.permission.WRITE_SECURE_SETTINGS
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.ddm.DdmHandleAppName
+import android.os.Binder
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Parcel
+import android.os.Parcelable
+import android.os.Process
+import android.os.ServiceManager
+import android.os.SystemClock
+import android.system.ErrnoException
+import android.system.Os
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.stream.Collectors
+import kirizuku.kish.KishLibrary
+import kirizuku.log.AppVersion
+import kirizuku.log.BinderTrigger
+import kirizuku.log.Environment
+import kirizuku.log.Handover
+import kirizuku.log.Log
+import kirizuku.log.ServerEvent
+import kirizuku.log.ServerExit
+import kirizuku.log.ServerStart
+import kirizuku.log.Spool
+import kotlin.system.exitProcess
+import moe.shizuku.server.BuildConfig
+import rikka.hidden.compat.ActivityManagerApis
+import rikka.hidden.compat.PackageManagerApis
+import rikka.hidden.compat.UserManagerApis
+import rikka.parcelablelist.ParcelableListSlice
+import rikka.shizuku.protocol.Grant
+import rikka.shizuku.protocol.PermissionFlags
+import rikka.shizuku.protocol.Protocol
+import rikka.shizuku.server.ServerConstants.PERMISSION
+import rikka.shizuku.server.util.Android17Compat
+import rikka.shizuku.server.util.InstalledPackagesCompat
+import rikka.shizuku.server.util.UsersCompat
+
+/** The kirizuku side of [ShizukuServer]: who the manager is, where permissions live, the manager's transactions. */
+class ShizukuService
+private constructor(
+    private val manager: String,
+    managerApp: ApplicationInfo,
+    private val mainHandler: Handler,
+    private val configManager: ShizukuConfigManager,
+    private val servicesWaitMs: Long,
+) : ServerHost {
+
+    private val server = ShizukuServer(this, UserServiceRegistry(ShizukuUserServiceManager(manager), mainHandler))
+    private val clients = server.clients
+    private val handover = BinderHandover(server, manager)
+
+    /** Re-read whenever the manager may have been reinstalled under a new uid. */
+    @Volatile private var managerAppId = Uids.appId(managerApp.uid)
+
+    private val managerRecheckedAt = ConcurrentHashMap<Int, Long>()
+
+    private val managerApkListener =
+        object : ApkChangedListener {
+            override fun onApkChanged() {
+                val _ = mainHandler.postDelayed(::onManagerApkChanged, MANAGER_APK_SETTLE_MS)
+            }
+        }
+
+    private val managerApkRetryPending = AtomicBoolean()
+
+    private fun serve(managerApk: String) {
+        watchManagerApk(managerApk)
+
+        BinderSender.register(handover)
+
+        // Before the hand-over: a hung looper is invisible to the manager's watchdog unless it becomes a binder death.
+        ServerWatchdog.start(mainHandler)
+
+        // The manager first: it is waiting on the start screen, and the clients' pass is the slow one.
+        val _ = mainHandler.post {
+            UsersCompat.getUserIdsNoThrow().forEach { handover.toManager(it, START) }
+            val handed = sendBinderToClients()
+            val taken = handed.count { it == TAKEN }
+            val _ =
+                Log.started(
+                    ServerStart.Running(manager, servicesWaitMs, configManager.listing, taken, handed.size - taken)
+                )
+            scheduleBinderSweepAfterUnlock()
+        }
+    }
+
+    /**
+     * Before the unlock only direct-boot aware apps are listed, and [BinderSender] will not resend to a uid it has
+     * seen, so apps already running at the unlock get the binder again here. Polled: no context, so no unlock
+     * broadcast.
+     */
+    private fun scheduleBinderSweepAfterUnlock() {
+        // Asked of the listing, not of now: the unlock may have come during the passes above.
+        if (!configManager.listing.whileLocked) return
+        Log.event(ServerEvent.UnlockWait)
+        val giveUpAt = SystemClock.uptimeMillis() + UNLOCK_SWEEP_GIVE_UP_MS
+        val _ = mainHandler.postDelayed({ sweepAfterUnlock(giveUpAt) }, UNLOCK_SWEEP_INTERVAL_MS)
+    }
+
+    private fun sweepAfterUnlock(giveUpAt: Long) {
+        if (UsersCompat.isUserUnlocked(0) == false) {
+            if (SystemClock.uptimeMillis() < giveUpAt) {
+                val _ = mainHandler.postDelayed({ sweepAfterUnlock(giveUpAt) }, UNLOCK_SWEEP_INTERVAL_MS)
+            } else {
+                Log.event(ServerEvent.UnlockWaitGaveUp)
+            }
+            return
+        }
+        UsersCompat.getUserIdsNoThrow().forEach {
+            val _ = sendBinderToClients(it, null, UNLOCKED)
+        }
+    }
+
+    /**
+     * The observer is one-shot and an update moves the APK, so it is re-armed on the current path. Delayed: the old APK
+     * goes before the package manager has recorded the new one.
+     */
+    private fun watchManagerApk(sourceDir: String) {
+        linkStarter(manager)
+        if (!startManagerApkWatch(sourceDir)) {
+            retryManagerApkWatch()
+            return
+        }
+        val _ =
+            mainHandler.postDelayed(
+                {
+                    val installed = managerApplicationInfo(manager) ?: return@postDelayed exitManagerMissing()
+                    val _ = updateManagerAppId(installed)
+                    if (sourceDir != installed.sourceDir || !File(sourceDir).exists()) {
+                        watchManagerApk(installed.sourceDir)
+                    }
+                },
+                MANAGER_APK_SETTLE_MS,
+            )
+    }
+
+    private fun startManagerApkWatch(sourceDir: String): Boolean {
+        ApkChangedObservers.stop(managerApkListener)
+        return ApkChangedObservers.start(sourceDir, managerApkListener)
+    }
+
+    private fun retryManagerApkWatch() {
+        if (!managerApkRetryPending.compareAndSet(false, true)) return
+        Log.event(ServerEvent.ManagerApkWatchRetry)
+        val _ =
+            mainHandler.postDelayed(
+                {
+                    managerApkRetryPending.set(false)
+                    onManagerApkChanged()
+                },
+                MANAGER_APK_SETTLE_MS,
+            )
+    }
+
+    private fun onManagerApkChanged() {
+        val installed = managerApplicationInfo(manager) ?: return exitManagerMissing()
+        val _ = updateManagerAppId(installed)
+        watchManagerApk(installed.sourceDir)
+    }
+
+    private fun updateManagerAppId(ai: ApplicationInfo): Boolean {
+        val appId = Uids.appId(ai.uid)
+        if (appId == managerAppId) return false
+        Log.event(ServerEvent.ManagerReinstalled(ai.uid))
+        managerAppId = appId
+        managerRecheckedAt.clear()
+        return true
+    }
+
+    /**
+     * A mismatch is rechecked (rate-limited: every client call passes here) in case the APK watch missed a reinstall.
+     */
+    private fun isManagerAppId(callingUid: Int): Boolean {
+        val appId = Uids.appId(callingUid)
+        if (appId != managerAppId && mayRecheck(appId)) recheckManager()
+        return appId == managerAppId
+    }
+
+    /** At most once per [MANAGER_RECHECK_INTERVAL_MS] for each app id; noted as rechecked when it may. */
+    private fun mayRecheck(appId: Int): Boolean {
+        val now = SystemClock.uptimeMillis()
+        val recheckedAt = managerRecheckedAt[appId]
+        if (recheckedAt != null && now - recheckedAt < MANAGER_RECHECK_INTERVAL_MS) return false
+        managerRecheckedAt[appId] = now
+        return true
+    }
+
+    private fun recheckManager() {
+        val ai = managerApplicationInfo(manager) ?: return
+        if (updateManagerAppId(ai)) watchManagerApk(ai.sourceDir)
+    }
+
+    override val managerPackageName: String
+        get() = manager
+
+    override fun isManager(uid: Int): Boolean = isManagerAppId(uid)
+
+    override fun hasRuntimePermission(uid: Int, pid: Int): Boolean =
+        try {
+            ActivityManagerApis.checkPermission(PERMISSION, pid, uid) == PackageManager.PERMISSION_GRANTED
+        } catch (
+            // Any failure of the platform call reads as not granted, with a record.
+            @Suppress("TooGenericExceptionCaught") tr: Throwable) {
+            Log.event(ServerEvent.PermissionCheckFailed(uid, tr))
+            false
+        }
+
+    override fun storedGrant(uid: Int): Grant? = configManager.find(uid)?.let { PermissionFlags.grantOf(it.flags) }
+
+    override fun exit() {
+        Log.ended(ServerExit.managerAsked())
+        ServerWatchdog.stop()
+        exitProcess(0)
+    }
+
+    override fun onAttached(client: Client) {
+        if (client.packageName != manager) return
+        // So a fresh install can switch wireless debugging on without a computer.
+        val _ = Android17Compat.grantRuntimePermission(manager, WRITE_SECURE_SETTINGS, Uids.userId(client.id.uid))
+    }
+
+    override fun showPermissionConfirmation(client: Client, requestCode: Int) {
+        val callingUid = client.id.uid
+        val callingPid = client.id.pid
+        val userId = Uids.userId(callingUid)
+        val ai = Android17Compat.getApplicationInfo(client.packageName, 0, userId) ?: return
+
+        val pi = Android17Compat.getPackageInfo(manager, 0, userId)
+        val isWorkProfileUser = UserManagerApis.getUserInfo(userId).userType == "android.os.usertype.profile.MANAGED"
+        if (pi == null && !isWorkProfileUser) {
+            Log.event(ServerEvent.PermissionPromptNoManager(callingUid, userId))
+            client.dispatchPermissionResult(requestCode, Denied)
+            return
+        }
+
+        // A hidden copy renames both the package and the action.
+        val intent =
+            Intent(ServerConstants.requestPermissionAction(manager))
+                .setPackage(manager)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
+                .putExtra("uid", callingUid)
+                .putExtra("pid", callingPid)
+                .putExtra("requestCode", requestCode)
+                .putExtra("applicationInfo", ai)
+        ActivityManagerApis.startActivityNoThrow(intent, null, if (isWorkProfileUser) 0 else userId)
+    }
+
+    override fun onPermanentDecision(uid: Int, packages: List<String>, grant: Grant) {
+        configManager.update(uid, packages, PermissionFlags.MASK_PERMISSION, PermissionFlags.flagsOf(grant))
+        if (grant != Allowed) return
+        val userId = Uids.userId(uid)
+        packagesRequestingPermission(uid).forEach {
+            val _ = Android17Compat.grantRuntimePermission(it, PERMISSION, userId)
+        }
+    }
+
+    override fun getFlagsForUid(uid: Int, mask: Int): Int {
+        val entry = configManager.find(uid)
+        return when {
+            entry != null -> entry.flags and mask
+            (mask and PermissionFlags.MASK_PERMISSION) != 0 &&
+                packagesRequestingPermission(uid).isNotEmpty() &&
+                grantedNow(uid) -> PermissionFlags.ALLOWED
+            else -> 0
+        }
+    }
+
+    /** Whether the platform holds the API permission granted to [uid] now; a failure reads as not, with a record. */
+    private fun grantedNow(uid: Int): Boolean =
+        try {
+            Android17Compat.checkPermission(PERMISSION, uid) == PackageManager.PERMISSION_GRANTED
+        } catch (
+            // Any failure of the platform call reads as not granted, with a record.
+            @Suppress("TooGenericExceptionCaught") tr: Throwable) {
+            Log.event(ServerEvent.PermissionCheckFailed(uid, tr))
+            false
+        }
+
+    override fun updateFlagsForUid(uid: Int, mask: Int, value: Int) {
+        val packages =
+            if ((mask and PermissionFlags.MASK_PERMISSION) != 0) {
+                val allowed = PermissionFlags.grantOf(value) == Allowed
+                val userId = Uids.userId(uid)
+
+                clients.ofUid(uid).forEach { client ->
+                    clients.setAllowed(client.id, allowed)
+                    if (!allowed) {
+                        ActivityManagerApis.forceStopPackageNoThrow(client.packageName, userId)
+                        server.userServices.removeForPackage(client.packageName)
+                    }
+                }
+
+                // The app list and start-up clean-up read the record's packages; an empty one hides granted apps.
+                packagesRequestingPermission(uid).onEach {
+                    val _ =
+                        if (allowed) Android17Compat.grantRuntimePermission(it, PERMISSION, userId)
+                        else Android17Compat.revokeRuntimePermission(it, PERMISSION, userId)
+                }
+            } else {
+                emptyList()
+            }
+        configManager.update(uid, packages, mask, value)
+    }
+
+    private fun getApplications(userId: Int): ParcelableListSlice<PackageInfo> {
+        val users = if (userId == ALL_USERS) UsersCompat.getUserIdsNoThrow() else listOf(userId)
+        val flags = (PackageManager.GET_META_DATA or PackageManager.GET_PERMISSIONS).toLong()
+        return ParcelableListSlice(
+            users
+                .flatMap { InstalledPackagesCompat.getInstalledPackagesNoThrow(flags, it) }
+                .filter(::isListedApplication)
+        )
+    }
+
+    /** Records are keyed by uid, so one that does not name [pi] says nothing about it; then being a client decides. */
+    private fun isListedApplication(pi: PackageInfo): Boolean {
+        val app = pi.applicationInfo
+        if (pi.packageName == manager || app == null) return false
+
+        val entry = configManager.find(app.uid)
+        val recorded =
+            entry != null &&
+                entry.packages?.contains(pi.packageName) != false &&
+                (entry.flags and PermissionFlags.MASK_PERMISSION) != 0
+
+        val client = app.metaData?.getBoolean("moe.shizuku.client.V3_SUPPORT", false) == true && requestsPermission(pi)
+
+        return recorded || client
+    }
+
+    private fun getClientProcesses(uids: IntArray): ParcelableListSlice<Bundle> =
+        ParcelableListSlice(
+            uids
+                .flatMap { clients.ofUid(it) }
+                .map { client ->
+                    Bundle().apply {
+                        putInt(ServerConstants.KEY_CLIENT_PROCESS_UID, client.id.uid)
+                        putInt(ServerConstants.KEY_CLIENT_PROCESS_PID, client.id.pid)
+                        putString(ServerConstants.KEY_CLIENT_PROCESS_PACKAGE, client.packageName)
+                        putBoolean(ServerConstants.KEY_CLIENT_PROCESS_ALLOWED, client.allowed)
+                    }
+                }
+        )
+
+    private fun stopClientProcess(uid: Int, pid: Int): Boolean {
+        if (clients.find(uid, pid) == null || pid == Process.myPid()) return false
+        return try {
+            Process.killProcess(pid)
+            true
+        } catch (
+            // Any failure of the kill: the process was not stopped, with a record.
+            @Suppress("TooGenericExceptionCaught") tr: Throwable) {
+            Log.event(ServerEvent.ClientStopFailed(uid, tr))
+            false
+        }
+    }
+
+    override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean =
+        when (code) {
+            ServerConstants.BINDER_TRANSACTION_GET_APPLICATIONS -> {
+                data.enforceInterface(Protocol.DESCRIPTOR)
+                val userId = data.readInt()
+                writeList(reply, if (isManagerAppId(Binder.getCallingUid())) getApplications(userId) else null)
+                true
+            }
+            ServerConstants.BINDER_TRANSACTION_GET_CLIENT_PROCESSES -> {
+                data.enforceInterface(Protocol.DESCRIPTOR)
+                val uids = IntArray(data.readInt())
+                data.readIntArray(uids)
+                writeList(reply, if (isManagerAppId(Binder.getCallingUid())) getClientProcesses(uids) else null)
+                true
+            }
+            ServerConstants.BINDER_TRANSACTION_STOP_CLIENT_PROCESS -> {
+                data.enforceInterface(Protocol.DESCRIPTOR)
+                val uid = data.readInt()
+                val pid = data.readInt()
+                val stopped = isManagerAppId(Binder.getCallingUid()) && stopClientProcess(uid, pid)
+                checkNotNull(reply) { "a reply is expected" }
+                    .run {
+                        writeNoException()
+                        writeInt(if (stopped) 1 else 0)
+                    }
+                true
+            }
+            else -> false
+        }
+
+    /** What each app the binder was handed to at the start answered. */
+    private fun sendBinderToClients(): List<Handover> {
+        // Reuses the config manager's listing from moments ago, the slow part.
+        val snapshot = configManager.takeInstalledSnapshot()
+        val users = snapshot?.keys?.takeIf { it.isNotEmpty() } ?: UsersCompat.getUserIdsNoThrow()
+        return users.flatMap { sendBinderToClients(it, snapshot?.get(it), START) }
+    }
+
+    /** [listed] null or empty lists again: empty is as likely unreadable as an empty phone. */
+    private fun sendBinderToClients(userId: Int, listed: List<PackageInfo>?, trigger: BinderTrigger): List<Handover> =
+        try {
+            val all =
+                listed?.takeIf { it.isNotEmpty() }
+                    ?: InstalledPackagesCompat.getInstalledPackagesNoThrow(
+                        PackageManager.GET_PERMISSIONS.toLong(),
+                        userId,
+                    )
+            all.filter(::requestsPermission)
+                .parallelStream()
+                .map { handover.toApp(it.packageName, userId, APP, trigger, attempt = 1) }
+                .collect(Collectors.toList())
+        } catch (
+            // Any failure while handing over: none of this user's apps are counted, with a record.
+            @Suppress("TooGenericExceptionCaught") tr: Throwable) {
+            Log.event(ServerEvent.ClientsUnlisted(userId, tr))
+            emptyList()
+        }
+
+    private fun packagesRequestingPermission(uid: Int): List<String> {
+        val userId = Uids.userId(uid)
+        return PackageManagerApis.getPackagesForUidNoThrow(uid).filter {
+            requestsPermission(Android17Compat.getPackageInfo(it, PackageManager.GET_PERMISSIONS.toLong(), userId))
+        }
+    }
+
+    // Its functions are internal rather than private: the instance calls them, which private ones would need synthetic
+    // accessors for.
+    companion object {
+        private const val SYSTEM_SERVICE_POLL_MS = 1000L
+        private const val MANAGER_RECHECK_INTERVAL_MS = 2000L
+        private const val UNLOCK_SWEEP_INTERVAL_MS = 1000L
+        private const val UNLOCK_SWEEP_GIVE_UP_MS = 30 * 60 * 1000L
+        private const val MANAGER_APK_SETTLE_MS = 1500L
+
+        /** The user id the manager asks for to list every user's apps. */
+        private const val ALL_USERS = -1
+
+        private val REQUIRED_SERVICES =
+            listOf("package", Context.ACTIVITY_SERVICE, Context.USER_SERVICE, Context.APP_OPS_SERVICE)
+
+        // app_process starts no main looper, and prepareMainLooper is the only way to make one.
+        @Suppress("DEPRECATION")
+        @JvmStatic
+        fun main(@Suppress("UNUSED_PARAMETER", "unused") args: Array<String>) {
+            // First, so the manager can tell a server that failed from one that never ran.
+            Log.init(
+                Environment.current(AppVersion(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)),
+                { UsersCompat.isUserUnlocked(0) },
+                File(Spool.SERVER_PATH),
+            )
+            // Null when the server's path names no package: the start then ends as the manager missing.
+            val manager = managerPackageOf(System.getenv("CLASSPATH"))
+            try {
+                DdmHandleAppName.setAppName("shizuku_server", 0)
+                KishLibrary.load(System.getProperty("shizuku.library.path"))
+                Looper.prepareMainLooper()
+                start(manager, Handler(Looper.getMainLooper()))
+                Looper.loop()
+            } catch (
+                // Recorded as the start's failure or as a crash, then thrown on.
+                @Suppress("TooGenericExceptionCaught") tr: Throwable) {
+                Log.crashed(manager, tr)
+                throw tr
+            }
+        }
+
+        internal fun start(manager: String?, mainHandler: Handler) {
+            val configManager = ShizukuConfigManager()
+            val waitStarted = SystemClock.uptimeMillis()
+            REQUIRED_SERVICES.forEach(::waitSystemService)
+            val servicesWaitMs = SystemClock.uptimeMillis() - waitStarted
+
+            val managerApp = manager?.let(::managerApplicationInfo)
+            if (manager == null || managerApp == null) {
+                val _ = Log.started(ServerStart.ManagerMissing(manager, servicesWaitMs, configManager.listing))
+                exitProcess(ServerConstants.MANAGER_APP_NOT_FOUND)
+            }
+            ShizukuService(manager, managerApp, mainHandler, configManager, servicesWaitMs).serve(managerApp.sourceDir)
+        }
+
+        internal fun waitSystemService(name: String) {
+            while (ServiceManager.getService(name) == null) {
+                try {
+                    Thread.sleep(SYSTEM_SERVICE_POLL_MS)
+                } catch (_: InterruptedException) {
+                    // Only a shorter wait before asking again.
+                }
+            }
+        }
+
+        internal fun managerApplicationInfo(manager: String): ApplicationInfo? =
+            Android17Compat.getApplicationInfo(manager, 0, 0)
+
+        internal fun exitManagerMissing(): Nothing {
+            Log.ended(ServerExit.managerUninstalled())
+            exitProcess(ServerConstants.MANAGER_APP_NOT_FOUND)
+        }
+
+        internal fun requestsPermission(pi: PackageInfo?): Boolean =
+            pi?.requestedPermissions?.contains(PERMISSION) == true
+
+        /** A short path for the USB start command instead of the APK's randomised folder; one rename, never missing. */
+        @Synchronized
+        internal fun linkStarter(manager: String) {
+            val ai = managerApplicationInfo(manager) ?: return
+            val starter = File(ai.nativeLibraryDir, "libshizuku.so")
+            val link = File(ServerConstants.STARTER_LINK)
+            val staged = File(link.path + ".new")
+            try {
+                val _ = staged.delete()
+                Os.symlink(starter.path, staged.path)
+                Os.rename(staged.path, link.path)
+            } catch (e: ErrnoException) {
+                Log.event(ServerEvent.StarterLinkFailed(e))
+            }
+        }
+
+        /** Null writes an empty list: only the manager may see these. */
+        internal fun writeList(reply: Parcel?, result: ParcelableListSlice<*>?) {
+            val out = checkNotNull(reply) { "a reply is expected" }
+            out.writeNoException()
+            (result ?: ParcelableListSlice(ArrayList<Parcelable>())).writeToParcel(
+                out,
+                Parcelable.PARCELABLE_WRITE_RETURN_VALUE,
+            )
+        }
+    }
+}

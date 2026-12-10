@@ -59,7 +59,12 @@ internal fun decideStartNow(
  * first is a connection somebody at a computer makes. A port left open by `adb tcpip` that survives the reboot is the
  * same thing the wireless start uses, so there is nothing to wait for.
  */
-internal fun canStartBeforeUnlock(method: Int, tcpPortOpen: Boolean = false): Boolean =
-    method == moe.shizuku.manager.ShizukuSettings.StartMethod.WIRELESS ||
-        method == moe.shizuku.manager.ShizukuSettings.StartMethod.LOOPBACK ||
-        (method == moe.shizuku.manager.ShizukuSettings.StartMethod.USB && tcpPortOpen)
+internal fun canStartBeforeUnlock(
+    method: moe.shizuku.manager.ShizukuSettings.StartMethod,
+    tcpPortOpen: Boolean = false,
+): Boolean =
+    when (method) {
+        WIRELESS,
+        LOOPBACK -> true
+        USB -> tcpPortOpen
+    }

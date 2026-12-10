@@ -38,7 +38,7 @@ object AuthorizationManager {
     }
 
     private fun getApplications(userId: Int): List<PackageInfo> =
-        transact(ServerConstants.BINDER_TRANSACTION_getApplications, { writeInt(userId) }) { reply ->
+        transact(ServerConstants.BINDER_TRANSACTION_GET_APPLICATIONS, { writeInt(userId) }) { reply ->
             @Suppress("UNCHECKED_CAST")
             (ParcelableListSlice.CREATOR.createFromParcel(reply) as ParcelableListSlice<PackageInfo>).list!!
         }
@@ -59,7 +59,7 @@ object AuthorizationManager {
 
         return try {
             transact(
-                ServerConstants.BINDER_TRANSACTION_getClientProcesses,
+                ServerConstants.BINDER_TRANSACTION_GET_CLIENT_PROCESSES,
                 {
                     writeInt(uids.size)
                     writeIntArray(uids)
@@ -94,7 +94,7 @@ object AuthorizationManager {
 
         return try {
             transact(
-                ServerConstants.BINDER_TRANSACTION_stopClientProcess,
+                ServerConstants.BINDER_TRANSACTION_STOP_CLIENT_PROCESS,
                 {
                     writeInt(uid)
                     writeInt(pid)

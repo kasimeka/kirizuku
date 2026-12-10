@@ -52,7 +52,7 @@ step "Rust (clippy for every ABI and the host tests, host tests, cargo deny, car
   cargo machete
 )
 
-step "Kotlin, Java and Android (detekt, lint, unit tests)"
+step "Kotlin and Android (detekt, lint, unit tests)"
 gradle check
 
 step "Native dependencies (one ABI's native build; nothing beyond Android's libc, libm, libdl and liblog)"

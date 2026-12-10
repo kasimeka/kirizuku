@@ -1,6 +1,8 @@
 package moe.shizuku.manager.log
 
 import java.io.File
+import kirizuku.log.StubOutcome
+import kirizuku.log.StubVia
 
 internal val testEnvironment =
     Environment(
@@ -153,6 +155,13 @@ internal fun samples(): List<Record> =
             stdoutLog = "/storage/emulated/0/Android/media/moe.shizuku.privileged.api/starter.log",
         ),
         KishEvent(WINDOW_SIZE_NOT_SET, "TIOCSWINSZ: EBADF"),
+        StubForward(
+            StubVia.STATUS,
+            "moe.shizuku.privileged.api.WATCHDOG_STATUS",
+            StubOutcome.FAILED,
+            PackageName("com.example.hidden"),
+            ErrorClass("x.Y"),
+        ),
         PairingNativeEvent(PANICKED, "panic: pairing/src/natives.rs:7"),
         LogCleared,
         Crash(

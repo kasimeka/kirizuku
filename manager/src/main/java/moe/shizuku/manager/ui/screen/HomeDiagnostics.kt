@@ -58,7 +58,7 @@ internal fun buildDiagnostics(context: Context, input: DiagnosticsInput): String
 internal class DiagnosticsInput(
     val running: Boolean,
     val uid: Int?,
-    @param:ShizukuSettings.StartMethod val method: Int,
+    val method: ShizukuSettings.StartMethod,
     val hidingActive: Boolean,
     val batteryIgnored: Boolean,
 )

@@ -60,7 +60,7 @@ import rikka.shizuku.Shizuku
 class AdbStartRun(
     context: Context,
     private val host: Host,
-    @param:ShizukuSettings.StartMethod private val requestedMethod: Int,
+    private val requestedMethod: ShizukuSettings.StartMethod,
     trigger: StartTrigger,
     /** The request this attempt answers, which its record is filed under. */
     private val request: RecordId? = null,
@@ -125,11 +125,11 @@ class AdbStartRun(
         LOOPBACK;
 
         companion object {
-            fun of(method: Int): Transport =
+            fun of(method: ShizukuSettings.StartMethod): Transport =
                 when (method) {
                     ShizukuSettings.StartMethod.USB -> USB
                     ShizukuSettings.StartMethod.LOOPBACK -> LOOPBACK
-                    else -> WIRELESS
+                    ShizukuSettings.StartMethod.WIRELESS -> WIRELESS
                 }
         }
     }
@@ -340,7 +340,7 @@ class AdbStartRun(
         val verdict =
             StartTransport.rememberedPortVerdict(
                 lastPort = lastPort,
-                lastWasClassic = ShizukuSettings.getLastAdbTransport() == ShizukuSettings.ADB_TRANSPORT_TCP,
+                lastWasClassic = ShizukuSettings.getLastAdbTransport() == TCP,
                 lastBoot = ShizukuSettings.getLastAdbPortBoot(),
                 currentBoot = EnvironmentUtils.getBootCount(),
                 appTcpPort = ShizukuSettings.getTcpPort(),

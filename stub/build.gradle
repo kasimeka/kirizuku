@@ -8,6 +8,10 @@ android {
         versionCode = rootProject.ext.versionCode
         versionName = rootProject.ext.versionName
     }
+    buildFeatures {
+        // The stub's records carry the version of kirizuku that built it.
+        buildConfig = true
+    }
     buildTypes {
         debug {
             // One dex file, so the copy below has a single thing to take - the arrangement the
@@ -15,9 +19,11 @@ android {
             multiDexEnabled = false
         }
         release {
-            // Not minified on purpose. The stub APK the app builds on device names these classes
-            // in a manifest generated there, so the names have to be the ones in this source tree.
-            minifyEnabled = false
+            // Shrunk to what the stub uses (the Kotlin standard library and the log); proguard-rules.pro keeps the
+            // component names, which the stub APK the app builds on device names in a manifest generated there.
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles = ["proguard-rules.pro"]
         }
     }
     dependenciesInfo {
@@ -29,5 +35,7 @@ android {
 // task), and the stub APK is assembled around it on device, under a manifest generated there.
 
 dependencies {
-    compileOnly "androidx.annotation:annotation:1.3.0"
+    lintChecks project(":lint-rules")
+
+    implementation "kirizuku.api:log"
 }

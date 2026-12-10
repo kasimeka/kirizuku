@@ -1,11 +1,18 @@
-// kirizuku's own Android lint checks, run on :manager and :server through their lintChecks dependency.
+// kirizuku's own Android lint checks, run on :manager, :server, :starter and :stub through their lintChecks dependency.
 plugins {
     id "java-library"
+    id "org.jetbrains.kotlin.jvm"
 }
 
 java {
     sourceCompatibility = JavaVersion.VERSION_21
     targetCompatibility = JavaVersion.VERSION_21
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21
+    }
 }
 
 dependencies {

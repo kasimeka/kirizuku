@@ -52,12 +52,11 @@ fun Context.usbStartNoPortMessage(): String = getString(R.string.start_failed_us
 
 /** Display name of a start method, shared by the home and settings screens. */
 @StringRes
-fun startMethodLabelRes(@ShizukuSettings.StartMethod method: Int): Int =
+fun startMethodLabelRes(method: ShizukuSettings.StartMethod): Int =
     when (method) {
-        ShizukuSettings.StartMethod.LOOPBACK -> R.string.start_method_loopback
-
-        ShizukuSettings.StartMethod.USB -> R.string.start_method_usb
-        else -> R.string.start_method_wireless
+        LOOPBACK -> R.string.start_method_loopback
+        USB -> R.string.start_method_usb
+        WIRELESS -> R.string.start_method_wireless
     }
 
 /**

@@ -115,9 +115,7 @@ object AdbStarter {
     private fun recordStart(context: Context, active: AdbEndpoint, start: Start) {
         val viaTcp = !active.isWirelessDebugging
         val activePort = active.port.value
-        ShizukuSettings.setLastAdbTransport(
-            if (viaTcp) ShizukuSettings.ADB_TRANSPORT_TCP else ShizukuSettings.ADB_TRANSPORT_TLS
-        )
+        ShizukuSettings.setLastAdbTransport(if (viaTcp) TCP else TLS)
         // Over the TCP port wireless debugging no longer carries the server; Loopback still needs the toggle.
         if (viaTcp && ShizukuSettings.getAutoDisableWirelessDebugging() && !ShizukuSettings.startsOverLoopback()) {
             val disabled = context.writeGlobalSetting("adb_wifi_enabled", 0)

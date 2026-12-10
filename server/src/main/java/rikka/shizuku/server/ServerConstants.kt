@@ -1,0 +1,43 @@
+package rikka.shizuku.server
+
+object ServerConstants {
+
+    const val MANAGER_APP_NOT_FOUND = 50
+
+    const val PERMISSION = "moe.shizuku.manager.permission.API_V23"
+
+    /** Where the server links the manager's starter, so a start over USB is adb shell /data/local/tmp/kirizuku. */
+    const val STARTER_LINK = "/data/local/tmp/kirizuku"
+
+    /**
+     * The action the manager's permission prompt answers, as [managerPackage] is installed.
+     *
+     * Not the package the manager was *built* with, which is the same string only while the app runs under its original
+     * name. Stealth mode renames the package, and the manifest rewrite covers the activity's action along with
+     * everything else - so a hidden copy declares its own name + ".intent.action.REQUEST_PERMISSION", and an intent
+     * with the original spelling would reach nobody: the app asking for permission would be left waiting with no prompt
+     * to answer it.
+     *
+     * The server knows the manager's package as it is now - it reads it off the APK it was started from, see
+     * [managerPackageOf] - so the request is built from that.
+     */
+    fun requestPermissionAction(managerPackage: String): String = "$managerPackage.intent.action.REQUEST_PERMISSION"
+
+    const val BINDER_TRANSACTION_GET_APPLICATIONS = 10001
+    const val BINDER_TRANSACTION_GET_CLIENT_PROCESSES = 10002
+    const val BINDER_TRANSACTION_STOP_CLIENT_PROCESS = 10003
+
+    const val KEY_CLIENT_PROCESS_UID = "client_process_uid"
+    const val KEY_CLIENT_PROCESS_PID = "client_process_pid"
+    const val KEY_CLIENT_PROCESS_PACKAGE = "client_process_package"
+    const val KEY_CLIENT_PROCESS_ALLOWED = "client_process_allowed"
+}
+
+/**
+ * The package whose installed APK [apkPath] is (`/data/app/.../<package>-<suffix>/base.apk`), which a hidden copy is
+ * renamed to as well; null when the path names no folder.
+ */
+fun managerPackageOf(apkPath: String?): String? {
+    val folder = apkPath?.substringBeforeLast('/', "")?.takeIf { it.isNotEmpty() }?.substringAfterLast('/')
+    return folder?.takeIf { it.isNotEmpty() }?.let { if (it.indexOf('-') > 0) it.substringBefore('-') else it }
+}

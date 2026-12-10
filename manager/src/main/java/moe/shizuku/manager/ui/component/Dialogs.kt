@@ -128,7 +128,7 @@ internal fun DoneDialog(title: String, onDismiss: () -> Unit, content: @Composab
  */
 @Composable
 internal fun stopWarning(warning: String, turnedOff: StartConfigPolicy.Restorable): String {
-    val method = StartConfigPolicy.TransportMethod.fromInt(ShizukuSettings.getStartMethod())
+    val method = StartConfigPolicy.TransportMethod.of(ShizukuSettings.getStartMethod())
     if (!ShizukuSettings.getWatchdog() || !StartConfigPolicy.startTurnsBackOn(turnedOff, method)) return warning
     val line =
         stringResource(

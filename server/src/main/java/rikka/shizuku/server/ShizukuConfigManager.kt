@@ -1,0 +1,257 @@
+package rikka.shizuku.server
+
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.util.AtomicFile
+import com.google.gson.Gson
+import com.google.gson.GsonBuilder
+import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.io.InputStreamReader
+import kirizuku.log.Listing
+import kirizuku.log.Log
+import kirizuku.log.ServerEvent
+import rikka.hidden.compat.PackageManagerApis
+import rikka.shizuku.protocol.PermissionFlags
+import rikka.shizuku.server.ktx.workerHandler
+import rikka.shizuku.server.util.Android17Compat
+import rikka.shizuku.server.util.InstalledPackagesCompat
+import rikka.shizuku.server.util.UsersCompat
+
+/**
+ * The saved permissions: read and cleaned up once at the start, against the apps installed then, and written a while
+ * after each change.
+ */
+class ShizukuConfigManager {
+
+    private val config: ShizukuConfig = load()
+
+    private val entriesWereMissing = config.packages == null
+
+    /** The config's entries, filled in on load. */
+    private val entries: MutableList<ShizukuConfig.PackageEntry> =
+        config.packages ?: ArrayList<ShizukuConfig.PackageEntry>().also { config.packages = it }
+
+    private val writeRunner = Runnable { write(config) }
+
+    /** Handed on once ([takeInstalledSnapshot]), so start-up lists packages only once. */
+    private var installedSnapshot: Map<Int, List<PackageInfo>>?
+
+    /** What was listed at start-up, over every user. */
+    val listing: Listing
+
+    init {
+        var changed = entriesWereMissing
+
+        // Only a non-empty list counts as read: an unreadable one also comes back empty.
+        val installed = LinkedHashMap<Int, List<PackageInfo>>()
+        // Sampled just before each listing: an unlock in between would make a partial list look complete.
+        val user0Unlocked = UsersCompat.isUserUnlocked(0)
+        val unlockedAtListing = linkedMapOf(0 to user0Unlocked)
+        UsersCompat.getUserIdsNoThrow().forEach { userId ->
+            if (userId != 0) unlockedAtListing[userId] = UsersCompat.isUserUnlocked(userId)
+            installed[userId] = InstalledPackagesCompat.getInstalledPackagesNoThrow(PERMISSIONS, userId)
+        }
+        installedSnapshot = installed
+        listing = Listing(installed.size, installed.values.sumOf { it.size }, whileLocked = user0Unlocked == false)
+
+        // Before a user's first unlock only direct-boot aware apps are listed, so removing records (grants) then
+        // would revoke every other app. Those users are cleaned up by the next start.
+        val believable = LinkedHashMap<Int, Boolean>()
+        for (entry in entries.toList()) {
+            val packages = entry.packages ?: ArrayList<String>().also { entry.packages = it }
+            val entryUser = Uids.userId(entry.uid)
+            val believed =
+                believable.getOrPut(entryUser) {
+                    (unlockedAtListing[entryUser] == true).also {
+                        if (!it) Log.event(ServerEvent.ConfigCleanupPutOff(entryUser))
+                    }
+                }
+            if (believed && cleanUp(entry, packages, installed)) changed = true
+        }
+
+        for (pi in installed.values.flatten()) {
+            if (adoptPlatformGrant(pi)) changed = true
+        }
+
+        if (changed) scheduleWriteLocked()
+    }
+
+    /**
+     * Drops [entry] when its app is gone or its apps changed, and duplicate package names from [packages], its list;
+     * whether the entry was dropped. An entry whose apps could not be read is kept.
+     */
+    private fun cleanUp(
+        entry: ShizukuConfig.PackageEntry,
+        packages: MutableList<String>,
+        installed: Map<Int, List<PackageInfo>>,
+    ): Boolean {
+        val stillThere = packagesStillThere(entry.uid, installed)
+        val dropped =
+            when {
+                stillThere == null -> {
+                    Log.event(ServerEvent.ConfigEntryKept(entry.uid))
+                    false
+                }
+                stillThere.isEmpty() -> {
+                    Log.event(ServerEvent.ConfigEntryRemoved(entry.uid))
+                    true
+                }
+                else -> {
+                    val packagesChanged = packages.none { it in stillThere }
+                    val unique = packages.distinct()
+                    if (unique.size < packages.size) {
+                        Log.event(ServerEvent.ConfigEntryDeduped(entry.uid, packages.size - unique.size))
+                    }
+                    packages.clear()
+                    val _ = packages.addAll(unique)
+                    if (packagesChanged) Log.event(ServerEvent.ConfigEntryChanged(entry.uid))
+                    packagesChanged
+                }
+            }
+        if (dropped) {
+            val _ = entries.remove(entry)
+        }
+        return dropped
+    }
+
+    /**
+     * Records an app the platform already lets use the API as allowed, and grants the permission again to one a record
+     * allows but the platform lost; whether the record changed.
+     */
+    private fun adoptPlatformGrant(pi: PackageInfo): Boolean {
+        val uid = pi.applicationInfo?.uid
+        if (uid == null || pi.requestedPermissions?.contains(ServerConstants.PERMISSION) != true) return false
+
+        val allowed =
+            try {
+                Android17Compat.checkPermission(ServerConstants.PERMISSION, uid) == PackageManager.PERMISSION_GRANTED
+            } catch (
+                // Any failure of the platform call: the app is left as it is.
+                @Suppress("TooGenericExceptionCaught") tr: Throwable) {
+                Log.event(ServerEvent.PermissionCheckFailed(uid, tr))
+                null
+            }
+
+        when {
+            allowed == true ->
+                updateLocked(uid, listOf(pi.packageName), PermissionFlags.MASK_PERMISSION, PermissionFlags.ALLOWED)
+            // A record is a decision and outranks the platform's state, which can lose grants (#145).
+            allowed == false && find(uid)?.isAllowed == true -> {
+                val _ =
+                    Android17Compat.grantRuntimePermission(pi.packageName, ServerConstants.PERMISSION, Uids.userId(uid))
+            }
+        }
+        return allowed == true
+    }
+
+    /** Once; null afterwards. An empty list for a user means it could not be read. */
+    @Synchronized
+    fun takeInstalledSnapshot(): Map<Int, List<PackageInfo>>? = installedSnapshot.also { installedSnapshot = null }
+
+    @Synchronized fun find(uid: Int): ShizukuConfig.PackageEntry? = findLocked(uid)
+
+    @Synchronized
+    fun update(uid: Int, packages: List<String>, mask: Int, values: Int) = updateLocked(uid, packages, mask, values)
+
+    private fun findLocked(uid: Int): ShizukuConfig.PackageEntry? = entries.firstOrNull { it.uid == uid }
+
+    private fun updateLocked(uid: Int, packages: List<String>, mask: Int, values: Int) {
+        val existing = findLocked(uid)
+        val entry = existing ?: ShizukuConfig.PackageEntry(uid, mask and values).also { entries += it }
+        var changed = existing == null
+        val flags = (entry.flags and mask.inv()) or (mask and values)
+        if (flags != entry.flags) {
+            entry.flags = flags
+            changed = true
+        }
+        val names = entry.packages ?: ArrayList<String>().also { entry.packages = it }
+        packages
+            .filterNot { it in names }
+            .forEach {
+                names += it
+                changed = true
+            }
+        if (changed) scheduleWriteLocked()
+    }
+
+    private fun scheduleWriteLocked() {
+        if (workerHandler.hasCallbacks(writeRunner)) return
+        val _ = workerHandler.postDelayed(writeRunner, WRITE_DELAY_MS)
+    }
+
+    private companion object {
+        val GSON_IN: Gson = GsonBuilder().create()
+        val GSON_OUT: Gson = GsonBuilder().setVersion(ShizukuConfig.LATEST_VERSION.toDouble()).create()
+
+        const val WRITE_DELAY_MS = 10 * 1000L
+
+        const val PERMISSIONS = PackageManager.GET_PERMISSIONS.toLong()
+
+        val ATOMIC_FILE = AtomicFile(File("/data/user_de/0/com.android.shell/shizuku.json"))
+
+        fun load(): ShizukuConfig {
+            val stream =
+                try {
+                    ATOMIC_FILE.openRead()
+                } catch (_: FileNotFoundException) {
+                    Log.event(ServerEvent.ConfigCreated)
+                    return ShizukuConfig()
+                }
+            val config =
+                try {
+                    GSON_IN.fromJson(InputStreamReader(stream), ShizukuConfig::class.java)
+                } catch (
+                    // Whatever is wrong with the file, the server starts with no saved permissions.
+                    @Suppress("TooGenericExceptionCaught") tr: Throwable) {
+                    Log.event(ServerEvent.ConfigUnreadable(tr))
+                    null
+                } finally {
+                    // What was read is read; the stream only goes.
+                    val _ = runCatching { stream.close() }
+                }
+            return config ?: ShizukuConfig()
+        }
+
+        fun write(config: ShizukuConfig) {
+            synchronized(ATOMIC_FILE) {
+                val stream =
+                    try {
+                        ATOMIC_FILE.startWrite()
+                    } catch (e: IOException) {
+                        Log.event(ServerEvent.ConfigWriteFailed(e))
+                        return
+                    }
+                try {
+                    stream.write(GSON_OUT.toJson(config).toByteArray())
+                    ATOMIC_FILE.finishWrite(stream)
+                } catch (
+                    // Any failure of the write leaves the old file in place.
+                    @Suppress("TooGenericExceptionCaught") tr: Throwable) {
+                    Log.event(ServerEvent.ConfigWriteFailed(tr))
+                    ATOMIC_FILE.failWrite(stream)
+                }
+            }
+        }
+
+        /** Null when nothing could be read: the no-throw lookup answers a failure with an empty list, which revokes. */
+        fun packagesStillThere(uid: Int, installed: Map<Int, List<PackageInfo>>): Set<String>? {
+            val lookup =
+                try {
+                    PackageManagerApis.getPackagesForUid(uid)
+                } catch (
+                    // Any failure of the platform call: the installed list answers alone.
+                    @Suppress("TooGenericExceptionCaught") tr: Throwable) {
+                    Log.event(ServerEvent.PackagesForUidFailed(uid, tr))
+                    null
+                }
+            val named =
+                installed[Uids.userId(uid)]
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.filter { it.applicationInfo?.uid == uid }
+                    ?.mapNotNull { it.packageName }
+            return UidPackages.of(lookup, named)
+        }
+    }
+}

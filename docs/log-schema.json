@@ -42,6 +42,7 @@
             "start_request",
             "starter_run",
             "state_machine",
+            "stub_forward",
             "tcp_port_close",
             "unlock",
             "update",
@@ -94,7 +95,8 @@
                 "app",
                 "starter",
                 "server",
-                "kish"
+                "kish",
+                "stub"
             ],
             "required": true
         },
@@ -1080,7 +1082,14 @@
                     "user_service_unbound",
                     "user_service_removed",
                     "user_service_load_failed",
-                    "user_service_not_installed"
+                    "user_service_not_installed",
+                    "user_service_sent",
+                    "user_service_no_provider",
+                    "user_service_provider_dead",
+                    "user_service_not_taken",
+                    "user_service_no_server",
+                    "user_service_send_failed",
+                    "user_service_server_gone"
                 ],
                 "required": true
             },
@@ -1756,6 +1765,41 @@
             },
             "status": {
                 "type": "integer",
+                "required": false
+            },
+            "error": {
+                "type": "string",
+                "required": false
+            }
+        },
+        "stub_forward": {
+            "via": {
+                "type": "enum",
+                "values": [
+                    "binder_broadcast",
+                    "binder_activity",
+                    "automation",
+                    "status"
+                ],
+                "required": true
+            },
+            "action": {
+                "type": "string",
+                "required": false
+            },
+            "outcome": {
+                "type": "enum",
+                "values": [
+                    "forwarded",
+                    "no_target",
+                    "target_unreadable",
+                    "not_own_action",
+                    "failed"
+                ],
+                "required": true
+            },
+            "target": {
+                "type": "string",
                 "required": false
             },
             "error": {

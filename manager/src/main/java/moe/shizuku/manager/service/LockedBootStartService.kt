@@ -61,13 +61,13 @@ class LockedBootStartService : Service() {
         }
 
     /** What asked for this run, carried by the intent, so the run's records are filed under the request. */
-    private class Asked(val method: Int, val trigger: StartTrigger, val request: RecordId?)
+    private class Asked(val method: ShizukuSettings.StartMethod, val trigger: StartTrigger, val request: RecordId?)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val method =
-            intent?.getIntExtra(EXTRA_START_METHOD, ShizukuSettings.getStartMethod())
+            intent?.let { ShizukuSettings.StartMethod.fromStored(it.getIntExtra(EXTRA_START_METHOD, -1)) }
                 ?: ShizukuSettings.getStartMethod()
         val trigger =
             intent?.getStringExtra(EXTRA_TRIGGER).let { name -> StartTrigger.entries.firstOrNull { it.name == name } }
@@ -192,7 +192,7 @@ class LockedBootStartService : Service() {
             LEFT_FOR_UNLOCK
         }
 
-    private fun enterForeground(method: Int): Boolean =
+    private fun enterForeground(method: ShizukuSettings.StartMethod): Boolean =
         try {
             val notification = ShizukuReceiverStarter.buildNotification(this, null, method)
             startForegroundSpecialUse(ShizukuReceiverStarter.NOTIFICATION_ID, notification)
@@ -234,11 +234,16 @@ class LockedBootStartService : Service() {
         fun isRunning(): Boolean = job?.isActive == true
 
         /** Counted in flight from here, so a request before the service runs joins it. */
-        fun start(context: Context, method: Int, trigger: StartTrigger, request: RecordId): Boolean {
+        fun start(
+            context: Context,
+            method: ShizukuSettings.StartMethod,
+            trigger: StartTrigger,
+            request: RecordId,
+        ): Boolean {
             AdbStartRun.reserveAttempt()
             val intent =
                 Intent(context, LockedBootStartService::class.java)
-                    .putExtra(EXTRA_START_METHOD, method)
+                    .putExtra(EXTRA_START_METHOD, method.stored)
                     .putExtra(EXTRA_TRIGGER, trigger.name)
                     .putExtra(EXTRA_REQUEST, request.value)
             val started =

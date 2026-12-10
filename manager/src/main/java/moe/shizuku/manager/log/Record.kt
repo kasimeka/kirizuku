@@ -49,6 +49,9 @@ enum class Process {
     STARTER,
     SERVER,
     KISH,
+
+    /** The stub app a hidden kirizuku leaves under its old name, which writes to logcat only. */
+    STUB,
 }
 
 @Serializable

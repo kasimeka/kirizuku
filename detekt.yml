@@ -50,18 +50,18 @@ style:
     ignorePropertyDeclaration: true
     ignoreLocalVariableDeclaration: true
     ignoreEnums: true
-  # kirizuku logs only through moe.shizuku.manager.log.Log, and its server through kirizuku-api's kirizuku.log.Log;
-  # Android lint's DirectLogging check covers println and System.out/err too, which need type resolution this run does
-  # not have.
+  # kirizuku logs only through moe.shizuku.manager.log.Log, and its server, user services and stub app through
+  # kirizuku-api's kirizuku.log.Log; Android lint's DirectLogging check covers println and System.out/err too, which need
+  # type resolution this run does not have.
   ForbiddenImport:
     # Active by name: --all-rules leaves a rule with its own settings off.
     active: true
     imports:
       - value: 'android.util.Log'
-        reason: 'Log through moe.shizuku.manager.log.Log, or kirizuku.log.Log in the server.'
+        reason: 'Log through moe.shizuku.manager.log.Log, or kirizuku.log.Log outside the app.'
       - value: 'java.lang.System.out'
-        reason: 'Log through moe.shizuku.manager.log.Log, or kirizuku.log.Log in the server.'
+        reason: 'Log through moe.shizuku.manager.log.Log, or kirizuku.log.Log outside the app.'
       - value: 'java.lang.System.err'
-        reason: 'Log through moe.shizuku.manager.log.Log, or kirizuku.log.Log in the server.'
-    includes: ['**/manager/src/**', '**/server/src/**']
+        reason: 'Log through moe.shizuku.manager.log.Log, or kirizuku.log.Log outside the app.'
+    includes: ['**/manager/src/**', '**/server/src/**', '**/starter/src/**', '**/stub/src/**']
     excludes: ['**/moe/shizuku/manager/log/**']

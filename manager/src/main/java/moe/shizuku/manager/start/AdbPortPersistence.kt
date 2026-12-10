@@ -111,15 +111,15 @@ object AdbPortPersistence {
         tcpPortFallback(ClientWifi.hotspotDisplacesClient(context), selinuxNotEnforced())
 
     /** After a start, off the main thread. Only ever touches a port the fallback wrote itself. */
-    suspend fun reconcile(context: Context, @ShizukuSettings.StartMethod method: Int) {
+    suspend fun reconcile(context: Context, method: ShizukuSettings.StartMethod) {
         // As with the user's toggle: the wait is cancellable, the transaction is not.
         operations.withLock {
             withContext(NonCancellable) { reconcileLocked(context, method) }
         }
     }
 
-    private suspend fun reconcileLocked(context: Context, method: Int) {
-        val overLoopback = method == ShizukuSettings.StartMethod.LOOPBACK
+    private suspend fun reconcileLocked(context: Context, method: ShizukuSettings.StartMethod) {
+        val overLoopback = method == LOOPBACK
         val tcpMode = ShizukuSettings.getTcpMode()
 
         if (shouldClearAutoPort(ShizukuSettings.getPersistAdbPortAuto(), overLoopback, tcpMode)) {

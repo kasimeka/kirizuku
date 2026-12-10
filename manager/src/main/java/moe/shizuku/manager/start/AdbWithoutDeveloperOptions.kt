@@ -28,7 +28,7 @@ fun applyAdbWithoutDeveloperOptions(context: Context): Boolean {
     val transports =
         StartConfigPolicy.requiredActiveTransports(
             StartConfigPolicy.Config(
-                method = StartConfigPolicy.TransportMethod.fromInt(ShizukuSettings.getStartMethod()),
+                method = StartConfigPolicy.TransportMethod.of(ShizukuSettings.getStartMethod()),
                 tcpMode = ShizukuSettings.getTcpMode(),
             )
         )

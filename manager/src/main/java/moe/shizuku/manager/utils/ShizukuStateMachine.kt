@@ -174,7 +174,7 @@ object ShizukuStateMachine {
         val norm =
             StartConfigPolicy.normalize(
                 StartConfigPolicy.Config(
-                    method = StartConfigPolicy.TransportMethod.fromInt(ShizukuSettings.getStartMethod()),
+                    method = StartConfigPolicy.TransportMethod.of(ShizukuSettings.getStartMethod()),
                     tcpMode = ShizukuSettings.getTcpMode(),
                     autoDisableUsb = ShizukuSettings.getAutoDisableUsbDebugging(),
                     autoDisableUsbAfterStart = ShizukuSettings.getAutoDisableUsbDebuggingAfterStart(),

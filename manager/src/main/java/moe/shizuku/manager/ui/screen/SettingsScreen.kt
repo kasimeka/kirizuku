@@ -259,10 +259,10 @@ private class SettingsState(private val context: Context, val scope: CoroutineSc
     var autoDisableUsbAfterStart by mutableStateOf(ShizukuSettings.getAutoDisableUsbDebuggingAfterStart())
     var autoDisableWireless by mutableStateOf(ShizukuSettings.getAutoDisableWirelessDebugging())
     var autoDisableWirelessAfterStart by mutableStateOf(ShizukuSettings.getAutoDisableWirelessDebuggingAfterStart())
-    var startMethod by mutableIntStateOf(ShizukuSettings.getStartMethod())
+    var startMethod by mutableStateOf(ShizukuSettings.getStartMethod())
     var waitForWifi by mutableStateOf(ShizukuSettings.getWaitForWifi())
     val overLoopback
-        get() = startMethod == ShizukuSettings.StartMethod.LOOPBACK
+        get() = startMethod == LOOPBACK
 
     var persistAdbPort by mutableStateOf(ShizukuSettings.getPersistAdbPort())
     var tcpMode by mutableStateOf(ShizukuSettings.getTcpMode())
@@ -1394,18 +1394,18 @@ private fun TcpPortDialog(state: SettingsState) {
 @Composable
 private fun StartMethodDialog(state: SettingsState) {
     with(state) {
-        val noNetworkValue = ShizukuSettings.StartMethod.LOOPBACK.toString()
+        val noNetworkValue = ShizukuSettings.StartMethod.LOOPBACK.name
         // Loopback writes secure settings; once chosen it stays selectable so it can be left.
         val noNetworkUnavailable = !writeSecureSettings && !overLoopback
         ChoiceDialog(
             title = stringResource(R.string.settings_start_method),
             options =
                 listOf(
-                    ShizukuSettings.StartMethod.WIRELESS.toString() to stringResource(R.string.start_method_wireless),
+                    ShizukuSettings.StartMethod.WIRELESS.name to stringResource(R.string.start_method_wireless),
                     noNetworkValue to stringResource(R.string.start_method_loopback),
-                    ShizukuSettings.StartMethod.USB.toString() to stringResource(R.string.start_method_usb),
+                    ShizukuSettings.StartMethod.USB.name to stringResource(R.string.start_method_usb),
                 ),
-            selected = startMethod.toString(),
+            selected = startMethod.name,
             unavailable = setOfNotNull(noNetworkValue.takeIf { noNetworkUnavailable }),
             supporting =
                 mapOf(
@@ -1417,7 +1417,7 @@ private fun StartMethodDialog(state: SettingsState) {
                 ),
             onDismiss = { dialog = null },
             onSelect = {
-                val value = it.toIntOrNull() ?: ShizukuSettings.StartMethod.USB
+                val value = ShizukuSettings.StartMethod.entries.firstOrNull { method -> method.name == it } ?: USB
                 if (tcpModeRuleFor(value) == REQUIRED && !tcpMode) {
                     dialog = LoopbackNeedsTcpMode
                 } else {

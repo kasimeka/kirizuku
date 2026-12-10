@@ -65,7 +65,7 @@ object ShizukuReceiverStarter {
         context: Context,
         forceStart: Boolean = false,
         userInitiated: Boolean = false,
-        @ShizukuSettings.StartMethod startMethod: Int = ShizukuSettings.getStartMethod(),
+        startMethod: ShizukuSettings.StartMethod = ShizukuSettings.getStartMethod(),
         trigger: StartTrigger = UNSPECIFIED,
         replaceInFlight: Boolean = false,
     ) = start(context, Request(forceStart, userInitiated, startMethod, trigger, replaceInFlight))
@@ -73,7 +73,7 @@ object ShizukuReceiverStarter {
     private data class Request(
         val forceStart: Boolean,
         val userInitiated: Boolean,
-        val startMethod: Int,
+        val startMethod: ShizukuSettings.StartMethod,
         val trigger: StartTrigger,
         val replaceInFlight: Boolean,
         val afterCancellingStartBeforeUnlock: Boolean = false,
@@ -127,7 +127,7 @@ object ShizukuReceiverStarter {
     }
 
     /** Before the first unlock WorkManager's database is unreadable and touching it kills the process. */
-    private fun unlockState(context: Context, startMethod: Int): UnlockState =
+    private fun unlockState(context: Context, startMethod: ShizukuSettings.StartMethod): UnlockState =
         when {
             context.isUserUnlockedCompat() -> UNLOCKED
             canStartBeforeUnlock(startMethod, tcpPortOpen = EnvironmentUtils.getAdbTcpPort() > 0) -> LOCKED_STARTABLE
@@ -192,7 +192,7 @@ object ShizukuReceiverStarter {
         }
     }
 
-    private fun canStart(context: Context, startMethod: Int, record: StartRequest): Boolean =
+    private fun canStart(context: Context, startMethod: ShizukuSettings.StartMethod, record: StartRequest): Boolean =
         when {
             context.needsWriteSecureSettingsFor(startMethod) && !context.canWriteSecureSettings() -> {
                 record.handling = SECURE_SETTINGS_MISSING
@@ -206,10 +206,10 @@ object ShizukuReceiverStarter {
             else -> true
         }
 
-    private fun networkPlan(userInitiated: Boolean, startMethod: Int): NetworkPlan {
+    private fun networkPlan(userInitiated: Boolean, startMethod: ShizukuSettings.StartMethod): NetworkPlan {
         // Asked as the worker asks it: Loopback and a kept TCP port need no network (#79).
-        val overLoopback = startMethod == ShizukuSettings.StartMethod.LOOPBACK
-        val wirelessStart = startMethod == ShizukuSettings.StartMethod.WIRELESS || overLoopback
+        val overLoopback = startMethod == LOOPBACK
+        val wirelessStart = startMethod == WIRELESS || overLoopback
         val needsNetwork =
             wirelessStart &&
                 StartTransport.wifiRequired(
@@ -222,7 +222,7 @@ object ShizukuReceiverStarter {
             ShizukuSettings.getWaitForWifi() &&
                 StartConfigPolicy.evaluate(
                         StartConfigPolicy.Config(
-                            method = StartConfigPolicy.TransportMethod.fromInt(startMethod),
+                            method = StartConfigPolicy.TransportMethod.of(startMethod),
                             tcpMode = ShizukuSettings.getTcpMode(),
                         )
                     )
@@ -236,7 +236,13 @@ object ShizukuReceiverStarter {
         )
     }
 
-    private fun startLocked(context: Context, startMethod: Int, plan: NetworkPlan, record: StartRequest, id: RecordId) {
+    private fun startLocked(
+        context: Context,
+        startMethod: ShizukuSettings.StartMethod,
+        plan: NetworkPlan,
+        record: StartRequest,
+        id: RecordId,
+    ) {
         // The service makes one attempt with no network constraint; the unlock's queued work waits instead.
         record.handling =
             when {
@@ -247,7 +253,13 @@ object ShizukuReceiverStarter {
         if (record.handling != BEFORE_UNLOCK_SERVICE) StartStatusReporter.clear()
     }
 
-    private fun enqueue(context: Context, startMethod: Int, plan: NetworkPlan, record: StartRequest, id: RecordId) {
+    private fun enqueue(
+        context: Context,
+        startMethod: ShizukuSettings.StartMethod,
+        plan: NetworkPlan,
+        record: StartRequest,
+        id: RecordId,
+    ) {
         val refused = AdbStartWorker.enqueue(context, startMethod, plan.immediate, record, id)
         record.handling = refused ?: if (plan.waitsForNetwork) QUEUED_WAITING_FOR_WIFI else QUEUED
         if (refused == null) {
@@ -290,11 +302,12 @@ object ShizukuReceiverStarter {
     fun buildNotification(
         context: Context,
         msg: String?,
-        @ShizukuSettings.StartMethod startMethod: Int,
+        startMethod: ShizukuSettings.StartMethod,
     ): Notification {
         startChannel(context)
         val attemptNow =
-            Intent(context, NotifAttemptReceiver::class.java).putExtra(AppConstants.EXTRA_START_METHOD, startMethod)
+            Intent(context, NotifAttemptReceiver::class.java)
+                .putExtra(AppConstants.EXTRA_START_METHOD, startMethod.stored)
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setContentText(listOfNotNull(context.getString(startMethodLabelRes(startMethod)), msg).joinToString(" · "))
             .setSmallIcon(R.drawable.ic_system_icon)
@@ -319,7 +332,7 @@ object ShizukuReceiverStarter {
     fun updateNotification(
         context: Context,
         state: WorkerState,
-        @ShizukuSettings.StartMethod startMethod: Int = ShizukuSettings.getStartMethod(),
+        startMethod: ShizukuSettings.StartMethod = ShizukuSettings.getStartMethod(),
     ) {
         if (state == STOPPED) return
         val msgId =
@@ -338,7 +351,7 @@ object ShizukuReceiverStarter {
 
     private fun showPermissionErrorNotification(
         context: Context,
-        @ShizukuSettings.StartMethod startMethod: Int,
+        startMethod: ShizukuSettings.StartMethod,
     ) {
         val nm = startChannel(context)
 

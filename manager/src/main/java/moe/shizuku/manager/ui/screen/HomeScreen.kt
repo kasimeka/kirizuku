@@ -63,7 +63,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -189,7 +188,7 @@ private class HomeState(private val context: Context, private val scope: Corouti
     // Only the warning put away is hidden, so an ownership that changes still comes up.
     var permissionWarningDismissed by mutableStateOf<PermissionOwnership?>(null)
     var updateAvailable by mutableStateOf(false)
-    var startMethod by mutableIntStateOf(ShizukuSettings.getStartMethod())
+    var startMethod by mutableStateOf(ShizukuSettings.getStartMethod())
     var developerOptionsOn by mutableStateOf(context.isDeveloperOptionsEnabled())
     // Android 17 redacts these and reading them asks the shell, so they start off and are read on Dispatchers.IO.
     val switches = mutableStateMapOf<DebugSwitch, Boolean>().apply { DebugSwitch.entries.forEach { put(it, false) } }
@@ -347,7 +346,7 @@ internal fun clearSettledStartStatus(running: Boolean) {
  * local-only hotspot), so a fresh install does not fail with only a denial in the log.
  */
 @Composable
-private fun rememberStartWithPermissions(): (method: Int, action: () -> Unit) -> Unit {
+private fun rememberStartWithPermissions(): (method: ShizukuSettings.StartMethod, action: () -> Unit) -> Unit {
     val context = LocalContext.current
     var pendingStartAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val launcher =
@@ -467,7 +466,7 @@ private fun HomeList(
     val scope = rememberCoroutineScope()
     val startWithPermissions = rememberStartWithPermissions()
     val diagnosticsTitle = stringResource(R.string.diagnostics_title)
-    val startWith = { method: Int ->
+    val startWith = { method: ShizukuSettings.StartMethod ->
         ShizukuReceiverStarter.start(
             context,
             userInitiated = true,
