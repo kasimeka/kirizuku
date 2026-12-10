@@ -44,19 +44,16 @@ android {
         // odd android.jar stub that gets touched from throwing instead of answering.
         unitTests.returnDefaultValues = true
     }
-    signingConfigs {
-        sign {}
-    }
     buildTypes {
         debug {
-            signingConfig = signingConfigs.sign
             // Local dev builds only need the device's ABI; release still builds all 4 ABIs.
             ndk {
                 abiFilters "arm64-v8a"
             }
         }
         release {
-            signingConfig = signingConfigs.sign
+            // Signed with the debug key so it installs as built; releases are re-signed with apksigner.
+            signingConfig = signingConfigs.debug
             minifyEnabled = true
             shrinkResources = true
             vcsInfo.include = false
@@ -294,5 +291,3 @@ dependencies {
     implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0"
     implementation "org.lsposed.hiddenapibypass:hiddenapibypass:6.1"
 }
-
-apply from: rootProject.file("signing.gradle")

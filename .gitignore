@@ -1,8 +1,5 @@
 *.iml
 .gradle
-# Written whenever ci/check-translations.py runs, because it imports the escape rule that
-# sits beside it.
-__pycache__/
 /local.properties
 /.idea/workspace.xml
 /.idea/libraries
@@ -11,14 +8,11 @@ __pycache__/
 /captures
 .externalNativeBuild
 /.idea
-/manager/signing.properties
 /out
-/signing.properties
 /.kotlin
 /manager/src/main/rust/target
 
 # Release signing material never commit these.
-/key.jks
 *.jks
 *.keystore
 *.p12
