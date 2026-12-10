@@ -9,10 +9,12 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import moe.shizuku.manager.Helps
 import moe.shizuku.manager.R
@@ -41,16 +43,24 @@ class RequestPermissionActivity : AppActivity() {
 
     // A binder call rethrows whatever the server threw; the request is then left to time out on the client.
     @Suppress("TooGenericExceptionCaught")
-    private fun setResult(requestUid: Int, requestPid: Int, requestCode: Int, allowed: Boolean, onetime: Boolean) {
+    private fun setResult(
+        requestUid: Int,
+        requestPid: Int,
+        requestCode: Int,
+        allowed: Boolean,
+        onetime: Boolean,
+    ): Boolean {
         val decision =
             PermissionDecision(
                 if (allowed) Allowed else Denied,
                 if (onetime) OneTime else Permanent,
             )
-        try {
+        return try {
             ShizukuManager.dispatchPermissionConfirmationResult(requestUid, requestPid, requestCode, decision)
+            true
         } catch (e: Exception) {
             Log.event(ClientEvent(PERMISSION_RESULT_FAILED, error = ErrorClass.of(e)))
+            false
         }
     }
 
@@ -167,8 +177,12 @@ class RequestPermissionActivity : AppActivity() {
             .setItems(choices.map { getString(it.labelRes()) }.toTypedArray()) { _, which ->
                 lifecycleScope.launch {
                     if (GrantAuthenticator.authenticate(this@RequestPermissionActivity)) {
-                        TemporaryGrants.record(this@RequestPermissionActivity, uid, choices[which].lifetime)
-                        setResult(uid, pid, requestCode, allowed = true, onetime = false)
+                        val lifetime = choices[which].lifetime
+                        withContext(Dispatchers.IO) {
+                            if (setResult(uid, pid, requestCode, allowed = true, onetime = false)) {
+                                TemporaryGrants.record(this@RequestPermissionActivity, uid, lifetime)
+                            }
+                        }
                         dialog.dismiss()
                     }
                 }
