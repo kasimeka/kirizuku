@@ -9,6 +9,16 @@ enum class HealthStatus {
     UNKNOWN,
 }
 
+sealed interface DeveloperOptionsState {
+    data object On : DeveloperOptionsState
+
+    data object Off : DeveloperOptionsState
+
+    data object IntentionallyOff : DeveloperOptionsState
+
+    data object Unknown : DeveloperOptionsState
+}
+
 sealed interface ExactAlarmState {
     data object NotRequired : ExactAlarmState
 
@@ -22,7 +32,7 @@ sealed interface LocalNetworkState {
 
     data object Granted : LocalNetworkState
 
-    data class Missing(val permission: String) : LocalNetworkState
+    data object Missing : LocalNetworkState
 }
 
 sealed interface HealthAction {
@@ -40,7 +50,7 @@ sealed interface HealthAction {
 
     data object OpenExactAlarms : HealthAction
 
-    data class RequestPermission(val permission: String) : HealthAction
+    data object RequestLocalNetwork : HealthAction
 }
 
 enum class HealthCheckId {
@@ -91,8 +101,7 @@ enum class HealthDetail {
 data class HealthSnapshot(
     val running: Boolean,
     val method: ShizukuSettings.StartMethod,
-    val developerOptions: DebugSwitchState,
-    val developerOptionsIntentionallyOff: Boolean,
+    val developerOptions: DeveloperOptionsState,
     val usbDebugging: DebugSwitchState,
     val wirelessDebugging: DebugSwitchState,
     val writeSecureSettings: Boolean,
@@ -111,6 +120,14 @@ data class HealthEntry(
     val action: HealthAction? = null,
 )
 
+fun developerOptionsStateOf(state: DebugSwitchState, intentionallyOff: Boolean): DeveloperOptionsState =
+    when (state) {
+        DebugSwitchState.ON -> DeveloperOptionsState.On
+        DebugSwitchState.UNKNOWN -> DeveloperOptionsState.Unknown
+        DebugSwitchState.OFF ->
+            if (intentionallyOff) DeveloperOptionsState.IntentionallyOff else DeveloperOptionsState.Off
+    }
+
 fun healthStatusForSwitch(
     state: DebugSwitchState,
     required: Boolean,
@@ -124,8 +141,12 @@ fun healthStatusForSwitch(
     }
 
 fun evaluateHealth(snapshot: HealthSnapshot): List<HealthEntry> {
-    val wirelessRequired = snapshot.method != ShizukuSettings.StartMethod.USB
-    val usbRequired = snapshot.method == ShizukuSettings.StartMethod.USB
+    val (wirelessRequired, usbRequired) =
+        when (snapshot.method) {
+            ShizukuSettings.StartMethod.WIRELESS,
+            ShizukuSettings.StartMethod.LOOPBACK -> true to false
+            ShizukuSettings.StartMethod.USB -> false to true
+        }
     return buildList {
         add(
             HealthEntry(
@@ -134,7 +155,7 @@ fun evaluateHealth(snapshot: HealthSnapshot): List<HealthEntry> {
                 detail = if (snapshot.running) HealthDetail.SERVICE_RUNNING else HealthDetail.SERVICE_STOPPED,
             )
         )
-        add(developerOptionsEntry(snapshot))
+        add(developerOptionsEntry(snapshot.developerOptions))
         add(wirelessDebuggingEntry(snapshot.wirelessDebugging, wirelessRequired))
         add(usbDebuggingEntry(snapshot.usbDebugging, usbRequired))
         add(
@@ -144,7 +165,7 @@ fun evaluateHealth(snapshot: HealthSnapshot): List<HealthEntry> {
                 detail =
                     if (snapshot.writeSecureSettings) HealthDetail.WRITE_SECURE_GRANTED
                     else HealthDetail.WRITE_SECURE_MISSING,
-                action = HealthAction.OpenPermissions,
+                action = if (snapshot.writeSecureSettings) null else HealthAction.OpenPermissions,
             )
         )
         add(
@@ -154,7 +175,7 @@ fun evaluateHealth(snapshot: HealthSnapshot): List<HealthEntry> {
                 detail =
                     if (snapshot.batteryUnrestricted) HealthDetail.BATTERY_UNRESTRICTED
                     else HealthDetail.BATTERY_OPTIMIZED,
-                action = HealthAction.FixBattery,
+                action = if (snapshot.batteryUnrestricted) null else HealthAction.FixBattery,
             )
         )
         add(
@@ -164,7 +185,7 @@ fun evaluateHealth(snapshot: HealthSnapshot): List<HealthEntry> {
                 detail =
                     if (snapshot.backgroundRestricted) HealthDetail.BACKGROUND_RESTRICTED
                     else HealthDetail.BACKGROUND_UNRESTRICTED,
-                action = HealthAction.OpenAppInfo,
+                action = if (snapshot.backgroundRestricted) HealthAction.OpenAppInfo else null,
             )
         )
         add(
@@ -192,7 +213,7 @@ fun evaluateHealth(snapshot: HealthSnapshot): List<HealthEntry> {
                 detail =
                     if (snapshot.notificationsAllowed) HealthDetail.NOTIFICATIONS_ALLOWED
                     else HealthDetail.NOTIFICATIONS_BLOCKED,
-                action = HealthAction.OpenNotifications,
+                action = if (snapshot.notificationsAllowed) null else HealthAction.OpenNotifications,
             )
         )
         add(exactAlarmsEntry(snapshot.exactAlarms))
@@ -200,29 +221,38 @@ fun evaluateHealth(snapshot: HealthSnapshot): List<HealthEntry> {
     }
 }
 
-private fun developerOptionsEntry(snapshot: HealthSnapshot): HealthEntry {
-    val detail =
-        when (snapshot.developerOptions) {
-            DebugSwitchState.ON -> HealthDetail.DEVELOPER_ON
-            DebugSwitchState.UNKNOWN -> HealthDetail.SWITCH_UNKNOWN
-            DebugSwitchState.OFF ->
-                if (snapshot.developerOptionsIntentionallyOff) HealthDetail.DEVELOPER_INTENTIONALLY_OFF
-                else HealthDetail.DEVELOPER_OFF
-        }
-    return HealthEntry(
-        id = HealthCheckId.DEVELOPER_OPTIONS,
-        status =
-            healthStatusForSwitch(
-                snapshot.developerOptions,
-                required = true,
-                intentionallyOff = snapshot.developerOptionsIntentionallyOff,
-            ),
-        detail = detail,
-        action = HealthAction.OpenDeveloperOptions,
-    )
-}
+private fun developerOptionsEntry(state: DeveloperOptionsState): HealthEntry =
+    when (state) {
+        DeveloperOptionsState.On ->
+            HealthEntry(
+                id = HealthCheckId.DEVELOPER_OPTIONS,
+                status = HealthStatus.OK,
+                detail = HealthDetail.DEVELOPER_ON,
+            )
+        DeveloperOptionsState.IntentionallyOff ->
+            HealthEntry(
+                id = HealthCheckId.DEVELOPER_OPTIONS,
+                status = HealthStatus.OK,
+                detail = HealthDetail.DEVELOPER_INTENTIONALLY_OFF,
+            )
+        DeveloperOptionsState.Off ->
+            HealthEntry(
+                id = HealthCheckId.DEVELOPER_OPTIONS,
+                status = HealthStatus.NEEDS_ATTENTION,
+                detail = HealthDetail.DEVELOPER_OFF,
+                action = HealthAction.OpenDeveloperOptions,
+            )
+        DeveloperOptionsState.Unknown ->
+            HealthEntry(
+                id = HealthCheckId.DEVELOPER_OPTIONS,
+                status = HealthStatus.UNKNOWN,
+                detail = HealthDetail.SWITCH_UNKNOWN,
+                action = HealthAction.OpenDeveloperOptions,
+            )
+    }
 
 private fun wirelessDebuggingEntry(state: DebugSwitchState, required: Boolean): HealthEntry {
+    val status = healthStatusForSwitch(state, required)
     val detail =
         when (state) {
             DebugSwitchState.ON -> HealthDetail.WIRELESS_ON
@@ -232,13 +262,14 @@ private fun wirelessDebuggingEntry(state: DebugSwitchState, required: Boolean): 
         }
     return HealthEntry(
         id = HealthCheckId.WIRELESS_DEBUGGING,
-        status = healthStatusForSwitch(state, required),
+        status = status,
         detail = detail,
-        action = HealthAction.OpenWirelessDebugging,
+        action = if (status == HealthStatus.OK) null else HealthAction.OpenWirelessDebugging,
     )
 }
 
 private fun usbDebuggingEntry(state: DebugSwitchState, required: Boolean): HealthEntry {
+    val status = healthStatusForSwitch(state, required)
     val detail =
         when (state) {
             DebugSwitchState.ON -> HealthDetail.USB_ON
@@ -248,9 +279,9 @@ private fun usbDebuggingEntry(state: DebugSwitchState, required: Boolean): Healt
         }
     return HealthEntry(
         id = HealthCheckId.USB_DEBUGGING,
-        status = healthStatusForSwitch(state, required),
+        status = status,
         detail = detail,
-        action = HealthAction.OpenDeveloperOptions,
+        action = if (status == HealthStatus.OK) null else HealthAction.OpenDeveloperOptions,
     )
 }
 
@@ -261,7 +292,6 @@ private fun exactAlarmsEntry(state: ExactAlarmState): HealthEntry =
                 id = HealthCheckId.EXACT_ALARMS,
                 status = HealthStatus.OK,
                 detail = HealthDetail.EXACT_ALARM_ALLOWED,
-                action = HealthAction.OpenExactAlarms,
             )
         ExactAlarmState.Missing ->
             HealthEntry(
@@ -275,7 +305,6 @@ private fun exactAlarmsEntry(state: ExactAlarmState): HealthEntry =
                 id = HealthCheckId.EXACT_ALARMS,
                 status = HealthStatus.OK,
                 detail = HealthDetail.EXACT_ALARM_NOT_REQUIRED,
-                action = null,
             )
     }
 
@@ -288,11 +317,11 @@ private fun localNetworkEntry(state: LocalNetworkState): HealthEntry? =
                 status = HealthStatus.OK,
                 detail = HealthDetail.LOCAL_NETWORK_GRANTED,
             )
-        is LocalNetworkState.Missing ->
+        LocalNetworkState.Missing ->
             HealthEntry(
                 id = HealthCheckId.LOCAL_NETWORK,
                 status = HealthStatus.NEEDS_ATTENTION,
                 detail = HealthDetail.LOCAL_NETWORK_MISSING,
-                action = HealthAction.RequestPermission(state.permission),
+                action = HealthAction.RequestLocalNetwork,
             )
     }

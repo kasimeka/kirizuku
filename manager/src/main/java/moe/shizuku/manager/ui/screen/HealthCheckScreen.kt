@@ -45,8 +45,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,6 +61,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.health.ExactAlarmState
@@ -69,6 +73,7 @@ import moe.shizuku.manager.health.HealthEntry
 import moe.shizuku.manager.health.HealthSnapshot
 import moe.shizuku.manager.health.HealthStatus
 import moe.shizuku.manager.health.LocalNetworkState
+import moe.shizuku.manager.health.developerOptionsStateOf
 import moe.shizuku.manager.health.evaluateHealth
 import moe.shizuku.manager.start.NOTIFICATIONS_PERMISSION
 import moe.shizuku.manager.start.hasPermission
@@ -91,25 +96,27 @@ import rikka.compatibility.DeviceCompatibility
 private fun readHealthSnapshot(context: Context): HealthSnapshot {
     val notificationManager = context.getSystemService(NotificationManager::class.java)
     val exactAlarms =
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            ExactAlarmState.NotRequired
-        } else if (context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true) {
-            ExactAlarmState.Allowed
-        } else {
-            ExactAlarmState.Missing
+        when {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> ExactAlarmState.NotRequired
+            context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true ->
+                ExactAlarmState.Allowed
+            else -> ExactAlarmState.Missing
         }
     val localPermission = localNetworkPermission()
     val localNetwork =
         when {
             localPermission == null -> LocalNetworkState.NotRequired
             context.hasPermission(localPermission) -> LocalNetworkState.Granted
-            else -> LocalNetworkState.Missing(localPermission)
+            else -> LocalNetworkState.Missing
         }
     return HealthSnapshot(
         running = ShizukuStateMachine.isRunning(),
         method = ShizukuSettings.getStartMethod(),
-        developerOptions = EnvironmentUtils.developerOptionsState(),
-        developerOptionsIntentionallyOff = ShizukuSettings.getAdbWithoutDeveloperOptions(),
+        developerOptions =
+            developerOptionsStateOf(
+                EnvironmentUtils.developerOptionsState(),
+                ShizukuSettings.getAdbWithoutDeveloperOptions(),
+            ),
         usbDebugging = EnvironmentUtils.usbDebuggingState(),
         wirelessDebugging = EnvironmentUtils.wirelessDebuggingState(),
         writeSecureSettings = context.hasWriteSecureSettings(),
@@ -149,7 +156,7 @@ fun HealthCheckScreen(onBack: () -> Unit, onOpenPermissions: () -> Unit) {
                     SettingsPage.Notifications.NotificationSettings.launch(context)
                 }
             HealthAction.OpenExactAlarms -> SettingsPage.ExactAlarms.launch(context)
-            is HealthAction.RequestPermission -> requester.request(action.permission)
+            HealthAction.RequestLocalNetwork -> localNetworkPermission()?.let(requester.request)
         }
     }
 
@@ -158,12 +165,16 @@ fun HealthCheckScreen(onBack: () -> Unit, onOpenPermissions: () -> Unit) {
         ShizukuStateMachine.addListener(listener)
         onDispose { ShizukuStateMachine.removeListener(listener) }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        ShizukuStateMachine.update()
-        refresh++
-    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
 
-    val entries = remember(refresh) { evaluateHealth(readHealthSnapshot(context)) }
+    var entries by remember { mutableStateOf<List<HealthEntry>>(emptyList()) }
+    LaunchedEffect(refresh) {
+        entries =
+            withContext(Dispatchers.IO) {
+                ShizukuStateMachine.update()
+                evaluateHealth(readHealthSnapshot(context))
+            }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         DetailTopBar(stringResource(R.string.settings_health_check), onBack)
@@ -394,5 +405,5 @@ private fun actionLabelFor(action: HealthAction): Int =
         HealthAction.OpenAppInfo -> R.string.app_info
         HealthAction.OpenNotifications,
         HealthAction.OpenExactAlarms -> R.string.settings
-        is HealthAction.RequestPermission -> R.string.allow
+        HealthAction.RequestLocalNetwork -> R.string.allow
     }

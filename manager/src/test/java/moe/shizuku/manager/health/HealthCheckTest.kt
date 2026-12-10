@@ -3,7 +3,9 @@ package moe.shizuku.manager.health
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.utils.DebugSwitchState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HealthCheckTest {
@@ -15,8 +17,7 @@ class HealthCheckTest {
         HealthSnapshot(
             running = true,
             method = method,
-            developerOptions = DebugSwitchState.ON,
-            developerOptionsIntentionallyOff = false,
+            developerOptions = DeveloperOptionsState.On,
             usbDebugging = DebugSwitchState.OFF,
             wirelessDebugging = DebugSwitchState.ON,
             writeSecureSettings = true,
@@ -58,18 +59,22 @@ class HealthCheckTest {
     }
 
     @Test
-    fun `loopback requires wireless debugging and not usb debugging`() {
-        val byId =
-            evaluateHealth(
-                    healthySnapshot(method = ShizukuSettings.StartMethod.LOOPBACK)
-                        .copy(wirelessDebugging = DebugSwitchState.OFF, usbDebugging = DebugSwitchState.OFF)
-                )
-                .associateBy { it.id }
+    fun `wireless and loopback require wireless debugging and not usb debugging`() {
+        for (method in listOf(ShizukuSettings.StartMethod.WIRELESS, ShizukuSettings.StartMethod.LOOPBACK)) {
+            val byId =
+                evaluateHealth(
+                        healthySnapshot(method = method)
+                            .copy(wirelessDebugging = DebugSwitchState.OFF, usbDebugging = DebugSwitchState.OFF)
+                    )
+                    .associateBy { it.id }
 
-        assertEquals(HealthStatus.NEEDS_ATTENTION, byId.getValue(HealthCheckId.WIRELESS_DEBUGGING).status)
-        assertEquals(HealthDetail.WIRELESS_OFF_REQUIRED, byId.getValue(HealthCheckId.WIRELESS_DEBUGGING).detail)
-        assertEquals(HealthStatus.OK, byId.getValue(HealthCheckId.USB_DEBUGGING).status)
-        assertEquals(HealthDetail.USB_OFF_NOT_REQUIRED, byId.getValue(HealthCheckId.USB_DEBUGGING).detail)
+            assertEquals(HealthStatus.NEEDS_ATTENTION, byId.getValue(HealthCheckId.WIRELESS_DEBUGGING).status)
+            assertEquals(HealthDetail.WIRELESS_OFF_REQUIRED, byId.getValue(HealthCheckId.WIRELESS_DEBUGGING).detail)
+            assertEquals(HealthAction.OpenWirelessDebugging, byId.getValue(HealthCheckId.WIRELESS_DEBUGGING).action)
+            assertEquals(HealthStatus.OK, byId.getValue(HealthCheckId.USB_DEBUGGING).status)
+            assertEquals(HealthDetail.USB_OFF_NOT_REQUIRED, byId.getValue(HealthCheckId.USB_DEBUGGING).detail)
+            assertNull(byId.getValue(HealthCheckId.USB_DEBUGGING).action)
+        }
     }
 
     @Test
@@ -82,23 +87,84 @@ class HealthCheckTest {
                 .associateBy { it.id }
 
         assertEquals(HealthStatus.OK, byId.getValue(HealthCheckId.WIRELESS_DEBUGGING).status)
+        assertNull(byId.getValue(HealthCheckId.WIRELESS_DEBUGGING).action)
         assertEquals(HealthStatus.NEEDS_ATTENTION, byId.getValue(HealthCheckId.USB_DEBUGGING).status)
         assertEquals(HealthDetail.USB_OFF_REQUIRED, byId.getValue(HealthCheckId.USB_DEBUGGING).detail)
+        assertEquals(HealthAction.OpenDeveloperOptions, byId.getValue(HealthCheckId.USB_DEBUGGING).action)
     }
 
     @Test
-    fun `developer options intentionally off stays ok`() {
-        val entry =
+    fun `developer options states map cleanly without contradictory combinations`() {
+        assertEquals(
+            DeveloperOptionsState.On,
+            developerOptionsStateOf(DebugSwitchState.ON, intentionallyOff = true),
+        )
+        assertEquals(
+            DeveloperOptionsState.IntentionallyOff,
+            developerOptionsStateOf(DebugSwitchState.OFF, intentionallyOff = true),
+        )
+        assertEquals(
+            DeveloperOptionsState.Off,
+            developerOptionsStateOf(DebugSwitchState.OFF, intentionallyOff = false),
+        )
+        assertEquals(
+            DeveloperOptionsState.Unknown,
+            developerOptionsStateOf(DebugSwitchState.UNKNOWN, intentionallyOff = true),
+        )
+
+        val intentional =
+            evaluateHealth(healthySnapshot().copy(developerOptions = DeveloperOptionsState.IntentionallyOff))
+                .first { it.id == HealthCheckId.DEVELOPER_OPTIONS }
+        assertEquals(HealthStatus.OK, intentional.status)
+        assertEquals(HealthDetail.DEVELOPER_INTENTIONALLY_OFF, intentional.detail)
+        assertNull(intentional.action)
+
+        val unknown =
+            evaluateHealth(healthySnapshot().copy(developerOptions = DeveloperOptionsState.Unknown))
+                .first { it.id == HealthCheckId.DEVELOPER_OPTIONS }
+        assertEquals(HealthStatus.UNKNOWN, unknown.status)
+        assertEquals(HealthAction.OpenDeveloperOptions, unknown.action)
+    }
+
+    @Test
+    fun `healthy rows omit remedial actions while degraded rows attach them`() {
+        val okById = evaluateHealth(healthySnapshot()).associateBy { it.id }
+        assertNull(okById.getValue(HealthCheckId.WRITE_SECURE_SETTINGS).action)
+        assertNull(okById.getValue(HealthCheckId.BATTERY_OPTIMIZATION).action)
+        assertNull(okById.getValue(HealthCheckId.BACKGROUND_RESTRICTION).action)
+        assertNull(okById.getValue(HealthCheckId.NOTIFICATIONS).action)
+        assertNull(okById.getValue(HealthCheckId.EXACT_ALARMS).action)
+        assertFalse(HealthCheckId.LOCAL_NETWORK in okById)
+
+        val degradedById =
             evaluateHealth(
                     healthySnapshot().copy(
-                        developerOptions = DebugSwitchState.OFF,
-                        developerOptionsIntentionallyOff = true,
+                        running = false,
+                        writeSecureSettings = false,
+                        batteryUnrestricted = false,
+                        backgroundRestricted = true,
+                        notificationsAllowed = false,
+                        exactAlarms = ExactAlarmState.Missing,
+                        localNetwork = LocalNetworkState.Missing,
                     )
                 )
-                .first { it.id == HealthCheckId.DEVELOPER_OPTIONS }
+                .associateBy { it.id }
+        assertEquals(HealthStatus.NEEDS_ATTENTION, degradedById.getValue(HealthCheckId.SERVICE).status)
+        assertEquals(HealthAction.OpenPermissions, degradedById.getValue(HealthCheckId.WRITE_SECURE_SETTINGS).action)
+        assertEquals(HealthAction.FixBattery, degradedById.getValue(HealthCheckId.BATTERY_OPTIMIZATION).action)
+        assertEquals(HealthAction.OpenAppInfo, degradedById.getValue(HealthCheckId.BACKGROUND_RESTRICTION).action)
+        assertEquals(HealthAction.OpenNotifications, degradedById.getValue(HealthCheckId.NOTIFICATIONS).action)
+        assertEquals(HealthAction.OpenExactAlarms, degradedById.getValue(HealthCheckId.EXACT_ALARMS).action)
+        assertEquals(HealthAction.RequestLocalNetwork, degradedById.getValue(HealthCheckId.LOCAL_NETWORK).action)
+    }
 
+    @Test
+    fun `local network granted row has ok status and no action`() {
+        val entry =
+            evaluateHealth(healthySnapshot().copy(localNetwork = LocalNetworkState.Granted))
+                .first { it.id == HealthCheckId.LOCAL_NETWORK }
         assertEquals(HealthStatus.OK, entry.status)
-        assertEquals(HealthDetail.DEVELOPER_INTENTIONALLY_OFF, entry.detail)
+        assertNull(entry.action)
     }
 
     @Test
@@ -106,25 +172,7 @@ class HealthCheckTest {
         val nonMiui = evaluateHealth(healthySnapshot(miui = false)).map { it.id }
         val miui = evaluateHealth(healthySnapshot(miui = true)).map { it.id }
 
-        assertEquals(false, HealthCheckId.MIUI_MOBILE_DATA in nonMiui)
-        assertEquals(true, HealthCheckId.MIUI_MOBILE_DATA in miui)
-    }
-
-    @Test
-    fun `exact alarms and local network omit unnecessary rows or actions`() {
-        val byId =
-            evaluateHealth(
-                    healthySnapshot().copy(
-                        exactAlarms = ExactAlarmState.NotRequired,
-                        localNetwork = LocalNetworkState.Missing("android.permission.NEARBY_WIFI_DEVICES"),
-                    )
-                )
-                .associateBy { it.id }
-
-        assertNull(byId.getValue(HealthCheckId.EXACT_ALARMS).action)
-        assertEquals(
-            HealthAction.RequestPermission("android.permission.NEARBY_WIFI_DEVICES"),
-            byId.getValue(HealthCheckId.LOCAL_NETWORK).action,
-        )
+        assertFalse(HealthCheckId.MIUI_MOBILE_DATA in nonMiui)
+        assertTrue(HealthCheckId.MIUI_MOBILE_DATA in miui)
     }
 }
