@@ -28,7 +28,6 @@ import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Wifi
@@ -59,7 +58,6 @@ import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 import moe.shizuku.manager.home.isAccessibilityEnabled
 import moe.shizuku.manager.manage.HidingGrants
-import moe.shizuku.manager.start.PhantomProcessKiller
 import moe.shizuku.manager.start.hasPermission
 import moe.shizuku.manager.start.isPermissionPermanentlyDenied
 import moe.shizuku.manager.start.localHotspotPermission
@@ -67,7 +65,6 @@ import moe.shizuku.manager.start.localNetworkPermission
 import moe.shizuku.manager.start.openAppSettings
 import moe.shizuku.manager.ui.component.DetailTopBar
 import moe.shizuku.manager.ui.component.PillButton
-import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.ui.component.ScrollToTopButton
 import moe.shizuku.manager.ui.component.SegmentedCard
 import moe.shizuku.manager.utils.SettingsHelper
@@ -267,8 +264,6 @@ fun PermissionsScreen(onBack: () -> Unit) {
                         },
                     )
                 }
-
-                item { PhantomRow(granted = grants.processesSurvive, refresh = ::refresh) }
             }
 
             ScrollToTopButton(
@@ -289,7 +284,6 @@ private data class Grants(
     val hotspot: Boolean,
     val usageAccess: Boolean,
     val dump: Boolean,
-    val processesSurvive: Boolean,
 )
 
 private fun Context.hasOptionalPermission(permission: String?): Boolean =
@@ -305,7 +299,6 @@ private fun readGrants(context: Context, hotspotPermission: String?): Grants =
         hotspot = context.hasOptionalPermission(hotspotPermission),
         usageAccess = HidingGrants.usageAccess(),
         dump = HidingGrants.dump(),
-        processesSurvive = PhantomProcessKiller.isMonitorDisabled(context),
     )
 
 @Composable
@@ -327,34 +320,6 @@ private fun RuntimePermissionRow(
     )
 }
 
-/** The only row that changes the device (see [PhantomProcessKiller]), so it offers the way back too. */
-@Composable
-private fun PhantomRow(granted: Boolean, refresh: () -> Unit) {
-    val context = LocalContext.current
-    val resources = LocalResources.current
-    val scope = rememberCoroutineScope()
-    fun change(change: (Context) -> Boolean) {
-        scope.launch {
-            val changed = withContext(Dispatchers.IO) { change(context) }
-            refresh()
-            if (!changed) {
-                Toast.makeText(context, resources.getString(R.string.permissions_phantom_failed), Toast.LENGTH_LONG)
-                    .show()
-            }
-        }
-    }
-    PermissionRow(
-        icon = Icons.Rounded.Memory,
-        headline = stringResource(R.string.permissions_phantom),
-        reason = stringResource(R.string.permissions_phantom_summary),
-        granted = granted,
-        actionLabel = stringResource(R.string.allow),
-        onAction = { change(PhantomProcessKiller::disable) },
-        revertLabel = stringResource(R.string.deny),
-        onRevert = { change(PhantomProcessKiller::restore) },
-    )
-}
-
 private fun copyCommand(context: Context, command: String) {
     if (ClipboardUtils.put(context, command)) {
         Toast.makeText(context, context.getString(R.string.toast_copied_to_clipboard), Toast.LENGTH_SHORT).show()
@@ -370,9 +335,6 @@ internal fun PermissionRow(
     granted: Boolean,
     actionLabel: String,
     onAction: () -> Unit,
-    // Only for a grant that is a device change; a given permission cannot be taken back here.
-    revertLabel: String? = null,
-    onRevert: (() -> Unit)? = null,
 ) {
     SegmentedCard {
         Row(
@@ -408,18 +370,12 @@ internal fun PermissionRow(
             Spacer(modifier = Modifier.width(16.dp))
 
             if (granted) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Rounded.CheckCircle,
-                        contentDescription = stringResource(R.string.allowed),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    if (revertLabel != null && onRevert != null) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        PillButtonQuiet(onClick = onRevert) { Text(revertLabel) }
-                    }
-                }
+                Icon(
+                    Icons.Rounded.CheckCircle,
+                    contentDescription = stringResource(R.string.allowed),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
             } else {
                 PillButton(onClick = onAction) { Text(actionLabel) }
             }

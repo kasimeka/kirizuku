@@ -33,7 +33,6 @@ import java.net.NetworkInterface
 import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
-import moe.shizuku.manager.start.PhantomProcessKiller
 import moe.shizuku.manager.start.StartConfigPolicy
 import moe.shizuku.manager.start.hasPermission
 import moe.shizuku.manager.start.hasWriteSecureSettings
@@ -138,8 +137,6 @@ private fun deviceLines(context: Context, input: DiagnosticsInput): List<Diagnos
                 else R.string.diagnostics_battery_optimized
             ),
         R.string.hiding to context.onOff(input.hidingActive),
-        // Decides whether a server started at boot survives.
-        R.string.diagnostics_phantom to context.onOff(!PhantomProcessKiller.isMonitorDisabled(context)),
     )
 }
 

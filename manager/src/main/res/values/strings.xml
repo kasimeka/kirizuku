@@ -32,7 +32,6 @@
     <string name="diagnostics_started_with">Started with</string>
     <string name="diagnostics_default">Default method</string>
     <string name="hiding">Hiding</string>
-    <string name="diagnostics_phantom">Process killer</string>
     <string name="diagnostics_granted" tools:ignore="DuplicateStrings">granted</string>
     <string name="diagnostics_missing">missing</string>
     <string name="diagnostics_not_required">not required</string>
@@ -991,10 +990,7 @@
     <string name="manage_empty">No apps found.</string>
     <string name="app_row_user">user %1$d</string>
 
-    <string name="permissions_phantom">Background processes</string>
-    <string name="permissions_phantom_summary">Android 12 and later may stop processes started by an app after the app closes. This can stop the server after a boot start. This setting affects the whole device and may need a restart.</string>
     <string name="deny">Deny</string>
-    <string name="permissions_phantom_failed">Could not change it. Shizuku or the WRITE_SECURE_SETTINGS permission is required.</string>
     <string name="manage_status_removed">Removed, data kept</string>
     <string name="manage_status_suspended">Suspended</string>
     <string name="manage_select">Select apps</string>

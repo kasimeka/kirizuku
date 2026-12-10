@@ -33,7 +33,6 @@
     <string name="diagnostics_started_with">启动方式</string>
     <string name="diagnostics_default">默认方式</string>
     <string name="hiding">正在隐藏</string>
-    <string name="diagnostics_phantom">进程杀手</string>
     <string name="diagnostics_granted" tools:ignore="DuplicateStrings">已授予</string>
     <string name="diagnostics_missing">缺失</string>
     <string name="diagnostics_not_required">不需要</string>
@@ -970,10 +969,7 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="manage_filter_empty">此筛选下没有任何内容。</string>
     <string name="manage_empty">未找到应用。</string>
     <string name="app_row_user">用户 %1$d</string>
-    <string name="permissions_phantom">后台进程</string>
-    <string name="permissions_phantom_summary">Android 12 及更高版本可能会在应用关闭后停止由该应用启动的进程。这可能会导致开机自启后服务器被停止。此设置会影响整个设备，可能需要重启才能生效。</string>
     <string name="deny">拒绝</string>
-    <string name="permissions_phantom_failed">无法更改。需要 Shizuku 或 WRITE_SECURE_SETTINGS 权限。</string>
     <string name="manage_status_removed">已移除，数据保留</string>
     <string name="manage_status_suspended">已暂停</string>
     <string name="manage_select">选择应用</string>

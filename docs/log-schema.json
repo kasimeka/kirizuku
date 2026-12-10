@@ -1184,7 +1184,6 @@
                 "values": [
                     "main_thread",
                     "failed",
-                    "shell_failed",
                     "adb_without_developer_options_failed",
                     "tcp_mode_on",
                     "tcp_mode_off",

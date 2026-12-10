@@ -85,12 +85,6 @@ val Icons.Rounded.Lock: ImageVector
         _ic_mi_rounded_lock
             ?: vendoredIcon(R.drawable.ic_mi_rounded_lock, "ic_mi_rounded_lock").also { _ic_mi_rounded_lock = it }
 
-private var _ic_mi_rounded_memory: ImageVector? = null
-val Icons.Rounded.Memory: ImageVector
-    get() =
-        _ic_mi_rounded_memory
-            ?: vendoredIcon(R.drawable.ic_mi_rounded_memory, "ic_mi_rounded_memory").also { _ic_mi_rounded_memory = it }
-
 private var _ic_mi_rounded_more_horiz: ImageVector? = null
 val Icons.Rounded.MoreHoriz: ImageVector
     get() =

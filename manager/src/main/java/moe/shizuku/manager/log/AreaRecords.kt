@@ -17,7 +17,6 @@ data class SettingsWrite(val what: SettingsWriteWhat, val setting: String? = nul
 enum class SettingsWriteWhat(override val text: String, override val failed: Boolean = false) : Happening {
     MAIN_THREAD("a setting could not be written, and the shell fallback cannot run on the main thread", failed = true),
     FAILED("a setting could not be written", failed = true),
-    SHELL_FAILED("the shell could not write a setting, so the app tried its own", failed = true),
     ADB_WITHOUT_DEVELOPER_OPTIONS_FAILED("ADB could not be kept on with Developer options off", failed = true),
     TCP_MODE_ON("TCP mode was turned on"),
     TCP_MODE_OFF("TCP mode was turned off"),
