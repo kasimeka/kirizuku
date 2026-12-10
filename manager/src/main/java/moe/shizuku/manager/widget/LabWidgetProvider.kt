@@ -175,18 +175,6 @@ class UsbDebuggingWidgetProvider : LabWidgetProvider(USB_DEBUGGING)
 
 class WirelessDebuggingWidgetProvider : LabWidgetProvider(WIRELESS_DEBUGGING)
 
-class HideDeveloperOptionsWidgetProvider : LabWidgetProvider(HIDE_DEVELOPER_OPTIONS)
-
-class HideUsbWidgetProvider : LabWidgetProvider(HIDE_USB_DEBUGGING)
-
-class HideWirelessWidgetProvider : LabWidgetProvider(HIDE_WIRELESS_DEBUGGING)
-
-class HideAccessibilityWidgetProvider : LabWidgetProvider(HIDE_ACCESSIBILITY)
-
-class HidePrivateDnsWidgetProvider : LabWidgetProvider(HIDE_PRIVATE_DNS)
-
-class HideVpnWidgetProvider : LabWidgetProvider(HIDE_VPN)
-
 class ForceDarkWidgetProvider : LabWidgetProvider(FORCE_DARK)
 
 class WatchdogWidgetProvider : LabWidgetProvider(WATCHDOG)

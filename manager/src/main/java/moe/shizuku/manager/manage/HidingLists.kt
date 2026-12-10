@@ -4,8 +4,8 @@ import androidx.core.content.edit
 import moe.shizuku.manager.ShizukuSettings
 
 /**
- * The hiding lists as settings: which apps each signal is hidden for, which modes are switched on, and whether hiding
- * is suspended. [Hiding] is what applies them.
+ * The hiding lists as settings: which apps each signal is hidden for, and whether hiding is suspended. A signal is
+ * hidden for exactly the apps on its list; an empty list hides nothing. [Hiding] is what applies them.
  */
 object HidingLists {
 
@@ -13,7 +13,21 @@ object HidingLists {
 
     private const val PREF_PAUSED = "hiding_paused"
 
-    private const val PREF_DISABLED = "hiding_disabled_signals"
+    /**
+     * Each signal once had its own switch; a list kept behind one switched off is emptied, so nothing starts hiding.
+     */
+    private const val PREF_SWITCHED_OFF = "hiding_disabled_signals"
+
+    init {
+        val prefs = ShizukuSettings.getPreferences()
+        if (prefs.contains(PREF_SWITCHED_OFF)) {
+            val off = prefs.getStringSet(PREF_SWITCHED_OFF, emptySet()).orEmpty()
+            prefs.edit {
+                Signal.entries.filter { it.name in off }.forEach { remove(appsPref(it)) }
+                remove(PREF_SWITCHED_OFF)
+            }
+        }
+    }
 
     private fun appsPref(signal: Signal) = "$PREF_PREFIX_APPS${signal.name}"
 
@@ -21,43 +35,16 @@ object HidingLists {
     fun appsFor(signal: Signal): Set<String> =
         ShizukuSettings.getPreferences().getStringSet(appsPref(signal), emptySet()).orEmpty().toSet()
 
-    /** Whether any signal has an app on its list. */
-    fun hasAnyApp(): Boolean = Signal.entries.any { appsFor(it).isNotEmpty() }
+    /** Whether any list has an app on it, which is when there is something for the watch to do at all. */
+    fun hasWorkToDo(): Boolean = Signal.entries.any { appsFor(it).isNotEmpty() }
 
     /**
-     * Whether any list is both switched on and has an app on it - which is when there is something for the watch to do
-     * at all.
+     * Whether hiding is doing anything: a list names an app, and nobody has suspended it.
      *
-     * Separate from [hasAnyApp] because a list can be kept while its mode is off: the names of the apps that object are
-     * worth keeping, and somebody may want them kept while the hiding itself is turned off for a while. Nothing should
-     * be watching in that state, and the notification that says hiding is on should not be there either.
-     */
-    fun hasWorkToDo(): Boolean = Signal.entries.any { isSignalEnabled(it) && appsFor(it).isNotEmpty() }
-
-    /**
-     * Whether hiding is doing anything: a mode is switched on, it names an app, and nobody has suspended it.
-     *
-     * Asked of the rule rather than of the process, and the difference is another feature entirely: the watch also runs
-     * for force dark, which hides nothing, and it runs for a list a mode has been switched off around, which hides
-     * nothing either. The home screen's notice is about this question and not that one.
+     * Asked of the rule rather than of the process: the watch also runs for force dark, which hides nothing. The home
+     * screen's notice is about this question and not that one.
      */
     fun isActive(): Boolean = hasWorkToDo() && !isPaused()
-
-    /**
-     * Whether a whole mode is switched on.
-     *
-     * Off is stored rather than on, so that a list that existed before this switch did is on by default and nothing has
-     * to be migrated: only somebody who turns a mode off has a record.
-     */
-    fun isSignalEnabled(signal: Signal): Boolean = signal.name !in disabledSignals()
-
-    fun setSignalEnabled(signal: Signal, enabled: Boolean) {
-        val disabled = if (enabled) disabledSignals() - signal.name else disabledSignals() + signal.name
-        ShizukuSettings.getPreferences().edit { putStringSet(PREF_DISABLED, disabled) }
-    }
-
-    private fun disabledSignals(): Set<String> =
-        ShizukuSettings.getPreferences().getStringSet(PREF_DISABLED, emptySet()).orEmpty().toSet()
 
     /**
      * Whether hiding is suspended.
@@ -81,8 +68,6 @@ object HidingLists {
     fun setOnList(signal: Signal, packageName: String, listed: Boolean): Boolean {
         val apps = if (listed) appsFor(signal) + packageName else appsFor(signal) - packageName
         ShizukuSettings.getPreferences().edit { putStringSet(appsPref(signal), apps) }
-        // Picking an app is asking for it to be hidden from, so a mode switched off comes back on.
-        if (listed) setSignalEnabled(signal, enabled = true)
         // An override outlives no list: a later listing starts from the default again.
         if (Signal.entries.none { packageName in appsFor(it) }) HidingGraceSettings.setOverride(packageName, null)
         // Changing a list is asking for the rule to run, so it also ends a suspension.
@@ -90,9 +75,8 @@ object HidingLists {
         return appsFor(signal).contains(packageName) == listed
     }
 
-    /** Apps on a switched-on list, whether or not that list can apply now. */
-    fun appsOnEnabledLists(): Set<String> =
-        Signal.entries.filter(::isSignalEnabled).flatMapTo(sortedSetOf()) { appsFor(it) }
+    /** Apps on any list, whether or not that list can apply now. */
+    fun appsOnLists(): Set<String> = Signal.entries.flatMapTo(sortedSetOf()) { appsFor(it) }
 }
 
 /** The grace settings, kept with the lists (so they travel with them in a settings export). */

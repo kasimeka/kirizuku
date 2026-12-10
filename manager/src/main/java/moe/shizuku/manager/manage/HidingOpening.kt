@@ -60,11 +60,7 @@ object HidingOpening {
         val hidden =
             Signal.entries
                 .asSequence()
-                .filter {
-                    HidingLists.isSignalEnabled(it) &&
-                        packageName in HidingLists.appsFor(it) &&
-                        !Hiding.carriesSession(it)
-                }
+                .filter { packageName in HidingLists.appsFor(it) && !Hiding.carriesSession(it) }
                 .map { runCatching { Hiding.hide(it, packageName) }.getOrDefault(false) }
                 .toList()
         openingRef.set(packageName to System.currentTimeMillis())

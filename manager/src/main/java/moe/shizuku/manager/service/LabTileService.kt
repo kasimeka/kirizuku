@@ -155,18 +155,6 @@ class UsbDebuggingTileService : LabTileService(USB_DEBUGGING)
 
 class WirelessDebuggingTileService : LabTileService(WIRELESS_DEBUGGING)
 
-class HideDeveloperOptionsTileService : LabTileService(HIDE_DEVELOPER_OPTIONS)
-
-class HideUsbTileService : LabTileService(HIDE_USB_DEBUGGING)
-
-class HideWirelessTileService : LabTileService(HIDE_WIRELESS_DEBUGGING)
-
-class HideAccessibilityTileService : LabTileService(HIDE_ACCESSIBILITY)
-
-class HidePrivateDnsTileService : LabTileService(HIDE_PRIVATE_DNS)
-
-class HideVpnTileService : LabTileService(HIDE_VPN)
-
 class ForceDarkTileService : LabTileService(FORCE_DARK)
 
 class WatchdogTileService : LabTileService(WATCHDOG)

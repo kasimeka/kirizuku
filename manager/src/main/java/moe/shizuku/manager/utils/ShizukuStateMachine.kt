@@ -75,7 +75,7 @@ object ShizukuStateMachine {
 
     /** Only while a list is in use: usage access is a real special-access grant. */
     private fun grantHidingAccessIfListsAreInUse() {
-        if (!HidingLists.hasAnyApp()) return
+        if (!HidingLists.hasWorkToDo()) return
         HidingGrants.ensureQuietly()
     }
 

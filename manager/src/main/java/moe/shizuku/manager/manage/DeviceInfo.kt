@@ -488,10 +488,7 @@ object DeviceInfo {
             transport = if (running) ShizukuApplication.appContext.liveAdbTransports() else "—",
             watchdog = ShizukuSettings.getWatchdog(),
             hiddenFor = HidingForeground.foregroundPackage(),
-            heldSignals =
-                Signal.entries
-                    .filter { HidingLists.isSignalEnabled(it) && HidingLists.appsFor(it).isNotEmpty() }
-                    .map { it.name },
+            heldSignals = Signal.entries.filter { HidingLists.appsFor(it).isNotEmpty() }.map { it.name },
         )
     }
 }

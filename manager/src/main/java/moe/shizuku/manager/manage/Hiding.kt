@@ -277,11 +277,10 @@ object Hiding {
         val apps = HidingLists.appsFor(signal)
         val owner = inFront?.takeIf { it in apps && it in hideFor } ?: hideFor.firstOrNull { it in apps }
         return when {
-            !HidingLists.isSignalEnabled(signal) -> {
+            apps.isEmpty() -> {
                 putBack(signal)
                 false
             }
-            apps.isEmpty() -> false
             // Never cut the connection the watch works through, whatever a list or a hold says.
             carriesSession(signal) -> {
                 putBack(signal)
@@ -354,22 +353,14 @@ object Hiding {
             }
 
     fun isListed(packageName: String): Boolean =
-        Signal.entries.any { signal ->
-            HidingLists.isSignalEnabled(signal) && packageName in HidingLists.appsFor(signal) && !carriesSession(signal)
-        }
+        Signal.entries.any { signal -> packageName in HidingLists.appsFor(signal) && !carriesSession(signal) }
 
     fun activeListedPackages(): Set<String> = buildSet {
-        Signal.entries.forEach { signal ->
-            if (HidingLists.isSignalEnabled(signal) && !carriesSession(signal)) {
-                addAll(HidingLists.appsFor(signal))
-            }
-        }
+        Signal.entries.forEach { signal -> if (!carriesSession(signal)) addAll(HidingLists.appsFor(signal)) }
     }
 
     fun isAccessibilityHiddenFor(packageName: String): Boolean =
-        HidingLists.isSignalEnabled(ACCESSIBILITY) &&
-            packageName in HidingLists.appsFor(ACCESSIBILITY) &&
-            isHidden(ACCESSIBILITY)
+        packageName in HidingLists.appsFor(ACCESSIBILITY) && isHidden(ACCESSIBILITY)
 
     /**
      * Stops [HidingOpening.restartForLaunch] made this hiding interval, per app: an unmatched stop's exit record reads

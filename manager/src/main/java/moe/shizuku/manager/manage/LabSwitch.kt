@@ -8,21 +8,15 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Cable
 import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.DeveloperMode
-import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material.icons.outlined.Wifi
-import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -68,35 +62,11 @@ enum class LabSwitch(
         "adb_wifi_enabled",
     ),
     HIDING(R.string.hiding, Icons.Outlined.VisibilityOff),
-    HIDE_DEVELOPER_OPTIONS(
-        R.string.hide_developer_options,
-        Icons.Outlined.DeveloperMode,
-    ),
-    HIDE_USB_DEBUGGING(R.string.hide_usb_debugging, Icons.Outlined.Usb),
-    HIDE_WIRELESS_DEBUGGING(
-        R.string.hide_wireless_debugging,
-        Icons.Outlined.WifiOff,
-    ),
-    HIDE_ACCESSIBILITY(R.string.accessibility_services, Icons.Outlined.AccessibilityNew),
-    HIDE_PRIVATE_DNS(R.string.hiding_signal_private_dns, Icons.Outlined.Dns),
-    HIDE_VPN(R.string.hiding_signal_vpn, Icons.Outlined.VpnKey),
     FORCE_DARK(R.string.tab_force_dark, Icons.Outlined.DarkMode),
     WATCHDOG(R.string.watchdog, Icons.Outlined.MonitorHeart);
 
     /** Android 17 will not read redacted settings back, and the shell needs a running server. */
     @Volatile private var redactedWrite: Boolean? = null
-
-    private val signal: Signal?
-        get() =
-            when (this) {
-                HIDE_DEVELOPER_OPTIONS -> Signal.DEVELOPER_OPTIONS
-                HIDE_USB_DEBUGGING -> Signal.USB_DEBUGGING
-                HIDE_WIRELESS_DEBUGGING -> Signal.WIRELESS_DEBUGGING
-                HIDE_ACCESSIBILITY -> Signal.ACCESSIBILITY
-                HIDE_PRIVATE_DNS -> Signal.PRIVATE_DNS
-                HIDE_VPN -> Signal.VPN
-                else -> null
-            }
 
     /** Null when nothing could be asked. A change under way reads as the state it is heading for. */
     fun isOn(): Boolean? =
@@ -108,7 +78,7 @@ enum class LabSwitch(
 
             AUTOSTART -> AutoStartGate.isOn()
 
-            HIDING -> Signal.entries.any { HidingLists.isSignalEnabled(it) }
+            HIDING -> HidingLists.isActive()
 
             FORCE_DARK -> ForceDark.isEnabled()
 
@@ -117,8 +87,6 @@ enum class LabSwitch(
             DEVELOPER_OPTIONS -> readPlatformSwitch(EnvironmentUtils.isDeveloperOptionsSwitchOn())
             USB_DEBUGGING -> readPlatformSwitch(EnvironmentUtils.isAdbEnabled())
             WIRELESS_DEBUGGING -> readPlatformSwitch(EnvironmentUtils.isWirelessDebuggingEnabled())
-
-            else -> signal?.let { HidingLists.isSignalEnabled(it) } ?: settingKey?.let { readGlobal(it) }
         }
 
     /** The state to show afterwards, or null. Off the main thread: some run shell commands or a whole start. */
@@ -138,10 +106,11 @@ enum class LabSwitch(
 
             AUTOSTART -> if (AutoStartGate.setOn(on)) on else isOn()
 
+            // Pauses rather than empties: the lists say which apps object, and that has not changed.
             HIDING -> {
-                Signal.entries.forEach { HidingLists.setSignalEnabled(it, on) }
+                HidingLists.setPaused(!on)
                 HidingWatchService.refresh(context)
-                on
+                HidingLists.isActive()
             }
 
             FORCE_DARK -> {
@@ -155,18 +124,8 @@ enum class LabSwitch(
                 on
             }
 
-            else -> {
-                val hiding = signal
-                if (hiding != null) applyHiding(context, hiding, on)
-                else settingKey?.let { applySetting(context, it, on) }
-            }
+            else -> settingKey?.let { applySetting(context, it, on) }
         }
-
-    private fun applyHiding(context: Context, hiding: Signal, on: Boolean): Boolean {
-        HidingLists.setSignalEnabled(hiding, on)
-        HidingWatchService.refresh(context)
-        return on
-    }
 
     private fun applySetting(context: Context, key: String, on: Boolean): Boolean? {
         val result = writeGlobal(context, key, on)
