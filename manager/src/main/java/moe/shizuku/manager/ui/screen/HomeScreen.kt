@@ -511,8 +511,8 @@ private fun HomeList(
             item { PermissionWarningCard(ownership, onDismiss = { state.permissionWarningDismissed = ownership }) }
         }
 
-        if (state.updateOffer != null) {
-            item { UpdateCard(onUpdate = { state.updateDialogOpen = true }) }
+        state.updateOffer?.let { offer ->
+            item { UpdateCard(version = offer.version.toString(), onOpen = { state.updateDialogOpen = true }) }
         }
 
         if (state.accessPaused) {
@@ -669,18 +669,18 @@ private fun TertiaryNote(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun UpdateCard(onUpdate: () -> Unit) {
+private fun UpdateCard(version: String, onOpen: () -> Unit) {
     TertiaryNote {
         Row(
             modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = stringResource(R.string.snackbar_update_available),
+                text = stringResource(R.string.update_available_version, version),
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
             )
-            PillButton(onClick = onUpdate) { Text(stringResource(R.string.update)) }
+            PillButton(onClick = onOpen) { Text(stringResource(R.string.update_whats_new)) }
         }
     }
 }

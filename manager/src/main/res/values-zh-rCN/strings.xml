@@ -835,7 +835,8 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="bug_report_dialog_share_log">分享日志</string>
     <string name="snackbar_battery_optimization_settings">请关闭电池优化以使用此功能。</string>
     <string name="snackbar_action_fix">修复</string>
-    <string name="snackbar_update_available">有新的更新可用</string>
+    <string name="update_available_version">kirizuku %1$s 已发布</string>
+    <string name="update_whats_new">查看新内容</string>
     <string name="update_notification_channel">应用更新</string>
     <string name="update_notification_title">有 kirizuku 更新可用</string>
     <string name="update_notification_text">版本 %1$s 可用。点击打开 kirizuku。</string>
