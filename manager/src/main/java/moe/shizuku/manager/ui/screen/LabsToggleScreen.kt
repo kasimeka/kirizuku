@@ -94,6 +94,7 @@ import moe.shizuku.manager.ui.component.TitleWithSubtitle
 import moe.shizuku.manager.ui.component.appLabel
 import moe.shizuku.manager.ui.component.packageLine
 import moe.shizuku.manager.ui.component.rowKey
+import moe.shizuku.manager.ui.component.warmAppLabels
 import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.ui.theme.LocalWatch
 import moe.shizuku.manager.utils.ShizukuStateMachine
@@ -194,14 +195,18 @@ private class ToggleListState(
                 if (feature == FIREWALL) FirewallList.readFirewallMobileOnly() else emptySet()
             }
         running = ShizukuStateMachine.isRunning()
-        // The watch may have stood down while Shizuku was away, and the hiding grants are first needed here.
-        if (feature.signal != null) {
-            withContext(Dispatchers.IO) { HidingGrants.ensureQuietly() }
-            if (HidingLists.isActive()) withContext(Dispatchers.IO) { HidingWatchService.refresh(context) }
-        }
+        warmAppLabels(context.packageManager, apps)
         vpnClient = HidingVpn.chosenVpnClient()
         gateOn = readGate()
         loading = false
+        // After the list shows: neither changes it. The watch may have stood down while Shizuku was away, and the
+        // hiding grants are first needed here.
+        if (feature.signal != null) {
+            withContext(Dispatchers.IO) {
+                HidingGrants.ensureQuietly()
+                if (HidingLists.isActive()) HidingWatchService.refresh(context)
+            }
+        }
     }
 
     suspend fun loadLauncherless() {

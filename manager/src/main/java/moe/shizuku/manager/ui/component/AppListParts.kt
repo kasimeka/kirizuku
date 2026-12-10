@@ -2,7 +2,6 @@ package moe.shizuku.manager.ui.component
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
-import android.content.pm.PackageManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -51,11 +50,6 @@ import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
-
-/** The label, or the package name when there is no application record to read one from. */
-fun appLabel(pm: PackageManager, pi: PackageInfo): String =
-    runCatching { pi.applicationInfo?.loadLabel(pm)?.toString() }.getOrNull()?.takeIf { it.isNotBlank() }
-        ?: pi.packageName
 
 /** A label that does not fit shrinks rather than wrapping into a column of letters. */
 @Composable
