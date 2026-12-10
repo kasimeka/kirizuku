@@ -425,6 +425,7 @@
     <string name="hiding_notification_title">Settings are hidden</string>
     <string name="hiding_notification_text">Tap to restore them.</string>
 
+    <string name="hiding_status_channel">Hiding status</string>
     <string name="hiding_notification_idle_title">Hiding is on</string>
     <string name="hiding_notification_watching">Watching your listed apps.</string>
 
@@ -579,7 +580,8 @@
     <string name="hiding_hold_notification_summary">Shows how long settings stay hidden, with Restore now and +1 min.</string>
     <string name="hiding_exact_alarm_needed">Allow kirizuku to set alarms so settings come back on time while the screen is off.</string>
     <string name="hiding_hold_notification_title">Settings are still hidden</string>
-    <string name="hiding_hold_notification_text">They stay hidden for %1$s until the timer ends.</string>
+    <string name="hiding_hold_notification_text">They stay hidden for %1$s until %2$s.</string>
+    <string name="hiding_hold_extended">Settings stay hidden until %1$s.</string>
     <string name="hiding_restore_now">Restore now</string>
     <string name="hiding_add_minute">+1 min</string>
     <string name="settings_section_tools">Tools</string>

@@ -8,10 +8,9 @@ import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.History
@@ -20,6 +19,7 @@ import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -37,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,8 +53,8 @@ import moe.shizuku.manager.manage.HidingOpening
 import moe.shizuku.manager.manage.Signal
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.ui.Detail
-import moe.shizuku.manager.ui.component.CancelDialog
-import moe.shizuku.manager.ui.component.ChoiceRow
+import moe.shizuku.manager.ui.component.ConfirmDialog
+import moe.shizuku.manager.ui.component.ExpressiveSwitch
 import moe.shizuku.manager.ui.component.FeaturePlateIcon
 import moe.shizuku.manager.ui.component.SectionHeader
 import moe.shizuku.manager.ui.component.SegmentedColumn
@@ -241,10 +243,10 @@ internal fun HidingSection(onOpenDetail: (Detail) -> Unit) {
     when (val open = dialog) {
         null -> Unit
         Default ->
-            GraceChoiceDialog(
+            GracePickerDialog(
                 title = stringResource(R.string.hiding_grace),
-                options = graceOptions(),
                 selected = current.defaultGrace,
+                appDefault = null,
                 onDismiss = { dialog = null },
             ) { grace ->
                 dialog = null
@@ -252,12 +254,10 @@ internal fun HidingSection(onOpenDetail: (Detail) -> Unit) {
                 if (grace != null) write({ it.copy(defaultGrace = grace) }, { HidingGraceSettings.setDefault(grace) })
             }
         is ForApp ->
-            GraceChoiceDialog(
+            GracePickerDialog(
                 title = open.app.label,
-                options =
-                    listOf(null to stringResource(R.string.hiding_grace_default, graceLabel(current.defaultGrace))) +
-                        graceOptions(),
                 selected = current.overrides[open.app.packageName],
+                appDefault = current.defaultGrace,
                 onDismiss = { dialog = null },
             ) { grace ->
                 dialog = null
@@ -310,11 +310,6 @@ private fun SignalRows(rows: List<ModeRow>, onOpenDetail: (Detail) -> Unit) {
     }
 }
 
-/** Off first, then every minute the grace allows. */
-@Composable
-private fun graceOptions(): List<Pair<Grace?, String>> =
-    listOf<Grace>(Grace.Off).plus(GraceMinutes.all.map(Grace::For)).map { it to graceLabel(it) }
-
 @Composable
 private fun graceLabel(grace: Grace): String =
     when (grace) {
@@ -329,22 +324,57 @@ private fun graceSummary(grace: Grace): String =
         is For -> stringResource(R.string.hiding_grace_summary, graceLabel(grace))
     }
 
+/** Off at the slider's left end, then each minute up to the cap. */
+private fun graceAt(position: Int): Grace = GraceMinutes.of(position)?.let(Grace::For) ?: Grace.Off
+
+private fun Grace.position(): Int =
+    when (this) {
+        Off -> 0
+        is For -> minutes.value
+    }
+
+/**
+ * A grace on a slider. Per app ([appDefault] given), a switch first hands the choice to the default, and confirming
+ * with it on picks null.
+ */
 @Composable
-private fun GraceChoiceDialog(
+private fun GracePickerDialog(
     title: String,
-    options: List<Pair<Grace?, String>>,
     selected: Grace?,
+    appDefault: Grace?,
     onDismiss: () -> Unit,
-    onSelect: (Grace?) -> Unit,
+    onConfirm: (Grace?) -> Unit,
 ) {
-    CancelDialog(title, onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            options.forEach { (grace, label) ->
-                ChoiceRow(selected = grace == selected, label = label, onClick = { onSelect(grace) })
+    var position by remember { mutableIntStateOf((selected ?: appDefault ?: Grace.Off).position()) }
+    var useDefault by remember { mutableStateOf(appDefault != null && selected == null) }
+    val chosen = graceAt(position)
+    ConfirmDialog(
+        title = title,
+        onDismiss = onDismiss,
+        onConfirm = { onConfirm(if (useDefault) null else chosen) },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (appDefault != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.hiding_grace_default, graceLabel(appDefault)),
+                        modifier = Modifier.weight(1f),
+                    )
+                    ExpressiveSwitch(checked = useDefault, onCheckedChange = { useDefault = it })
+                }
             }
+            Text(
+                graceLabel(if (useDefault && appDefault != null) appDefault else chosen),
+                style = MaterialTheme.typography.headlineSmall,
+            )
+            Slider(
+                value = position.toFloat(),
+                onValueChange = { position = it.roundToInt() },
+                enabled = !useDefault,
+                valueRange = 0f..GraceMinutes.MAX.toFloat(),
+                // One stop per minute between Off and the cap.
+                steps = GraceMinutes.MAX - 1,
+            )
         }
     }
 }

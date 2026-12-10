@@ -22,6 +22,13 @@ object HidingWatchCore {
         data class ShellPoll(val intervalMs: Long) : RestoreTrigger
     }
 
+    /** What the activity hook wakes the watch for: a listed app starting, and with the observer, one leaving. */
+    enum class Hook {
+        NONE,
+        STARTS,
+        STARTS_AND_LEAVES,
+    }
+
     sealed interface WatchDelay {
         data object WaitForEvent : WatchDelay
 
@@ -41,21 +48,17 @@ object HidingWatchCore {
             else -> null
         }
 
-    fun nextWatchDelay(
-        holding: Boolean,
-        hasFastHideHook: Boolean,
-        hasAuxWork: Boolean,
-        trigger: RestoreTrigger,
-    ): WatchDelay =
+    fun nextWatchDelay(holding: Boolean, hook: Hook, hasAuxWork: Boolean, trigger: RestoreTrigger): WatchDelay =
         when {
-            holding ->
+            // A hook that reports leaving wakes the watch when the app goes, so holding needs no poll.
+            holding && hook != STARTS_AND_LEAVES ->
                 when (trigger) {
                     Accessibility -> WaitForEvent
                     is UsagePoll -> WatchDelay.PollAfter(trigger.intervalMs)
                     is ShellPoll -> WatchDelay.PollAfter(trigger.intervalMs)
                 }
 
-            hasFastHideHook && !hasAuxWork -> WaitForEvent
+            hook != NONE && !hasAuxWork -> WaitForEvent
 
             trigger is Accessibility && !hasAuxWork -> WaitForEvent
 

@@ -8,10 +8,15 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
+import android.text.format.DateFormat
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import java.util.Date
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
@@ -67,12 +72,15 @@ import moe.shizuku.manager.utils.startForegroundSpecialUse
 /**
  * Holds the hiding lists while their app is in front and through its grace, and force dark and forced rotation for
  * exactly as long as their app is in front. A foreground service, because a process killed between polls would leave
- * the device hidden. Polls: the shell has no foreground-app API to listen to, and one filtered dumpsys is ~20 ms.
+ * the device hidden. With the activity hook attached, a listed app starting or leaving the front wakes it; without it,
+ * it polls, and one filtered dumpsys is ~20 ms.
  */
 class HidingWatchService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "hiding"
+        /** The service's ongoing "watching" and "hidden" notices: created off, so they show only if turned on. */
+        private const val STATUS_CHANNEL_ID = "hiding_status"
         private const val NOTIFICATION_ID = 1452
         private const val HOLD_NOTIFICATION_ID = 1453
 
@@ -175,13 +183,8 @@ class HidingWatchService : Service() {
 
         scope.launch { HidingGrants.ensureQuietly() }
 
-        val notification =
-            notification(
-                hiding = false,
-                paused = HidingLists.isPaused(),
-                forcingDark = ForceDarkHold.isApplied(),
-            )
-        startForegroundSpecialUse(NOTIFICATION_ID, notification)
+        val first = if (HidingLists.isPaused()) WatchNotice.Paused else WatchNotice.Watching(ForceDarkHold.isApplied())
+        startForegroundSpecialUse(NOTIFICATION_ID, notification(first))
 
         scope.launch { watch() }
     }
@@ -256,7 +259,7 @@ class HidingWatchService : Service() {
         showHolds(GraceState.EMPTY)
         ForceDarkHold.restore()
         RotationLock.restore()
-        notify(notification(hiding = false, paused = false))
+        notify(notification(WatchNotice.Watching(forcingDark = false)))
         stopSelf()
         return Stop
     }
@@ -266,7 +269,7 @@ class HidingWatchService : Service() {
         Hiding.restoreAll(UNAVAILABLE)
         showHolds(GraceState.EMPTY)
         RotationLock.restore()
-        notify(notification(hiding = false, paused = false, unavailable = true))
+        notify(notification(WatchNotice.Stopped))
         stopSelf()
         return Stop
     }
@@ -288,7 +291,7 @@ class HidingWatchService : Service() {
             hidingFor.set(emptySet())
             Hiding.restoreAll(PAUSED)
             showHolds(GraceState.EMPTY)
-            notify(notification(hiding = false, paused = true))
+            notify(notification(WatchNotice.Paused))
             paused = true
         }
         return Next.Wait(HidingWatchCore.WatchDelay.PollAfter(IDLE_MS))
@@ -318,14 +321,18 @@ class HidingWatchService : Service() {
             if (restartedFor == closed.first) restartedFor = null
         }
 
-        notify(notification(hiding.isNotEmpty(), paused = false, forcingDark = ForceDarkHold.isApplied()))
+        notify(
+            notification(
+                if (hiding.isNotEmpty()) WatchNotice.Hidden else WatchNotice.Watching(ForceDarkHold.isApplied())
+            )
+        )
         askForTheServerBack(hiding.isNotEmpty())
 
         val watch =
             HidingWatchCore.nextWatchDelay(
                 // Only the app in front is watched for leaving; a hold waits for its deadline, not a poll.
                 holding = reconciled?.front in hiding || HidingOpening.pendingOpening() != null,
-                hasFastHideHook = HidingActivityWatcher.isAttached(),
+                hook = HidingActivityWatcher.hook(),
                 hasAuxWork = ForceDark.hasWorkToDo() || RotationOverride.hasForceWork(),
                 trigger = restoreTrigger,
             )
@@ -344,7 +351,12 @@ class HidingWatchService : Service() {
 
         val notice = HidingGrace.notice(state)?.takeIf { HidingGraceSettings.isNotificationOn() }
         if (notice == shownNotice) return
+        val before = shownNotice
         shownNotice = notice
+        HidingGrace.extendedTo(before, notice)?.let { end ->
+            val until = getString(R.string.hiding_hold_extended, clockTime(end))
+            mainHandler.post { Toast.makeText(this, until, Toast.LENGTH_SHORT).show() }
+        }
         if (notice == null) {
             val _ = runCatching { notificationManager.cancel(HOLD_NOTIFICATION_ID) }
         } else {
@@ -375,13 +387,21 @@ class HidingWatchService : Service() {
     private fun canSetExact(manager: AlarmManager) =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun remainingMs(end: Deadline): Long =
+        end.millisAfter(ElapsedMs(SystemClock.elapsedRealtime())).coerceAtLeast(0L)
+
+    private fun clockTime(end: Deadline): String =
+        DateFormat.getTimeFormat(this).format(Date(System.currentTimeMillis() + remainingMs(end)))
+
     private fun holdNotification(notice: HoldNotice): Notification {
-        val remaining = notice.endsAt.millisAfter(ElapsedMs(SystemClock.elapsedRealtime())).coerceAtLeast(0L)
+        val remaining = remainingMs(notice.endsAt)
         val names = notice.apps.joinToString(", ") { app -> label(app) }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_system_icon)
             .setContentTitle(getString(R.string.hiding_hold_notification_title))
-            .setContentText(getString(R.string.hiding_hold_notification_text, names))
+            .setContentText(getString(R.string.hiding_hold_notification_text, names, clockTime(notice.endsAt)))
             .setContentIntent(pendingActivity(0, Intent(this, MainActivity::class.java)))
             .setWhen(System.currentTimeMillis() + remaining)
             .setShowWhen(true)
@@ -456,38 +476,59 @@ class HidingWatchService : Service() {
             NotificationManager.IMPORTANCE_LOW,
             showBadge = false,
         )
+        notificationManager.createChannelCompat(
+            STATUS_CHANNEL_ID,
+            getString(R.string.hiding_status_channel),
+            NotificationManager.IMPORTANCE_NONE,
+            showBadge = false,
+        )
     }
 
-    private fun notification(
-        hiding: Boolean,
-        paused: Boolean,
-        unavailable: Boolean = false,
-        forcingDark: Boolean = false,
-    ): Notification {
+    /** What the watch's own notification says. */
+    private sealed interface WatchNotice {
+        /** Shizuku went away, so nothing can be hidden; asks to start again. */
+        data object Stopped : WatchNotice
+
+        data object Paused : WatchNotice
+
+        data object Hidden : WatchNotice
+
+        data class Watching(val forcingDark: Boolean) : WatchNotice
+    }
+
+    private fun notification(notice: WatchNotice): Notification {
+        // Stopped and paused ask for an action; the rest only say the watch is doing its job.
+        val channel =
+            when (notice) {
+                Stopped,
+                Paused -> CHANNEL_ID
+                Hidden,
+                is Watching -> STATUS_CHANNEL_ID
+            }
         val builder =
-            NotificationCompat.Builder(this, CHANNEL_ID)
+            NotificationCompat.Builder(this, channel)
                 .setSmallIcon(R.drawable.ic_system_icon)
                 .setContentIntent(pendingActivity(0, Intent(this, MainActivity::class.java)))
                 .setOngoing(true)
 
-        when {
-            unavailable ->
+        when (notice) {
+            Stopped ->
                 builder
                     .setContentTitle(getString(R.string.hiding_notification_stopped_title))
                     .setContentText(getString(R.string.hiding_notification_stopped_text))
                     .setOngoing(false)
                     .addAction(0, getString(R.string.hiding_start_again), broadcast(Hiding.ACTION_RESUME_HIDING, 1))
-            paused ->
+            Paused ->
                 builder
                     .setContentTitle(getString(R.string.hiding_notification_paused_title))
                     .setContentText(getString(R.string.hiding_notification_paused_text))
                     .addAction(0, getString(R.string.hiding_resume), broadcast(Hiding.ACTION_RESUME_HIDING, 1))
-            !hiding -> idleContent(builder, forcingDark)
-            else ->
+            Hidden ->
                 builder
                     .setContentTitle(getString(R.string.hiding_notification_title))
                     .setContentText(getString(R.string.hiding_notification_text))
                     .addAction(0, getString(R.string.restore), broadcast(Hiding.ACTION_RESTORE_HIDING, 0))
+            is Watching -> idleContent(builder, notice.forcingDark)
         }
         return builder.build()
     }

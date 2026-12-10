@@ -46,6 +46,17 @@ class HidingGraceTest {
     }
 
     @Test
+    fun `only the same holds ending later count as extended`() {
+        val one = HoldNotice(listOf(bank), Deadline(minute))
+        val later = HoldNotice(listOf(bank), Deadline(2 * minute))
+        assertEquals(Deadline(2 * minute), HidingGrace.extendedTo(one, later))
+        assertNull(HidingGrace.extendedTo(one, one))
+        assertNull(HidingGrace.extendedTo(later, one))
+        assertNull(HidingGrace.extendedTo(one, HoldNotice(listOf(bank, shop), Deadline(2 * minute))))
+        assertNull(HidingGrace.extendedTo(null, later))
+    }
+
+    @Test
     fun `an override wins over the default`() {
         assertEquals(minutes(5), HidingGrace.graceFor(bank, Grace.DEFAULT, mapOf(bank to minutes(5))))
         assertEquals(Grace.Off, HidingGrace.graceFor(bank, minutes(3), mapOf(bank to Grace.Off)))

@@ -7,4 +7,6 @@ interface IHidingActivityWatcher {
     void updatePackages(in String[] packages);
     void stop();
     void destroy();
+    // Whether the process observer is registered, so leaving the front is reported.
+    boolean reportsLeaving();
 }

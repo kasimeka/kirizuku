@@ -2,8 +2,9 @@ package moe.shizuku.manager.manage
 
 import android.content.ComponentName
 import android.content.ServiceConnection
+import android.os.Handler
 import android.os.IBinder
-import java.util.concurrent.atomic.AtomicBoolean
+import android.os.Looper
 import java.util.concurrent.atomic.AtomicReference
 import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.ShizukuApplication
@@ -11,6 +12,7 @@ import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.HidingEvent
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.PackageName
+import moe.shizuku.manager.manage.HidingWatchCore.Hook
 import rikka.shizuku.UserServices
 import rikka.shizuku.protocol.UserServiceId
 import rikka.shizuku.protocol.UserServiceOptions
@@ -33,9 +35,17 @@ object HidingActivityWatcher {
     private var deathRecipient: IBinder.DeathRecipient? = null
     private var binding = false
 
-    private val attached = AtomicBoolean(false)
+    /** A second look after a leave, in case the foreground read still names the app when the event lands. */
+    private const val LEAVE_RECHECK_MS = 400L
+
+    /** The listed apps' uids, kept with the set they were read for. */
+    private data class ListedUids(val packages: Set<String>, val uids: Set<Int>)
+
+    private val hook = AtomicReference(Hook.NONE)
     private val wantedPackages = AtomicReference<Set<String>>(emptySet())
+    private val wantedUids = AtomicReference(ListedUids(emptySet(), emptySet()))
     private val wakeHandler = AtomicReference<(() -> Unit)?>(null)
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private val args by lazy {
         UserServiceOptions(
@@ -66,6 +76,13 @@ object HidingActivityWatcher {
                 }
                 wakeHandler.get()?.invoke()
             }
+
+            override fun onForegroundActivitiesChanged(uid: Int) {
+                if (uid !in wantedUids.get().uids) return
+                val wake = wakeHandler.get() ?: return
+                wake()
+                mainHandler.postDelayed({ wake() }, LEAVE_RECHECK_MS)
+            }
         }
 
     private val connection =
@@ -90,7 +107,7 @@ object HidingActivityWatcher {
                     deathRecipient = recipient
                     binding = false
                 }
-                attached.set(started)
+                hook.set(hookAfterStart(started, connected))
                 if (started) {
                     Log.event(HidingEvent(PRE_LAUNCH_ATTACHED, count = pkgs.size))
                 }
@@ -102,30 +119,44 @@ object HidingActivityWatcher {
             }
         }
 
-    fun isAttached(): Boolean = attached.get()
+    fun hook(): Hook = hook.get()
 
     fun sync(packages: Set<String>, onWake: () -> Unit) {
         wantedPackages.set(packages)
         wakeHandler.set(onWake)
+        if (wantedUids.get().packages != packages) wantedUids.set(ListedUids(packages, uidsOf(packages)))
 
         val current = synchronized(lock) { service }
         when {
             packages.isEmpty() -> detach()
-            current != null && binder?.isBinderAlive == true -> attached.set(update(current, packages))
+            current != null && binder?.isBinderAlive == true -> hook.set(update(current, packages))
             Hiding.shellAvailable() -> bind()
         }
     }
 
-    private fun update(current: IHidingActivityWatcher, packages: Set<String>): Boolean =
+    internal fun hookAfterStart(started: Boolean, watcher: IHidingActivityWatcher): Hook =
+        when {
+            !started -> NONE
+            runCatching { watcher.reportsLeaving() }.getOrDefault(false) -> STARTS_AND_LEAVES
+            else -> STARTS
+        }
+
+    private fun uidsOf(packages: Set<String>): Set<Int> {
+        val pm = ShizukuApplication.appContext.packageManager
+        return packages.mapNotNullTo(mutableSetOf()) { runCatching { pm.getPackageUid(it, 0) }.getOrNull() }
+    }
+
+    private fun update(current: IHidingActivityWatcher, packages: Set<String>): Hook =
         runCatching {
-                if (attached.get()) {
+                val now = hook.get()
+                if (now != NONE) {
                     current.updatePackages(packages.toTypedArray())
-                    true
+                    now
                 } else {
-                    current.start(packages.toTypedArray(), callback)
+                    hookAfterStart(current.start(packages.toTypedArray(), callback), current)
                 }
             }
-            .getOrDefault(false)
+            .getOrDefault(Hook.NONE)
 
     private fun bind() {
         val claimed = synchronized(lock) { (!binding).also { binding = true } }
@@ -151,7 +182,7 @@ object HidingActivityWatcher {
             deathRecipient = null
             binding = false
         }
-        attached.set(false)
+        hook.set(Hook.NONE)
         if (oldBinder != null && oldRecipient != null) {
             val _ = runCatching { oldBinder.unlinkToDeath(oldRecipient, 0) }
         }
@@ -169,7 +200,7 @@ object HidingActivityWatcher {
             deathRecipient = null
             binding = false
         }
-        attached.set(false)
+        hook.set(Hook.NONE)
         wakeHandler.get()?.invoke()
     }
 }

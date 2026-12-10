@@ -118,7 +118,7 @@ object HidingGraceSettings {
         ShizukuSettings.getPreferences().edit { putStringSet(PREF_APPS, Grace.renderOverrides(next)) }
     }
 
-    fun isNotificationOn(): Boolean = ShizukuSettings.getPreferences().getBoolean(PREF_NOTIFICATION, false)
+    fun isNotificationOn(): Boolean = ShizukuSettings.getPreferences().getBoolean(PREF_NOTIFICATION, true)
 
     fun setNotification(on: Boolean) {
         ShizukuSettings.getPreferences().edit { putBoolean(PREF_NOTIFICATION, on) }

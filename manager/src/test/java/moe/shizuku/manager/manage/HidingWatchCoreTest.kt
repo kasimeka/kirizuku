@@ -1,5 +1,6 @@
 package moe.shizuku.manager.manage
 
+import moe.shizuku.manager.manage.HidingWatchCore.Hook
 import moe.shizuku.manager.manage.HidingWatchCore.RestoreTrigger
 import moe.shizuku.manager.manage.HidingWatchCore.WatchDelay
 import org.junit.Assert.assertEquals
@@ -67,7 +68,7 @@ class HidingWatchCoreTest {
             WatchDelay.WaitForEvent,
             HidingWatchCore.nextWatchDelay(
                 holding = false,
-                hasFastHideHook = true,
+                hook = Hook.STARTS,
                 hasAuxWork = false,
                 trigger = RestoreTrigger.UsagePoll(HidingWatchCore.RESTORE_POLL_MS),
             ),
@@ -80,7 +81,7 @@ class HidingWatchCoreTest {
             WatchDelay.WaitForEvent,
             HidingWatchCore.nextWatchDelay(
                 holding = true,
-                hasFastHideHook = false,
+                hook = Hook.NONE,
                 hasAuxWork = false,
                 trigger = Accessibility,
             ),
@@ -93,7 +94,20 @@ class HidingWatchCoreTest {
             WatchDelay.PollAfter(HidingWatchCore.RESTORE_POLL_MS),
             HidingWatchCore.nextWatchDelay(
                 holding = true,
-                hasFastHideHook = false,
+                hook = Hook.NONE,
+                hasAuxWork = false,
+                trigger = RestoreTrigger.UsagePoll(HidingWatchCore.RESTORE_POLL_MS),
+            ),
+        )
+    }
+
+    @Test
+    fun `waits for the leave event while holding when the hook reports it`() {
+        assertEquals(
+            WatchDelay.WaitForEvent,
+            HidingWatchCore.nextWatchDelay(
+                holding = true,
+                hook = Hook.STARTS_AND_LEAVES,
                 hasAuxWork = false,
                 trigger = RestoreTrigger.UsagePoll(HidingWatchCore.RESTORE_POLL_MS),
             ),
@@ -106,7 +120,7 @@ class HidingWatchCoreTest {
             WatchDelay.PollAfter(HidingWatchCore.IDLE_POLL_MS),
             HidingWatchCore.nextWatchDelay(
                 holding = false,
-                hasFastHideHook = true,
+                hook = Hook.STARTS,
                 hasAuxWork = true,
                 trigger = RestoreTrigger.UsagePoll(HidingWatchCore.RESTORE_POLL_MS),
             ),

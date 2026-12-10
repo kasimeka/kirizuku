@@ -215,5 +215,11 @@ object HidingGrace {
         return counting.lastOrNull()?.let { last -> HoldNotice(counting.map { it.key }, last.value) }
     }
 
+    /** The later end the same holds were given: only "+1 min" does that, and at the cap it gives none. */
+    fun extendedTo(before: HoldNotice?, after: HoldNotice?): Deadline? {
+        if (before == null || after == null) return null
+        return after.endsAt.takeIf { after.apps == before.apps && it > before.endsAt }
+    }
+
     private fun GraceState.counting(): Map<String, Deadline> = holds.filterKeys { it != front }
 }
