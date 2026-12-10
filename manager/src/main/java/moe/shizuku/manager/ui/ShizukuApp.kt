@@ -129,6 +129,7 @@ import moe.shizuku.manager.ui.screen.DeviceInfoScreen
 import moe.shizuku.manager.ui.screen.DisplayScreen
 import moe.shizuku.manager.ui.screen.FilesScreen
 import moe.shizuku.manager.ui.screen.ForceDarkScreen
+import moe.shizuku.manager.ui.screen.HealthCheckScreen
 import moe.shizuku.manager.ui.screen.HomeScreen
 import moe.shizuku.manager.ui.screen.InstallerScreen
 import moe.shizuku.manager.ui.screen.IntentsScreen
@@ -183,6 +184,7 @@ enum class Detail(
     TERMINAL,
     INTENTS,
     PERMISSIONS,
+    HEALTH_CHECK,
     ACCESSIBILITY,
     QUICK_TILES,
 
@@ -289,7 +291,7 @@ fun ShizukuApp(onRunSetup: () -> Unit) {
                                 Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
                                     .padding(bottom = if (LocalWatch.current) 24.dp else 0.dp)
                         ) {
-                            DetailScreen(current, closeDetail)
+                            DetailScreen(current, closeDetail, openDetail)
                         }
                     } else if (LocalTelevision.current) {
                         TelevisionTabs(
@@ -326,7 +328,7 @@ fun ShizukuApp(onRunSetup: () -> Unit) {
 }
 
 @Composable
-private fun DetailScreen(detail: Detail, closeDetail: () -> Unit) {
+private fun DetailScreen(detail: Detail, closeDetail: () -> Unit, openDetail: (Detail) -> Unit) {
     when (detail) {
         APP_OPS -> ManageScreen(bottomPadding = 0.dp, onBack = closeDetail)
         SHELL -> ShellScreen(bottomPadding = 0.dp, onBack = closeDetail)
@@ -356,6 +358,11 @@ private fun DetailScreen(detail: Detail, closeDetail: () -> Unit) {
         TERMINAL -> TerminalScreen(onBack = closeDetail)
         INTENTS -> IntentsScreen(onBack = closeDetail)
         PERMISSIONS -> PermissionsScreen(onBack = closeDetail)
+        HEALTH_CHECK ->
+            HealthCheckScreen(
+                onBack = closeDetail,
+                onOpenPermissions = { openDetail(PERMISSIONS) },
+            )
         ACCESSIBILITY -> AccessibilityScreen(bottomPadding = 0.dp, onBack = closeDetail)
     }
 }
