@@ -3,6 +3,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="DuplicateStrings">
     <string name="repo_url">https://github.com/kasimeka/kirizuku</string>
     <string name="help_url">https://github.com/kasimeka/kirizuku/wiki</string>
+    <string name="sponsor_url">https://github.com/sponsors/kasimeka</string>
     <string name="diagnostics_write_secure">WRITE_SECURE_SETTINGS</string>
     <string name="app_name">kirizuku</string>
     <string name="home_wireless_adb_title">通过无线调试启动</string>
@@ -819,6 +820,8 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="settings_report_bug">报告问题</string>
     <string name="settings_source_code">源代码</string>
     <string name="settings_source_code_note">github.com/kasimeka/kirizuku</string>
+    <string name="settings_sponsor">赞助 kirizuku</string>
+    <string name="settings_sponsor_note">通过 GitHub Sponsors 支持它的开发</string>
     <string name="settings_legacy_pairing">旧版配对</string>
     <string name="settings_legacy_pairing_summary">在对话框中输入配对码，而不是通过通知</string>
     <string name="bug_report_dialog_before_reporting">首先，请执行以下操作：</string>

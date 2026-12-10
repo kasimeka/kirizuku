@@ -1,6 +1,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="repo_url">https://github.com/kasimeka/kirizuku</string>
     <string name="help_url">https://github.com/kasimeka/kirizuku/wiki</string>
+    <string name="sponsor_url">https://github.com/sponsors/kasimeka</string>
     <string name="diagnostics_write_secure">WRITE_SECURE_SETTINGS</string>
     <string name="app_name">kirizuku</string>
 
@@ -827,6 +828,8 @@
     <string name="settings_report_bug">Report a bug</string>
     <string name="settings_source_code">Source code</string>
     <string name="settings_source_code_note">github.com/kasimeka/kirizuku</string>
+    <string name="settings_sponsor">Sponsor kirizuku</string>
+    <string name="settings_sponsor_note">Support its development on GitHub Sponsors</string>
     <string name="settings_legacy_pairing">Legacy pairing</string>
     <string name="settings_legacy_pairing_summary">Enter the pairing code in a dialog instead of a notification</string>
 

@@ -7,7 +7,7 @@ kirizuku forked from [Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next
 - **ADB-only:** Root and System start paths are removed; only Wireless debugging, Loopback, and USB debugging remain.
 - **Android 11+ (`minSdk 30`):** Legacy Android 6–10 compatibility paths and dead code are removed.
 - **License:** Relicensed under `GPL-3.0`; Apache-2.0 notices for inherited Shizuku and Shizuku-Next code are kept in [NOTICE](../NOTICE) and `LICENSES/`.
-- **Leaner app chrome:** Removed in-app donation links, Crowdin and upstream's translations, and the contributors wall; replaced launcher icons and branding.
+- **Leaner app chrome:** Removed upstream's donation links, Crowdin and upstream's translations, and the contributors wall; replaced launcher icons and branding. A Sponsor row in Settings links to kirizuku's [GitHub Sponsors](https://github.com/sponsors/kasimeka) instead.
 - **Translations:** English, plus a community Simplified Chinese translation kept in step with every string. On Android 13 and later the app's language can be set on its own in Android's settings, and a Language row in Appearance opens that page.
 
 ## Startup & Loopback

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Coffee
 import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DeveloperMode
@@ -1108,6 +1109,13 @@ private fun AboutSection(state: SettingsState) {
             stringResource(R.string.settings_source_code_note),
         ) {
             CustomTabsHelper.launchUrlOrCopy(context, resources.getString(R.string.repo_url))
+        }
+        LinkItem(
+            Icons.Outlined.Coffee,
+            R.string.settings_sponsor,
+            stringResource(R.string.settings_sponsor_note),
+        ) {
+            CustomTabsHelper.launchUrlOrCopy(context, resources.getString(R.string.sponsor_url))
         }
     }
 
