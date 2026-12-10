@@ -353,6 +353,12 @@ private constructor(
                 }
         )
 
+    private fun readUids(data: Parcel): IntArray {
+        val count = data.readInt()
+        require(count in 0..MAX_CLIENT_PROCESS_UIDS) { "uid count $count is out of range" }
+        return IntArray(count).also(data::readIntArray)
+    }
+
     private fun stopClientProcess(uid: Int, pid: Int): Boolean {
         if (clients.find(uid, pid) == null || pid == Process.myPid()) return false
         return try {
@@ -376,9 +382,9 @@ private constructor(
             }
             ServerConstants.BINDER_TRANSACTION_GET_CLIENT_PROCESSES -> {
                 data.enforceInterface(Protocol.DESCRIPTOR)
-                val uids = IntArray(data.readInt())
-                data.readIntArray(uids)
-                writeList(reply, if (isManagerAppId(Binder.getCallingUid())) getClientProcesses(uids) else null)
+                // The count sizes an allocation and comes from the caller, so only the manager's is read.
+                val processes = if (isManagerAppId(Binder.getCallingUid())) getClientProcesses(readUids(data)) else null
+                writeList(reply, processes)
                 true
             }
             ServerConstants.BINDER_TRANSACTION_STOP_CLIENT_PROCESS -> {
@@ -435,6 +441,9 @@ private constructor(
     // accessors for.
     companion object {
         private const val SYSTEM_SERVICE_POLL_MS = 1000L
+
+        /** More uids than a phone has apps. */
+        private const val MAX_CLIENT_PROCESS_UIDS = 4096
         private const val MANAGER_RECHECK_INTERVAL_MS = 2000L
         private const val UNLOCK_SWEEP_INTERVAL_MS = 1000L
         private const val UNLOCK_SWEEP_GIVE_UP_MS = 30 * 60 * 1000L
