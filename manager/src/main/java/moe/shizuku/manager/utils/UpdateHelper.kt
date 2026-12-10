@@ -238,7 +238,9 @@ object UpdateHelper {
     @Suppress("TooGenericExceptionCaught")
     private suspend fun installWithShizuku(apk: File): Boolean =
         withContext(Dispatchers.IO) {
-            val process = newShellProcess("pm install -r -d -S ${apk.length()}") ?: return@withContext false
+            val process =
+                newShellProcess(selfInstallCommand(apk.length(), UserHandleCompat.myUserId()))
+                    ?: return@withContext false
 
             try {
                 process.outputStream.use { out -> apk.inputStream().use { it.copyTo(out) } }
@@ -347,6 +349,12 @@ object UpdateHelper {
         return digest.joinToString("") { "%02x".format(it) }
     }
 }
+
+/**
+ * Updates kirizuku for [userId], the user it runs in, and no other: without `--user`, `pm install` installs for every
+ * user on the phone, putting kirizuku in profiles and users that never had it.
+ */
+internal fun selfInstallCommand(size: Long, userId: Int): String = "pm install -r -d --user $userId -S $size"
 
 // A phone a year behind still gets a list it can read through, and the dialog's memory stays bounded.
 private const val MAX_CHANGES = 10
