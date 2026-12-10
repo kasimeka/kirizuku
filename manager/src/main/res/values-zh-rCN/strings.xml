@@ -845,6 +845,11 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="update_check_rate_limited_minutes">GitHub 正在限制更新检查的频率。请在约 %1$d 分钟后重试。</string>
     <string name="update_check_http_error">无法检查更新（HTTP %1$d）</string>
     <string name="update_check_no_release">尚无已发布的版本可供比较</string>
+    <string name="update_dialog_title">更新到 %1$s</string>
+    <string name="update_dialog_installed">当前版本为 %1$s。</string>
+    <string name="update_dialog_no_notes">此版本没有更新说明。</string>
+    <string name="update_dialog_on_github">在 GitHub 上查看此版本</string>
+    <string name="update_dialog_later">稍后</string>
     <string name="update_downloading">正在下载更新…</string>
     <string name="update_download_failed">无法下载更新</string>
     <string name="update_success">更新完成</string>

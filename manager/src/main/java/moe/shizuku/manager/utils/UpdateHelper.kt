@@ -55,17 +55,25 @@ object UpdateHelper {
         }
     }
 
+    /** What one release changed, as its notes on GitHub say. */
+    data class Change(val version: Version, val notes: String, val pageUrl: String)
+
+    /** The newest release, and the changes of every release newer than this one, newest first. */
     data class Release(
         val version: Version,
         val filename: String,
         val url: String,
         val digest: String,
+        val pageUrl: String,
+        val changes: List<Change>,
     )
 
     @Serializable
     data class GitHubRelease(
         @SerialName("tag_name") val tagName: String,
         val assets: List<GitHubAsset>,
+        val body: String? = null,
+        @SerialName("html_url") val htmlUrl: String = "",
     )
 
     @Serializable
@@ -96,24 +104,29 @@ object UpdateHelper {
             )
             .show()
 
-    suspend fun checkAndInstallUpdates() {
+    /** The newer release to offer when asked from Settings; otherwise a toast says why there is none. */
+    suspend fun checkForOffer(): Release? =
         when (val result = check()) {
-            is Available -> update()
-            is UpToDate -> showToast(appContext.getString(R.string.update_latest_installed))
-            is Failed -> showToast(result.message, long = true)
+            is Available -> result.release
+            is UpToDate -> {
+                showToast(appContext.getString(R.string.update_latest_installed))
+                null
+            }
+            is Failed -> {
+                showToast(result.message, long = true)
+                null
+            }
         }
-    }
 
     fun isCheckForUpdatesEnabled(): Boolean = ShizukuSettings.isCheckForUpdatesEnabled()
 
-    suspend fun isNewUpdateAvailable(): Boolean {
+    /** The newer release, if the home card has not offered it yet. */
+    suspend fun newOffer(): Release? {
         val lastPromptedVersion =
-            Version.parse(ShizukuSettings.getLastPromptedVersion()) ?: Version.parse(getVersionName()) ?: return false
+            Version.parse(ShizukuSettings.getLastPromptedVersion()) ?: Version.parse(getVersionName()) ?: return null
         val result = check()
-        return result is Available && result.release.version > lastPromptedVersion
+        return (result as? Available)?.release?.takeIf { it.version > lastPromptedVersion }
     }
-
-    suspend fun isUpdateAvailable(): Boolean = check() is Available
 
     /** Recorded separately from the home card's prompt, and only after the post succeeds. */
     suspend fun checkAndNotify(): Boolean {
@@ -154,7 +167,7 @@ object UpdateHelper {
             CheckResult.Failed(appContext.getString(R.string.update_check_failed))
         }
 
-    fun updateLastPromptedVersion() = ShizukuSettings.setLastPromptedVersion(latestRelease.version.toString())
+    fun updateLastPromptedVersion(release: Release) = ShizukuSettings.setLastPromptedVersion(release.version.toString())
 
     /** A failed install must not spend the prompt, or the update never comes back. */
     fun clearPromptedVersion() {
@@ -162,12 +175,11 @@ object UpdateHelper {
         ShizukuSettings.setLastPromptedVersion("")
     }
 
-    suspend fun update() {
-        if (!::latestRelease.isInitialized && !isUpdateAvailable()) return
-
+    /** Installs [release], the one the user confirmed after reading its changes. */
+    suspend fun update(release: Release) {
         showToast(appContext.getString(R.string.update_downloading))
 
-        val apk = prepareApk()
+        val apk = prepareApk(release)
         when {
             apk == null -> clearPromptedVersion()
             // The server installs without a dialog; the session installer always asks.
@@ -185,9 +197,9 @@ object UpdateHelper {
         }
     }
 
-    private suspend fun prepareApk(): File? {
+    private suspend fun prepareApk(release: Release): File? {
         val downloaded =
-            latestRelease.download()
+            release.download()
                 ?: run {
                     showToast(appContext.getString(R.string.update_download_failed))
                     return null
@@ -275,7 +287,7 @@ object UpdateHelper {
         val body =
             SimpleHttp.get(url = RELEASES_URL, headers = mapOf("Accept" to "application/vnd.github+json"))
                 .use(::releaseListBody)
-        return newestRelease(decodeReleases(body))
+        return offerFrom(decodeReleases(body), installed = Version.parse(getVersionName()))
             ?: throw UpdateCheckException(appContext.getString(R.string.update_check_no_release))
     }
 
@@ -297,19 +309,6 @@ object UpdateHelper {
         } catch (e: SerializationException) {
             throw UpdateCheckException(appContext.getString(R.string.update_check_failed), e)
         }
-
-    private fun newestRelease(releases: List<GitHubRelease>): Release? =
-        releases.mapNotNull(::toRelease).maxByOrNull { it.version }
-
-    private fun toRelease(release: GitHubRelease): Release? {
-        val version = Version.parse(release.tagName) ?: return null
-        // The debug APK is listed first and is signed with a different key.
-        val asset =
-            release.assets.firstOrNull { it.name.endsWith(".apk") && !it.name.endsWith("-debug.apk") }
-                ?: release.assets.firstOrNull { it.name.endsWith(".apk") }
-                ?: return null
-        return Release(version = version, filename = asset.name, url = asset.browserDownloadUrl, digest = asset.digest)
-    }
 
     private fun rateLimitMessage(response: SimpleHttp.Response): String {
         val minutes =
@@ -347,4 +346,48 @@ object UpdateHelper {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
         return digest.joinToString("") { "%02x".format(it) }
     }
+}
+
+// A phone a year behind still gets a list it can read through, and the dialog's memory stays bounded.
+private const val MAX_CHANGES = 10
+private const val MAX_NOTES_CHARS = 8_000
+
+/**
+ * The newest release with an APK, carrying the notes of every release since [installed]; just its own when the
+ * installed version is unknown. Null when no release has an APK.
+ */
+internal fun offerFrom(
+    releases: List<UpdateHelper.GitHubRelease>,
+    installed: UpdateHelper.Version?,
+): UpdateHelper.Release? {
+    val newest = releases.mapNotNull(::installable).maxByOrNull { it.version } ?: return null
+    val changes =
+        releases
+            .mapNotNull { release -> UpdateHelper.Version.parse(release.tagName)?.let { it to release } }
+            .filter { (version, _) ->
+                version <= newest.version && (if (installed == null) version == newest.version else version > installed)
+            }
+            .sortedByDescending { (version, _) -> version }
+            .take(MAX_CHANGES)
+            .map { (version, release) ->
+                UpdateHelper.Change(version, release.body.orEmpty().trim().take(MAX_NOTES_CHARS), release.htmlUrl)
+            }
+    return newest.copy(changes = changes)
+}
+
+private fun installable(release: UpdateHelper.GitHubRelease): UpdateHelper.Release? {
+    val version = UpdateHelper.Version.parse(release.tagName) ?: return null
+    // The debug APK is listed first and is signed with a different key.
+    val asset =
+        release.assets.firstOrNull { it.name.endsWith(".apk") && !it.name.endsWith("-debug.apk") }
+            ?: release.assets.firstOrNull { it.name.endsWith(".apk") }
+            ?: return null
+    return UpdateHelper.Release(
+        version = version,
+        filename = asset.name,
+        url = asset.browserDownloadUrl,
+        digest = asset.digest,
+        pageUrl = release.htmlUrl,
+        changes = emptyList(),
+    )
 }

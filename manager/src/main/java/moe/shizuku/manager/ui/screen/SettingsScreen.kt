@@ -131,6 +131,7 @@ import moe.shizuku.manager.ui.component.SectionHeader
 import moe.shizuku.manager.ui.component.SegmentedColumn
 import moe.shizuku.manager.ui.component.SegmentedColumnScope
 import moe.shizuku.manager.ui.component.SegmentedListItem
+import moe.shizuku.manager.ui.component.UpdateDialog
 import moe.shizuku.manager.ui.component.stopWarning
 import moe.shizuku.manager.ui.component.stripHtmlTags
 import moe.shizuku.manager.ui.component.watchTopAppBarInsets
@@ -277,6 +278,8 @@ private class SettingsState(private val context: Context, val scope: CoroutineSc
     var tcpMode by mutableStateOf(ShizukuSettings.getTcpMode())
     var tcpPort by mutableStateOf(ShizukuSettings.getTcpPort().toString())
     var checkForUpdates by mutableStateOf(ShizukuSettings.isCheckForUpdatesEnabled())
+    /** The newer release a manual check found, shown with its changes until it is installed or put off. */
+    var updateOffer by mutableStateOf<UpdateHelper.Release?>(null)
     var nightMode by mutableIntStateOf(ShizukuSettings.getNightMode())
     var useSystemColor by mutableStateOf(booleanPreference(ShizukuSettings.Keys.KEY_USE_SYSTEM_COLOR, true))
     var blackNight by mutableStateOf(booleanPreference(ShizukuSettings.Keys.KEY_BLACK_NIGHT_THEME, false))
@@ -1089,9 +1092,7 @@ private fun AboutSection(state: SettingsState) {
                     UpdateCheckWorker.schedule(context)
                 },
                 onClick = {
-                    state.scope.launch {
-                        val _ = runCatching { UpdateHelper.checkAndInstallUpdates() }
-                    }
+                    state.scope.launch { state.updateOffer = runCatching { UpdateHelper.checkForOffer() }.getOrNull() }
                 },
             )
         }
@@ -1108,6 +1109,19 @@ private fun AboutSection(state: SettingsState) {
         ) {
             CustomTabsHelper.launchUrlOrCopy(context, resources.getString(R.string.repo_url))
         }
+    }
+
+    state.updateOffer?.let { offer ->
+        UpdateDialog(
+            release = offer,
+            onUpdate = {
+                state.updateOffer = null
+                state.scope.launch {
+                    val _ = runCatching { UpdateHelper.update(offer) }
+                }
+            },
+            onDismiss = { state.updateOffer = null },
+        )
     }
 }
 

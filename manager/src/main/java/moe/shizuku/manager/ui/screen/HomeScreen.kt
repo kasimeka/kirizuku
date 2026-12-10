@@ -135,6 +135,7 @@ import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.ui.component.ScrollToTopButton
 import moe.shizuku.manager.ui.component.SegmentedColumn
 import moe.shizuku.manager.ui.component.SegmentedListItem
+import moe.shizuku.manager.ui.component.UpdateDialog
 import moe.shizuku.manager.ui.component.stopWarning
 import moe.shizuku.manager.ui.component.stripHtmlTags
 import moe.shizuku.manager.ui.component.watchTopAppBarInsets
@@ -188,7 +189,8 @@ private class HomeState(private val context: Context, private val scope: Corouti
     var permissionOwner by mutableStateOf<PermissionOwnership>(Ours)
     // Only the warning put away is hidden, so an ownership that changes still comes up.
     var permissionWarningDismissed by mutableStateOf<PermissionOwnership?>(null)
-    var updateAvailable by mutableStateOf(false)
+    var updateOffer by mutableStateOf<UpdateHelper.Release?>(null)
+    var updateDialogOpen by mutableStateOf(false)
     var startMethod by mutableStateOf(ShizukuSettings.getStartMethod())
     var developerOptionsOn by mutableStateOf(context.isDeveloperOptionsEnabled())
     // Android 17 redacts these and reading them asks the shell, so they start off and are read on Dispatchers.IO.
@@ -302,11 +304,11 @@ private class HomeState(private val context: Context, private val scope: Corouti
     }
 
     suspend fun checkForUpdate() {
-        updateAvailable =
-            runCatching { UpdateHelper.isCheckForUpdatesEnabled() && UpdateHelper.isNewUpdateAvailable() }
-                .getOrDefault(false)
-        if (updateAvailable) {
-            val _ = runCatching { UpdateHelper.updateLastPromptedVersion() }
+        val offer =
+            runCatching { if (UpdateHelper.isCheckForUpdatesEnabled()) UpdateHelper.newOffer() else null }.getOrNull()
+        updateOffer = offer
+        if (offer != null) {
+            val _ = runCatching { UpdateHelper.updateLastPromptedVersion(offer) }
         }
     }
 
@@ -320,10 +322,11 @@ private class HomeState(private val context: Context, private val scope: Corouti
         }
     }
 
-    fun update() {
+    fun update(release: UpdateHelper.Release) {
+        updateDialogOpen = false
         scope.launch {
-            val _ = runCatching { UpdateHelper.update() }
-            updateAvailable = false
+            val _ = runCatching { UpdateHelper.update(release) }
+            updateOffer = null
         }
     }
 }
@@ -465,6 +468,15 @@ fun HomeScreen(bottomPadding: Dp) {
     if (showAdbCommand) {
         AdbCommandDialog(onDismiss = { showAdbCommand = false })
     }
+
+    val offer = state.updateOffer
+    if (state.updateDialogOpen && offer != null) {
+        UpdateDialog(
+            release = offer,
+            onUpdate = { state.update(offer) },
+            onDismiss = { state.updateDialogOpen = false },
+        )
+    }
 }
 
 @Composable
@@ -499,8 +511,8 @@ private fun HomeList(
             item { PermissionWarningCard(ownership, onDismiss = { state.permissionWarningDismissed = ownership }) }
         }
 
-        if (state.updateAvailable) {
-            item { UpdateCard(onUpdate = state::update) }
+        if (state.updateOffer != null) {
+            item { UpdateCard(onUpdate = { state.updateDialogOpen = true }) }
         }
 
         if (state.accessPaused) {
