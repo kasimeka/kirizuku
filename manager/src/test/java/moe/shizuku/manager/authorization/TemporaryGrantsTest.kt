@@ -1,10 +1,12 @@
 package moe.shizuku.manager.authorization
 
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class TemporaryGrantsTest {
@@ -17,6 +19,22 @@ class TemporaryGrantsTest {
         assertEquals(now + 10 * 60_000L, expiryAt(now, GrantLifetime.Timed(10.minutes)))
         assertEquals(now + 60 * 60_000L, expiryAt(now, GrantLifetime.Timed(1.hours)))
         assertEquals(now + 24 * 60 * 60_000L, expiryAt(now, GrantLifetime.Timed(1.days)))
+    }
+
+    @Test
+    fun `timed lifetime rejects zero, negative, infinite, and over-max durations`() {
+        assertThrows(IllegalArgumentException::class.java) { GrantLifetime.Timed(Duration.ZERO) }
+        assertThrows(IllegalArgumentException::class.java) { GrantLifetime.Timed((-1).minutes) }
+        assertThrows(IllegalArgumentException::class.java) { GrantLifetime.Timed(Duration.INFINITE) }
+        assertThrows(IllegalArgumentException::class.java) { GrantLifetime.Timed(366.days) }
+    }
+
+    @Test
+    fun `remaining time rejects non-positive values`() {
+        assertThrows(IllegalArgumentException::class.java) { RemainingTime.Minutes(0) }
+        assertThrows(IllegalArgumentException::class.java) { RemainingTime.Minutes(-1) }
+        assertThrows(IllegalArgumentException::class.java) { RemainingTime.Hours(0) }
+        assertThrows(IllegalArgumentException::class.java) { RemainingTime.Hours(-5) }
     }
 
     @Test

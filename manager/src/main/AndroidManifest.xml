@@ -719,6 +719,7 @@
 
         <receiver
             android:name=".receiver.TemporaryGrantReceiver"
+            android:directBootAware="true"
             android:enabled="true"
             android:exported="false" />
 

@@ -168,6 +168,8 @@ enum class ClientWhat(override val text: String, override val failed: Boolean = 
     ACCESS_UNREADABLE("app access could not be read from Shizuku", failed = true),
     ACCESS_CHANGE_FAILED("app access could not be changed", failed = true),
     PERMISSION_RESULT_FAILED("a permission answer could not be delivered", failed = true),
+    TEMPORARY_GRANT_REVOKE_FAILED("an expired temporary grant could not be revoked", failed = true),
+    TEMPORARY_GRANT_ALARM_FAILED("the temporary grant expiry alarm could not be scheduled", failed = true),
     BINDER_REQUESTED("an app asked for the binder"),
     BINDER_REQUEST_STARTS_SERVER("an app asked for the binder while Shizuku was down, so a start was asked for"),
     BINDER_REQUEST_NO_START_STOPPED(

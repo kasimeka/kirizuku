@@ -241,6 +241,7 @@ object ShizukuStateMachine {
             grantWriteSecureSettingsIfNeeded()
             grantLocalHotspotPermissionIfNeeded()
             grantHidingAccessIfListsAreInUse()
+            afterStartScope.launch { TemporaryGrants.sweepExpired(appContext) }
         }
         return state
     }

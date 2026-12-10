@@ -164,7 +164,7 @@ class RequestPermissionActivity : AppActivity() {
         val choices = GrantChoice.entries
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.grant_duration_title)
-            .setItems(choices.map { getString(it.labelRes) }.toTypedArray()) { _, which ->
+            .setItems(choices.map { getString(it.labelRes()) }.toTypedArray()) { _, which ->
                 lifecycleScope.launch {
                     if (GrantAuthenticator.authenticate(this@RequestPermissionActivity)) {
                         TemporaryGrants.record(this@RequestPermissionActivity, uid, choices[which].lifetime)

@@ -4,8 +4,8 @@ import android.app.Application
 import android.content.Context
 import androidx.appcompat.app.AppCompatDelegate
 import kotlin.concurrent.thread
-import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.authorization.TemporaryGrants
+import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.AppEvent
 import moe.shizuku.manager.log.Crash
 import moe.shizuku.manager.log.ErrorClass

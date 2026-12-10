@@ -69,6 +69,7 @@ import moe.shizuku.manager.authorization.GrantChoice
 import moe.shizuku.manager.authorization.GrantLifetime
 import moe.shizuku.manager.authorization.RemainingTime
 import moe.shizuku.manager.authorization.TemporaryGrants
+import moe.shizuku.manager.authorization.labelRes
 import moe.shizuku.manager.authorization.remainingTime
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.ui.component.AppAlertDialog
@@ -873,7 +874,7 @@ private fun GrantDurationDialog(state: AppsState, pi: PackageInfo) {
                         onClick = { state.grantWithLifetime(pi, choice.lifetime) },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(stringResource(choice.labelRes))
+                        Text(stringResource(choice.labelRes()))
                     }
                 }
             }
