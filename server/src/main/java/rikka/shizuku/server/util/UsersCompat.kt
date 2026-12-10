@@ -23,22 +23,20 @@ object UsersCompat {
         )
 
     /** As the library's `getUserIdsNoThrow`: never throws, never empty (user 0 when nothing is read). */
-    fun getUserIdsNoThrow(): Collection<Int> {
-        val um = userManager.get() ?: return listOf(0)
-        val ids =
+    fun getUserIdsNoThrow(): Collection<Int> =
+        getUsersNoThrow()?.map { it.id }?.toCollection(LinkedHashSet()) ?: listOf(0)
+
+    /** The users, or null with a record when none could be read. */
+    fun getUsersNoThrow(): List<UserInfo>? {
+        val um = userManager.get() ?: return null
+        val users =
             ShapedCalls.overloads(IUserManager::class.java, "getUsers").firstNotNullOfOrNull { method ->
                 (ShapedCalls.invokeFirst(method, um, THREE_BOOLEANS, ONE_BOOLEAN) as? Invocation.Ran)?.let { ran ->
-                    (ran.result as? List<*>)
-                        .orEmpty()
-                        .filterIsInstance<UserInfo>()
-                        .map { it.id }
-                        .toCollection(LinkedHashSet())
-                        .takeIf { it.isNotEmpty() }
+                    (ran.result as? List<*>).orEmpty().filterIsInstance<UserInfo>().takeIf { it.isNotEmpty() }
                 }
             }
-        if (ids != null) return ids
-        Log.event(ServerEvent.UsersUnreadable)
-        return listOf(0)
+        if (users == null) Log.event(ServerEvent.UsersUnreadable)
+        return users
     }
 
     /**

@@ -58,7 +58,25 @@ private constructor(
 
     private val server = ShizukuServer(this, UserServiceRegistry(ShizukuUserServiceManager(manager), mainHandler))
     private val clients = server.clients
-    private val handover = BinderHandover(server, manager)
+    private val handover = BinderHandover(server, manager, ::servesUser)
+
+    /** Each user's kind, read once: [accessFor] asks on every call an app makes. A user added later is read then. */
+    private val userKinds = ConcurrentHashMap<Int, UserKind>()
+
+    private fun kindOf(userId: Int): UserKind =
+        userKinds[userId]
+            ?: run {
+                readUsers().forEach { userKinds[it.id] = it.kind }
+                // A user that cannot be read is treated as another person's: not served by default.
+                userKinds[userId] ?: UserKind.SECONDARY
+            }
+
+    private fun readUsers(): List<DeviceUser> =
+        UsersCompat.getUsersNoThrow().orEmpty().map {
+            DeviceUser(it.id, it.name.orEmpty(), UserKind.of(it.id, it.userType, it.flags))
+        }
+
+    private fun servesUser(userId: Int): Boolean = configManager.accessPolicy.serves(kindOf(userId))
 
     /** Re-read whenever the manager may have been reinstalled under a new uid. */
     @Volatile private var managerAppId = Uids.appId(managerApp.uid)
@@ -217,6 +235,30 @@ private constructor(
         }
 
     override fun storedGrant(uid: Int): Grant? = configManager.find(uid)?.let { PermissionFlags.grantOf(it.flags) }
+
+    override fun accessFor(uid: Int): Access =
+        when {
+            configManager.accessPolicy.paused -> Access.Paused
+            !servesUser(Uids.userId(uid)) -> Access.UserBlocked
+            else -> Access.Open
+        }
+
+    private fun accessState(): AccessState {
+        val users = readUsers()
+        users.forEach { userKinds[it.id] = it.kind }
+        return AccessState(configManager.accessPolicy, users)
+    }
+
+    private fun changeAccess(policy: AccessPolicy) {
+        val before = configManager.accessPolicy
+        if (policy == before) return
+        configManager.setAccessPolicy(policy)
+        val event =
+            if (policy.paused == before.paused) ServerEvent.UserAccessChanged
+            else if (policy.paused) ServerEvent.AccessPaused else ServerEvent.AccessResumed
+        Log.event(event)
+        server.onAccessChanged()
+    }
 
     override fun exit() {
         Log.ended(ServerExit.managerAsked())
@@ -399,8 +441,43 @@ private constructor(
                     }
                 true
             }
-            else -> false
+            else -> onAccessTransact(code, data, reply)
         }
+
+    /** The manager's reads and changes of who may use the server; anyone else gets no answer and changes nothing. */
+    private fun onAccessTransact(code: Int, data: Parcel, reply: Parcel?): Boolean {
+        val access =
+            setOf(
+                ServerConstants.BINDER_TRANSACTION_GET_ACCESS,
+                ServerConstants.BINDER_TRANSACTION_SET_ACCESS_PAUSED,
+                ServerConstants.BINDER_TRANSACTION_SET_USER_KIND_SERVED,
+            )
+        if (code !in access) return false
+        data.enforceInterface(Protocol.DESCRIPTOR)
+        val manager = isManagerAppId(Binder.getCallingUid())
+        when (code) {
+            ServerConstants.BINDER_TRANSACTION_GET_ACCESS -> {
+                val state = if (manager) accessState().toBundle() else null
+                checkNotNull(reply) { "a reply is expected" }
+                    .run {
+                        writeNoException()
+                        writeBundle(state)
+                    }
+            }
+            ServerConstants.BINDER_TRANSACTION_SET_ACCESS_PAUSED -> {
+                if (manager) changeAccess(configManager.accessPolicy.copy(paused = data.readInt() != 0))
+                reply?.writeNoException()
+            }
+            else -> {
+                if (manager) {
+                    val kind = requireNotNull(UserKind.fromWire(data.readString())) { "no such kind of user" }
+                    changeAccess(configManager.accessPolicy.withServed(kind, data.readInt() != 0))
+                }
+                reply?.writeNoException()
+            }
+        }
+        return true
+    }
 
     /** What each app the binder was handed to at the start answered. */
     private fun sendBinderToClients(): List<Handover> {
@@ -412,6 +489,17 @@ private constructor(
 
     /** [listed] null or empty lists again: empty is as likely unreadable as an empty phone. */
     private fun sendBinderToClients(userId: Int, listed: List<PackageInfo>?, trigger: BinderTrigger): List<Handover> =
+        if (!servesUser(userId)) {
+            emptyList()
+        } else {
+            sendBinderToServedClients(userId, listed, trigger)
+        }
+
+    private fun sendBinderToServedClients(
+        userId: Int,
+        listed: List<PackageInfo>?,
+        trigger: BinderTrigger,
+    ): List<Handover> =
         try {
             val all =
                 listed?.takeIf { it.isNotEmpty() }

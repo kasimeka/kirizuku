@@ -9,7 +9,9 @@ import moe.shizuku.manager.log.Log
 import rikka.parcelablelist.ParcelableListSlice
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuManager
+import rikka.shizuku.server.AccessState
 import rikka.shizuku.server.ServerConstants
+import rikka.shizuku.server.UserKind
 
 /** One process that attached to the Shizuku service. */
 data class ClientProcessInfo(
@@ -104,6 +106,43 @@ object AuthorizationManager {
             }
         } catch (e: Exception) {
             Log.event(ClientEvent(STOP_FAILED, error = ErrorClass.of(e)))
+            false
+        }
+    }
+
+    /** Whether apps are paused and which users are served; null without Shizuku or on any failure. */
+    // A binder call rethrows whatever the server threw; null is the answer to any failure.
+    @Suppress("TooGenericExceptionCaught")
+    fun accessState(): AccessState? {
+        if (Shizuku.binder == null) return null
+        return try {
+            transact(ServerConstants.BINDER_TRANSACTION_GET_ACCESS, {}) { reply ->
+                reply.readBundle(AccessState::class.java.classLoader)?.let(AccessState::from)
+            }
+        } catch (e: Exception) {
+            Log.event(ClientEvent(ACCESS_UNREADABLE, error = ErrorClass.of(e)))
+            null
+        }
+    }
+
+    fun setAccessPaused(paused: Boolean): Boolean =
+        changeAccess(ServerConstants.BINDER_TRANSACTION_SET_ACCESS_PAUSED) { writeInt(if (paused) 1 else 0) }
+
+    fun setUserKindServed(kind: UserKind, served: Boolean): Boolean =
+        changeAccess(ServerConstants.BINDER_TRANSACTION_SET_USER_KIND_SERVED) {
+            writeString(kind.wire)
+            writeInt(if (served) 1 else 0)
+        }
+
+    // A binder call rethrows whatever the server threw; false is the answer to any failure.
+    @Suppress("TooGenericExceptionCaught")
+    private fun changeAccess(code: Int, write: Parcel.() -> Unit): Boolean {
+        if (Shizuku.binder == null) return false
+        return try {
+            transact(code, write) {}
+            true
+        } catch (e: Exception) {
+            Log.event(ClientEvent(ACCESS_CHANGE_FAILED, error = ErrorClass.of(e)))
             false
         }
     }

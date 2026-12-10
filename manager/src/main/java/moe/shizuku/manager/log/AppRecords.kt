@@ -165,6 +165,8 @@ enum class ClientWhat(override val text: String, override val failed: Boolean = 
     USER_SERVICE_ATTACH_FAILED("a user service could not be attached", failed = true),
     PROCESSES_FAILED("the client processes could not be listed", failed = true),
     STOP_FAILED("a client process could not be stopped", failed = true),
+    ACCESS_UNREADABLE("app access could not be read from Shizuku", failed = true),
+    ACCESS_CHANGE_FAILED("app access could not be changed", failed = true),
     PERMISSION_RESULT_FAILED("a permission answer could not be delivered", failed = true),
     BINDER_REQUESTED("an app asked for the binder"),
     BINDER_REQUEST_STARTS_SERVER("an app asked for the binder while Shizuku was down, so a start was asked for"),

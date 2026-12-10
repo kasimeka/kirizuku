@@ -212,6 +212,11 @@ private enum class SettingsSection(
         R.string.settings_section_hiding_summary,
         Icons.Outlined.VisibilityOff,
     ),
+    USERS(
+        R.string.settings_section_users,
+        R.string.settings_section_users_summary,
+        Icons.Outlined.Devices,
+    ),
     TOOLS(
         R.string.settings_section_tools,
         R.string.settings_section_tools_summary,
@@ -520,6 +525,7 @@ fun SettingsScreen(
                 STARTUP -> item { StartupSection(state) }
                 WIRELESS -> item { WirelessSection(state, selinuxPermissive) }
                 HIDING -> item { HidingSection(onOpenDetail) }
+                USERS -> item { UsersSection() }
                 TOOLS -> {
                     item { ToolsSection(state, onOpenDetail, onRunSetup) }
                     item {

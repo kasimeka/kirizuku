@@ -27,6 +27,15 @@ object ServerConstants {
     const val BINDER_TRANSACTION_GET_CLIENT_PROCESSES = 10002
     const val BINDER_TRANSACTION_STOP_CLIENT_PROCESS = 10003
 
+    /** Manager only: replies with an [AccessState] bundle. */
+    const val BINDER_TRANSACTION_GET_ACCESS = 10004
+
+    /** Manager only: an int, 1 to pause every app's access and 0 to resume it. */
+    const val BINDER_TRANSACTION_SET_ACCESS_PAUSED = 10005
+
+    /** Manager only: a [UserKind.wire] and an int, 1 to serve that kind of user and 0 not to. */
+    const val BINDER_TRANSACTION_SET_USER_KIND_SERVED = 10006
+
     const val KEY_CLIENT_PROCESS_UID = "client_process_uid"
     const val KEY_CLIENT_PROCESS_PID = "client_process_pid"
     const val KEY_CLIENT_PROCESS_PACKAGE = "client_process_package"

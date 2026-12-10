@@ -152,6 +152,25 @@ class ShizukuConfigManager {
 
     @Synchronized fun find(uid: Int): ShizukuConfig.PackageEntry? = findLocked(uid)
 
+    /** Read on every call an app makes, so kept as a value and replaced whole. */
+    @Volatile
+    var accessPolicy: AccessPolicy =
+        AccessPolicy(
+            paused = config.accessPaused,
+            served =
+                config.servedUserKinds?.mapNotNull(UserKind::fromWire)?.toSet()?.plus(UserKind.MAIN)
+                    ?: UserKind.SERVED_BY_DEFAULT,
+        )
+        private set
+
+    @Synchronized
+    fun setAccessPolicy(policy: AccessPolicy) {
+        accessPolicy = policy
+        config.accessPaused = policy.paused
+        config.servedUserKinds = policy.served.map { it.wire }
+        scheduleWriteLocked()
+    }
+
     @Synchronized
     fun update(uid: Int, packages: List<String>, mask: Int, values: Int) = updateLocked(uid, packages, mask, values)
 

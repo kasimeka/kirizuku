@@ -95,6 +95,7 @@ import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.Manifest
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.authorization.AuthorizationManager
 import moe.shizuku.manager.home.showAccessibilityDialog
 import moe.shizuku.manager.log.AppEvent
 import moe.shizuku.manager.log.Log
@@ -194,6 +195,7 @@ private class HomeState(private val context: Context, private val scope: Corouti
     val switches = mutableStateMapOf<DebugSwitch, Boolean>().apply { DebugSwitch.entries.forEach { put(it, false) } }
     var pendingStopToggle by mutableStateOf<Pair<DebugSwitch, List<AdbEnvironment.Loss>>?>(null)
     var hidingActive by mutableStateOf(false)
+    var accessPaused by mutableStateOf(false)
     // Whether the last start from this screen was the Without Wi-Fi card, whose start says it can take minutes.
     var startedWithoutNetwork by mutableStateOf(false)
     var selinuxRes by mutableStateOf<Int?>(null)
@@ -260,6 +262,7 @@ private class HomeState(private val context: Context, private val scope: Corouti
 
         readDebugSwitches()
         withContext(Dispatchers.IO) {
+            accessPaused = running && AuthorizationManager.accessState()?.policy?.paused == true
             uid = serverUid(running)
             transport =
                 if (StartConfigPolicy.serverKind(running) == ADB) {
@@ -304,6 +307,16 @@ private class HomeState(private val context: Context, private val scope: Corouti
                 .getOrDefault(false)
         if (updateAvailable) {
             val _ = runCatching { UpdateHelper.updateLastPromptedVersion() }
+        }
+    }
+
+    fun resumeAccess() {
+        scope.launch {
+            accessPaused =
+                withContext(Dispatchers.IO) {
+                    val _ = AuthorizationManager.setAccessPaused(false)
+                    AuthorizationManager.accessState()?.policy?.paused == true
+                }
         }
     }
 
@@ -490,6 +503,10 @@ private fun HomeList(
             item { UpdateCard(onUpdate = state::update) }
         }
 
+        if (state.accessPaused) {
+            item { AccessPausedCard(onResume = state::resumeAccess) }
+        }
+
         (startStatus as? Failed)?.let { failed ->
             item {
                 StartFailureCard(
@@ -652,6 +669,23 @@ private fun UpdateCard(onUpdate: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
             )
             PillButton(onClick = onUpdate) { Text(stringResource(R.string.update)) }
+        }
+    }
+}
+
+@Composable
+private fun AccessPausedCard(onResume: () -> Unit) {
+    TertiaryNote {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.access_paused_home),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            PillButton(onClick = onResume) { Text(stringResource(R.string.access_resume)) }
         }
     }
 }

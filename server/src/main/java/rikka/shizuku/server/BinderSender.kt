@@ -77,7 +77,9 @@ object BinderSender {
                     return
                 }
             } else if (ServerConstants.PERMISSION in requested) {
-                val _ = handover.toApp(packageName, userId, APP, APP_STARTED, attempt = 1)
+                if (handover.servesUser(userId)) {
+                    val _ = handover.toApp(packageName, userId, APP, APP_STARTED, attempt = 1)
+                }
                 return
             }
         }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -18,10 +19,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -82,6 +85,8 @@ import moe.shizuku.manager.ui.component.ProcessCountChip
 import moe.shizuku.manager.ui.component.RefreshBox
 import moe.shizuku.manager.ui.component.ScrollToTopButton
 import moe.shizuku.manager.ui.component.SegmentedCard
+import moe.shizuku.manager.ui.component.SegmentedColumn
+import moe.shizuku.manager.ui.component.SegmentedListItem
 import moe.shizuku.manager.ui.component.SelectionTopBar
 import moe.shizuku.manager.ui.component.TelevisionRefreshButton
 import moe.shizuku.manager.ui.component.appLabel
@@ -121,6 +126,9 @@ private class AppsState(
     var refreshing by mutableStateOf(false)
     var refreshKey by mutableIntStateOf(0)
 
+    /** Null while Shizuku is not running or its answer could not be read: then there is no switch to show. */
+    var accessPaused by mutableStateOf<Boolean?>(null)
+
     var clientProcessesByUid by mutableStateOf<Map<Int, List<ClientProcessInfo>>>(emptyMap())
     var expandedProcessUid by mutableStateOf<Int?>(null)
     var pendingStopProcess by mutableStateOf<ClientProcessInfo?>(null)
@@ -142,6 +150,7 @@ private class AppsState(
                     .getOrDefault(emptyList())
             }
         all = loaded
+        accessPaused = withContext(Dispatchers.IO) { AuthorizationManager.accessState()?.policy?.paused }
         clientProcessesByUid =
             withContext(Dispatchers.IO) {
                 val uids = loaded.mapNotNull { it.applicationInfo?.uid }.distinct().toIntArray()
@@ -179,6 +188,18 @@ private class AppsState(
 
     fun toggleSelected(packageName: String) {
         selected = if (packageName in selected) selected - packageName else selected + packageName
+    }
+
+    /** The switch moves with the tap and the read-back settles it. */
+    fun setAccessPaused(paused: Boolean) {
+        accessPaused = paused
+        scope.launch {
+            accessPaused =
+                withContext(Dispatchers.IO) {
+                    val _ = AuthorizationManager.setAccessPaused(paused)
+                    AuthorizationManager.accessState()?.policy?.paused
+                }
+        }
     }
 
     fun toggleProcesses(uid: Int) {
@@ -368,6 +389,9 @@ fun AppsScreen(
                     contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = bottomPadding),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    state.accessPaused?.let { paused ->
+                        item(key = "access") { AccessPauseRow(paused, onChange = state::setAccessPaused) }
+                    }
                     items(shown, key = { it.rowKey() }) { pi ->
                         AppRow(state, pi, oneTime = pi.packageName in oneTimeNames)
                     }
@@ -395,6 +419,33 @@ fun AppsScreen(
     }
 
     AppsDialogs(state, shown)
+}
+
+/** Holds back every app at once; their grants are kept for when it is switched off. */
+@Composable
+private fun AccessPauseRow(paused: Boolean, onChange: (Boolean) -> Unit) {
+    SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
+        item {
+            SegmentedListItem(
+                centerSlots = true,
+                leadingContent = {
+                    Icon(
+                        Icons.Outlined.Block,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+                headlineContent = { Text(stringResource(R.string.access_pause)) },
+                supportingContent = {
+                    Text(
+                        stringResource(if (paused) R.string.access_pause_on_summary else R.string.access_pause_summary)
+                    )
+                },
+                switchState = paused,
+                onSwitchChange = onChange,
+            )
+        }
+    }
 }
 
 @Composable

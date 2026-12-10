@@ -11,6 +11,11 @@ class ShizukuConfig {
     /** Null only as Gson reads a file without it; [ShizukuConfigManager] fills it in on load. */
     @field:SerializedName("packages") var packages: MutableList<PackageEntry>? = ArrayList()
 
+    @field:SerializedName("access_paused") var accessPaused: Boolean = false
+
+    /** [UserKind.wire]s; null (a file from before) serves [UserKind.SERVED_BY_DEFAULT]. */
+    @field:SerializedName("served_user_kinds") var servedUserKinds: List<String>? = null
+
     class PackageEntry(@field:SerializedName("uid") val uid: Int, @field:SerializedName("flags") var flags: Int) {
 
         /** Null only as Gson reads an entry without it; [ShizukuConfigManager] fills it in on load. */

@@ -15,8 +15,15 @@ import rikka.hidden.compat.DeviceIdleControllerApis
 import rikka.shizuku.protocol.deliveryBundle
 import rikka.shizuku.server.util.Android17Compat
 
-/** Hands the server's [binder] to the manager and to apps, through their providers; each hand-over is one record. */
-class BinderHandover(private val binder: Binder, private val manager: String) {
+/**
+ * Hands the server's [binder] to the manager and to apps, through their providers; each hand-over is one record. Apps
+ * in a user [servesUser] turns away get none.
+ */
+class BinderHandover(
+    private val binder: Binder,
+    private val manager: String,
+    val servesUser: (userId: Int) -> Boolean,
+) {
 
     fun toManager(userId: Int, trigger: BinderTrigger) {
         if (toApp(manager, userId, MANAGER, trigger, attempt = 1) == TAKEN) return
