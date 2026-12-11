@@ -22,12 +22,15 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -51,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -67,11 +71,13 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.authorization.AuthorizationManager
 import moe.shizuku.manager.authorization.ClientProcessInfo
 import moe.shizuku.manager.authorization.GrantAuthenticator
-import moe.shizuku.manager.authorization.GrantChoice
+import moe.shizuku.manager.authorization.GrantDurationUnit
 import moe.shizuku.manager.authorization.GrantLifetime
 import moe.shizuku.manager.authorization.RemainingTime
+import moe.shizuku.manager.authorization.TemporaryGrantPreset
 import moe.shizuku.manager.authorization.TemporaryGrants
 import moe.shizuku.manager.authorization.labelRes
+import moe.shizuku.manager.authorization.parseCustomGrantLifetime
 import moe.shizuku.manager.authorization.remainingTime
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.ui.component.AppAlertDialog
@@ -890,24 +896,83 @@ private fun temporaryRemainingLabel(state: AppsState, uid: Int, permanentGranted
 
 @Composable
 private fun GrantDurationDialog(state: AppsState, pi: PackageInfo) {
-    AppAlertDialog(
-        onDismissRequest = { state.pendingGrant = null },
-        title = { Text(stringResource(R.string.grant_duration_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                GrantChoice.entries.forEach { choice ->
+    var customOpen by remember { mutableStateOf(false) }
+    var rawAmount by remember { mutableStateOf("") }
+    var unit by remember { mutableStateOf(GrantDurationUnit.MINUTES) }
+
+    if (!customOpen) {
+        AppAlertDialog(
+            onDismissRequest = { state.pendingGrant = null },
+            title = { Text(stringResource(R.string.grant_duration_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     PillButton(
-                        onClick = { state.grantWithLifetime(pi, choice.lifetime) },
+                        onClick = { state.grantWithLifetime(pi, GrantLifetime.Permanent) },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(stringResource(choice.labelRes()))
+                        Text(stringResource(R.string.grant_dialog_button_allow_always))
+                    }
+                    TemporaryGrantPreset.entries.forEach { preset ->
+                        PillButtonQuiet(
+                            onClick = { state.grantWithLifetime(pi, preset.lifetime) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(preset.labelRes()))
+                        }
+                    }
+                    PillButtonQuiet(
+                        onClick = { customOpen = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.grant_duration_custom))
+                    }
+                }
+            },
+            confirmButton = {
+                PillButtonQuiet(onClick = { state.pendingGrant = null }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
+        return
+    }
+
+    val parsed = parseCustomGrantLifetime(rawAmount, unit)
+    AppAlertDialog(
+        onDismissRequest = { state.pendingGrant = null },
+        title = { Text(stringResource(R.string.grant_duration_custom_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = rawAmount,
+                    onValueChange = { value -> rawAmount = value.filter(Char::isDigit) },
+                    singleLine = true,
+                    placeholder = { Text(stringResource(R.string.grant_duration_custom_hint)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GrantDurationUnit.entries.forEach { candidate ->
+                        FilterChip(
+                            selected = unit == candidate,
+                            onClick = { unit = candidate },
+                            label = { Text(stringResource(candidate.labelRes())) },
+                        )
                     }
                 }
             }
         },
-        confirmButton = {
-            PillButtonQuiet(onClick = { state.pendingGrant = null }) {
+        dismissButton = {
+            PillButtonQuiet(onClick = { customOpen = false }) {
                 Text(stringResource(android.R.string.cancel))
+            }
+        },
+        confirmButton = {
+            PillButton(
+                onClick = { parsed?.let { state.grantWithLifetime(pi, it) } },
+                enabled = parsed != null,
+            ) {
+                Text(stringResource(R.string.allow))
             }
         },
     )

@@ -38,13 +38,32 @@ sealed interface GrantLifetime {
     }
 }
 
-/** Single canonical list of grant duration options shared by the permission dialog and Apps screen. */
-enum class GrantChoice(val lifetime: GrantLifetime) {
+/** Presets offered under "Allow temporarily"; permanent and custom durations are handled beside them. */
+enum class TemporaryGrantPreset(val lifetime: GrantLifetime.Timed) {
     ONE_MINUTE(GrantLifetime.Timed(1.minutes)),
-    TEN_MINUTES(GrantLifetime.Timed(10.minutes)),
-    ONE_HOUR(GrantLifetime.Timed(1.hours)),
-    ONE_DAY(GrantLifetime.Timed(1.days)),
-    PERMANENT(GrantLifetime.Permanent),
+    FIVE_MINUTES(GrantLifetime.Timed(5.minutes)),
+}
+
+enum class GrantDurationUnit {
+    MINUTES,
+    HOURS,
+}
+
+internal fun parseCustomGrantLifetime(rawAmount: String, unit: GrantDurationUnit): GrantLifetime.Timed? {
+    val amount = rawAmount.trim().toLongOrNull() ?: return null
+    if (amount <= 0L) return null
+    val maxAmount =
+        when (unit) {
+            GrantDurationUnit.MINUTES -> MAX_TEMPORARY_GRANT_DURATION.inWholeMinutes
+            GrantDurationUnit.HOURS -> MAX_TEMPORARY_GRANT_DURATION.inWholeHours
+        }
+    if (amount > maxAmount) return null
+    val duration =
+        when (unit) {
+            GrantDurationUnit.MINUTES -> amount.minutes
+            GrantDurationUnit.HOURS -> amount.hours
+        }
+    return GrantLifetime.Timed(duration)
 }
 
 sealed interface RemainingTime {

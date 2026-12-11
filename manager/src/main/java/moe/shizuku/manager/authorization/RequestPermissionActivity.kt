@@ -3,7 +3,12 @@ package moe.shizuku.manager.authorization
 import android.app.Dialog
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
+import android.text.InputType
 import android.text.method.LinkMovementMethod
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.IntentCompat
@@ -37,6 +42,7 @@ class RequestPermissionActivity : AppActivity() {
     private companion object {
         const val BINDER_WAIT_MS = 5000L
         const val SHELL_UID = 2000
+        const val CUSTOM_DIALOG_PADDING_DP = 24
     }
 
     private lateinit var dialog: Dialog
@@ -134,18 +140,10 @@ class RequestPermissionActivity : AppActivity() {
 
         val binding =
             ConfirmationDialogBinding.inflate(layoutInflater).apply {
-                button1.setOnClickListener { showDurationPicker(uid, pid, requestCode) }
-                button2.setOnClickListener {
-                    // This grant lasts only as long as the requesting process, but it still lets
-                    // another app borrow the shell, so it asks for the same confirmation as a
-                    // permanent grant. A failed prompt leaves the dialog open to try again.
-                    lifecycleScope.launch {
-                        if (GrantAuthenticator.authenticate(this@RequestPermissionActivity)) {
-                            setResult(uid, pid, requestCode, allowed = true, onetime = true)
-                            dialog.dismiss()
-                        }
-                    }
+                button1.setOnClickListener {
+                    grantStored(uid, pid, requestCode, GrantLifetime.Permanent)
                 }
+                button2.setOnClickListener { showTemporaryPicker(uid, pid, requestCode) }
                 button3.setOnClickListener {
                     setResult(uid, pid, requestCode, allowed = false, onetime = true)
                     dialog.dismiss()
@@ -170,25 +168,104 @@ class RequestPermissionActivity : AppActivity() {
         dialog.show()
     }
 
-    private fun showDurationPicker(uid: Int, pid: Int, requestCode: Int) {
-        val choices = GrantChoice.entries
+    private fun grantStored(uid: Int, pid: Int, requestCode: Int, lifetime: GrantLifetime) {
+        lifecycleScope.launch {
+            if (GrantAuthenticator.authenticate(this@RequestPermissionActivity)) {
+                withContext(Dispatchers.IO) {
+                    if (setResult(uid, pid, requestCode, allowed = true, onetime = false)) {
+                        TemporaryGrants.record(this@RequestPermissionActivity, uid, lifetime)
+                    }
+                }
+                dialog.dismiss()
+            }
+        }
+    }
+
+    private fun grantOneTime(uid: Int, pid: Int, requestCode: Int) {
+        lifecycleScope.launch {
+            if (GrantAuthenticator.authenticate(this@RequestPermissionActivity)) {
+                withContext(Dispatchers.IO) { setResult(uid, pid, requestCode, allowed = true, onetime = true) }
+                dialog.dismiss()
+            }
+        }
+    }
+
+    private fun showTemporaryPicker(uid: Int, pid: Int, requestCode: Int) {
+        val presets = TemporaryGrantPreset.entries
+        val labels =
+            buildList {
+                    add(getString(R.string.grant_dialog_button_allow_once))
+                    presets.forEach { add(getString(it.labelRes())) }
+                    add(getString(R.string.grant_duration_custom))
+                }
+                .toTypedArray()
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.grant_duration_title)
-            .setItems(choices.map { getString(it.labelRes()) }.toTypedArray()) { _, which ->
-                lifecycleScope.launch {
-                    if (GrantAuthenticator.authenticate(this@RequestPermissionActivity)) {
-                        val lifetime = choices[which].lifetime
-                        withContext(Dispatchers.IO) {
-                            if (setResult(uid, pid, requestCode, allowed = true, onetime = false)) {
-                                TemporaryGrants.record(this@RequestPermissionActivity, uid, lifetime)
-                            }
-                        }
-                        dialog.dismiss()
-                    }
+            .setItems(labels) { _, which ->
+                when (which) {
+                    0 -> grantOneTime(uid, pid, requestCode)
+                    in 1..presets.size -> grantStored(uid, pid, requestCode, presets[which - 1].lifetime)
+                    else -> showCustomDurationDialog(uid, pid, requestCode)
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+    }
+
+    private fun showCustomDurationDialog(uid: Int, pid: Int, requestCode: Int) {
+        val pad = (CUSTOM_DIALOG_PADDING_DP * resources.displayMetrics.density).toInt()
+        val input =
+            EditText(this).apply {
+                inputType = InputType.TYPE_CLASS_NUMBER
+                hint = getString(R.string.grant_duration_custom_hint)
+            }
+        val minutesButton =
+            RadioButton(this).apply {
+                id = android.view.View.generateViewId()
+                text = getString(GrantDurationUnit.MINUTES.labelRes())
+                isChecked = true
+            }
+        val hoursButton =
+            RadioButton(this).apply {
+                id = android.view.View.generateViewId()
+                text = getString(GrantDurationUnit.HOURS.labelRes())
+            }
+        val units =
+            RadioGroup(this).apply {
+                orientation = RadioGroup.HORIZONTAL
+                addView(minutesButton)
+                addView(hoursButton)
+            }
+        val container =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(pad, pad / 2, pad, 0)
+                addView(input)
+                addView(units)
+            }
+
+        val customDialog =
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.grant_duration_custom_title)
+                .setView(container)
+                .setPositiveButton(R.string.allow, null)
+                .setNegativeButton(android.R.string.cancel, null)
+                .create()
+        customDialog.setOnShowListener {
+            customDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val unit =
+                    if (units.checkedRadioButtonId == hoursButton.id) GrantDurationUnit.HOURS
+                    else GrantDurationUnit.MINUTES
+                val lifetime = parseCustomGrantLifetime(input.text?.toString().orEmpty(), unit)
+                if (lifetime == null) {
+                    input.error = getString(R.string.grant_duration_custom_invalid)
+                    return@setOnClickListener
+                }
+                customDialog.dismiss()
+                grantStored(uid, pid, requestCode, lifetime)
+            }
+        }
+        customDialog.show()
     }
 
     // Reads another app's resources, which a broken APK can fail in any way; its package name will do.

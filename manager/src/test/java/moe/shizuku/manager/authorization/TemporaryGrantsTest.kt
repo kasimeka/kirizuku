@@ -74,6 +74,17 @@ class TemporaryGrantsTest {
     }
 
     @Test
+    fun `custom duration parser accepts valid bounds and rejects invalid input`() {
+        assertEquals(GrantLifetime.Timed(15.minutes), parseCustomGrantLifetime("15", GrantDurationUnit.MINUTES))
+        assertEquals(GrantLifetime.Timed(2.hours), parseCustomGrantLifetime(" 2 ", GrantDurationUnit.HOURS))
+        assertNull(parseCustomGrantLifetime("", GrantDurationUnit.MINUTES))
+        assertNull(parseCustomGrantLifetime("0", GrantDurationUnit.MINUTES))
+        assertNull(parseCustomGrantLifetime("-5", GrantDurationUnit.MINUTES))
+        assertNull(parseCustomGrantLifetime("abc", GrantDurationUnit.HOURS))
+        assertNull(parseCustomGrantLifetime("999999999999", GrantDurationUnit.HOURS))
+    }
+
+    @Test
     fun `remaining time rounds up and returns null once expired`() {
         assertEquals(RemainingTime.Minutes(1), remainingTime(now + 1_000L, now))
         assertEquals(RemainingTime.Minutes(10), remainingTime(now + 10 * 60_000L, now))
