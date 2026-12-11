@@ -145,7 +145,7 @@ fun SegmentedListItem(
     } else {
         ListItem(
             modifier = clickable,
-            headlineContent = headlineContent,
+            content = headlineContent,
             supportingContent = supportingContent,
             leadingContent = leadingContent,
             trailingContent = resolvedTrailing,

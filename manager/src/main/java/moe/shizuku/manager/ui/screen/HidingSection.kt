@@ -17,9 +17,11 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -337,6 +339,7 @@ private fun Grace.position(): Int =
  * A grace on a slider. Per app ([appDefault] given), a switch first hands the choice to the default, and confirming
  * with it on picks null.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GracePickerDialog(
     title: String,
@@ -367,13 +370,19 @@ private fun GracePickerDialog(
                 graceLabel(if (useDefault && appDefault != null) appDefault else chosen),
                 style = MaterialTheme.typography.headlineSmall,
             )
+            val sliderState =
+                remember {
+                    SliderState(
+                        value = position.toFloat(),
+                        // One stop per minute between Off and the cap.
+                        steps = GraceMinutes.MAX - 1,
+                        trackRange = 0f..GraceMinutes.MAX.toFloat(),
+                    )
+                }
             Slider(
-                value = position.toFloat(),
+                state = sliderState,
                 onValueChange = { position = it.roundToInt() },
                 enabled = !useDefault,
-                valueRange = 0f..GraceMinutes.MAX.toFloat(),
-                // One stop per minute between Off and the cap.
-                steps = GraceMinutes.MAX - 1,
             )
         }
     }

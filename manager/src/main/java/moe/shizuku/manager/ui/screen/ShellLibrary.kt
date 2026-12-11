@@ -86,7 +86,7 @@ internal fun LibrarySheet(
                         items(matches, key = { it.command }) { entry ->
                             ListItem(
                                 modifier = Modifier.clickable { onPick(entry) },
-                                headlineContent = {
+                                content = {
                                     Text(
                                         entry.command,
                                         fontFamily = FontFamily.Monospace,

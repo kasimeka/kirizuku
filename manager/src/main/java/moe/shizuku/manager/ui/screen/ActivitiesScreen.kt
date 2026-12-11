@@ -517,7 +517,7 @@ private fun SavedRow(entry: ActivityFavorites.Saved, pi: PackageInfo?, state: Ac
             leadingContent = {
                 if (pi != null) AppIcon(pi) else Icon(Icons.Filled.Star, contentDescription = null)
             },
-            headlineContent = { Text(entry.title) },
+            content = { Text(entry.title) },
             supportingContent = { Text(entry.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             trailingContent = {
                 IconButton(onClick = { state.saved.remove(entry) }) {
@@ -540,7 +540,7 @@ private fun AppPickRow(pi: PackageInfo, onClick: () -> Unit) {
         ListItem(
             modifier = Modifier.clickable(onClick = onClick),
             leadingContent = { AppIcon(pi) },
-            headlineContent = { Text(appLabel(pm, pi)) },
+            content = { Text(appLabel(pm, pi)) },
             supportingContent = { Text(pi.packageName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             trailingContent = {
                 Row(
@@ -576,7 +576,7 @@ private fun ActivityRow(
     SegmentedCard {
         ListItem(
             modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
-            headlineContent = { Text(activity.title) },
+            content = { Text(activity.title) },
             supportingContent = { Text(activity.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             trailingContent = {
                 Row(

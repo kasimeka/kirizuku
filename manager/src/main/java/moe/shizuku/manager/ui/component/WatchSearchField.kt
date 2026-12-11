@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
@@ -15,6 +18,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -31,6 +36,18 @@ fun WatchSearchField(
     enabled: Boolean = true,
     onQuery: (String) -> Unit,
 ) {
+    val textState = rememberTextFieldState(query)
+    LaunchedEffect(query) {
+        if (textState.text.toString() != query) {
+            textState.setTextAndPlaceCursorAtEnd(query)
+        }
+    }
+    LaunchedEffect(textState) {
+        snapshotFlow { textState.text.toString() }.collect { current ->
+            if (current != query) onQuery(current)
+        }
+    }
+
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         shape = MaterialTheme.shapes.extraLarge,
@@ -47,10 +64,9 @@ fun WatchSearchField(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             BasicTextField(
-                value = query,
-                onValueChange = onQuery,
+                state = textState,
                 enabled = enabled,
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 textStyle =
                     MaterialTheme.typography.bodyMedium.copy(
                         fontFamily = FontFamily.Monospace,
@@ -58,8 +74,8 @@ fun WatchSearchField(
                     ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                decorationBox = { inner ->
-                    if (query.isEmpty()) {
+                decorator = { inner ->
+                    if (textState.text.isEmpty()) {
                         Text(
                             hint,
                             maxLines = 1,

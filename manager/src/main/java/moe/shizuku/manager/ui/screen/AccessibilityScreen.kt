@@ -172,7 +172,7 @@ fun AccessibilityScreen(bottomPadding: Dp, onBack: () -> Unit) {
 
         SegmentedCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             ListItem(
-                headlineContent = { Text(stringResource(R.string.start_on_boot)) },
+                content = { Text(stringResource(R.string.start_on_boot)) },
                 supportingContent =
                     if (!LocalWatch.current) {
                         { Text(stringResource(R.string.accessibility_boot_summary)) }
@@ -285,7 +285,7 @@ private fun ServiceRow(entry: AccessibilityServiceEntry, on: Boolean, onChange: 
     SegmentedCard {
         ListItem(
             leadingContent = { AppIcon(entry.packageName) },
-            headlineContent = { Text(entry.label) },
+            content = { Text(entry.label) },
             supportingContent = {
                 AppRowLine(entry.packageName) { ExpressiveSwitch(checked = on, onCheckedChange = onChange) }
             },

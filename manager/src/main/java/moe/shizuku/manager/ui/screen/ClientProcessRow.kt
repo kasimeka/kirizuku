@@ -23,7 +23,7 @@ import moe.shizuku.manager.authorization.ClientProcessInfo
 fun ClientProcessRow(process: ClientProcessInfo, onStop: () -> Unit) {
     ListItem(
         modifier = Modifier.padding(start = 16.dp),
-        headlineContent = {
+        content = {
             Text(stringResource(R.string.apps_process_pid, process.pid))
         },
         trailingContent = {

@@ -623,7 +623,7 @@ private fun SessionRow(
 
     ListItem(
         modifier = Modifier.clickable(onClick = onOpen),
-        headlineContent = { Text(session.file.name, maxLines = 1) },
+        content = { Text(session.file.name, maxLines = 1) },
         supportingContent = {
             Text(
                 text =
@@ -734,7 +734,7 @@ private fun AppPickerDialog(onDismiss: () -> Unit, onPick: (Logcat.Scope.App) ->
                         items(shown, key = { it.rowKey() }) { pi ->
                             ListItem(
                                 modifier = Modifier.clickable { pick(pi) },
-                                headlineContent = { Text(appLabel(pm, pi), maxLines = 1) },
+                                content = { Text(appLabel(pm, pi), maxLines = 1) },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             )
                         }
@@ -752,7 +752,7 @@ private fun AppPickerDialog(onDismiss: () -> Unit, onPick: (Logcat.Scope.App) ->
                 items(shown, key = { it.rowKey() }) { pi ->
                     ListItem(
                         modifier = Modifier.clickable { pick(pi) },
-                        headlineContent = { Text(appLabel(pm, pi), maxLines = 1) },
+                        content = { Text(appLabel(pm, pi), maxLines = 1) },
                         supportingContent = { Text(pi.packageLine(), maxLines = 1) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )

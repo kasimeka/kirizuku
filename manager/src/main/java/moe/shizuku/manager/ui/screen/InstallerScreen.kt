@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -269,7 +270,7 @@ private class InstallerState(path: String?, private val context: Context, privat
  * A form that becomes one `pm install` command line (see [AppInstall]), and its output, which says why an install
  * failed. [path] is a file already on disk; with none, the screen asks for one and stages a copy the shell can read.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun InstallerScreen(path: String?, bottomPadding: Dp, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -566,6 +567,7 @@ private fun AppliedRows(rows: List<AppliedRow>) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PackageDetailsCard(
     details: PackageInspect.Details?,

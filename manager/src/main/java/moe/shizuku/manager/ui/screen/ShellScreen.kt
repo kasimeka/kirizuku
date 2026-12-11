@@ -979,7 +979,7 @@ private fun BookmarkRow(state: ShellState, bookmark: ShellBookmarks.Bookmark) {
                 state.fill(bookmark.command)
                 state.sheetOpen = false
             },
-        headlineContent = { Text(bookmark.name) },
+        content = { Text(bookmark.name) },
         supportingContent = {
             Text(
                 bookmark.command,
@@ -1152,7 +1152,7 @@ private fun PackagePickerDialog(
                             ListItem(
                                 modifier = Modifier.clickable { onPick(pi.packageName) },
                                 leadingContent = { AppIcon(pi) },
-                                headlineContent = { Text(appLabel(pm, pi)) },
+                                content = { Text(appLabel(pm, pi)) },
                                 supportingContent = {
                                     Text(
                                         pi.packageName,

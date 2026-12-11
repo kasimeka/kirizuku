@@ -718,7 +718,7 @@ private fun AppRow(state: AppsState, pi: PackageInfo, oneTime: Boolean) {
                         onLongClick = { state.toggleSelected(uid) },
                     ),
                 leadingContent = { AppIcon(pi) },
-                headlineContent = {
+                content = {
                     Text(runCatching { pi.applicationInfo!!.loadLabel(pm).toString() }.getOrDefault(pi.packageName))
                 },
                 supportingContent = {

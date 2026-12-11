@@ -1,12 +1,10 @@
 package moe.shizuku.manager.ui.component
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.onFocusedBoundsChanged
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material3.MaterialTheme
@@ -19,8 +17,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusTargetModifierNode
+import androidx.compose.ui.focus.Focusability
+import androidx.compose.ui.focus.getFocusedRect
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
@@ -36,8 +37,11 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import moe.shizuku.manager.ui.theme.LocalTelevision
@@ -62,7 +66,6 @@ private val LocalFocusOutline = staticCompositionLocalOf<FocusOutline?> { null }
  * reads where a state-layer shade does not. Drawn once for the screen from the bounds the focused item reports; an item
  * can set its shape with [televisionFocusShape], else short items get a pill and tall ones the card corner.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TelevisionFocusOutline(content: @Composable () -> Unit) {
     if (!LocalTelevision.current) {
@@ -71,37 +74,51 @@ fun TelevisionFocusOutline(content: @Composable () -> Unit) {
     }
 
     val state = remember { FocusOutline() }
-    var container by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var focused by remember { mutableStateOf<Rect?>(null) }
     val color = MaterialTheme.colorScheme.primary
     val cardShape = MaterialTheme.shapes.large
 
-    Box(
-        modifier =
-            Modifier.fillMaxSize()
-                .onGloballyPositioned { container = it }
-                .onFocusedBoundsChanged { coordinates -> focused = visibleBounds(container, coordinates) }
-                .drawWithContent {
-                    drawContent()
-                    val bounds = focused ?: return@drawWithContent
-                    if (bounds.isEmpty || state.hidden) return@drawWithContent
-                    val shape = state.shape ?: if (bounds.height <= PillMaxHeight.toPx()) null else cardShape
-                    drawFocusOutline(bounds, shape, color)
-                }
-    ) {
+    Box(modifier = Modifier.fillMaxSize().then(FocusOutlineElement(state, color, cardShape))) {
         CompositionLocalProvider(LocalFocusOutline provides state) {
             content()
         }
     }
 }
 
-/** Clipped to what is visible, so an item half under a bar is outlined where it can be seen. */
-private fun visibleBounds(container: LayoutCoordinates?, focused: LayoutCoordinates?): Rect? =
-    when {
-        container == null || focused == null -> null
-        container.isAttached && focused.isAttached -> container.localBoundingBoxOf(focused)
-        else -> null
+private data class FocusOutlineElement(
+    private val state: FocusOutline,
+    private val color: Color,
+    private val cardShape: Shape,
+) : ModifierNodeElement<FocusOutlineNode>() {
+    override fun create(): FocusOutlineNode = FocusOutlineNode(state, color, cardShape)
+
+    override fun update(node: FocusOutlineNode) {
+        node.state = state
+        node.color = color
+        node.cardShape = cardShape
+        node.invalidateDraw()
     }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "televisionFocusOutline"
+    }
+}
+
+private class FocusOutlineNode(
+    var state: FocusOutline,
+    var color: Color,
+    var cardShape: Shape,
+) : DelegatingNode(), DrawModifierNode {
+    private val focusTarget = delegate(FocusTargetModifierNode(Focusability.Never) { _, _ -> invalidateDraw() })
+
+    override fun ContentDrawScope.draw() {
+        drawContent()
+        if (state.hidden) return
+        val bounds = focusTarget.getFocusedRect() ?: return
+        if (bounds.isEmpty) return
+        val shape = state.shape ?: if (bounds.height <= PillMaxHeight.toPx()) null else cardShape
+        drawFocusOutline(bounds, shape, color)
+    }
+}
 
 private fun DrawScope.drawFocusOutline(bounds: Rect, shape: Shape?, color: Color) {
     val gap = OutlineGap.toPx()

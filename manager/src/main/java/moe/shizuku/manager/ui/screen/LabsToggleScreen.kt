@@ -581,7 +581,7 @@ private fun VpnClientCard(state: ToggleListState) {
     SegmentedCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
         ListItem(
             modifier = Modifier.clickable { state.pickingVpn = true },
-            headlineContent = { Text(stringResource(R.string.hiding_vpn_client)) },
+            content = { Text(stringResource(R.string.hiding_vpn_client)) },
             supportingContent = { Text(label) },
             trailingContent = { Icon(Icons.Filled.ChevronRight, contentDescription = null) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -717,7 +717,7 @@ private fun ToggleRow(state: ToggleListState, pi: PackageInfo) {
     SegmentedCard {
         ListItem(
             leadingContent = { AppIcon(pi) },
-            headlineContent = { Text(appLabel(pm, pi)) },
+            content = { Text(appLabel(pm, pi)) },
             supportingContent = {
                 AppRowLine(pi.packageLine()) {
                     if (!watch) RowExtras(state, pi, slot, isBlocked)

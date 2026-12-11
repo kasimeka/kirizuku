@@ -699,7 +699,7 @@ private fun PhoneTabBar(
                                     checkedShape = CircleShape,
                                 ),
                             colors =
-                                ToggleButtonDefaults.toggleButtonColors(
+                                ToggleButtonDefaults.colors(
                                     containerColor = Color.Transparent,
                                     contentColor = iconColor,
                                     checkedContainerColor = Color.Transparent,

@@ -181,7 +181,7 @@ fun ForceDarkScreen(bottomPadding: Dp, onBack: () -> Unit) {
 
         SegmentedCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             ListItem(
-                headlineContent = { Text(stringResource(R.string.force_dark_system_theme)) },
+                content = { Text(stringResource(R.string.force_dark_system_theme)) },
                 trailingContent = {
                     ExpressiveSwitch(checked = state.systemTheme, onCheckedChange = state::applySystemTheme)
                 },
@@ -303,7 +303,7 @@ private fun ForceDarkRow(state: ForceDarkState, pi: PackageInfo) {
     SegmentedCard {
         ListItem(
             leadingContent = { AppIcon(pi) },
-            headlineContent = { Text(appLabel(pm, pi)) },
+            content = { Text(appLabel(pm, pi)) },
             supportingContent = {
                 AppRowLine(
                     text =
