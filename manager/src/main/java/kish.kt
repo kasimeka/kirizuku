@@ -3,6 +3,8 @@
 @file:JvmName("kish")
 @file:Suppress("DirectLogging", "PrintStackTrace")
 
+import android.app.ActivityOptions
+import android.app.BroadcastOptions
 import android.app.IActivityManager
 import android.content.Intent
 import android.os.Binder
@@ -123,8 +125,29 @@ private class KishClient(
 
         val am = IActivityManager.Stub.asInterface(ServiceManager.getService("activity"))
         val userId = Os.getuid() / PER_USER_RANGE
+        val broadcastOptions =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle()
+            } else {
+                null
+            }
 
-        val _ = am.broadcastIntent(null, intent, null, null, 0, null, null, null, -1, null, true, false, 0)
+        val _ =
+            am.broadcastIntent(
+                null,
+                intent,
+                null,
+                null,
+                0,
+                null,
+                null,
+                null,
+                -1,
+                broadcastOptions,
+                true,
+                false,
+                0,
+            )
 
         // Some OEMs' Android 16 drop a broadcast from app_process to another app without a word; the manager's
         // activity answers the same request when the broadcast went unanswered.
@@ -140,7 +163,26 @@ private class KishClient(
     fun startActivity(am: IActivityManager, request: Intent, userId: Int) {
         try {
             val activity = Intent(request).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
-            val _ = am.startActivityAsUser(null, callingPackage, activity, null, null, null, 0, 0, null, null, userId)
+            val activityOptions =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    ActivityOptions.makeBasic().setShareIdentityEnabled(true).toBundle()
+                } else {
+                    null
+                }
+            val _ =
+                am.startActivityAsUser(
+                    null,
+                    callingPackage,
+                    activity,
+                    null,
+                    null,
+                    null,
+                    0,
+                    0,
+                    null,
+                    activityOptions,
+                    userId,
+                )
         } catch (
             // The broadcast may still be answered; the person at the terminal sees why the fallback failed.
             @Suppress("TooGenericExceptionCaught") tr: Throwable) {

@@ -17,6 +17,7 @@ class BinderRequestReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != "rikka.shizuku.intent.action.REQUEST_BINDER") return
 
+        // On Android 14+, require kernel-verified sender identity (kish opts in via setShareIdentityEnabled(true)).
         val callerUid =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 sentFromUid.takeIf { it >= 0 }
