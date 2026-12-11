@@ -82,6 +82,9 @@ private constructor(
     /** Re-read whenever the manager may have been reinstalled under a new uid. */
     @Volatile private var managerAppId = Uids.appId(managerApp.uid)
 
+    private val runningSourceDir = ApkPath(managerApp.sourceDir)
+    private var upgradeAttempts = 0
+
     private val managerRecheckedAt = ConcurrentHashMap<Int, Long>()
 
     private val managerApkListener =
@@ -217,7 +220,7 @@ private constructor(
                     val installed = managerApplicationInfo(manager) ?: return@postDelayed exitManagerMissing()
                     val _ = updateManagerAppId(installed)
                     if (sourceDir != installed.sourceDir || !File(sourceDir).exists()) {
-                        watchManagerApk(installed.sourceDir)
+                        onManagerApkChanged()
                     }
                 },
                 MANAGER_APK_SETTLE_MS,
@@ -245,7 +248,46 @@ private constructor(
     private fun onManagerApkChanged() {
         val installed = managerApplicationInfo(manager) ?: return exitManagerMissing()
         val _ = updateManagerAppId(installed)
-        watchManagerApk(installed.sourceDir)
+        linkStarter(manager)
+        val starterFile = File(installed.nativeLibraryDir, "libshizuku.so")
+        val decision =
+            decideServerUpgrade(
+                UpgradeCheck(
+                    runningApk = runningSourceDir,
+                    installedApk = ApkPath(installed.sourceDir),
+                    starter = StarterPath(starterFile.path),
+                    starterExecutable = starterFile.isFile && starterFile.canExecute(),
+                    attempts = upgradeAttempts,
+                )
+            )
+        when (decision) {
+            UpgradeDecision.AlreadyCurrent,
+            UpgradeDecision.MissingStarter,
+            UpgradeDecision.BudgetExhausted -> watchManagerApk(installed.sourceDir)
+            is UpgradeDecision.Relaunch -> relaunchForUpgrade(decision)
+        }
+    }
+
+    private fun relaunchForUpgrade(plan: UpgradeDecision.Relaunch) {
+        upgradeAttempts++
+        configManager.flush()
+        ApkChangedObservers.stop(managerApkListener)
+        val launched =
+            try {
+                val devNull = File("/dev/null")
+                val _ =
+                    ProcessBuilder(upgradeCommand(plan))
+                        .redirectInput(devNull)
+                        .redirectOutput(devNull)
+                        .redirectError(devNull)
+                        .start()
+                true
+            } catch (
+                // Any spawn failure leaves the current server alive rather than dropping service.
+                @Suppress("TooGenericExceptionCaught") _: Throwable) {
+                false
+            }
+        if (!launched) watchManagerApk(plan.apk.value)
     }
 
     private fun updateManagerAppId(ai: ApplicationInfo): Boolean {

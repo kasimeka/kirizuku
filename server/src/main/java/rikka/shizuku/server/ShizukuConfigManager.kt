@@ -273,6 +273,13 @@ class ShizukuConfigManager {
         return removed || hadFields
     }
 
+    /** Persists any pending changes immediately before the server hands over to an upgraded process. */
+    @Synchronized
+    fun flush() {
+        workerHandler.removeCallbacks(writeRunner)
+        write(config)
+    }
+
     private fun scheduleWriteLocked() {
         if (workerHandler.hasCallbacks(writeRunner)) return
         val _ = workerHandler.postDelayed(writeRunner, WRITE_DELAY_MS)
