@@ -11,8 +11,6 @@
   "osvVulnerabilityAlerts": true,
   "minimumReleaseAge": "3 days",
   "internalChecksFilter": "strict",
-  "separateMajorMinor": true,
-  "separateMultipleMajor": true,
   "prConcurrentLimit": 10,
   "prHourlyLimit": 4,
   "automerge": false,
@@ -67,6 +65,21 @@
       "enabled": false
     },
     {
+      "description": "Do not churn pinned Rust nightly in rust-toolchain.toml (-Z build-std requires nightly)",
+      "matchFileNames": [
+        "(^|/)rust-toolchain\\.toml$"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Group all non-CVE updates into a single PR",
+      "matchPackageNames": [
+        "*"
+      ],
+      "groupName": "all dependencies",
+      "groupSlug": "all-dependencies"
+    },
+    {
       "description": "Security advisories bypass grouping and cooldown immediately",
       "matchCurrentVersion": "/.*/",
       "isVulnerabilityAlert": true,
@@ -78,94 +91,6 @@
       "addLabels": [
         "security"
       ]
-    },
-    {
-      "description": "BoringSSL crypto updates stay isolated and labeled security",
-      "matchDepNames": [
-        "google/boringssl"
-      ],
-      "groupName": null,
-      "addLabels": [
-        "security",
-        "crypto"
-      ]
-    },
-    {
-      "description": "Group Android/Kotlin/Rikka build toolchain non-major updates",
-      "matchManagers": [
-        "gradle"
-      ],
-      "matchPackageNames": [
-        "/^com\\.android\\.tools\\.build:/",
-        "/^com\\.android\\.(application|library)$/",
-        "/^org\\.jetbrains\\.kotlin/",
-        "/^dev\\.rikka\\./"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
-      "groupName": "android-build-toolchain",
-      "groupSlug": "android-build-toolchain"
-    },
-    {
-      "description": "Group AndroidX, Compose, and Material non-major updates",
-      "matchManagers": [
-        "gradle"
-      ],
-      "matchPackageNames": [
-        "/^androidx\\./",
-        "/^com\\.google\\.android\\.material:/"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
-      "groupName": "androidx-and-compose",
-      "groupSlug": "androidx-and-compose"
-    },
-    {
-      "description": "Group remaining Gradle non-major updates",
-      "matchManagers": [
-        "gradle"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
-      "groupName": "gradle-minor-patch",
-      "groupSlug": "gradle-minor-patch"
-    },
-    {
-      "description": "Group Rust Cargo crate non-major updates",
-      "matchManagers": [
-        "cargo"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
-      "groupName": "rust-crates",
-      "groupSlug": "rust-crates"
-    },
-    {
-      "description": "Group Nix flake inputs weekly",
-      "matchManagers": [
-        "nix"
-      ],
-      "groupName": "nix-flake-inputs",
-      "groupSlug": "nix-flake-inputs",
-      "schedule": [
-        "before 6am on Monday"
-      ]
-    },
-    {
-      "description": "Keep kirizuku-api git submodule updates in their own PR",
-      "matchManagers": [
-        "git-submodules"
-      ],
-      "groupName": "kirizuku-api-submodule",
-      "groupSlug": "kirizuku-api-submodule"
     }
   ]
 }
