@@ -68,6 +68,7 @@ import moe.shizuku.manager.start.notificationsAllowed
 import moe.shizuku.manager.start.openAppSettings
 import moe.shizuku.manager.ui.component.ErrorActionButton
 import moe.shizuku.manager.ui.component.ErrorCard
+import moe.shizuku.manager.ui.component.PermissionRow
 import moe.shizuku.manager.ui.component.PillButton
 import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.ui.component.stripHtmlTags

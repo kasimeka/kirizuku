@@ -841,13 +841,6 @@ private fun WirelessSection(state: SettingsState, selinuxPermissive: Boolean) {
 @Composable
 private fun ToolsSection(state: SettingsState, onOpenDetail: (Detail) -> Unit, onRunSetup: () -> Unit) {
     SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
-        DetailItem(
-            HEALTH_CHECK,
-            Icons.Outlined.MonitorHeart,
-            R.string.settings_health_check,
-            R.string.settings_health_check_summary,
-            onOpenDetail,
-        )
         SwitchItem(
             Icons.Outlined.Lock,
             R.string.settings_secure_quick_tiles,
@@ -867,10 +860,10 @@ private fun ToolsSection(state: SettingsState, onOpenDetail: (Detail) -> Unit, o
             state.requireGrantAuthentication = it
         }
         DetailItem(
-            PERMISSIONS,
+            HEALTH_CHECK,
             Icons.Outlined.VerifiedUser,
-            R.string.settings_permissions,
-            R.string.settings_permissions_summary,
+            R.string.settings_health_check,
+            R.string.settings_health_check_summary,
             onOpenDetail,
         )
         LinkItem(

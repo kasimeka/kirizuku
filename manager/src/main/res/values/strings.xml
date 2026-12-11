@@ -792,8 +792,6 @@
     <string name="settings_accent_custom_invalid">Use 6 hex digits, for example #3F51B5</string>
     <string name="settings_high_contrast">High contrast</string>
     <string name="settings_high_contrast_summary">Stronger text and outline colors</string>
-    <string name="settings_permissions">Permissions</string>
-    <string name="settings_permissions_summary">What Shizuku needs and what is allowed</string>
     <string name="allow">Allow</string>
     <string name="permissions_open_settings_hint">Android will not ask again. Turn it on under App info → Permissions.</string>
     <string name="permissions_notifications">Notifications</string>
@@ -803,7 +801,6 @@
     <string name="permissions_hotspot">Local hotspot</string>
     <string name="permissions_hotspot_summary">Lets Shizuku start without Wi-Fi by creating a local hotspot.</string>
     <string name="permissions_write_secure_settings">Write secure settings</string>
-    <string name="permissions_write_secure_settings_summary">Lets Shizuku turn on wireless debugging. Only ADB can grant this permission.</string>
     <string name="permissions_accessibility">Accessibility service</string>
     <string name="permissions_accessibility_summary">Reads the pairing code automatically.</string>
     <string name="permissions_battery_summary">Stops Android from killing Shizuku in the background.</string>
@@ -1339,26 +1336,15 @@
 <string name="install_source_google_package_installer">Google Package Installer</string>
 <string name="install_source_aosp_package_installer">AOSP Package Installer</string>
 
-    <string name="settings_health_check">Health check</string>
-    <string name="settings_health_check_summary">Check startup, permissions and background limits in one place</string>
+    <string name="settings_health_check">Permissions &amp; health</string>
+    <string name="settings_health_check_summary">Permissions, battery, alarms, and background limits in one place</string>
     <string name="health_check_intro">This checks what kirizuku can read on this device. Items marked “Can’t confirm” need a manual look in system settings; kirizuku does not guess their state.</string>
     <string name="health_check_refresh">Check again</string>
     <string name="health_check_status_ok">OK</string>
     <string name="health_check_status_needs_attention">Needs attention</string>
+    <string name="health_check_status_optional">Optional</string>
     <string name="health_check_status_unknown">Can’t confirm</string>
     <string name="health_check_summary_counts">%1$d OK · %2$d need attention · %3$d can’t confirm</string>
-    <string name="health_check_service_running">Shizuku is running.</string>
-    <string name="health_check_service_stopped">Shizuku is not running. Start it from Home, then check again.</string>
-    <string name="health_check_developer_on">Developer options are on.</string>
-    <string name="health_check_developer_off">Developer options are off, so debugging switches cannot be changed there.</string>
-    <string name="health_check_developer_intentionally_off">Developer options are off because kirizuku’s “Disable Developer options” setting is on.</string>
-    <string name="health_check_switch_unknown">Android does not let kirizuku read this switch on this version.</string>
-    <string name="health_check_usb_on">USB debugging is on.</string>
-    <string name="health_check_usb_off_required">USB debugging is off, but USB is the selected start method.</string>
-    <string name="health_check_usb_off_not_required">USB debugging is off. It is not needed for the selected start method.</string>
-    <string name="health_check_wireless_on">Wireless debugging is on.</string>
-    <string name="health_check_wireless_off_required">Wireless debugging is off. Turn it on, or pair again if Android asks.</string>
-    <string name="health_check_wireless_off_not_required">Wireless debugging is off. It is not needed for the selected start method.</string>
     <string name="health_check_write_secure_granted">Granted. kirizuku can change the debugging switches it needs.</string>
     <string name="health_check_write_secure_missing">Not granted. Loopback and automatic recovery may not be able to turn wireless debugging back on.\n[Important] On OPPO, OnePlus, and realme, enable “Disable permission monitoring” in Developer options; on Xiaomi, Redmi, and POCO, enable “USB debugging (Security settings)”. Then restart the service.</string>
     <string name="health_check_battery_unrestricted">Battery optimization is off for kirizuku.</string>
@@ -1378,6 +1364,4 @@
     <string name="health_check_exact_alarm_not_required">Not required on this Android version.</string>
     <string name="health_check_permission_granted">Granted.</string>
     <string name="health_check_permission_missing">Not granted. Wireless discovery may need Android’s device picker or fail.</string>
-    <string name="health_check_open_developer_options">Developer options</string>
-    <string name="health_check_open_permissions">Permissions</string>
 </resources>

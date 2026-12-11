@@ -138,7 +138,6 @@ import moe.shizuku.manager.ui.screen.LabsToggleScreen
 import moe.shizuku.manager.ui.screen.LogScreen
 import moe.shizuku.manager.ui.screen.ManageScreen
 import moe.shizuku.manager.ui.screen.ModulesScreen
-import moe.shizuku.manager.ui.screen.PermissionsScreen
 import moe.shizuku.manager.ui.screen.PowerScreen
 import moe.shizuku.manager.ui.screen.QuickTilesScreen
 import moe.shizuku.manager.ui.screen.RingerLockScreen
@@ -183,7 +182,6 @@ enum class Detail(
     STEALTH,
     TERMINAL,
     INTENTS,
-    PERMISSIONS,
     HEALTH_CHECK,
     ACCESSIBILITY,
     QUICK_TILES,
@@ -291,7 +289,7 @@ fun ShizukuApp(onRunSetup: () -> Unit) {
                                 Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
                                     .padding(bottom = if (LocalWatch.current) 24.dp else 0.dp)
                         ) {
-                            DetailScreen(current, closeDetail, openDetail)
+                            DetailScreen(current, closeDetail)
                         }
                     } else if (LocalTelevision.current) {
                         TelevisionTabs(
@@ -328,7 +326,7 @@ fun ShizukuApp(onRunSetup: () -> Unit) {
 }
 
 @Composable
-private fun DetailScreen(detail: Detail, closeDetail: () -> Unit, openDetail: (Detail) -> Unit) {
+private fun DetailScreen(detail: Detail, closeDetail: () -> Unit) {
     when (detail) {
         APP_OPS -> ManageScreen(bottomPadding = 0.dp, onBack = closeDetail)
         SHELL -> ShellScreen(bottomPadding = 0.dp, onBack = closeDetail)
@@ -357,12 +355,7 @@ private fun DetailScreen(detail: Detail, closeDetail: () -> Unit, openDetail: (D
         STEALTH -> StealthScreen(onBack = closeDetail)
         TERMINAL -> TerminalScreen(onBack = closeDetail)
         INTENTS -> IntentsScreen(onBack = closeDetail)
-        PERMISSIONS -> PermissionsScreen(onBack = closeDetail)
-        HEALTH_CHECK ->
-            HealthCheckScreen(
-                onBack = closeDetail,
-                onOpenPermissions = { openDetail(PERMISSIONS) },
-            )
+        HEALTH_CHECK -> HealthCheckScreen(onBack = closeDetail)
         ACCESSIBILITY -> AccessibilityScreen(bottomPadding = 0.dp, onBack = closeDetail)
     }
 }

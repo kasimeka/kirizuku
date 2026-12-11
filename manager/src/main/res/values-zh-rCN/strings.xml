@@ -782,8 +782,6 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="settings_accent_custom_invalid">请使用 6 位十六进制数字，例如 #3F51B5</string>
     <string name="settings_high_contrast">高对比度</string>
     <string name="settings_high_contrast_summary">更醒目的文字和轮廓颜色</string>
-    <string name="settings_permissions">权限</string>
-    <string name="settings_permissions_summary">Shizuku 需要什么以及允许了什么</string>
     <string name="allow">允许</string>
     <string name="permissions_open_settings_hint">Android 不会再次询问。请在“应用信息 → 权限”中开启。</string>
     <string name="permissions_notifications">通知</string>
@@ -793,7 +791,6 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="permissions_hotspot">本地热点</string>
     <string name="permissions_hotspot_summary">通过创建本地热点，让 Shizuku 在没有 Wi-Fi 时也能启动。</string>
     <string name="permissions_write_secure_settings">写入安全设置</string>
-    <string name="permissions_write_secure_settings_summary">让 Shizuku 能开启无线调试。只有 ADB 可以授予此权限。</string>
     <string name="permissions_accessibility">无障碍服务</string>
     <string name="permissions_accessibility_summary">自动读取配对码。</string>
     <string name="permissions_battery_summary">防止 Android 在后台终止 Shizuku。</string>
@@ -1279,26 +1276,15 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="install_source_play_store">Google Play Store</string>
     <string name="install_source_google_package_installer">Google Package Installer</string>
     <string name="install_source_aosp_package_installer">AOSP Package Installer</string>
-    <string name="settings_health_check">一键体检</string>
-    <string name="settings_health_check_summary">一次检查启动、权限和后台限制</string>
+    <string name="settings_health_check">权限与健康检查</string>
+    <string name="settings_health_check_summary">集中检查权限、电池、闹钟与后台限制</string>
     <string name="health_check_intro">这里检查 kirizuku 能在这台设备上读到的状态。标为“无法确认”的项目需要到系统设置里手动查看，kirizuku 不会猜测它们的状态。</string>
     <string name="health_check_refresh">重新检查</string>
     <string name="health_check_status_ok">正常</string>
     <string name="health_check_status_needs_attention">需处理</string>
+    <string name="health_check_status_optional">可选</string>
     <string name="health_check_status_unknown">无法确认</string>
     <string name="health_check_summary_counts">%1$d 项正常 · %2$d 项需处理 · %3$d 项无法确认</string>
-    <string name="health_check_service_running">Shizuku 正在运行。</string>
-    <string name="health_check_service_stopped">Shizuku 未运行。请先在主页启动，再重新检查。</string>
-    <string name="health_check_developer_on">开发者选项已开启。</string>
-    <string name="health_check_developer_off">开发者选项已关闭，无法在那里修改调试开关。</string>
-    <string name="health_check_developer_intentionally_off">开发者选项已关闭，这是因为 kirizuku 的“禁用开发者选项”设置已开启。</string>
-    <string name="health_check_switch_unknown">此 Android 版本不允许 kirizuku 读取这个开关。</string>
-    <string name="health_check_usb_on">USB 调试已开启。</string>
-    <string name="health_check_usb_off_required">USB 调试已关闭，但当前选择的启动方式是 USB。</string>
-    <string name="health_check_usb_off_not_required">USB 调试已关闭。当前选择的启动方式不需要它。</string>
-    <string name="health_check_wireless_on">无线调试已开启。</string>
-    <string name="health_check_wireless_off_required">无线调试已关闭。请开启它；如果 Android 要求，请重新配对。</string>
-    <string name="health_check_wireless_off_not_required">无线调试已关闭。当前选择的启动方式不需要它。</string>
     <string name="health_check_write_secure_granted">已授予。kirizuku 可以修改它需要的调试开关。</string>
     <string name="health_check_write_secure_missing">未授予。Loopback 和自动恢复可能无法重新开启无线调试。\n【重要】OPPO / 一加 / realme 请在开发者选项中开启“禁用权限监控”；小米 / 红米 / POCO 请开启“USB 调试（安全设置）”。然后重启服务。</string>
     <string name="health_check_battery_unrestricted">kirizuku 已关闭电池优化。</string>
@@ -1318,6 +1304,4 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="health_check_exact_alarm_not_required">此 Android 版本不需要。</string>
     <string name="health_check_permission_granted">已授予。</string>
     <string name="health_check_permission_missing">未授予。无线发现可能需要 Android 的设备选择器，或直接失败。</string>
-    <string name="health_check_open_developer_options">开发者选项</string>
-    <string name="health_check_open_permissions">权限</string>
 </resources>

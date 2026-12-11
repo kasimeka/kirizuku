@@ -5,6 +5,7 @@ import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
+import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -25,14 +26,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.DeveloperMode
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MonitorHeart
-import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RocketLaunch
-import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.outlined.WifiTethering
@@ -50,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,9 +62,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
-import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.health.ExactAlarmState
 import moe.shizuku.manager.health.HealthAction
 import moe.shizuku.manager.health.HealthCheckId
@@ -72,12 +72,14 @@ import moe.shizuku.manager.health.HealthDetail
 import moe.shizuku.manager.health.HealthEntry
 import moe.shizuku.manager.health.HealthSnapshot
 import moe.shizuku.manager.health.HealthStatus
-import moe.shizuku.manager.health.LocalNetworkState
-import moe.shizuku.manager.health.developerOptionsStateOf
+import moe.shizuku.manager.health.OptionalPermissionState
 import moe.shizuku.manager.health.evaluateHealth
+import moe.shizuku.manager.home.isAccessibilityEnabled
+import moe.shizuku.manager.manage.HidingGrants
 import moe.shizuku.manager.start.NOTIFICATIONS_PERMISSION
 import moe.shizuku.manager.start.hasPermission
 import moe.shizuku.manager.start.hasWriteSecureSettings
+import moe.shizuku.manager.start.localHotspotPermission
 import moe.shizuku.manager.start.localNetworkPermission
 import moe.shizuku.manager.start.notificationsAllowed
 import moe.shizuku.manager.start.openAppSettings
@@ -87,11 +89,18 @@ import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.ui.component.ScrollToTopButton
 import moe.shizuku.manager.ui.component.SegmentedCard
 import moe.shizuku.manager.ui.component.rememberPermissionRequester
-import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.SettingsHelper
 import moe.shizuku.manager.utils.SettingsPage
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import rikka.compatibility.DeviceCompatibility
+import rikka.core.util.ClipboardUtils
+
+private fun readOptionalPermission(context: Context, permission: String?): OptionalPermissionState =
+    when {
+        permission == null -> OptionalPermissionState.NotRequired
+        context.hasPermission(permission) -> OptionalPermissionState.Granted
+        else -> OptionalPermissionState.Missing
+    }
 
 private fun readHealthSnapshot(context: Context): HealthSnapshot {
     val notificationManager = context.getSystemService(NotificationManager::class.java)
@@ -103,49 +112,41 @@ private fun readHealthSnapshot(context: Context): HealthSnapshot {
             else -> ExactAlarmState.Missing
         }
     val localPermission = localNetworkPermission()
-    val localNetwork =
-        when {
-            localPermission == null -> LocalNetworkState.NotRequired
-            context.hasPermission(localPermission) -> LocalNetworkState.Granted
-            else -> LocalNetworkState.Missing
-        }
+    // Android 16 reports hotspot through the nearby-devices row; 13 to 15 lack local-network; 17 splits the two.
+    val hotspotPermission = localHotspotPermission()?.takeIf { it != localPermission }
     return HealthSnapshot(
-        running = ShizukuStateMachine.isRunning(),
-        method = ShizukuSettings.getStartMethod(),
-        developerOptions =
-            developerOptionsStateOf(
-                EnvironmentUtils.developerOptionsState(),
-                ShizukuSettings.getAdbWithoutDeveloperOptions(),
-            ),
-        usbDebugging = EnvironmentUtils.usbDebuggingState(),
-        wirelessDebugging = EnvironmentUtils.wirelessDebuggingState(),
+        notificationsAllowed =
+            context.notificationsAllowed() && notificationManager?.areNotificationsEnabled() != false,
+        localNetwork = readOptionalPermission(context, localPermission),
+        hotspot = readOptionalPermission(context, hotspotPermission),
         writeSecureSettings = context.hasWriteSecureSettings(),
         batteryUnrestricted = SettingsHelper.isIgnoringBatteryOptimizations(context),
         backgroundRestricted =
             context.getSystemService(ActivityManager::class.java)?.isBackgroundRestricted == true,
-        notificationsAllowed =
-            context.notificationsAllowed() && notificationManager?.areNotificationsEnabled() != false,
         exactAlarms = exactAlarms,
-        localNetwork = localNetwork,
+        usageAccess = HidingGrants.usageAccess(),
+        dump = HidingGrants.dump(),
+        accessibility = context.isAccessibilityEnabled(),
         miui = runCatching { DeviceCompatibility.isMiui() }.getOrDefault(false),
     )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HealthCheckScreen(onBack: () -> Unit, onOpenPermissions: () -> Unit) {
+fun HealthCheckScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var refresh by remember { mutableIntStateOf(0) }
     val requester = rememberPermissionRequester(onResult = { refresh++ })
 
+    fun copyCommand(command: String) {
+        if (ClipboardUtils.put(context, command)) {
+            Toast.makeText(context, context.getString(R.string.toast_copied_to_clipboard), Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun dispatch(action: HealthAction) {
         when (action) {
-            HealthAction.OpenDeveloperOptions -> SettingsPage.Developer.Root.launch(context)
-            HealthAction.OpenWirelessDebugging -> SettingsHelper.launchOrHighlightWirelessDebugging(context)
-            HealthAction.OpenPermissions -> onOpenPermissions()
-            HealthAction.FixBattery ->
-                SettingsHelper.requestIgnoreBatteryOptimizationsPrivileged(context) { refresh++ }
-            HealthAction.OpenAppInfo -> context.openAppSettings()
             HealthAction.OpenNotifications ->
                 if (
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -155,8 +156,30 @@ fun HealthCheckScreen(onBack: () -> Unit, onOpenPermissions: () -> Unit) {
                 } else {
                     SettingsPage.Notifications.NotificationSettings.launch(context)
                 }
-            HealthAction.OpenExactAlarms -> SettingsPage.ExactAlarms.launch(context)
             HealthAction.RequestLocalNetwork -> localNetworkPermission()?.let(requester.request)
+            HealthAction.RequestHotspot ->
+                localHotspotPermission()?.takeIf { it != localNetworkPermission() }?.let(requester.request)
+            HealthAction.CopyWriteSecureCommand ->
+                copyCommand("adb shell pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS")
+            HealthAction.FixBattery ->
+                SettingsHelper.requestIgnoreBatteryOptimizationsPrivileged(context) { refresh++ }
+            HealthAction.OpenAppInfo -> context.openAppSettings()
+            HealthAction.OpenExactAlarms -> SettingsPage.ExactAlarms.launch(context)
+            HealthAction.GrantUsageAccess ->
+                scope.launch {
+                    withContext(Dispatchers.IO) { HidingGrants.ensure() }
+                    refresh++
+                    if (!HidingGrants.usageAccess()) SettingsPage.UsageAccess.launch(context)
+                }
+            HealthAction.GrantDump ->
+                scope.launch {
+                    withContext(Dispatchers.IO) { HidingGrants.ensure() }
+                    refresh++
+                    if (!HidingGrants.dump()) {
+                        copyCommand("adb shell pm grant ${context.packageName} android.permission.DUMP")
+                    }
+                }
+            HealthAction.OpenAccessibility -> SettingsPage.Accessibility.launch(context)
         }
     }
 
@@ -306,6 +329,12 @@ private fun HealthStatusPill(status: HealthStatus) {
                     MaterialTheme.colorScheme.errorContainer,
                     MaterialTheme.colorScheme.onErrorContainer,
                 )
+            HealthStatus.OPTIONAL ->
+                Triple(
+                    R.string.health_check_status_optional,
+                    MaterialTheme.colorScheme.surfaceContainerHighest,
+                    MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             HealthStatus.UNKNOWN ->
                 Triple(
                     R.string.health_check_status_unknown,
@@ -332,78 +361,72 @@ private fun HealthStatusPill(status: HealthStatus) {
 
 private fun iconFor(id: HealthCheckId): ImageVector =
     when (id) {
-        HealthCheckId.SERVICE -> Icons.Outlined.PowerSettingsNew
-        HealthCheckId.DEVELOPER_OPTIONS -> Icons.Outlined.DeveloperMode
-        HealthCheckId.WIRELESS_DEBUGGING -> Icons.Outlined.Wifi
-        HealthCheckId.USB_DEBUGGING -> Icons.Outlined.Usb
+        HealthCheckId.NOTIFICATIONS -> Icons.Rounded.Notifications
+        HealthCheckId.LOCAL_NETWORK,
+        HealthCheckId.HOTSPOT -> Icons.Outlined.Wifi
         HealthCheckId.WRITE_SECURE_SETTINGS -> Icons.Outlined.AdminPanelSettings
         HealthCheckId.BATTERY_OPTIMIZATION -> Icons.Rounded.BatterySaver
-        HealthCheckId.BACKGROUND_RESTRICTION -> Icons.Outlined.Visibility
+        HealthCheckId.BACKGROUND_RESTRICTION,
+        HealthCheckId.ACCESSIBILITY -> Icons.Outlined.Visibility
+        HealthCheckId.EXACT_ALARMS -> Icons.Outlined.History
+        HealthCheckId.USAGE_ACCESS -> Icons.Outlined.Lock
+        HealthCheckId.DUMP -> Icons.Outlined.Info
         HealthCheckId.AUTOSTART -> Icons.Outlined.RocketLaunch
         HealthCheckId.MIUI_MOBILE_DATA -> Icons.Outlined.WifiTethering
-        HealthCheckId.NOTIFICATIONS -> Icons.Rounded.Notifications
-        HealthCheckId.EXACT_ALARMS -> Icons.Outlined.History
-        HealthCheckId.LOCAL_NETWORK -> Icons.Outlined.Wifi
     }
 
 @StringRes
 private fun titleFor(id: HealthCheckId): Int =
     when (id) {
-        HealthCheckId.SERVICE -> R.string.service
-        HealthCheckId.DEVELOPER_OPTIONS -> R.string.developer_options
-        HealthCheckId.WIRELESS_DEBUGGING -> R.string.wireless_debugging
-        HealthCheckId.USB_DEBUGGING -> R.string.usb_debugging
-        HealthCheckId.WRITE_SECURE_SETTINGS -> R.string.diagnostics_write_secure
+        HealthCheckId.NOTIFICATIONS -> R.string.permissions_notifications
+        HealthCheckId.LOCAL_NETWORK -> R.string.permissions_nearby
+        HealthCheckId.HOTSPOT -> R.string.permissions_hotspot
+        HealthCheckId.WRITE_SECURE_SETTINGS -> R.string.permissions_write_secure_settings
         HealthCheckId.BATTERY_OPTIMIZATION -> R.string.battery_optimization
         HealthCheckId.BACKGROUND_RESTRICTION -> R.string.health_check_background_title
+        HealthCheckId.EXACT_ALARMS -> R.string.health_check_exact_alarm_title
+        HealthCheckId.USAGE_ACCESS -> R.string.permissions_usage_access
+        HealthCheckId.DUMP -> R.string.permissions_dump
+        HealthCheckId.ACCESSIBILITY -> R.string.permissions_accessibility
         HealthCheckId.AUTOSTART -> R.string.health_check_autostart_title
         HealthCheckId.MIUI_MOBILE_DATA -> R.string.health_check_mobile_data_title
-        HealthCheckId.NOTIFICATIONS -> R.string.permissions_notifications
-        HealthCheckId.EXACT_ALARMS -> R.string.health_check_exact_alarm_title
-        HealthCheckId.LOCAL_NETWORK -> R.string.diagnostics_local_network
     }
 
 @StringRes
 private fun detailFor(detail: HealthDetail): Int =
     when (detail) {
-        HealthDetail.SERVICE_RUNNING -> R.string.health_check_service_running
-        HealthDetail.SERVICE_STOPPED -> R.string.health_check_service_stopped
-        HealthDetail.DEVELOPER_ON -> R.string.health_check_developer_on
-        HealthDetail.DEVELOPER_OFF -> R.string.health_check_developer_off
-        HealthDetail.DEVELOPER_INTENTIONALLY_OFF -> R.string.health_check_developer_intentionally_off
-        HealthDetail.SWITCH_UNKNOWN -> R.string.health_check_switch_unknown
-        HealthDetail.WIRELESS_ON -> R.string.health_check_wireless_on
-        HealthDetail.WIRELESS_OFF_REQUIRED -> R.string.health_check_wireless_off_required
-        HealthDetail.WIRELESS_OFF_NOT_REQUIRED -> R.string.health_check_wireless_off_not_required
-        HealthDetail.USB_ON -> R.string.health_check_usb_on
-        HealthDetail.USB_OFF_REQUIRED -> R.string.health_check_usb_off_required
-        HealthDetail.USB_OFF_NOT_REQUIRED -> R.string.health_check_usb_off_not_required
+        HealthDetail.NOTIFICATIONS_ALLOWED -> R.string.health_check_notifications_allowed
+        HealthDetail.NOTIFICATIONS_BLOCKED -> R.string.health_check_notifications_blocked
+        HealthDetail.LOCAL_NETWORK_GRANTED -> R.string.health_check_permission_granted
+        HealthDetail.LOCAL_NETWORK_MISSING -> R.string.health_check_permission_missing
+        HealthDetail.HOTSPOT_SUMMARY -> R.string.permissions_hotspot_summary
         HealthDetail.WRITE_SECURE_GRANTED -> R.string.health_check_write_secure_granted
         HealthDetail.WRITE_SECURE_MISSING -> R.string.health_check_write_secure_missing
         HealthDetail.BATTERY_UNRESTRICTED -> R.string.health_check_battery_unrestricted
         HealthDetail.BATTERY_OPTIMIZED -> R.string.health_check_battery_optimized
         HealthDetail.BACKGROUND_UNRESTRICTED -> R.string.health_check_background_unrestricted
         HealthDetail.BACKGROUND_RESTRICTED -> R.string.health_check_background_restricted
-        HealthDetail.AUTOSTART_MANUAL -> R.string.health_check_autostart_summary
-        HealthDetail.MIUI_MOBILE_DATA_MANUAL -> R.string.health_check_mobile_data_summary
-        HealthDetail.NOTIFICATIONS_ALLOWED -> R.string.health_check_notifications_allowed
-        HealthDetail.NOTIFICATIONS_BLOCKED -> R.string.health_check_notifications_blocked
         HealthDetail.EXACT_ALARM_ALLOWED -> R.string.health_check_exact_alarm_allowed
         HealthDetail.EXACT_ALARM_MISSING -> R.string.health_check_exact_alarm_missing
         HealthDetail.EXACT_ALARM_NOT_REQUIRED -> R.string.health_check_exact_alarm_not_required
-        HealthDetail.LOCAL_NETWORK_GRANTED -> R.string.health_check_permission_granted
-        HealthDetail.LOCAL_NETWORK_MISSING -> R.string.health_check_permission_missing
+        HealthDetail.USAGE_ACCESS_SUMMARY -> R.string.permissions_usage_access_summary
+        HealthDetail.DUMP_SUMMARY -> R.string.permissions_dump_summary
+        HealthDetail.ACCESSIBILITY_SUMMARY -> R.string.permissions_accessibility_summary
+        HealthDetail.AUTOSTART_MANUAL -> R.string.health_check_autostart_summary
+        HealthDetail.MIUI_MOBILE_DATA_MANUAL -> R.string.health_check_mobile_data_summary
     }
 
 @StringRes
 private fun actionLabelFor(action: HealthAction): Int =
     when (action) {
-        HealthAction.OpenDeveloperOptions -> R.string.health_check_open_developer_options
-        HealthAction.OpenWirelessDebugging -> R.string.wireless_debugging
-        HealthAction.OpenPermissions -> R.string.health_check_open_permissions
-        HealthAction.FixBattery -> R.string.snackbar_action_fix
-        HealthAction.OpenAppInfo -> R.string.app_info
         HealthAction.OpenNotifications,
         HealthAction.OpenExactAlarms -> R.string.settings
-        HealthAction.RequestLocalNetwork -> R.string.allow
+        HealthAction.RequestLocalNetwork,
+        HealthAction.RequestHotspot,
+        HealthAction.GrantUsageAccess,
+        HealthAction.GrantDump -> R.string.allow
+        HealthAction.CopyWriteSecureCommand -> R.string.copy
+        HealthAction.FixBattery -> R.string.snackbar_action_fix
+        HealthAction.OpenAppInfo -> R.string.app_info
+        HealthAction.OpenAccessibility -> R.string.enable
     }

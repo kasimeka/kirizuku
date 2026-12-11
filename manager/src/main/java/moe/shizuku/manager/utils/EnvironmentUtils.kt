@@ -69,14 +69,10 @@ object EnvironmentUtils {
     fun getBootCount(): Int = Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, -1)
 
     /** The platform switch, unlike `isDeveloperOptionsEnabled`. Reads on where Android 17 redacts it. */
-    fun isDeveloperOptionsSwitchOn(): Boolean = developerOptionsState() != OFF
-
-    fun developerOptionsState(): DebugSwitchState = debugSwitchState(DEVELOPMENT_SETTINGS_ENABLED)
+    fun isDeveloperOptionsSwitchOn(): Boolean = debugSwitchState(DEVELOPMENT_SETTINGS_ENABLED) != OFF
 
     /** Assumed on where Android 17 redacts it. */
-    fun isAdbEnabled(): Boolean = usbDebuggingState() != OFF
-
-    fun usbDebuggingState(): DebugSwitchState = debugSwitchState(Settings.Global.ADB_ENABLED)
+    fun isAdbEnabled(): Boolean = debugSwitchState(Settings.Global.ADB_ENABLED) != OFF
 
     fun wirelessDebuggingState(): DebugSwitchState = debugSwitchState(ADB_WIFI_ENABLED)
 
