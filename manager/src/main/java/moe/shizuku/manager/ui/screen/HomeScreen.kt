@@ -323,10 +323,13 @@ private class HomeState(private val context: Context, private val scope: Corouti
     }
 
     fun update(release: UpdateHelper.Release) {
-        updateDialogOpen = false
         scope.launch {
-            val _ = runCatching { UpdateHelper.update(release) }
-            updateOffer = null
+            try {
+                val _ = runCatching { UpdateHelper.update(release) }
+            } finally {
+                updateDialogOpen = false
+                updateOffer = null
+            }
         }
     }
 }
@@ -471,8 +474,10 @@ fun HomeScreen(bottomPadding: Dp) {
 
     val offer = state.updateOffer
     if (state.updateDialogOpen && offer != null) {
+        val installProgress by UpdateHelper.installProgress.collectAsState()
         UpdateDialog(
             release = offer,
+            installProgress = installProgress,
             onUpdate = { state.update(offer) },
             onDismiss = { state.updateDialogOpen = false },
         )

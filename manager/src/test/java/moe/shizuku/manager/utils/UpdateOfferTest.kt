@@ -67,4 +67,22 @@ class UpdateOfferTest {
     fun `no release with an APK means nothing to offer`() {
         assertNull(offerFrom(listOf(release("v1.6.0", apk = false)), v150))
     }
+
+    @Test
+    fun `download progress is determinate when total size is known and clamped to bounds`() {
+        val mid = downloadProgressOf(downloadedBytes = 250L, totalBytes = 1000L)
+        assertEquals(UpdateHelper.DownloadProgress.Determinate(250L, 1000L), mid)
+        assertEquals(25, (mid as UpdateHelper.DownloadProgress.Determinate).percent)
+
+        val over = downloadProgressOf(downloadedBytes = 1500L, totalBytes = 1000L)
+        assertEquals(UpdateHelper.DownloadProgress.Determinate(1000L, 1000L), over)
+        assertEquals(100, (over as UpdateHelper.DownloadProgress.Determinate).percent)
+    }
+
+    @Test
+    fun `download progress is indeterminate when total size is missing or non-positive`() {
+        assertEquals(UpdateHelper.DownloadProgress.Indeterminate(512L), downloadProgressOf(512L, null))
+        assertEquals(UpdateHelper.DownloadProgress.Indeterminate(512L), downloadProgressOf(512L, 0L))
+        assertEquals(UpdateHelper.DownloadProgress.Indeterminate(0L), downloadProgressOf(-5L, -1L))
+    }
 }

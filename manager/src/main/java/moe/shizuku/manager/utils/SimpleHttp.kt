@@ -36,6 +36,9 @@ internal object SimpleHttp {
         val isSuccessful: Boolean
             get() = code in 200..299
 
+        val contentLength: Long?
+            get() = connection.contentLengthLong.takeIf { it > 0L }
+
         fun header(name: String): String? = connection.getHeaderField(name)
 
         fun byteStream(): InputStream =

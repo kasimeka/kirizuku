@@ -65,6 +65,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -1120,12 +1121,17 @@ private fun AboutSection(state: SettingsState) {
     }
 
     state.updateOffer?.let { offer ->
+        val installProgress by UpdateHelper.installProgress.collectAsState()
         UpdateDialog(
             release = offer,
+            installProgress = installProgress,
             onUpdate = {
-                state.updateOffer = null
                 state.scope.launch {
-                    val _ = runCatching { UpdateHelper.update(offer) }
+                    try {
+                        val _ = runCatching { UpdateHelper.update(offer) }
+                    } finally {
+                        state.updateOffer = null
+                    }
                 }
             },
             onDismiss = { state.updateOffer = null },

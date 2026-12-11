@@ -7,6 +7,9 @@ import java.net.HttpURLConnection
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -66,6 +69,7 @@ object UpdateHelper {
         val digest: String,
         val pageUrl: String,
         val changes: List<Change>,
+        val sizeBytes: Long? = null,
     )
 
     @Serializable
@@ -81,7 +85,33 @@ object UpdateHelper {
         val name: String,
         @SerialName("browser_download_url") val browserDownloadUrl: String,
         val digest: String,
+        val size: Long = 0L,
     )
+
+    sealed interface DownloadProgress {
+        data class Determinate(val downloadedBytes: Long, val totalBytes: Long) : DownloadProgress {
+            val fraction: Float
+                get() = (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+
+            val percent: Int
+                get() = (fraction * PERCENT_SCALE).toInt().coerceIn(0, PERCENT_SCALE)
+        }
+
+        data class Indeterminate(val downloadedBytes: Long) : DownloadProgress
+    }
+
+    sealed interface InstallProgress {
+        data object Idle : InstallProgress
+
+        data class Downloading(val release: Release, val progress: DownloadProgress) : InstallProgress
+
+        data class Verifying(val release: Release) : InstallProgress
+
+        data class Installing(val release: Release) : InstallProgress
+    }
+
+    private val _installProgress = MutableStateFlow<InstallProgress>(InstallProgress.Idle)
+    val installProgress: StateFlow<InstallProgress> = _installProgress.asStateFlow()
 
     private lateinit var latestRelease: Release
     private var fetchedAt = 0L
@@ -177,23 +207,30 @@ object UpdateHelper {
 
     /** Installs [release], the one the user confirmed after reading its changes. */
     suspend fun update(release: Release) {
-        showToast(appContext.getString(R.string.update_downloading))
-
-        val apk = prepareApk(release)
-        when {
-            apk == null -> clearPromptedVersion()
-            // The server installs without a dialog; the session installer always asks.
-            installWithShizuku(apk) -> {
-                Log.event(UpdateEvent(INSTALLED_THROUGH_SERVER))
-                UpdateNotifier.cancel(appContext)
-                showToast(appContext.getString(R.string.update_success))
-            }
-            else ->
-                appContext.installPackage(apk) { isSuccess, _ ->
-                    showToast(appContext.getString(if (isSuccess) R.string.update_success else R.string.update_failed))
-                    if (isSuccess) UpdateNotifier.cancel(appContext)
-                    if (!isSuccess) clearPromptedVersion()
+        if (_installProgress.value != InstallProgress.Idle) return
+        _installProgress.value =
+            InstallProgress.Downloading(release, downloadProgressOf(downloadedBytes = 0L, totalBytes = release.sizeBytes))
+        try {
+            val apk = prepareApk(release)
+            when {
+                apk == null -> clearPromptedVersion()
+                // The server installs without a dialog; the session installer always asks.
+                installWithShizuku(release, apk) -> {
+                    Log.event(UpdateEvent(INSTALLED_THROUGH_SERVER))
+                    UpdateNotifier.cancel(appContext)
+                    showToast(appContext.getString(R.string.update_success))
                 }
+                else ->
+                    appContext.installPackage(apk) { isSuccess, _ ->
+                        showToast(
+                            appContext.getString(if (isSuccess) R.string.update_success else R.string.update_failed)
+                        )
+                        if (isSuccess) UpdateNotifier.cancel(appContext)
+                        if (!isSuccess) clearPromptedVersion()
+                    }
+            }
+        } finally {
+            _installProgress.value = InstallProgress.Idle
         }
     }
 
@@ -204,6 +241,7 @@ object UpdateHelper {
                     showToast(appContext.getString(R.string.update_download_failed))
                     return null
                 }
+        _installProgress.value = InstallProgress.Installing(release)
         return asThisPackage(downloaded)
             ?: run {
                 showToast(appContext.getString(R.string.update_failed))
@@ -236,8 +274,9 @@ object UpdateHelper {
     /** Over stdin (`-S` size), leaving no copy behind; `-d` allows going back to a release. False on any failure. */
     // A remote process: its calls are binder calls, which rethrow whatever the server threw.
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun installWithShizuku(apk: File): Boolean =
+    private suspend fun installWithShizuku(release: Release, apk: File): Boolean =
         withContext(Dispatchers.IO) {
+            _installProgress.value = InstallProgress.Installing(release)
             val process =
                 newShellProcess(selfInstallCommand(apk.length(), UserHandleCompat.myUserId()))
                     ?: return@withContext false
@@ -324,30 +363,63 @@ object UpdateHelper {
         }
     }
 
+    private const val DOWNLOAD_BUFFER_BYTES = 8 * 1024
+    private const val PROGRESS_STEP_BYTES = 64 * 1024L
+    private const val PERCENT_SCALE = 100
+
     /** Null when the fetch fails or the digest does not match. */
     private suspend fun Release.download(): File? =
         withContext(Dispatchers.IO) {
             val apkFile = File(appContext.cacheDir, filename)
+            val sha256 = MessageDigest.getInstance("SHA-256")
             try {
-                SimpleHttp.get(url).use { response -> apkFile.outputStream().use { response.byteStream().copyTo(it) } }
+                SimpleHttp.get(url).use { response ->
+                    if (!response.isSuccessful) {
+                        Log.event(UpdateEvent(DOWNLOAD_FAILED))
+                        return@withContext null
+                    }
+                    val totalBytes = response.contentLength ?: sizeBytes
+                    val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
+                    var downloaded = 0L
+                    var lastReported = 0L
+                    _installProgress.value =
+                        InstallProgress.Downloading(this@download, downloadProgressOf(0L, totalBytes))
+                    apkFile.outputStream().use { out ->
+                        response.byteStream().use { input ->
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                out.write(buffer, 0, read)
+                                sha256.update(buffer, 0, read)
+                                downloaded += read
+                                if (downloaded - lastReported >= PROGRESS_STEP_BYTES) {
+                                    lastReported = downloaded
+                                    _installProgress.value =
+                                        InstallProgress.Downloading(
+                                            this@download,
+                                            downloadProgressOf(downloaded, totalBytes),
+                                        )
+                                }
+                            }
+                        }
+                    }
+                    _installProgress.value =
+                        InstallProgress.Downloading(this@download, downloadProgressOf(downloaded, totalBytes))
+                }
             } catch (e: IOException) {
                 Log.event(UpdateEvent(DOWNLOAD_FAILED, ErrorClass.of(e)))
                 return@withContext null
             }
 
-            if ("sha256:" + apkFile.sha256() == digest) {
+            _installProgress.value = InstallProgress.Verifying(this@download)
+            val actualDigest = "sha256:" + sha256.digest().joinToString("") { "%02x".format(it) }
+            if (actualDigest == digest) {
                 apkFile
             } else {
                 Log.event(UpdateEvent(DIGEST_MISMATCH))
                 null
             }
         }
-
-    private fun File.sha256(): String {
-        val bytes = readBytes()
-        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-        return digest.joinToString("") { "%02x".format(it) }
-    }
 }
 
 /**
@@ -397,5 +469,16 @@ private fun installable(release: UpdateHelper.GitHubRelease): UpdateHelper.Relea
         digest = asset.digest,
         pageUrl = release.htmlUrl,
         changes = emptyList(),
+        sizeBytes = asset.size.takeIf { it > 0L },
     )
+}
+
+internal fun downloadProgressOf(downloadedBytes: Long, totalBytes: Long?): UpdateHelper.DownloadProgress {
+    val safeDownloaded = downloadedBytes.coerceAtLeast(0L)
+    val knownTotal = totalBytes?.takeIf { it > 0L }
+    return if (knownTotal != null) {
+        UpdateHelper.DownloadProgress.Determinate(safeDownloaded.coerceAtMost(knownTotal), knownTotal)
+    } else {
+        UpdateHelper.DownloadProgress.Indeterminate(safeDownloaded)
+    }
 }
