@@ -96,6 +96,8 @@ import moe.shizuku.manager.ui.component.stripHtmlTags
 import moe.shizuku.manager.ui.component.watchTopAppBarInsets
 import moe.shizuku.manager.ui.theme.LocalWatch
 import moe.shizuku.manager.utils.ShizukuStateMachine
+import moe.shizuku.manager.utils.UserHandleCompat
+import rikka.shizuku.server.AccessState
 
 private enum class AppFilter {
     ALL,
@@ -133,31 +135,34 @@ private class AppsState(
     var expandedProcessUid by mutableStateOf<Int?>(null)
     var pendingStopProcess by mutableStateOf<ClientProcessInfo?>(null)
 
-    private var loadedFor: Pair<Boolean, Int>? = null
+    private var loadedFor: Triple<Boolean, Int, Set<Int>?>? = null
     var permanentGrantedNames by mutableStateOf(emptySet<String>())
 
     val selectionMode: Boolean
         get() = selected.isNotEmpty()
 
     suspend fun load() {
-        // A pull re-reads by definition; everything else reads once per version.
-        if (!refreshing && loadedFor == (running to version)) return
+        val accessState = withContext(Dispatchers.IO) { AuthorizationManager.accessState() }
+        val servedUsers = servedUserIds(accessState)
+        accessPaused = accessState?.policy?.paused
+        // A pull or user-policy change re-reads; everything else reads once per version.
+        if (!refreshing && loadedFor == Triple(running, version, servedUsers)) return
 
         loading = true
         val loaded =
             withContext(Dispatchers.IO) {
                 runCatching { AuthorizationManager.getPackages(exclude = listOf(context.packageName)) }
                     .getOrDefault(emptyList())
+                    .let { filterByServedUsers(it, servedUsers) }
             }
         all = loaded
-        accessPaused = withContext(Dispatchers.IO) { AuthorizationManager.accessState()?.policy?.paused }
         clientProcessesByUid =
             withContext(Dispatchers.IO) {
                 val uids = loaded.mapNotNull { it.applicationInfo?.uid }.distinct().toIntArray()
                 if (uids.isEmpty()) emptyMap() else AuthorizationManager.getClientProcesses(uids).groupBy { it.uid }
             }
         expandedProcessUid = null
-        loadedFor = running to version
+        loadedFor = Triple(running, version, servedUsers)
         loading = false
         refreshing = false
     }
@@ -285,6 +290,20 @@ private class AppsState(
                 }
             }
             .any { it.exceptionOrNull() is SecurityException }
+}
+
+/** Null when the server's user policy is unavailable (keep all listed packages rather than hiding everything). */
+internal fun servedUserIds(accessState: AccessState?): Set<Int>? {
+    if (accessState == null || accessState.users.isEmpty()) return null
+    return accessState.users.filter { accessState.policy.serves(it.kind) }.map { it.id }.toSet()
+}
+
+internal fun filterByServedUsers(apps: List<PackageInfo>, servedUsers: Set<Int>?): List<PackageInfo> {
+    if (servedUsers == null) return apps
+    return apps.filter { pi ->
+        val uid = pi.applicationInfo?.uid ?: return@filter false
+        UserHandleCompat.getUserId(uid) in servedUsers
+    }
 }
 
 /** A temporary grant lives in an attached process, not the saved flags; it still counts as granted. */
