@@ -1,5 +1,7 @@
 package moe.shizuku.manager.authorization
 
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
@@ -74,14 +76,23 @@ class TemporaryGrantsTest {
     }
 
     @Test
-    fun `custom duration parser accepts valid bounds and rejects invalid input`() {
-        assertEquals(GrantLifetime.Timed(15.minutes), parseCustomGrantLifetime("15", GrantDurationUnit.MINUTES))
-        assertEquals(GrantLifetime.Timed(2.hours), parseCustomGrantLifetime(" 2 ", GrantDurationUnit.HOURS))
-        assertNull(parseCustomGrantLifetime("", GrantDurationUnit.MINUTES))
-        assertNull(parseCustomGrantLifetime("0", GrantDurationUnit.MINUTES))
-        assertNull(parseCustomGrantLifetime("-5", GrantDurationUnit.MINUTES))
-        assertNull(parseCustomGrantLifetime("abc", GrantDurationUnit.HOURS))
-        assertNull(parseCustomGrantLifetime("999999999999", GrantDurationUnit.HOURS))
+    fun `expiry at time of day picks today when still ahead and tomorrow when passed`() {
+        val zone = ZoneOffset.UTC
+        val base = ZonedDateTime.of(2026, 12, 11, 14, 30, 0, 0, zone)
+        val baseMs = base.toInstant().toEpochMilli()
+
+        assertEquals(
+            ZonedDateTime.of(2026, 12, 11, 15, 0, 0, 0, zone).toInstant().toEpochMilli(),
+            expiryAtTimeOfDay(baseMs, 15, 0, zone),
+        )
+        assertEquals(
+            ZonedDateTime.of(2026, 12, 12, 14, 30, 0, 0, zone).toInstant().toEpochMilli(),
+            expiryAtTimeOfDay(baseMs, 14, 30, zone),
+        )
+        assertEquals(
+            ZonedDateTime.of(2026, 12, 12, 9, 15, 0, 0, zone).toInstant().toEpochMilli(),
+            expiryAtTimeOfDay(baseMs, 9, 15, zone),
+        )
     }
 
     @Test

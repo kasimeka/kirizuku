@@ -6,10 +6,11 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
 import androidx.core.content.edit
+import java.time.Instant
+import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
-import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import moe.shizuku.manager.log.ClientEvent
 import moe.shizuku.manager.log.ClientWhat.TEMPORARY_GRANT_ALARM_FAILED
@@ -38,32 +39,31 @@ sealed interface GrantLifetime {
     }
 }
 
-/** Presets offered under "Allow temporarily"; permanent and custom durations are handled beside them. */
+/** Presets offered under "Allow temporarily"; permanent and "Until…" are handled beside them. */
 enum class TemporaryGrantPreset(val lifetime: GrantLifetime.Timed) {
     ONE_MINUTE(GrantLifetime.Timed(1.minutes)),
     FIVE_MINUTES(GrantLifetime.Timed(5.minutes)),
 }
 
-enum class GrantDurationUnit {
-    MINUTES,
-    HOURS,
-}
+private const val MAX_HOUR_OF_DAY = 23
+private const val MAX_MINUTE_OF_HOUR = 59
 
-internal fun parseCustomGrantLifetime(rawAmount: String, unit: GrantDurationUnit): GrantLifetime.Timed? {
-    val amount = rawAmount.trim().toLongOrNull() ?: return null
-    if (amount <= 0L) return null
-    val maxAmount =
-        when (unit) {
-            GrantDurationUnit.MINUTES -> MAX_TEMPORARY_GRANT_DURATION.inWholeMinutes
-            GrantDurationUnit.HOURS -> MAX_TEMPORARY_GRANT_DURATION.inWholeHours
-        }
-    if (amount > maxAmount) return null
-    val duration =
-        when (unit) {
-            GrantDurationUnit.MINUTES -> amount.minutes
-            GrantDurationUnit.HOURS -> amount.hours
-        }
-    return GrantLifetime.Timed(duration)
+/**
+ * Next wall-clock instant matching [hourOfDay]:[minute] in [zone], strictly after [nowMs].
+ * If that time has already passed today (or equals the current minute), it rolls over to tomorrow.
+ */
+internal fun expiryAtTimeOfDay(
+    nowMs: Long,
+    hourOfDay: Int,
+    minute: Int,
+    zone: ZoneId = ZoneId.systemDefault(),
+): Long {
+    require(hourOfDay in 0..MAX_HOUR_OF_DAY) { "Hour must be in 0..23: $hourOfDay" }
+    require(minute in 0..MAX_MINUTE_OF_HOUR) { "Minute must be in 0..59: $minute" }
+    val now = Instant.ofEpochMilli(nowMs).atZone(zone)
+    val today = now.withHour(hourOfDay).withMinute(minute).withSecond(0).withNano(0)
+    val target = if (today.isAfter(now)) today else today.plusDays(1)
+    return target.toInstant().toEpochMilli()
 }
 
 sealed interface RemainingTime {
