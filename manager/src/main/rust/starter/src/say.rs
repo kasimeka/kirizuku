@@ -20,6 +20,7 @@ pub enum Say<'a> {
     NoLogPlace(&'a [u8]),
     WrongUid(u32),
     AlreadyLocked,
+    LockFailed(i32),
     Begin,
     Checking,
     Found(i32),
@@ -61,6 +62,7 @@ impl Say<'_> {
         match self {
             Self::NoLogPlace(_)
             | Self::WrongUid(_)
+            | Self::LockFailed(_)
             | Self::CannotKill(_)
             | Self::Readlink(_)
             | Self::NoManagerPath
@@ -106,6 +108,7 @@ impl Say<'_> {
             | Self::NoLogPlace(_)
             | Self::WrongUid(_)
             | Self::AlreadyLocked
+            | Self::LockFailed(_)
             | Self::Begin
             | Self::CannotKill(_)
             | Self::NoManagerPath
@@ -136,6 +139,7 @@ impl Say<'_> {
             Self::NoLogPlace(dir) => out.around("warn: no writable place for the starter's log in ", dir, "\n"),
             Self::WrongUid(uid) => writeln!(out, "fatal: run Shizuku from the adb shell user (uid={uid})."),
             Self::AlreadyLocked => out.text("info: another starter is already running, exiting\n"),
+            Self::LockFailed(errno) => writeln!(out, "warn: could not acquire starter lock (errno={errno}), continuing"),
             Self::Begin => out.text("info: starter begin\n"),
             Self::Checking => out.text("info: checking for existing server processes...\n"),
             Self::Found(pid) => writeln!(out, "info: found active server process {pid}"),

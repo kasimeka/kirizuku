@@ -70,8 +70,9 @@ import moe.shizuku.manager.authorization.AuthorizationManager
 import moe.shizuku.manager.authorization.ClientProcessInfo
 import moe.shizuku.manager.authorization.GrantAuthenticator
 import moe.shizuku.manager.authorization.GrantLifetime
+import moe.shizuku.manager.authorization.disableOverlayProtection
+import moe.shizuku.manager.authorization.enableOverlayProtection
 import moe.shizuku.manager.authorization.findActivity
-import moe.shizuku.manager.authorization.setOverlayProtection
 import moe.shizuku.manager.authorization.RemainingTime
 import moe.shizuku.manager.authorization.TemporaryGrantPreset
 import moe.shizuku.manager.authorization.labelRes
@@ -902,15 +903,15 @@ private fun GrantDurationDialog(state: AppsState, pi: PackageInfo) {
     val context = LocalContext.current
     DisposableEffect(context) {
         val activityWindow = context.findActivity()?.window
-        activityWindow?.setOverlayProtection(true)
-        onDispose { activityWindow?.setOverlayProtection(false) }
+        activityWindow?.enableOverlayProtection()
+        onDispose { activityWindow?.disableOverlayProtection() }
     }
     AppAlertDialog(
         onDismissRequest = { state.pendingGrant = null },
         title = {
             val dialogView = LocalView.current
             DisposableEffect(dialogView) {
-                (dialogView.parent as? DialogWindowProvider)?.window?.setOverlayProtection(true)
+                (dialogView.parent as? DialogWindowProvider)?.window?.enableOverlayProtection()
                 onDispose {}
             }
             Text(stringResource(R.string.grant_duration_title))

@@ -29,6 +29,6 @@ fun showGrantUntilTimePicker(context: Context, onPicked: (GrantLifetime.Timed) -
             initial.minute,
             DateFormat.is24HourFormat(context),
         )
-        .apply { window?.setOverlayProtection(true) }
+        .apply { window?.enableOverlayProtection() }
         .show()
 }

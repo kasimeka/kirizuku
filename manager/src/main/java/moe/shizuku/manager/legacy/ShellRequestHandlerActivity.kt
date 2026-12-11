@@ -13,7 +13,7 @@ class ShellRequestHandlerActivity : AppActivity() {
 
         val callerUid =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                launchedFromUid.takeIf { it >= 0 } ?: Process.myUid()
+                launchedFromUid.takeIf { it >= 0 }
             } else {
                 Process.myUid()
             }

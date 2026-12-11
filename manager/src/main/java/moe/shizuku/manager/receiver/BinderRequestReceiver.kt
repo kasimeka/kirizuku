@@ -19,7 +19,7 @@ class BinderRequestReceiver : BroadcastReceiver() {
 
         val callerUid =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                sentFromUid.takeIf { it >= 0 } ?: Process.myUid()
+                sentFromUid.takeIf { it >= 0 }
             } else {
                 Process.myUid()
             }

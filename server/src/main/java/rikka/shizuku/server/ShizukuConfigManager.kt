@@ -11,6 +11,7 @@ import android.util.AtomicFile
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStreamReader
@@ -29,7 +30,7 @@ import rikka.shizuku.server.util.UsersCompat
  * The saved permissions: read and cleaned up once at the start, against the apps installed then, and written a while
  * after each change.
  */
-class ShizukuConfigManager(private val managerPackage: String? = null) {
+class ShizukuConfigManager(private val managerPackage: String?) {
 
     private val config: ShizukuConfig = load()
 
@@ -84,14 +85,19 @@ class ShizukuConfigManager(private val managerPackage: String? = null) {
             } else if (believed && entry.isAllowed) {
                 val pinned = SignerSha256.parseOrNull(entry.signerSha256)
                 val actual = resolveUidSigner(entry.uid, packages)
-                if (verifyPinnedSigner(pinned, actual) != SignerCheck.Match) {
-                    val _ = clearTimedLeaseLocked(entry)
-                    entry.flags = entry.flags and PermissionFlags.MASK_PERMISSION.inv()
-                    entry.signerSha256 = null
-                    packages.forEach {
-                        val _ = Android17Compat.revokeRuntimePermission(it, ServerConstants.PERMISSION, entryUser)
+                when (verifyPinnedSigner(pinned, actual)) {
+                    SignerCheck.Match -> Unit
+                    SignerCheck.MissingPinned,
+                    SignerCheck.MissingActual,
+                    is SignerCheck.Mismatch -> {
+                        val _ = clearTimedLeaseLocked(entry)
+                        entry.flags = entry.flags and PermissionFlags.MASK_PERMISSION.inv()
+                        entry.signerSha256 = null
+                        packages.forEach {
+                            val _ = Android17Compat.revokeRuntimePermission(it, ServerConstants.PERMISSION, entryUser)
+                        }
+                        changed = true
                     }
-                    changed = true
                 }
             }
         }
@@ -367,13 +373,19 @@ class ShizukuConfigManager(private val managerPackage: String? = null) {
                     ),
                     expectedUid = Process.myUid(),
                 )
-            if (check != ConfigFileCheck.Valid) {
-                Log.event(ServerEvent.ConfigUnreadable(SecurityException("Rejected config file: $check")))
-                return ShizukuConfig()
+            when (check) {
+                ConfigFileCheck.Valid -> Unit
+                ConfigFileCheck.NotRegularFile,
+                is ConfigFileCheck.WrongOwner,
+                is ConfigFileCheck.UnsafePermissions -> {
+                    Log.event(ServerEvent.ConfigUnreadable(SecurityException("Rejected config file: $check")))
+                    return ShizukuConfig()
+                }
             }
+            // Read the validated file directly instead of AtomicFile.openRead(), which may silently promote .bak.
             val stream =
                 try {
-                    ATOMIC_FILE.openRead()
+                    FileInputStream(CONFIG_FILE)
                 } catch (_: FileNotFoundException) {
                     Log.event(ServerEvent.ConfigCreated)
                     return ShizukuConfig()

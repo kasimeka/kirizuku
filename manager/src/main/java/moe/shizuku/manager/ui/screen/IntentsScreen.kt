@@ -38,6 +38,7 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.control.AllowedAutomationCaller
+import moe.shizuku.manager.control.ControlMethod
 import moe.shizuku.manager.control.ControlProvider
 import moe.shizuku.manager.control.MAX_ALLOWED_CALLERS
 import moe.shizuku.manager.starter.Starter
@@ -133,7 +134,7 @@ fun IntentsScreen(onBack: () -> Unit) {
                                     headlineContent = { Text(caller.packageName) },
                                     supportingContent = {
                                         Text(
-                                            "SHA-256: ${caller.signerSha256.take(SIGNER_PREVIEW_LEN)}…",
+                                            "SHA-256: ${caller.signer.hex.take(SIGNER_PREVIEW_LEN)}…",
                                             fontFamily = FontFamily.Monospace,
                                         )
                                     },
@@ -229,7 +230,7 @@ fun IntentsScreen(onBack: () -> Unit) {
             onDismiss = { pickingApp = false },
             onPick = { pkg ->
                 pickingApp = false
-                val sha = ControlProvider.resolvePackageSignerSha256(context, pkg)
+                val sha = ControlProvider.resolvePackageSigner(context, pkg)
                 if (sha != null && allowlist.none { it.packageName == pkg }) {
                     updateAllowlist(allowlist + AllowedAutomationCaller(pkg, sha))
                 }
@@ -313,12 +314,12 @@ private fun CopyRow(label: String, value: String, onCopy: (String) -> Unit) {
 
 private val methods =
     listOf(
-        R.string.start to ControlProvider.METHOD_START,
-        R.string.stop to ControlProvider.METHOD_STOP,
-        R.string.intents_watchdog_on to ControlProvider.METHOD_WATCHDOG_ENABLE,
-        R.string.intents_watchdog_off to ControlProvider.METHOD_WATCHDOG_DISABLE,
-        R.string.intents_watchdog_toggle to ControlProvider.METHOD_WATCHDOG_TOGGLE,
-        R.string.intents_watchdog_status to ControlProvider.METHOD_WATCHDOG_STATUS,
+        R.string.start to ControlMethod.START.wire,
+        R.string.stop to ControlMethod.STOP.wire,
+        R.string.intents_watchdog_on to ControlMethod.WATCHDOG_ENABLE.wire,
+        R.string.intents_watchdog_off to ControlMethod.WATCHDOG_DISABLE.wire,
+        R.string.intents_watchdog_toggle to ControlMethod.WATCHDOG_TOGGLE.wire,
+        R.string.intents_watchdog_status to ControlMethod.WATCHDOG_STATUS.wire,
     )
 
 private fun contentCall(authority: String, method: String): String =

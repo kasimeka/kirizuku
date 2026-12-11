@@ -366,11 +366,13 @@ private constructor(
         return true
     }
 
-    private fun verifyManagerSignerOrExit(): Boolean {
-        val actual = resolvePackageSigner(manager, 0)
-        if (verifyPinnedSigner(pinnedManagerSigner, actual) == SignerCheck.Match) return true
-        exitManagerSignerMismatch()
-    }
+    private fun verifyManagerSignerOrExit(): Boolean =
+        when (verifyPinnedSigner(pinnedManagerSigner, resolvePackageSigner(manager, 0))) {
+            SignerCheck.Match -> true
+            SignerCheck.MissingPinned,
+            SignerCheck.MissingActual,
+            is SignerCheck.Mismatch -> exitManagerSignerMismatch()
+        }
 
     private fun exitManagerSignerMismatch(): Nothing {
         configManager.flush()
@@ -402,7 +404,19 @@ private constructor(
 
     override fun storedGrant(uid: Int): Grant? {
         if (expireLeaseIfDue(uid)) return null
-        return configManager.find(uid)?.let { PermissionFlags.grantOf(it.flags) }
+        val entry = configManager.find(uid) ?: return null
+        val grant = PermissionFlags.grantOf(entry.flags)
+        if (grant != Allowed) return grant
+        val packages = entry.packages.orEmpty().ifEmpty { PackageManagerApis.getPackagesForUidNoThrow(uid) }
+        return when (verifyPinnedSigner(SignerSha256.parseOrNull(entry.signerSha256), resolveUidSigner(uid, packages))) {
+            SignerCheck.Match -> Allowed
+            SignerCheck.MissingPinned,
+            SignerCheck.MissingActual,
+            is SignerCheck.Mismatch -> {
+                updateFlagsForUid(uid, PermissionFlags.MASK_PERMISSION, PermissionFlags.DENIED)
+                null
+            }
+        }
     }
 
     override fun accessFor(uid: Int): Access {
@@ -438,20 +452,10 @@ private constructor(
     }
 
     override fun onAttached(client: Client) {
-        if (client.packageName == manager) {
-            val _ = verifyManagerSignerOrExit()
-            // So a fresh install can switch wireless debugging on without a computer.
-            val _ = Android17Compat.grantRuntimePermission(manager, WRITE_SECURE_SETTINGS, Uids.userId(client.id.uid))
-            return
-        }
-        val uid = client.id.uid
-        if (storedGrant(uid) == Allowed) {
-            val pinned = SignerSha256.parseOrNull(configManager.find(uid)?.signerSha256)
-            val actual = resolvePackageSigner(client.packageName, Uids.userId(uid))
-            if (verifyPinnedSigner(pinned, actual) != SignerCheck.Match) {
-                updateFlagsForUid(uid, PermissionFlags.MASK_PERMISSION, PermissionFlags.DENIED)
-            }
-        }
+        if (client.packageName != manager) return
+        val _ = verifyManagerSignerOrExit()
+        // So a fresh install can switch wireless debugging on without a computer.
+        val _ = Android17Compat.grantRuntimePermission(manager, WRITE_SECURE_SETTINGS, Uids.userId(client.id.uid))
     }
 
     override fun showPermissionConfirmation(client: Client, requestCode: Int) {

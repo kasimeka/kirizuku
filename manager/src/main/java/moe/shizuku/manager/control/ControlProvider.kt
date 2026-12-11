@@ -13,10 +13,12 @@ import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.start.stopShizuku
 import moe.shizuku.manager.utils.ShizukuStateMachine
+import rikka.shizuku.server.SignerSha256
+import rikka.shizuku.server.computePackageSignerSha256
 
 /**
- * Kernel-verified automation control surface replacing static-token broadcast receivers.
- * Authenticates callers via [Binder.getCallingUid] and their pinned APK signing certificate SHA-256.
+ * Kernel-verified automation control surface authenticating callers by [Binder.getCallingUid]
+ * and their pinned APK signing certificate SHA-256.
  */
 class ControlProvider : ContentProvider() {
 
@@ -26,66 +28,66 @@ class ControlProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
-        val ctx = context ?: return errorBundle("unavailable")
+        val ctx = context ?: return errorBundle(AutomationDenyReason.UNAVAILABLE)
         val callingUid = Binder.getCallingUid()
         val packages = ctx.packageManager.getPackagesForUid(callingUid)?.toList().orEmpty()
         val signers = buildMap {
             for (pkg in packages) {
-                resolvePackageSignerSha256(ctx, pkg)?.let { put(pkg, it) }
+                resolvePackageSigner(ctx, pkg)?.let { put(pkg, it) }
             }
         }
-        val auth =
-            authorizeCaller(
-                enabled = ShizukuSettings.getAutomationEnabled(),
-                packagesForUid = packages,
-                callerSigners = signers,
-                allowlist = ShizukuSettings.getAutomationAllowlist(),
-            )
         val callerPackage =
-            when (auth) {
-                is AutomationAuthResult.Denied -> return errorBundle(auth.reason.name.lowercase())
+            when (
+                val auth =
+                    authorizeCaller(
+                        enabled = ShizukuSettings.getAutomationEnabled(),
+                        packagesForUid = packages,
+                        callerSigners = signers,
+                        allowlist = ShizukuSettings.getAutomationAllowlist(),
+                    )
+            ) {
+                is AutomationAuthResult.Denied -> return errorBundle(auth.reason)
                 is AutomationAuthResult.Allowed -> auth.packageName
             }
 
+        val parsedMethod = ControlMethod.fromWire(method) ?: return errorBundle(AutomationDenyReason.UNKNOWN_METHOD)
         val nowElapsed = SystemClock.elapsedRealtime()
-        val replayDeny = replayGuard.checkAndRecord(callerPackage, extras?.getString(EXTRA_NONCE), nowElapsed)
-        if (replayDeny != null) return errorBundle(replayDeny.name.lowercase())
-
         if (!rateLimiter.tryAcquire(callerPackage, nowElapsed)) {
-            return errorBundle(AutomationDenyReason.RATE_LIMITED.name.lowercase())
+            return errorBundle(AutomationDenyReason.RATE_LIMITED)
         }
+        val replayDeny = replayGuard.checkAndRecord(callerPackage, extras?.getString(EXTRA_NONCE), nowElapsed)
+        if (replayDeny != null) return errorBundle(replayDeny)
 
-        return dispatch(ctx, method)
+        return dispatch(ctx, parsedMethod)
     }
 
-    private fun dispatch(ctx: Context, method: String): Bundle =
+    private fun dispatch(ctx: Context, method: ControlMethod): Bundle =
         when (method) {
-            METHOD_START -> {
+            ControlMethod.START -> {
                 ShizukuReceiverStarter.start(ctx, trigger = MANUAL_START, replaceInFlight = true)
                 okBundle()
             }
-            METHOD_STOP -> {
+            ControlMethod.STOP -> {
                 stopShizuku(ctx)
                 okBundle()
             }
-            METHOD_WATCHDOG_ENABLE -> {
+            ControlMethod.WATCHDOG_ENABLE -> {
                 ShizukuSettings.setWatchdog(ctx, true)
                 okBundle()
             }
-            METHOD_WATCHDOG_DISABLE -> {
+            ControlMethod.WATCHDOG_DISABLE -> {
                 ShizukuSettings.setWatchdog(ctx, false)
                 okBundle()
             }
-            METHOD_WATCHDOG_TOGGLE -> {
+            ControlMethod.WATCHDOG_TOGGLE -> {
                 ShizukuSettings.setWatchdog(ctx, !ShizukuSettings.getWatchdog())
                 okBundle()
             }
-            METHOD_WATCHDOG_STATUS ->
+            ControlMethod.WATCHDOG_STATUS ->
                 okBundle().apply {
                     putBoolean(KEY_WATCHDOG_ENABLED, ShizukuSettings.getWatchdog())
                     putBoolean(KEY_RUNNING, ShizukuStateMachine.isRunning())
                 }
-            else -> errorBundle("unknown_method")
         }
 
     override fun query(
@@ -110,22 +112,13 @@ class ControlProvider : ContentProvider() {
     ): Int = 0
 
     companion object {
-        const val METHOD_START = "start"
-        const val METHOD_STOP = "stop"
-        const val METHOD_WATCHDOG_ENABLE = "watchdog_enable"
-        const val METHOD_WATCHDOG_DISABLE = "watchdog_disable"
-        const val METHOD_WATCHDOG_TOGGLE = "watchdog_toggle"
-        const val METHOD_WATCHDOG_STATUS = "watchdog_status"
-
         const val EXTRA_NONCE = "nonce"
         const val KEY_OK = "ok"
         const val KEY_ERROR = "error"
         const val KEY_WATCHDOG_ENABLED = "watchdog_enabled"
         const val KEY_RUNNING = "running"
 
-        fun authority(context: Context): String = "${context.packageName}.control"
-
-        fun resolvePackageSignerSha256(context: Context, packageName: String): String? {
+        fun resolvePackageSigner(context: Context, packageName: String): SignerSha256? {
             val pi =
                 try {
                     context.packageManager.getPackageInfo(
@@ -136,15 +129,15 @@ class ControlProvider : ContentProvider() {
                     return null
                 }
             val signers = pi.signingInfo?.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
-            return computeSignerSha256(signers)
+            return computePackageSignerSha256(signers)
         }
 
         private fun okBundle(): Bundle = Bundle().apply { putBoolean(KEY_OK, true) }
 
-        private fun errorBundle(reason: String): Bundle =
+        private fun errorBundle(reason: AutomationDenyReason): Bundle =
             Bundle().apply {
                 putBoolean(KEY_OK, false)
-                putString(KEY_ERROR, reason)
+                putString(KEY_ERROR, reason.wire)
             }
     }
 }

@@ -886,10 +886,6 @@
     <string name="notification_adb_pairing_succeed_title">Pairing successful</string>
     <string name="notification_adb_pairing_succeed_text">You can start Shizuku now.</string>
     <string name="notification_adb_pairing_failed_title">Pairing failed</string>
-    <string name="notification_auth_missing_title">Auth token required</string>
-    <string name="notification_auth_missing_message">Add the “auth” extra to your intent. You can find your token by tapping “View intents” in the app.</string>
-    <string name="notification_auth_invalid_title">Invalid auth token</string>
-    <string name="notification_auth_invalid_message">Make sure the token in your intent matches the one shown under “View intents” in the app.</string>
 
     <string name="permission_group_description">@string/permission_label</string>
     <string name="permission_label">access Shizuku</string>

@@ -5,11 +5,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import rikka.shizuku.server.SignerSha256
 
 class AutomationAuthTest {
 
-    private val signerA = "a".repeat(64)
-    private val signerB = "b".repeat(64)
+    private val signerA = SignerSha256("a".repeat(64))
+    private val signerB = SignerSha256("b".repeat(64))
     private val allowlist = listOf(AllowedAutomationCaller("net.dinglisch.android.taskerm", signerA))
 
     @Test
@@ -72,7 +73,7 @@ class AutomationAuthTest {
                 appendLine("bad_line")
                 appendLine("com.bad.sha:nothex")
                 for (i in 0 until MAX_ALLOWED_CALLERS + 5) {
-                    appendLine("com.pkg.n$i:$signerA")
+                    appendLine("com.pkg.n$i:${signerA.hex}")
                 }
             }
         val decoded = decodeAllowlist(raw)
@@ -91,7 +92,7 @@ class AutomationAuthTest {
     }
 
     @Test
-    fun `replay guard rejects duplicate or invalid nonces and expires after ttl`() {
+    fun `replay guard rejects duplicates and invalid nonces, expires after ttl, and evicts oldest at cap`() {
         val guard = ReplayGuard(maxEntries = 2, ttlMs = 1_000L)
         assertNull(guard.checkAndRecord("pkg.a", null, 100L))
         assertEquals(AutomationDenyReason.INVALID_NONCE, guard.checkAndRecord("pkg.a", "   ", 100L))
@@ -101,6 +102,19 @@ class AutomationAuthTest {
         )
         assertNull(guard.checkAndRecord("pkg.a", "n1", 100L))
         assertEquals(AutomationDenyReason.REPLAYED_NONCE, guard.checkAndRecord("pkg.a", "n1", 500L))
-        assertNull(guard.checkAndRecord("pkg.a", "n1", 1_101L))
+        assertNull(guard.checkAndRecord("pkg.a", "n2", 500L))
+        // Inserting a third entry evicts oldest ("n1"), while "n2" remains tracked.
+        assertNull(guard.checkAndRecord("pkg.a", "n3", 600L))
+        assertEquals(AutomationDenyReason.REPLAYED_NONCE, guard.checkAndRecord("pkg.a", "n2", 700L))
+        assertNull(guard.checkAndRecord("pkg.a", "n1", 700L))
+        // After TTL, all prior nonces expire.
+        assertNull(guard.checkAndRecord("pkg.a", "n3", 1_700L))
+    }
+
+    @Test
+    fun `ControlMethod parses known wire names and rejects unknown ones`() {
+        assertEquals(ControlMethod.START, ControlMethod.fromWire("start"))
+        assertEquals(ControlMethod.WATCHDOG_STATUS, ControlMethod.fromWire("watchdog_status"))
+        assertNull(ControlMethod.fromWire("unknown"))
     }
 }

@@ -23,7 +23,7 @@ class BinderHandover(
     private val binder: Binder,
     private val manager: String,
     val servesUser: (userId: Int) -> Boolean,
-    private val verifyManager: () -> Boolean = { true },
+    private val verifyManager: () -> Boolean,
 ) {
 
     fun toManager(userId: Int, trigger: BinderTrigger) {

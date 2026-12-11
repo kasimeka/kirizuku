@@ -298,3 +298,29 @@ pub fn abort() -> ! {
     // SAFETY: abort has no preconditions.
     unsafe { libc::abort() }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::CString;
+
+    use super::try_lock_exclusive;
+
+    #[test]
+    fn try_lock_exclusive_blocks_second_holder_until_dropped() {
+        let path = std::env::temp_dir().join(format!("kirizuku-starter-lock-test-{}.lock", std::process::id()));
+        let c_path = CString::new(path.to_str().expect("utf-8 temp path")).expect("no interior nul");
+
+        let first = try_lock_exclusive(&c_path).expect("first lock call succeeds");
+        assert!(first.is_some(), "first holder acquires exclusive lock");
+
+        let second = try_lock_exclusive(&c_path).expect("second lock call succeeds");
+        assert!(second.is_none(), "second holder sees EWOULDBLOCK");
+
+        drop(first);
+
+        let third = try_lock_exclusive(&c_path).expect("third lock call succeeds");
+        assert!(third.is_some(), "lock is re-acquirable after drop");
+        drop(third);
+        let _ = std::fs::remove_file(path);
+    }
+}

@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.IBinder
 import android.os.Parcel
-import android.os.Process
 import android.os.RemoteException
 import moe.shizuku.manager.authorization.AuthorizationManager
 import moe.shizuku.manager.log.ClientEvent
@@ -14,12 +13,12 @@ import rikka.shizuku.Shizuku
 
 object ShellBinderRequestHandler {
 
-    fun handleRequest(context: Context, intent: Intent, callerUid: Int = Process.myUid()): Boolean {
+    fun handleRequest(context: Context, intent: Intent, callerUid: Int?): Boolean {
         if (intent.action != "rikka.shizuku.intent.action.REQUEST_BINDER") {
             return false
         }
 
-        val binder = intent.getBundleExtra("data")?.getBinder("binder") ?: return false
+        val replyBinder = intent.getBundleExtra("data")?.getBinder("binder") ?: return false
         val shizukuBinder = Shizuku.binder
         val servedUserIds =
             if (shizukuBinder != null) {
@@ -29,22 +28,30 @@ object ShellBinderRequestHandler {
             } else {
                 null
             }
-        val decision =
-            decideShellBinder(
-                hasBinder = shizukuBinder != null,
-                callerUserId = userIdFromUid(callerUid),
-                servedUserIds = servedUserIds,
-            )
-        if (decision != ShellBinderDecision.Allow || shizukuBinder == null) {
-            Log.event(ClientEvent(SHELL_BINDER_UNAVAILABLE))
-            return false
-        }
+        val approvedBinder =
+            when (
+                val decision =
+                    decideShellBinder(
+                        binder = shizukuBinder,
+                        callerUserId = callerUid?.let(::userIdFromUid),
+                        servedUserIds = servedUserIds,
+                    )
+            ) {
+                is ShellBinderDecision.Allow -> decision.binder
+                ShellBinderDecision.ServerStopped,
+                ShellBinderDecision.UnknownCaller,
+                ShellBinderDecision.AccessStateUnavailable,
+                ShellBinderDecision.UserNotServed -> {
+                    Log.event(ClientEvent(SHELL_BINDER_UNAVAILABLE))
+                    return false
+                }
+            }
 
         val data = Parcel.obtain()
         return try {
-            data.writeStrongBinder(shizukuBinder)
+            data.writeStrongBinder(approvedBinder)
             data.writeString(context.applicationInfo.sourceDir)
-            binder.transact(1, data, null, IBinder.FLAG_ONEWAY)
+            replyBinder.transact(1, data, null, IBinder.FLAG_ONEWAY)
             true
         } catch (e: RemoteException) {
             Log.event(ClientEvent(SHELL_BINDER_SEND_FAILED, error = ErrorClass.of(e)))

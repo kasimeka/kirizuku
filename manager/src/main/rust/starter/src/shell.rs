@@ -92,7 +92,10 @@ pub fn run<'a>(args: impl Iterator<Item = &'a CStr>) -> ! {
                 out.say(Say::AlreadyLocked);
                 break 'run ExitCode::Success;
             }
-            Err(_) => None,
+            Err(errno) => {
+                out.say(Say::LockFailed(errno.0));
+                None
+            }
         };
         out.say(Say::Begin);
         progress.old_servers = Some(kill_old_servers(&out));

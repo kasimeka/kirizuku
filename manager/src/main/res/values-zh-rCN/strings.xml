@@ -631,10 +631,6 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="settings_theme_light">浅色</string>
     <string name="settings_theme_dark">深色</string>
     <string name="intents_description">自动化应用可以通过这些广播控制 Shizuku。身份验证令牌必须通过 “auth” extra 传入。</string>
-    <string name="intents_require_token">要求身份验证令牌</string>
-    <string name="intents_require_token_summary">启动和停止 intent 需要使用下方的令牌。关闭此项可在不使用令牌的情况下发送它们。</string>
-    <string name="intents_token">身份验证令牌</string>
-    <string name="intents_regenerate">重新生成</string>
     <string name="intents_watchdog_on">看门狗开启</string>
     <string name="intents_watchdog_off">看门狗关闭</string>
     <string name="intents_watchdog_toggle">看门狗开关</string>
@@ -868,10 +864,6 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="notification_adb_pairing_succeed_title">配对成功</string>
     <string name="notification_adb_pairing_succeed_text">现在可以启动 Shizuku 了。</string>
     <string name="notification_adb_pairing_failed_title">配对失败</string>
-    <string name="notification_auth_missing_title">需要身份验证令牌</string>
-    <string name="notification_auth_missing_message">请为你的 Intent 添加“auth” extra。在应用中点按“查看 Intents”即可找到你的令牌。</string>
-    <string name="notification_auth_invalid_title">身份验证令牌无效</string>
-    <string name="notification_auth_invalid_message">请确保你的 Intent 中的令牌与应用内“查看 Intents”中显示的一致。</string>
     <string name="permission_group_description">@string/permission_label</string>
     <string name="permission_label">访问 Shizuku</string>
     <string name="permission_description">允许应用使用 Shizuku。</string>

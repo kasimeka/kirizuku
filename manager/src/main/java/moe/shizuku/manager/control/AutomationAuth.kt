@@ -1,6 +1,8 @@
 package moe.shizuku.manager.control
 
-import java.security.MessageDigest
+import rikka.shizuku.server.SignerCheck
+import rikka.shizuku.server.SignerSha256
+import rikka.shizuku.server.verifyPinnedSigner
 
 const val MAX_ALLOWED_CALLERS = 32
 const val MAX_CALLS_PER_WINDOW = 10
@@ -9,26 +11,38 @@ const val MAX_REPLAY_NONCES = 128
 const val REPLAY_TTL_MS = 5 * 60_000L
 const val MAX_NONCE_LENGTH = 128
 
-private const val SHA256_HEX_LENGTH = 64
+enum class ControlMethod(val wire: String) {
+    START("start"),
+    STOP("stop"),
+    WATCHDOG_ENABLE("watchdog_enable"),
+    WATCHDOG_DISABLE("watchdog_disable"),
+    WATCHDOG_TOGGLE("watchdog_toggle"),
+    WATCHDOG_STATUS("watchdog_status");
 
-data class AllowedAutomationCaller(
-    val packageName: String,
-    val signerSha256: String,
-) {
-    init {
-        require(isValidPackageName(packageName)) { "invalid package name: $packageName" }
-        require(isValidSha256Hex(signerSha256)) { "signer SHA-256 must be 64 lowercase hex characters" }
+    companion object {
+        fun fromWire(raw: String): ControlMethod? = entries.firstOrNull { it.wire == raw }
     }
 }
 
-enum class AutomationDenyReason {
-    DISABLED,
-    EMPTY_ALLOWLIST,
-    NO_MATCHING_PACKAGE,
-    SIGNER_MISMATCH,
-    RATE_LIMITED,
-    REPLAYED_NONCE,
-    INVALID_NONCE,
+data class AllowedAutomationCaller(
+    val packageName: String,
+    val signer: SignerSha256,
+) {
+    init {
+        require(isValidPackageName(packageName)) { "invalid package name: $packageName" }
+    }
+}
+
+enum class AutomationDenyReason(val wire: String) {
+    UNAVAILABLE("unavailable"),
+    DISABLED("disabled"),
+    EMPTY_ALLOWLIST("empty_allowlist"),
+    NO_MATCHING_PACKAGE("no_matching_package"),
+    SIGNER_MISMATCH("signer_mismatch"),
+    RATE_LIMITED("rate_limited"),
+    REPLAYED_NONCE("replayed_nonce"),
+    INVALID_NONCE("invalid_nonce"),
+    UNKNOWN_METHOD("unknown_method"),
 }
 
 sealed interface AutomationAuthResult {
@@ -40,7 +54,7 @@ sealed interface AutomationAuthResult {
 fun authorizeCaller(
     enabled: Boolean,
     packagesForUid: List<String>,
-    callerSigners: Map<String, String>,
+    callerSigners: Map<String, SignerSha256>,
     allowlist: List<AllowedAutomationCaller>,
 ): AutomationAuthResult {
     if (!enabled) return AutomationAuthResult.Denied(AutomationDenyReason.DISABLED)
@@ -52,15 +66,11 @@ fun authorizeCaller(
     if (candidates.isEmpty()) return AutomationAuthResult.Denied(AutomationDenyReason.NO_MATCHING_PACKAGE)
 
     for (entry in candidates) {
-        val actual = callerSigners[entry.packageName] ?: continue
-        if (!isValidSha256Hex(actual)) continue
-        if (
-            MessageDigest.isEqual(
-                entry.signerSha256.toByteArray(Charsets.US_ASCII),
-                actual.toByteArray(Charsets.US_ASCII),
-            )
-        ) {
-            return AutomationAuthResult.Allowed(entry.packageName)
+        when (verifyPinnedSigner(entry.signer, callerSigners[entry.packageName])) {
+            SignerCheck.Match -> return AutomationAuthResult.Allowed(entry.packageName)
+            SignerCheck.MissingPinned,
+            SignerCheck.MissingActual,
+            is SignerCheck.Mismatch -> Unit
         }
     }
     return AutomationAuthResult.Denied(AutomationDenyReason.SIGNER_MISMATCH)
@@ -68,7 +78,7 @@ fun authorizeCaller(
 
 fun encodeAllowlist(callers: List<AllowedAutomationCaller>): String =
     callers.distinctBy { it.packageName }.take(MAX_ALLOWED_CALLERS).joinToString("\n") {
-        "${it.packageName}:${it.signerSha256}"
+        "${it.packageName}:${it.signer.hex}"
     }
 
 fun decodeAllowlist(raw: String?): List<AllowedAutomationCaller> {
@@ -81,24 +91,14 @@ fun decodeAllowlist(raw: String?): List<AllowedAutomationCaller> {
         val sep = trimmed.indexOf(':')
         if (sep <= 0 || sep >= trimmed.lastIndex) continue
         val pkg = trimmed.substring(0, sep)
-        val sha = trimmed.substring(sep + 1)
-        if (!isValidPackageName(pkg) || !isValidSha256Hex(sha)) continue
+        val signer = SignerSha256.parseOrNull(trimmed.substring(sep + 1)) ?: continue
+        if (!isValidPackageName(pkg)) continue
         if (seen.add(pkg)) {
-            out += AllowedAutomationCaller(pkg, sha)
+            out += AllowedAutomationCaller(pkg, signer)
         }
     }
     return out
 }
-
-fun computeSignerSha256(certs: List<ByteArray>): String? =
-    when (certs.size) {
-        0 -> null
-        1 -> sha256Hex(certs[0])
-        else -> {
-            val combined = certs.map(::sha256Hex).sorted().joinToString(":")
-            sha256Hex(combined.toByteArray(Charsets.UTF_8))
-        }
-    }
 
 /** Bounded per-caller sliding-window rate limiter. */
 class ControlRateLimiter(
@@ -157,21 +157,5 @@ class ReplayGuard(
     }
 }
 
-private val HEX_DIGITS = "0123456789abcdef".toCharArray()
-
-private fun sha256Hex(bytes: ByteArray): String {
-    val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-    val chars = CharArray(digest.size * 2)
-    for (i in digest.indices) {
-        val v = digest[i].toInt() and 0xFF
-        chars[i * 2] = HEX_DIGITS[v ushr 4]
-        chars[i * 2 + 1] = HEX_DIGITS[v and 0x0F]
-    }
-    return String(chars)
-}
-
 private fun isValidPackageName(pkg: String): Boolean =
     pkg.isNotEmpty() && pkg.none { it == ':' || it.isWhitespace() }
-
-private fun isValidSha256Hex(raw: String): Boolean =
-    raw.length == SHA256_HEX_LENGTH && raw.all { it in '0'..'9' || it in 'a'..'f' }
