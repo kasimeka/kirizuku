@@ -9,8 +9,8 @@ pluginManagement {
     }
     plugins {
         // AGP must match kirizuku-api's (api/settings.gradle.kts), which this build includes.
-        id "com.android.application" version "9.3.0"
-        id "com.android.library" version "9.3.0"
+        id "com.android.application" version "9.5.3"
+        id "com.android.library" version "9.5.3"
         id "org.jetbrains.kotlin.jvm" version "2.5.0"
         id "org.jetbrains.kotlin.plugin.compose" version "2.5.0"
         id "org.jetbrains.kotlin.plugin.serialization" version "2.5.0"
