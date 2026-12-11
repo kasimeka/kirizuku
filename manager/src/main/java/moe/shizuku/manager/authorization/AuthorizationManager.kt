@@ -152,4 +152,48 @@ object AuthorizationManager {
     fun grant(uid: Int) = ShizukuManager.setStoredGrant(uid, Allowed)
 
     fun revoke(uid: Int) = ShizukuManager.setStoredGrant(uid, null)
+
+    /** Issues a server-enforced timed grant; when [pid] > 0, also answers the waiting permission prompt. */
+    // A binder call rethrows whatever the server threw; false is the answer to any failure.
+    @Suppress("TooGenericExceptionCaught")
+    fun grantTemporary(uid: Int, durationMs: Long, pid: Int = -1, requestCode: Int = -1): Boolean {
+        if (Shizuku.binder == null) return false
+        return try {
+            transact(
+                ServerConstants.BINDER_TRANSACTION_SET_TEMPORARY_GRANT,
+                {
+                    writeInt(uid)
+                    writeLong(durationMs)
+                    writeInt(pid)
+                    writeInt(requestCode)
+                },
+            ) { reply ->
+                reply.readInt() == 1
+            }
+        } catch (e: Exception) {
+            Log.event(ClientEvent(PERMISSION_RESULT_FAILED, error = ErrorClass.of(e)))
+            false
+        }
+    }
+
+    /** Active server-enforced temporary grant wall-clock expiry timestamps keyed by uid. */
+    // A binder call rethrows whatever the server threw; an empty map is the answer to any failure.
+    @Suppress("TooGenericExceptionCaught")
+    fun temporaryGrantExpiries(): Map<Int, Long> {
+        if (Shizuku.binder == null) return emptyMap()
+        return try {
+            transact(ServerConstants.BINDER_TRANSACTION_GET_TEMPORARY_GRANTS, {}) { reply ->
+                val uids = reply.createIntArray() ?: IntArray(0)
+                val expiries = reply.createLongArray() ?: LongArray(0)
+                val count = minOf(uids.size, expiries.size)
+                buildMap(count) {
+                    for (i in 0 until count) {
+                        put(uids[i], expiries[i])
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
 }

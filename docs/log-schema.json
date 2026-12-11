@@ -359,8 +359,6 @@
                     "access_unreadable",
                     "access_change_failed",
                     "permission_result_failed",
-                    "temporary_grant_revoke_failed",
-                    "temporary_grant_alarm_failed",
                     "binder_requested",
                     "binder_request_starts_server",
                     "binder_request_no_start_stopped",

@@ -16,7 +16,6 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
-import moe.shizuku.manager.authorization.TemporaryGrants
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
@@ -90,7 +89,6 @@ object ShizukuStateMachine {
                 ShizukuSettings.setManuallyStopped(false)
                 ShizukuSettings.setServerRanSinceBoot(true)
                 grantWriteSecureSettingsIfNeeded()
-                afterStartScope.launch { TemporaryGrants.sweepExpired(appContext) }
                 // Android 17 asks for a different permission, leaving this one ungranted on a fresh install.
                 grantLocalHotspotPermissionIfNeeded()
                 grantHidingAccessIfListsAreInUse()
@@ -241,7 +239,6 @@ object ShizukuStateMachine {
             grantWriteSecureSettingsIfNeeded()
             grantLocalHotspotPermissionIfNeeded()
             grantHidingAccessIfListsAreInUse()
-            afterStartScope.launch { TemporaryGrants.sweepExpired(appContext) }
         }
         return state
     }

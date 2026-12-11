@@ -70,7 +70,6 @@ import moe.shizuku.manager.authorization.GrantAuthenticator
 import moe.shizuku.manager.authorization.GrantLifetime
 import moe.shizuku.manager.authorization.RemainingTime
 import moe.shizuku.manager.authorization.TemporaryGrantPreset
-import moe.shizuku.manager.authorization.TemporaryGrants
 import moe.shizuku.manager.authorization.labelRes
 import moe.shizuku.manager.authorization.remainingTime
 import moe.shizuku.manager.authorization.showGrantUntilTimePicker
@@ -164,10 +163,7 @@ private class AppsState(
         if (!isRefresh && loadedFor == Triple(running, version, servedUsers)) return
 
         loading = true
-        val (revoked, expiries) =
-            withContext(Dispatchers.IO) {
-                TemporaryGrants.sweepExpired(context) to TemporaryGrants.expiries(context)
-            }
+        val expiries = withContext(Dispatchers.IO) { AuthorizationManager.temporaryGrantExpiries() }
         val loaded =
             withContext(Dispatchers.IO) {
                 runCatching { AuthorizationManager.getPackages(exclude = listOf(context.packageName)) }
@@ -185,7 +181,7 @@ private class AppsState(
         expandedProcessUid = null
         temporaryExpiries = expiries
         clockMs = System.currentTimeMillis()
-        if (revoked > 0 || isRefresh) version++
+        if (isRefresh) version++
         loadedFor = Triple(running, version, servedUsers)
         loading = false
         refreshing = false
@@ -254,11 +250,7 @@ private class AppsState(
         if (!grant) {
             val uid = pi.applicationInfo!!.uid
             scope.launch {
-                val result =
-                    withContext(Dispatchers.IO) {
-                        runCatching { AuthorizationManager.revoke(uid) }
-                            .onSuccess { TemporaryGrants.clear(context, uid) }
-                    }
+                val result = withContext(Dispatchers.IO) { runCatching { AuthorizationManager.revoke(uid) } }
                 if (result.exceptionOrNull() is SecurityException) permissionLimited = true
                 version++
             }
@@ -275,8 +267,14 @@ private class AppsState(
             if (!GrantAuthenticator.authenticate(host)) return@launch
             val result =
                 withContext(Dispatchers.IO) {
-                    runCatching { AuthorizationManager.grant(uid) }
-                        .onSuccess { TemporaryGrants.record(context, uid, lifetime) }
+                    runCatching {
+                        when (lifetime) {
+                            GrantLifetime.Permanent -> AuthorizationManager.grant(uid)
+                            is GrantLifetime.Timed -> {
+                                val _ = AuthorizationManager.grantTemporary(uid, lifetime.duration.inWholeMilliseconds)
+                            }
+                        }
+                    }
                 }
             if (result.exceptionOrNull() is SecurityException) permissionLimited = true
             version++
@@ -315,21 +313,13 @@ private class AppsState(
     }
 
     /** Whether the server refused any for lack of permission. */
-    private fun setGrants(apps: List<PackageInfo>, grant: Boolean): Boolean {
-        val succeededUids = mutableListOf<Int>()
-        val limited =
-            apps
-                .map { pi ->
-                    val uid = pi.applicationInfo!!.uid
-                    runCatching {
-                            if (grant) AuthorizationManager.grant(uid) else AuthorizationManager.revoke(uid)
-                        }
-                        .onSuccess { succeededUids += uid }
-                }
-                .any { it.exceptionOrNull() is SecurityException }
-        TemporaryGrants.clearAll(context, succeededUids)
-        return limited
-    }
+    private fun setGrants(apps: List<PackageInfo>, grant: Boolean): Boolean =
+        apps
+            .map { pi ->
+                val uid = pi.applicationInfo!!.uid
+                runCatching { if (grant) AuthorizationManager.grant(uid) else AuthorizationManager.revoke(uid) }
+            }
+            .any { it.exceptionOrNull() is SecurityException }
 }
 
 /** Null when the server's user policy is unavailable (keep all listed packages rather than hiding everything). */

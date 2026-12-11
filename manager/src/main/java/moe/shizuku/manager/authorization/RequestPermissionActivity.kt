@@ -174,8 +174,19 @@ class RequestPermissionActivity : AppActivity() {
         lifecycleScope.launch {
             if (GrantAuthenticator.authenticate(this@RequestPermissionActivity)) {
                 withContext(Dispatchers.IO) {
-                    if (setResult(uid, pid, requestCode, allowed = true, onetime = false)) {
-                        TemporaryGrants.record(this@RequestPermissionActivity, uid, lifetime)
+                    when (lifetime) {
+                        GrantLifetime.Permanent -> {
+                            val _ = setResult(uid, pid, requestCode, allowed = true, onetime = false)
+                        }
+                        is GrantLifetime.Timed -> {
+                            val _ =
+                                AuthorizationManager.grantTemporary(
+                                    uid = uid,
+                                    durationMs = lifetime.duration.inWholeMilliseconds,
+                                    pid = pid,
+                                    requestCode = requestCode,
+                                )
+                        }
                     }
                 }
                 dialog.dismiss()

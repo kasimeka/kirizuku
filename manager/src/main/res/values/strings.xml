@@ -1359,8 +1359,8 @@
     <string name="health_check_notifications_allowed">Notifications are allowed.</string>
     <string name="health_check_notifications_blocked">Notifications are blocked, so pairing and watchdog alerts may not be seen.</string>
     <string name="health_check_exact_alarm_title">Exact alarms</string>
-    <string name="health_check_exact_alarm_allowed">Allowed. Temporary grant expiry and scheduled checks can run on time.</string>
-    <string name="health_check_exact_alarm_missing">Not allowed. Temporary grant expiry may be delayed while the screen is off.</string>
+    <string name="health_check_exact_alarm_allowed">Allowed. Watchdog backstop and timed hiding restore can run on time.</string>
+    <string name="health_check_exact_alarm_missing">Not allowed. Watchdog backstop and timed hiding restore may be delayed while the screen is off.</string>
     <string name="health_check_exact_alarm_not_required">Not required on this Android version.</string>
     <string name="health_check_permission_granted">Granted.</string>
     <string name="health_check_permission_missing">Not granted. Wireless discovery may need Android’s device picker or fail.</string>
