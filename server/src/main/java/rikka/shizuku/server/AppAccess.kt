@@ -65,19 +65,26 @@ data class AccessPolicy(val paused: Boolean, val served: Set<UserKind>) {
 /** A user on the phone, as the settings page lists it. */
 data class DeviceUser(val id: Int, val name: String, val kind: UserKind)
 
+/** Evaluated access policy for a specific Android user. */
+enum class UserAccess {
+    OPEN,
+    PAUSED,
+    USER_BLOCKED,
+}
+
 /** What the manager reads from the server: the policy, the users it applies to, and the server's API version label. */
 data class AccessState(
     val policy: AccessPolicy,
     val users: List<DeviceUser>,
     val serverApiVersion: String? = null,
 ) {
-    /** Evaluates the full server access policy for [userId] as an exhaustive [Access] value. */
-    fun accessForUser(userId: Int): Access {
+    /** Evaluates the full server access policy for [userId] as an exhaustive [UserAccess] value. */
+    fun accessForUser(userId: Int): UserAccess {
         val kind = users.firstOrNull { it.id == userId }?.kind ?: UserKind.SECONDARY
         return when {
-            policy.paused -> Access.Paused
-            !policy.serves(kind) -> Access.UserBlocked
-            else -> Access.Open
+            policy.paused -> UserAccess.PAUSED
+            !policy.serves(kind) -> UserAccess.USER_BLOCKED
+            else -> UserAccess.OPEN
         }
     }
 
