@@ -1141,7 +1141,7 @@
     <string name="debug_switch_off_stops_both" tools:ignore="PluralsCandidate">This is the only debugging switch keeping Shizuku running, so Shizuku will stop, and ADB will stop too, disconnecting anything on its TCP port %1$d.</string>
     <string name="stop_warning_watchdog_wireless">Watchdog is on, so it will turn wireless debugging back on.</string>
     <string name="stop_warning_watchdog_usb">Watchdog is on, so it will turn USB debugging back on.</string>
-    <string name="stop_warning_watchdog_tcp_mode">Watchdog is on, so it will turn TCP mode back on.</string>
+    <string name="stop_warning_watchdog_tcp_mode">Watchdog is on, so it will try to turn TCP mode back on.</string>
 
     <string name="lab_widget_description">Switch this feature on or off.</string>
 

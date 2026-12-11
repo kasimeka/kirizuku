@@ -1112,7 +1112,7 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="debug_switch_off_stops_both" tools:ignore="PluralsCandidate">这是唯一让 Shizuku 保持运行的调试开关，因此 Shizuku 将停止，ADB 也将停止，并断开其 TCP 端口 %1$d 上的所有连接。</string>
     <string name="stop_warning_watchdog_wireless">看门狗已开启，因此它会重新打开无线调试。</string>
     <string name="stop_warning_watchdog_usb">看门狗已开启，因此它会重新打开 USB 调试。</string>
-    <string name="stop_warning_watchdog_tcp_mode">看门狗已开启，因此它会重新打开 TCP 模式。</string>
+    <string name="stop_warning_watchdog_tcp_mode">看门狗已开启，因此它会尝试重新打开 TCP 模式。</string>
     <string name="lab_widget_description">开启或关闭此功能。</string>
     <string name="lab_switch_is_on">%1$s 已开启</string>
     <string name="lab_switch_is_off">%1$s 已关闭</string>
