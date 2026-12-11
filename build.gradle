@@ -77,7 +77,7 @@ def gitCommitCount = isReleaseTask
         commandLine("git", "rev-list", "--count", "HEAD")
     }.standardOutput.asText.get().trim())
     : 1
-def baseVersionName = "1.11.0"
+def baseVersionName = "1.11.1"
 def isBeta = project.hasProperty("beta")
 
 // Content-only SHA-256 of server modules (sorted relative paths + bytes, no timestamps) so APK-only upgrades
