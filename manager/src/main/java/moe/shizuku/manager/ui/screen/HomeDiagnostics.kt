@@ -65,11 +65,6 @@ internal class DiagnosticsInput(
 
 private typealias DiagnosticsLine = Pair<Int, String>
 
-internal fun formatServerApiVersion(version: Int, patchVersion: Int?, supportsTimedGrants: Boolean): String {
-    val base = if (patchVersion != null) "$version.$patchVersion" else "$version"
-    return if (supportsTimedGrants) "$base+timed-grants" else base
-}
-
 private fun Context.onOff(value: Boolean) = getString(if (value) R.string.on else R.string.off)
 
 private fun appLines(context: Context): List<DiagnosticsLine> =
@@ -85,15 +80,9 @@ private fun serviceLines(context: Context, input: DiagnosticsInput): List<Diagno
     // Binder calls all of these, and a dead service throws rather than answering.
     val apiVersion =
         if (input.running) {
-            runCatching {
-                    val server = Shizuku.requireServer()
-                    formatServerApiVersion(
-                        server.version,
-                        server.patchVersion,
-                        AuthorizationManager.serverSupportsTimedGrants(),
-                    )
-                }
-                .getOrDefault("-")
+            AuthorizationManager.accessState()?.serverApiVersion
+                ?: runCatching { "${Shizuku.requireServer().version}.${Shizuku.requireServer().patchVersion}" }
+                    .getOrDefault("-")
         } else {
             "-"
         }

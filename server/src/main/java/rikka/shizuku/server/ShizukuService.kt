@@ -399,7 +399,7 @@ private constructor(
     private fun accessState(): AccessState {
         val users = readUsers()
         users.forEach { userKinds[it.id] = it.kind }
-        return AccessState(configManager.accessPolicy, users)
+        return AccessState(configManager.accessPolicy, users, SERVER_API_VERSION)
     }
 
     private fun changeAccess(policy: AccessPolicy) {
@@ -601,12 +601,12 @@ private constructor(
             }
             ServerConstants.BINDER_TRANSACTION_SET_TEMPORARY_GRANT -> {
                 data.enforceInterface(Protocol.DESCRIPTOR)
+                if (!isManagerAppId(Binder.getCallingUid())) return false
                 val uid = data.readInt()
                 val durationMs = data.readLong()
                 val pid = data.readInt()
                 val requestCode = data.readInt()
-                val granted =
-                    isManagerAppId(Binder.getCallingUid()) && setTemporaryGrant(uid, durationMs, pid, requestCode)
+                val granted = setTemporaryGrant(uid, durationMs, pid, requestCode)
                 checkNotNull(reply) { "a reply is expected" }
                     .run {
                         writeNoException()
@@ -616,12 +616,8 @@ private constructor(
             }
             ServerConstants.BINDER_TRANSACTION_GET_TEMPORARY_GRANTS -> {
                 data.enforceInterface(Protocol.DESCRIPTOR)
-                val active =
-                    if (isManagerAppId(Binder.getCallingUid())) {
-                        configManager.activeTimedExpiries(nowElapsed(), nowWall())
-                    } else {
-                        emptyMap()
-                    }
+                if (!isManagerAppId(Binder.getCallingUid())) return false
+                val active = configManager.activeTimedExpiries(nowElapsed(), nowWall())
                 val uids = IntArray(active.size)
                 val expiries = LongArray(active.size)
                 active.entries.forEachIndexed { index, (uid, expiry) ->
@@ -732,6 +728,7 @@ private constructor(
         private const val UNLOCK_SWEEP_GIVE_UP_MS = 30 * 60 * 1000L
         private const val MANAGER_APK_SETTLE_MS = 1500L
         private const val UPGRADE_SELF_EXIT_MS = 5000L
+        private const val SERVER_API_VERSION = "${Protocol.SERVER_VERSION}.${Protocol.SERVER_PATCH_VERSION}+timed-grants"
 
         /** The user id the manager asks for to list every user's apps. */
         private const val ALL_USERS = -1

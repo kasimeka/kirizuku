@@ -65,8 +65,12 @@ data class AccessPolicy(val paused: Boolean, val served: Set<UserKind>) {
 /** A user on the phone, as the settings page lists it. */
 data class DeviceUser(val id: Int, val name: String, val kind: UserKind)
 
-/** What the manager reads from the server: the policy, and the users it applies to. */
-data class AccessState(val policy: AccessPolicy, val users: List<DeviceUser>) {
+/** What the manager reads from the server: the policy, the users it applies to, and the server's API version label. */
+data class AccessState(
+    val policy: AccessPolicy,
+    val users: List<DeviceUser>,
+    val serverApiVersion: String? = null,
+) {
     fun toBundle(): Bundle =
         Bundle().apply {
             putBoolean(KEY_PAUSED, policy.paused)
@@ -74,6 +78,7 @@ data class AccessState(val policy: AccessPolicy, val users: List<DeviceUser>) {
             putIntArray(KEY_USER_IDS, users.map { it.id }.toIntArray())
             putStringArrayList(KEY_USER_NAMES, ArrayList(users.map { it.name }))
             putStringArrayList(KEY_USER_KINDS, ArrayList(users.map { it.kind.wire }))
+            serverApiVersion?.let { putString(KEY_SERVER_API_VERSION, it) }
         }
 
     companion object {
@@ -82,6 +87,7 @@ data class AccessState(val policy: AccessPolicy, val users: List<DeviceUser>) {
         private const val KEY_USER_IDS = "access_user_ids"
         private const val KEY_USER_NAMES = "access_user_names"
         private const val KEY_USER_KINDS = "access_user_kinds"
+        private const val KEY_SERVER_API_VERSION = "server_api_version"
 
         /** Null when the bundle is not one [toBundle] wrote. */
         fun from(bundle: Bundle): AccessState? {
@@ -92,7 +98,11 @@ data class AccessState(val policy: AccessPolicy, val users: List<DeviceUser>) {
             if (UserKind.MAIN !in served || names.size != ids.size || kinds.size != ids.size) return null
             val users =
                 ids.indices.mapNotNull { i -> UserKind.fromWire(kinds[i])?.let { DeviceUser(ids[i], names[i], it) } }
-            return AccessState(AccessPolicy(bundle.getBoolean(KEY_PAUSED), served), users)
+            return AccessState(
+                AccessPolicy(bundle.getBoolean(KEY_PAUSED), served),
+                users,
+                bundle.getString(KEY_SERVER_API_VERSION),
+            )
         }
     }
 }
