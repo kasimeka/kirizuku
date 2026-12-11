@@ -2,7 +2,11 @@ package rikka.shizuku.server
 
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.os.Process
 import android.os.SystemClock
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import android.util.AtomicFile
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
@@ -293,9 +297,34 @@ class ShizukuConfigManager {
 
         const val PERMISSIONS = PackageManager.GET_PERMISSIONS.toLong()
 
-        val ATOMIC_FILE = AtomicFile(File("/data/user_de/0/com.android.shell/shizuku.json"))
+        val CONFIG_FILE = File("/data/user_de/0/com.android.shell/shizuku.json")
+        val ATOMIC_FILE = AtomicFile(CONFIG_FILE)
 
         fun load(): ShizukuConfig {
+            val st =
+                try {
+                    Os.lstat(CONFIG_FILE.path)
+                } catch (e: ErrnoException) {
+                    if (e.errno == OsConstants.ENOENT) {
+                        Log.event(ServerEvent.ConfigCreated)
+                    } else {
+                        Log.event(ServerEvent.ConfigUnreadable(e))
+                    }
+                    return ShizukuConfig()
+                }
+            val check =
+                validateConfigFile(
+                    FileSecurityStat(
+                        isRegularFile = OsConstants.S_ISREG(st.st_mode),
+                        uid = st.st_uid,
+                        mode = st.st_mode,
+                    ),
+                    expectedUid = Process.myUid(),
+                )
+            if (check != ConfigFileCheck.Valid) {
+                Log.event(ServerEvent.ConfigUnreadable(SecurityException("Rejected config file: $check")))
+                return ShizukuConfig()
+            }
             val stream =
                 try {
                     ATOMIC_FILE.openRead()
@@ -328,8 +357,10 @@ class ShizukuConfigManager {
                         return
                     }
                 try {
+                    Os.fchmod(stream.fd, CONFIG_FILE_MODE)
                     stream.write(GSON_OUT.toJson(config).toByteArray())
                     ATOMIC_FILE.finishWrite(stream)
+                    Os.chmod(CONFIG_FILE.path, CONFIG_FILE_MODE)
                 } catch (
                     // Any failure of the write leaves the old file in place.
                     @Suppress("TooGenericExceptionCaught") tr: Throwable) {
