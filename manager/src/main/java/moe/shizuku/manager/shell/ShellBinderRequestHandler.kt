@@ -20,11 +20,10 @@ object ShellBinderRequestHandler {
 
         val replyBinder = intent.getBundleExtra("data")?.getBinder("binder") ?: return false
         val shizukuBinder = Shizuku.binder
-        val servedUserIds =
-            if (shizukuBinder != null) {
-                runCatching { AuthorizationManager.accessState() }
-                    .getOrNull()
-                    ?.let { state -> state.users.filter { state.policy.serves(it.kind) }.map { it.id }.toSet() }
+        val callerUserId = callerUid?.let(::userIdFromUid)
+        val access =
+            if (shizukuBinder != null && callerUserId != null) {
+                runCatching { AuthorizationManager.accessState() }.getOrNull()?.accessForUser(callerUserId)
             } else {
                 null
             }
@@ -33,14 +32,15 @@ object ShellBinderRequestHandler {
                 val decision =
                     decideShellBinder(
                         binder = shizukuBinder,
-                        callerUserId = callerUid?.let(::userIdFromUid),
-                        servedUserIds = servedUserIds,
+                        callerUserId = callerUserId,
+                        access = access,
                     )
             ) {
                 is ShellBinderDecision.Allow -> decision.binder
                 ShellBinderDecision.ServerStopped,
                 ShellBinderDecision.UnknownCaller,
                 ShellBinderDecision.AccessStateUnavailable,
+                ShellBinderDecision.AccessPaused,
                 ShellBinderDecision.UserNotServed -> {
                     Log.event(ClientEvent(SHELL_BINDER_UNAVAILABLE))
                     return false

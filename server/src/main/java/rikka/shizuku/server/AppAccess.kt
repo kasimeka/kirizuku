@@ -71,6 +71,16 @@ data class AccessState(
     val users: List<DeviceUser>,
     val serverApiVersion: String? = null,
 ) {
+    /** Evaluates the full server access policy for [userId] as an exhaustive [Access] value. */
+    fun accessForUser(userId: Int): Access {
+        val kind = users.firstOrNull { it.id == userId }?.kind ?: UserKind.SECONDARY
+        return when {
+            policy.paused -> Access.Paused
+            !policy.serves(kind) -> Access.UserBlocked
+            else -> Access.Open
+        }
+    }
+
     fun toBundle(): Bundle =
         Bundle().apply {
             putBoolean(KEY_PAUSED, policy.paused)
