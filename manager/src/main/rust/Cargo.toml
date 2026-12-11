@@ -57,6 +57,18 @@ debug = "line-tables-only"
 inherits = "release"
 debug = true
 
-# core is built without unwinding, so nothing may unwind, in debug builds either.
+# Fast iterative debug builds: no LTO, line tables only, incremental compilation, and abort on panic to match core.
 [profile.dev]
+opt-level = 0
+debug = "line-tables-only"
+lto = false
+incremental = true
+codegen-units = 256
 panic = "abort"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.dev.build-override]
+opt-level = 1
+debug = false
