@@ -33,6 +33,7 @@ import java.net.NetworkInterface
 import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.authorization.AuthorizationManager
 import moe.shizuku.manager.start.StartConfigPolicy
 import moe.shizuku.manager.start.hasPermission
 import moe.shizuku.manager.start.hasWriteSecureSettings
@@ -64,6 +65,11 @@ internal class DiagnosticsInput(
 
 private typealias DiagnosticsLine = Pair<Int, String>
 
+internal fun formatServerApiVersion(version: Int, patchVersion: Int?, supportsTimedGrants: Boolean): String {
+    val base = if (patchVersion != null) "$version.$patchVersion" else "$version"
+    return if (supportsTimedGrants) "$base+timed-grants" else base
+}
+
 private fun Context.onOff(value: Boolean) = getString(if (value) R.string.on else R.string.off)
 
 private fun appLines(context: Context): List<DiagnosticsLine> =
@@ -79,7 +85,14 @@ private fun serviceLines(context: Context, input: DiagnosticsInput): List<Diagno
     // Binder calls all of these, and a dead service throws rather than answering.
     val apiVersion =
         if (input.running) {
-            runCatching { "${Shizuku.requireServer().version}.${Shizuku.requireServer().patchVersion}" }
+            runCatching {
+                    val server = Shizuku.requireServer()
+                    formatServerApiVersion(
+                        server.version,
+                        server.patchVersion,
+                        AuthorizationManager.serverSupportsTimedGrants(),
+                    )
+                }
                 .getOrDefault("-")
         } else {
             "-"

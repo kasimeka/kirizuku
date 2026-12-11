@@ -176,6 +176,26 @@ object AuthorizationManager {
         }
     }
 
+    /** Whether the running server handles kirizuku's timed-grant transactions. */
+    // A binder call rethrows whatever the server threw; false is the answer to any failure.
+    @Suppress("TooGenericExceptionCaught")
+    fun serverSupportsTimedGrants(): Boolean {
+        val binder = Shizuku.binder ?: return false
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken("moe.shizuku.server.IShizukuService")
+            val handled = binder.transact(ServerConstants.BINDER_TRANSACTION_GET_TEMPORARY_GRANTS, data, reply, 0)
+            if (handled) reply.readException()
+            handled
+        } catch (_: Exception) {
+            false
+        } finally {
+            reply.recycle()
+            data.recycle()
+        }
+    }
+
     /** Active server-enforced temporary grant wall-clock expiry timestamps keyed by uid. */
     // A binder call rethrows whatever the server threw; an empty map is the answer to any failure.
     @Suppress("TooGenericExceptionCaught")
