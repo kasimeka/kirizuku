@@ -15,15 +15,15 @@ import moe.shizuku.manager.receiver.WatchdogAlarmReceiver
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.service.RingerLockService
 import moe.shizuku.manager.service.WatchdogService
+import moe.shizuku.manager.utils.HiddenApiExemption
 import moe.shizuku.manager.worker.UpdateCheckWorker
-import org.lsposed.hiddenapibypass.HiddenApiBypass
 
 class ShizukuApplication : Application() {
 
     companion object {
 
         init {
-            HiddenApiBypass.setHiddenApiExemptions("")
+            val _ = HiddenApiExemption.ensureExempted()
             System.loadLibrary("adb")
         }
 

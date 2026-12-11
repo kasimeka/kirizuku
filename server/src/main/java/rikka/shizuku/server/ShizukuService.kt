@@ -1,6 +1,5 @@
 package rikka.shizuku.server
 
-import android.Manifest.permission.WRITE_SECURE_SETTINGS
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -8,6 +7,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.ddm.DdmHandleAppName
 import android.os.Binder
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -454,8 +454,10 @@ private constructor(
     override fun onAttached(client: Client) {
         if (client.packageName != manager) return
         val _ = verifyManagerSignerOrExit()
-        // So a fresh install can switch wireless debugging on without a computer.
-        val _ = Android17Compat.grantRuntimePermission(manager, WRITE_SECURE_SETTINGS, Uids.userId(client.id.uid))
+        val userId = Uids.userId(client.id.uid)
+        managerAttachPermissions(Build.VERSION.SDK_INT).forEach { permission ->
+            val _ = Android17Compat.grantRuntimePermission(manager, permission, userId)
+        }
     }
 
     override fun showPermissionConfirmation(client: Client, requestCode: Int) {

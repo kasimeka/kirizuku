@@ -2,6 +2,8 @@ package moe.shizuku.manager.adb
 
 import com.android.org.conscrypt.Conscrypt
 import java.io.Closeable
+import android.net.ssl.SSLSockets
+import android.os.Build
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
@@ -174,7 +176,7 @@ class AdbPairingClient(
         inputStream = DataInputStream(sslSocket.inputStream)
         outputStream = DataOutputStream(sslSocket.outputStream)
 
-        val keyMaterial = Conscrypt.exportKeyingMaterial(sslSocket, EXPORTED_KEY_LABEL, null, EXPORTED_KEY_SIZE)
+        val keyMaterial = exportKeyingMaterial(sslSocket)
         val code = pairCode.toByteArray()
         val password = code + keyMaterial
         try {
@@ -184,6 +186,16 @@ class AdbPairingClient(
             keyMaterial.fill(0)
             password.fill(0)
         }
+    }
+
+    private fun exportKeyingMaterial(sslSocket: SSLSocket): ByteArray {
+        val exported =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                SSLSockets.exportKeyingMaterial(sslSocket, EXPORTED_KEY_LABEL, null, EXPORTED_KEY_SIZE)
+            } else {
+                Conscrypt.exportKeyingMaterial(sslSocket, EXPORTED_KEY_LABEL, null, EXPORTED_KEY_SIZE)
+            }
+        return exported ?: throw IOException("TLS keying material export returned null")
     }
 
     /** Under [close]'s lock: a close during the build waits for it, then destroys what it built. */
