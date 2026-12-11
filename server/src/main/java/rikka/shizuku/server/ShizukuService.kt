@@ -764,7 +764,7 @@ private constructor(
         private const val UNLOCK_SWEEP_GIVE_UP_MS = 30 * 60 * 1000L
         private const val MANAGER_APK_SETTLE_MS = 1500L
         private const val UPGRADE_SELF_EXIT_MS = 5000L
-        private const val SERVER_API_VERSION = "${Protocol.SERVER_VERSION}.${Protocol.SERVER_PATCH_VERSION}+kiri-1.1"
+        private const val SERVER_API_VERSION = "${Protocol.SERVER_VERSION}.${Protocol.SERVER_PATCH_VERSION}+kiri-1.2"
 
         /** The user id the manager asks for to list every user's apps. */
         private const val ALL_USERS = -1
