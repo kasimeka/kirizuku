@@ -48,6 +48,7 @@ kirizuku forked from [Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next
 - **Pairing secrets:** Pairing wipes its copies of the pairing code and keys from memory as soon as it no longer needs them.
 - **Binder trust:** Apps using `kirizuku-api` only hand out or accept the Shizuku binder from root, the shell and themselves, and only attach a binder that really is the Shizuku server's.
 - **Server hardening:** Manager-only transactions check the caller before reading anything it sent, and sizes that come from a caller are bounded, so no app can crash the server with one call.
+- **APK signer SHA-256 pinning & fail-closed config (`v1.11.0`):** Every granted client and the manager itself are pinned by APK signing certificate SHA-256 (verified with live UID/package ownership on startup and attach); `shizuku.json` is written `0600` and loaded via `O_RDONLY | O_NOFOLLOW` + `fstat`; permission/grant/automation dialogs hide overlays (`HIDE_OVERLAY_WINDOWS` + `filterTouchesWhenObscured`); and static-token automation broadcasts are replaced by a signer-pinned, rate-limited `ControlProvider` (see [docs/automation.md](automation.md)).
 
 ## Power efficiency & performance
 
