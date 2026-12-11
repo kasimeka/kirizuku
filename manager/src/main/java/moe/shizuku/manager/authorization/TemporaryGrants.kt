@@ -39,9 +39,8 @@ sealed interface GrantLifetime {
     }
 }
 
-/** Presets offered under "Allow temporarily"; permanent and "Until…" are handled beside them. */
+/** Preset offered beside permanent and "Until…" choices. */
 enum class TemporaryGrantPreset(val lifetime: GrantLifetime.Timed) {
-    ONE_MINUTE(GrantLifetime.Timed(1.minutes)),
     FIVE_MINUTES(GrantLifetime.Timed(5.minutes)),
 }
 

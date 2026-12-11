@@ -137,7 +137,15 @@ class RequestPermissionActivity : AppActivity() {
                 button1.setOnClickListener {
                     grantStored(uid, pid, requestCode, GrantLifetime.Permanent)
                 }
-                button2.setOnClickListener { showTemporaryPicker(uid, pid, requestCode) }
+                button2.setOnClickListener { grantOneTime(uid, pid, requestCode) }
+                button5m.setOnClickListener {
+                    grantStored(uid, pid, requestCode, TemporaryGrantPreset.FIVE_MINUTES.lifetime)
+                }
+                buttonUntil.setOnClickListener {
+                    showGrantUntilTimePicker(this@RequestPermissionActivity) { lifetime ->
+                        grantStored(uid, pid, requestCode, lifetime)
+                    }
+                }
                 button3.setOnClickListener {
                     setResult(uid, pid, requestCode, allowed = false, onetime = true)
                     dialog.dismiss()
@@ -182,28 +190,6 @@ class RequestPermissionActivity : AppActivity() {
                 dialog.dismiss()
             }
         }
-    }
-
-    private fun showTemporaryPicker(uid: Int, pid: Int, requestCode: Int) {
-        val presets = TemporaryGrantPreset.entries
-        val labels =
-            buildList {
-                    add(getString(R.string.grant_duration_once))
-                    presets.forEach { add(getString(it.labelRes())) }
-                    add(getString(R.string.grant_duration_until))
-                }
-                .toTypedArray()
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.grant_duration_title)
-            .setItems(labels) { _, which ->
-                when (which) {
-                    0 -> grantOneTime(uid, pid, requestCode)
-                    in 1..presets.size -> grantStored(uid, pid, requestCode, presets[which - 1].lifetime)
-                    else -> showGrantUntilTimePicker(this) { lifetime -> grantStored(uid, pid, requestCode, lifetime) }
-                }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
     }
 
     // Reads another app's resources, which a broken APK can fail in any way; its package name will do.

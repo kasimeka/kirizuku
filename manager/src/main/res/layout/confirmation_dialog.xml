@@ -35,7 +35,17 @@
     <TextView
         android:id="@android:id/button2"
         style="@style/GrantPermissionsButtons.Middle"
-        android:text="@string/grant_dialog_button_allow_temporarily" />
+        android:text="@string/grant_dialog_button_allow_once" />
+
+    <TextView
+        android:id="@+id/button_5m"
+        style="@style/GrantPermissionsButtons.Middle"
+        android:text="@string/grant_dialog_button_allow_5m" />
+
+    <TextView
+        android:id="@+id/button_until"
+        style="@style/GrantPermissionsButtons.Middle"
+        android:text="@string/grant_dialog_button_allow_until" />
 
     <TextView
         android:id="@android:id/button3"

@@ -877,11 +877,11 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="permission_description">允许应用使用 Shizuku。</string>
     <string name="permission_warning_template">允许 &lt;b&gt;%1$s&lt;/b&gt; %2$s？</string>
     <string name="grant_dialog_button_allow_always">始终允许</string>
-    <string name="grant_dialog_button_allow_temporarily">临时允许…</string>
+    <string name="grant_dialog_button_allow_once">允许一次</string>
+    <string name="grant_dialog_button_allow_5m">允许 5 分钟</string>
+    <string name="grant_dialog_button_allow_until">允许直到…</string>
     <string name="grant_duration_title">这次授权持续多久？</string>
     <string name="grant_duration_always">始终</string>
-    <string name="grant_duration_once">一次</string>
-    <string name="grant_duration_1_minute">1 分钟</string>
     <string name="grant_duration_5_minutes">5 分钟</string>
     <string name="grant_duration_until">直到…</string>
     <string name="grant_auth_title">确认是你本人</string>

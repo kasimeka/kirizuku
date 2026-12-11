@@ -892,11 +892,11 @@
     <string name="permission_description">Allow the app to use Shizuku.</string>
     <string name="permission_warning_template"><![CDATA[Allow <b>%1$s</b> to %2$s?]]></string>
     <string name="grant_dialog_button_allow_always">Always allow</string>
-    <string name="grant_dialog_button_allow_temporarily">Allow temporarily…</string>
+    <string name="grant_dialog_button_allow_once">Allow once</string>
+    <string name="grant_dialog_button_allow_5m">Allow for 5m</string>
+    <string name="grant_dialog_button_allow_until">Allow until…</string>
     <string name="grant_duration_title">How long should this grant last?</string>
     <string name="grant_duration_always">Always</string>
-    <string name="grant_duration_once">Once</string>
-    <string name="grant_duration_1_minute">1 minute</string>
     <string name="grant_duration_5_minutes">5 minutes</string>
     <string name="grant_duration_until">Until…</string>
     <string name="grant_auth_title">Confirm it’s you</string>
