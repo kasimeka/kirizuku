@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Process
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.log.ClientEvent
 import moe.shizuku.manager.log.ClientWhat
@@ -16,7 +17,13 @@ class BinderRequestReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != "rikka.shizuku.intent.action.REQUEST_BINDER") return
 
-        ShellBinderRequestHandler.handleRequest(context, intent)
+        val callerUid =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                sentFromUid.takeIf { it >= 0 } ?: Process.myUid()
+            } else {
+                Process.myUid()
+            }
+        ShellBinderRequestHandler.handleRequest(context, intent, callerUid)
 
         // Auto wake-up: an app asked for the binder while the server is down.
         // Start it in the background, but only when the user enabled start on
