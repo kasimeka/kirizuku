@@ -2,6 +2,7 @@ package rikka.shizuku.server
 
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import android.util.AtomicFile
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
@@ -9,6 +10,7 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStreamReader
+import java.util.concurrent.ConcurrentHashMap
 import kirizuku.log.Listing
 import kirizuku.log.Log
 import kirizuku.log.ServerEvent
@@ -37,6 +39,11 @@ class ShizukuConfigManager {
 
     /** Handed on once ([takeInstalledSnapshot]), so start-up lists packages only once. */
     private var installedSnapshot: Map<Int, List<PackageInfo>>?
+
+    /** Per-boot kernel UUID; changes on every reboot so persisted timed leases fail closed across reboots. */
+    val bootId: BootId = readKernelBootId()
+
+    private val timedLeases = ConcurrentHashMap<Int, TimedLease>()
 
     /** What was listed at start-up, over every user. */
     val listing: Listing
@@ -69,6 +76,26 @@ class ShizukuConfigManager {
                     }
                 }
             if (believed && cleanUp(entry, packages, installed)) changed = true
+        }
+
+        val nowElapsed = ElapsedMs(SystemClock.elapsedRealtime())
+        val nowWall = WallMs(System.currentTimeMillis())
+        for (entry in entries.toList()) {
+            if (!entry.isTimed) continue
+            val persisted =
+                PersistedLease(
+                    deadlineElapsedMs = entry.timedDeadlineElapsedMs ?: continue,
+                    expiresAtWallMs = entry.timedExpiresAtWallMs ?: continue,
+                    bootId = entry.timedBootId ?: continue,
+                )
+            val restored = restoreLease(persisted, nowElapsed, nowWall, bootId)
+            if (restored != null && entry.isAllowed && timedLeases.size < MAX_ACTIVE_LEASES) {
+                timedLeases[entry.uid] = restored
+            } else {
+                val _ = clearTimedLeaseLocked(entry)
+                entry.flags = entry.flags and PermissionFlags.MASK_PERMISSION.inv()
+                changed = true
+            }
         }
 
         for (pi in installed.values.flatten()) {
@@ -123,6 +150,7 @@ class ShizukuConfigManager {
     private fun adoptPlatformGrant(pi: PackageInfo): Boolean {
         val uid = pi.applicationInfo?.uid
         if (uid == null || pi.requestedPermissions?.contains(ServerConstants.PERMISSION) != true) return false
+        if (findLocked(uid)?.isTimed == true) return false
 
         val allowed =
             try {
@@ -151,6 +179,43 @@ class ShizukuConfigManager {
     fun takeInstalledSnapshot(): Map<Int, List<PackageInfo>>? = installedSnapshot.also { installedSnapshot = null }
 
     @Synchronized fun find(uid: Int): ShizukuConfig.PackageEntry? = findLocked(uid)
+
+    fun timedLease(uid: Int): TimedLease? = timedLeases[uid]
+
+    fun activeLeases(): Map<Int, TimedLease> = HashMap(timedLeases)
+
+    fun activeTimedExpiries(nowElapsed: ElapsedMs, nowWall: WallMs): Map<Int, Long> =
+        timedLeases
+            .filterValues { checkLease(it, nowElapsed, nowWall, bootId) == LeaseCheck.ACTIVE }
+            .mapValues { (_, lease) -> lease.displayExpiry.value }
+
+    @Synchronized
+    fun setTimedGrant(uid: Int, packages: List<String>, lease: TimedLease): Boolean {
+        if (!timedLeases.containsKey(uid) && timedLeases.size >= MAX_ACTIVE_LEASES) return false
+        val entry = findLocked(uid) ?: ShizukuConfig.PackageEntry(uid, 0).also { entries += it }
+        entry.flags = (entry.flags and PermissionFlags.MASK_PERMISSION.inv()) or PermissionFlags.ALLOWED
+        entry.timedDeadlineElapsedMs = lease.deadline.value
+        entry.timedExpiresAtWallMs = lease.displayExpiry.value
+        entry.timedBootId = lease.bootId.value
+        val names = entry.packages ?: ArrayList<String>().also { entry.packages = it }
+        packages.filterNot { it in names }.forEach { names += it }
+        timedLeases[uid] = lease
+        scheduleWriteLocked()
+        return true
+    }
+
+    @Synchronized
+    fun removeExpiredTimedGrant(uid: Int, nowElapsed: ElapsedMs, nowWall: WallMs): Boolean {
+        val lease = timedLeases[uid] ?: return false
+        if (checkLease(lease, nowElapsed, nowWall, bootId) != LeaseCheck.EXPIRED) return false
+        val _ = timedLeases.remove(uid)
+        findLocked(uid)?.let { entry ->
+            val _ = clearTimedLeaseLocked(entry)
+            entry.flags = entry.flags and PermissionFlags.MASK_PERMISSION.inv()
+        }
+        scheduleWriteLocked()
+        return true
+    }
 
     /** Read on every call an app makes, so kept as a value and replaced whole. */
     @Volatile
@@ -185,6 +250,9 @@ class ShizukuConfigManager {
             entry.flags = flags
             changed = true
         }
+        if ((mask and PermissionFlags.MASK_PERMISSION) != 0 && clearTimedLeaseLocked(entry)) {
+            changed = true
+        }
         val names = entry.packages ?: ArrayList<String>().also { entry.packages = it }
         packages
             .filterNot { it in names }
@@ -193,6 +261,16 @@ class ShizukuConfigManager {
                 changed = true
             }
         if (changed) scheduleWriteLocked()
+    }
+
+    private fun clearTimedLeaseLocked(entry: ShizukuConfig.PackageEntry): Boolean {
+        val removed = timedLeases.remove(entry.uid) != null
+        val hadFields =
+            entry.timedDeadlineElapsedMs != null || entry.timedExpiresAtWallMs != null || entry.timedBootId != null
+        entry.timedDeadlineElapsedMs = null
+        entry.timedExpiresAtWallMs = null
+        entry.timedBootId = null
+        return removed || hadFields
     }
 
     private fun scheduleWriteLocked() {

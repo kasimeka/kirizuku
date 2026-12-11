@@ -42,6 +42,7 @@ import rikka.shizuku.protocol.Grant
 import rikka.shizuku.protocol.PermissionFlags
 import rikka.shizuku.protocol.Protocol
 import rikka.shizuku.server.ServerConstants.PERMISSION
+import rikka.shizuku.server.ktx.workerHandler
 import rikka.shizuku.server.util.Android17Compat
 import rikka.shizuku.server.util.InstalledPackagesCompat
 import rikka.shizuku.server.util.UsersCompat
@@ -92,8 +93,68 @@ private constructor(
 
     private val managerApkRetryPending = AtomicBoolean()
 
+    private val expiryRunner = Runnable { sweepExpiredLeases() }
+
+    private fun nowElapsed(): ElapsedMs = ElapsedMs(SystemClock.elapsedRealtime())
+
+    private fun nowWall(): WallMs = WallMs(System.currentTimeMillis())
+
+    /** Fail-closed inline check on every RPC; disables the client immediately and schedules async teardown. */
+    private fun expireLeaseIfDue(uid: Int): Boolean {
+        val lease = configManager.timedLease(uid) ?: return false
+        if (checkLease(lease, nowElapsed(), nowWall(), configManager.bootId) == LeaseCheck.ACTIVE) return false
+        clients.ofUid(uid).forEach { clients.setAllowed(it.id, false) }
+        val _ = workerHandler.post(expiryRunner)
+        return true
+    }
+
+    private fun sweepExpiredLeases() {
+        val nowElapsed = nowElapsed()
+        val nowWall = nowWall()
+        val expired = expiredLeaseUids(configManager.activeLeases(), nowElapsed, nowWall, configManager.bootId)
+        for (uid in expired) {
+            if (!configManager.removeExpiredTimedGrant(uid, nowElapsed, nowWall)) continue
+            val userId = Uids.userId(uid)
+            clients.ofUid(uid).forEach { client ->
+                clients.setAllowed(client.id, false)
+                ActivityManagerApis.forceStopPackageNoThrow(client.packageName, userId)
+            }
+            val _ = server.userServices.removeOwnedBy { it == uid }
+        }
+        scheduleNextExpiry()
+    }
+
+    private fun scheduleNextExpiry() {
+        workerHandler.removeCallbacks(expiryRunner)
+        val delay = nextWakeupDelayMs(configManager.activeLeases().values, nowElapsed()) ?: return
+        val _ = workerHandler.postDelayed(expiryRunner, delay)
+    }
+
+    private fun setTemporaryGrant(uid: Int, durationMs: Long, pid: Int, requestCode: Int): Boolean {
+        val duration = LeaseDurationMs.of(durationMs) ?: return false
+        val bootId = configManager.bootId
+        if (bootId.value.isEmpty()) return false
+        val lease = issueLease(nowElapsed(), nowWall(), bootId, duration)
+        val packages = packagesRequestingPermission(uid)
+        val userId = Uids.userId(uid)
+        // Timed grants never hold the OS runtime permission: revocation must not rely on PackageManager.
+        packages.forEach {
+            val _ = Android17Compat.revokeRuntimePermission(it, PERMISSION, userId)
+        }
+        val clientPackage = if (pid > 0) clients.find(uid, pid)?.packageName else null
+        val recordedPackages = if (clientPackage != null) (packages + clientPackage).distinct() else packages
+        if (!configManager.setTimedGrant(uid, recordedPackages, lease)) return false
+        scheduleNextExpiry()
+        clients.ofUid(uid).forEach { clients.setAllowed(it.id, true) }
+        if (pid > 0) {
+            clients.find(uid, pid)?.dispatchPermissionResult(requestCode, Allowed)
+        }
+        return true
+    }
+
     private fun serve(managerApk: String) {
         watchManagerApk(managerApk)
+        scheduleNextExpiry()
 
         BinderSender.register(handover)
 
@@ -234,14 +295,19 @@ private constructor(
             false
         }
 
-    override fun storedGrant(uid: Int): Grant? = configManager.find(uid)?.let { PermissionFlags.grantOf(it.flags) }
+    override fun storedGrant(uid: Int): Grant? {
+        if (expireLeaseIfDue(uid)) return null
+        return configManager.find(uid)?.let { PermissionFlags.grantOf(it.flags) }
+    }
 
-    override fun accessFor(uid: Int): Access =
-        when {
+    override fun accessFor(uid: Int): Access {
+        val _ = expireLeaseIfDue(uid)
+        return when {
             configManager.accessPolicy.paused -> Access.Paused
             !servesUser(Uids.userId(uid)) -> Access.UserBlocked
             else -> Access.Open
         }
+    }
 
     private fun accessState(): AccessState {
         val users = readUsers()
@@ -300,6 +366,7 @@ private constructor(
 
     override fun onPermanentDecision(uid: Int, packages: List<String>, grant: Grant) {
         configManager.update(uid, packages, PermissionFlags.MASK_PERMISSION, PermissionFlags.flagsOf(grant))
+        scheduleNextExpiry()
         if (grant != Allowed) return
         val userId = Uids.userId(uid)
         packagesRequestingPermission(uid).forEach {
@@ -308,6 +375,7 @@ private constructor(
     }
 
     override fun getFlagsForUid(uid: Int, mask: Int): Int {
+        if (expireLeaseIfDue(uid)) return 0
         val entry = configManager.find(uid)
         return when {
             entry != null -> entry.flags and mask
@@ -353,6 +421,7 @@ private constructor(
                 emptyList()
             }
         configManager.update(uid, packages, mask, value)
+        scheduleNextExpiry()
     }
 
     private fun getApplications(userId: Int): ParcelableListSlice<PackageInfo> {
@@ -440,6 +509,43 @@ private constructor(
                     .run {
                         writeNoException()
                         writeInt(if (stopped) 1 else 0)
+                    }
+                true
+            }
+            ServerConstants.BINDER_TRANSACTION_SET_TEMPORARY_GRANT -> {
+                data.enforceInterface(Protocol.DESCRIPTOR)
+                val uid = data.readInt()
+                val durationMs = data.readLong()
+                val pid = data.readInt()
+                val requestCode = data.readInt()
+                val granted =
+                    isManagerAppId(Binder.getCallingUid()) && setTemporaryGrant(uid, durationMs, pid, requestCode)
+                checkNotNull(reply) { "a reply is expected" }
+                    .run {
+                        writeNoException()
+                        writeInt(if (granted) 1 else 0)
+                    }
+                true
+            }
+            ServerConstants.BINDER_TRANSACTION_GET_TEMPORARY_GRANTS -> {
+                data.enforceInterface(Protocol.DESCRIPTOR)
+                val active =
+                    if (isManagerAppId(Binder.getCallingUid())) {
+                        configManager.activeTimedExpiries(nowElapsed(), nowWall())
+                    } else {
+                        emptyMap()
+                    }
+                val uids = IntArray(active.size)
+                val expiries = LongArray(active.size)
+                active.entries.forEachIndexed { index, (uid, expiry) ->
+                    uids[index] = uid
+                    expiries[index] = expiry
+                }
+                checkNotNull(reply) { "a reply is expected" }
+                    .run {
+                        writeNoException()
+                        writeIntArray(uids)
+                        writeLongArray(expiries)
                     }
                 true
             }

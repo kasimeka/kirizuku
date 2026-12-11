@@ -36,6 +36,12 @@ object ServerConstants {
     /** Manager only: a [UserKind.wire] and an int, 1 to serve that kind of user and 0 not to. */
     const val BINDER_TRANSACTION_SET_USER_KIND_SERVED = 10006
 
+    /** Manager only: uid, pid (<= 0 when not answering a prompt), requestCode, durationMs; replies 1 on success. */
+    const val BINDER_TRANSACTION_SET_TEMPORARY_GRANT = 10007
+
+    /** Manager only: replies with active temporary grants as (IntArray uids, LongArray expiresAtWallMs). */
+    const val BINDER_TRANSACTION_GET_TEMPORARY_GRANTS = 10008
+
     const val KEY_CLIENT_PROCESS_UID = "client_process_uid"
     const val KEY_CLIENT_PROCESS_PID = "client_process_pid"
     const val KEY_CLIENT_PROCESS_PACKAGE = "client_process_package"

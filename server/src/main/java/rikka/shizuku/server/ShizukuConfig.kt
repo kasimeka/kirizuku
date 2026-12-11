@@ -21,8 +21,17 @@ class ShizukuConfig {
         /** Null only as Gson reads an entry without it; [ShizukuConfigManager] fills it in on load. */
         @field:SerializedName("packages") var packages: MutableList<String>? = ArrayList()
 
+        @field:SerializedName("timed_deadline_elapsed_ms") var timedDeadlineElapsedMs: Long? = null
+
+        @field:SerializedName("timed_expires_at_wall_ms") var timedExpiresAtWallMs: Long? = null
+
+        @field:SerializedName("timed_boot_id") var timedBootId: String? = null
+
         val isAllowed: Boolean
             get() = PermissionFlags.grantOf(flags) == Allowed
+
+        val isTimed: Boolean
+            get() = timedDeadlineElapsedMs != null && timedExpiresAtWallMs != null && timedBootId != null
     }
 
     companion object {
