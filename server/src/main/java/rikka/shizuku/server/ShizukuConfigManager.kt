@@ -29,7 +29,7 @@ import rikka.shizuku.server.util.UsersCompat
  * The saved permissions: read and cleaned up once at the start, against the apps installed then, and written a while
  * after each change.
  */
-class ShizukuConfigManager {
+class ShizukuConfigManager(private val managerPackage: String? = null) {
 
     private val config: ShizukuConfig = load()
 
@@ -116,8 +116,18 @@ class ShizukuConfigManager {
             }
         }
 
-        for (pi in installed.values.flatten()) {
-            if (adoptPlatformGrant(pi)) changed = true
+        val permissionTrusted =
+            managerPackage != null &&
+                isTrustedManagerPermission(
+                    Android17Compat.getPermissionInfo(ServerConstants.PERMISSION)?.let {
+                        PermissionSpec(ownerPackage = it.packageName.orEmpty(), baseProtection = it.protection)
+                    },
+                    expectedManagerPackage = managerPackage,
+                )
+        if (permissionTrusted) {
+            for (pi in installed.values.flatten()) {
+                if (adoptPlatformGrant(pi)) changed = true
+            }
         }
 
         if (changed) scheduleWriteLocked()

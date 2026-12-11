@@ -4,6 +4,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.IPackageManager
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.pm.PermissionInfo
 import android.os.ServiceManager
 import android.permission.IPermissionManager
 import kirizuku.log.Log
@@ -84,6 +85,31 @@ object Android17Compat {
                 ran?.result as? ApplicationInfo
             }
         }
+
+    fun getPermissionInfo(permissionName: String): PermissionInfo? {
+        permissionManager.get()?.let { pm ->
+            val ran =
+                firstThatRuns(
+                    IPermissionManager::class.java,
+                    pm,
+                    "getPermissionInfo",
+                    arrayOf<Any>(permissionName, CALLER, 0),
+                )
+            (ran?.result as? PermissionInfo)?.let { return it }
+        }
+        packageManager.get()?.let { pm ->
+            val ran =
+                firstThatRuns(
+                    IPackageManager::class.java,
+                    pm,
+                    "getPermissionInfo",
+                    arrayOf<Any>(permissionName, CALLER, 0),
+                    arrayOf<Any>(permissionName, 0),
+                )
+            (ran?.result as? PermissionInfo)?.let { return it }
+        }
+        return null
+    }
 
     /** Whether the process with [uid] holds [permissionName]. */
     fun checkPermission(permissionName: String, uid: Int): Int =

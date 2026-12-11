@@ -793,7 +793,7 @@ private constructor(
         }
 
         internal fun start(manager: String?, mainHandler: Handler) {
-            val configManager = ShizukuConfigManager()
+            val configManager = ShizukuConfigManager(manager)
             val waitStarted = SystemClock.uptimeMillis()
             REQUIRED_SERVICES.forEach(::waitSystemService)
             val servicesWaitMs = SystemClock.uptimeMillis() - waitStarted
