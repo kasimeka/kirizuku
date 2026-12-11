@@ -72,4 +72,13 @@ class ServerUpgradeTest {
             )
         assertEquals(UpgradeDecision.BudgetExhausted, decision)
     }
+
+    @Test
+    fun `upgrade settle backoff is short and bounded`() {
+        assertEquals(50L, nextUpgradeSettleDelayMs(0))
+        assertEquals(150L, nextUpgradeSettleDelayMs(1))
+        assertEquals(400L, nextUpgradeSettleDelayMs(2))
+        assertEquals(1000L, nextUpgradeSettleDelayMs(3))
+        assertEquals(null, nextUpgradeSettleDelayMs(4))
+    }
 }

@@ -90,7 +90,7 @@ private constructor(
     private val managerApkListener =
         object : ApkChangedListener {
             override fun onApkChanged() {
-                val _ = mainHandler.postDelayed(::onManagerApkChanged, MANAGER_APK_SETTLE_MS)
+                val _ = mainHandler.post { onManagerApkChanged(settleRetry = 0) }
             }
         }
 
@@ -245,8 +245,16 @@ private constructor(
             )
     }
 
-    private fun onManagerApkChanged() {
-        val installed = managerApplicationInfo(manager) ?: return exitManagerMissing()
+    private fun onManagerApkChanged(settleRetry: Int = 0) {
+        val installed = managerApplicationInfo(manager)
+        if (installed == null) {
+            val delay = nextUpgradeSettleDelayMs(settleRetry)
+            if (delay != null) {
+                val _ = mainHandler.postDelayed({ onManagerApkChanged(settleRetry + 1) }, delay)
+                return
+            }
+            exitManagerMissing()
+        }
         val _ = updateManagerAppId(installed)
         linkStarter(manager)
         val starterFile = File(installed.nativeLibraryDir, "libshizuku.so")
@@ -261,9 +269,23 @@ private constructor(
                 )
             )
         when (decision) {
-            UpgradeDecision.AlreadyCurrent,
-            UpgradeDecision.MissingStarter,
-            UpgradeDecision.BudgetExhausted -> watchManagerApk(installed.sourceDir)
+            UpgradeDecision.AlreadyCurrent -> {
+                val delay = nextUpgradeSettleDelayMs(settleRetry)
+                if (delay != null && !File(runningSourceDir.value).exists()) {
+                    val _ = mainHandler.postDelayed({ onManagerApkChanged(settleRetry + 1) }, delay)
+                } else {
+                    watchManagerApk(installed.sourceDir)
+                }
+            }
+            UpgradeDecision.MissingStarter -> {
+                val delay = nextUpgradeSettleDelayMs(settleRetry)
+                if (delay != null) {
+                    val _ = mainHandler.postDelayed({ onManagerApkChanged(settleRetry + 1) }, delay)
+                } else {
+                    exitOutdatedServer()
+                }
+            }
+            UpgradeDecision.BudgetExhausted -> exitOutdatedServer()
             is UpgradeDecision.Relaunch -> relaunchForUpgrade(decision)
         }
     }
@@ -283,11 +305,20 @@ private constructor(
                         .start()
                 true
             } catch (
-                // Any spawn failure leaves the current server alive rather than dropping service.
+                // Never leave an outdated server alive if spawning the replacement starter fails.
                 @Suppress("TooGenericExceptionCaught") _: Throwable) {
                 false
             }
-        if (!launched) watchManagerApk(plan.apk.value)
+        if (!launched) exitOutdatedServer()
+        // Fail closed if the replacement starter crashes before killing this process.
+        val _ = mainHandler.postDelayed(::exitOutdatedServer, UPGRADE_SELF_EXIT_MS)
+    }
+
+    private fun exitOutdatedServer(): Nothing {
+        configManager.flush()
+        Log.ended(ServerExit.managerAsked())
+        ServerWatchdog.stop()
+        exitProcess(0)
     }
 
     private fun updateManagerAppId(ai: ApplicationInfo): Boolean {
@@ -686,6 +717,7 @@ private constructor(
         private const val UNLOCK_SWEEP_INTERVAL_MS = 1000L
         private const val UNLOCK_SWEEP_GIVE_UP_MS = 30 * 60 * 1000L
         private const val MANAGER_APK_SETTLE_MS = 1500L
+        private const val UPGRADE_SELF_EXIT_MS = 5000L
 
         /** The user id the manager asks for to list every user's apps. */
         private const val ALL_USERS = -1
