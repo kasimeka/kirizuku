@@ -745,7 +745,7 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="home_adb_command_summary">通过 ADB 从电脑启动 Shizuku。点按以复制命令。</string>
     <string name="settings_tcp_mode">TCP 模式</string>
     <string name="settings_tcp_mode_summary">允许 Shizuku 在没有 Wi-Fi 网络的情况下重启（前提是自上次重启以来它已启动过）。Loopback 启动方式需要它并会开启它。不适用于 USB 调试启动方式。</string>
-    <string name="settings_tcp_mode_dialog_close_port_loopback">Loopback 使用 TCP 模式在 Wi-Fi 断开后恢复 Shizuku，并会在下次启动时重新开启它。现在关闭 TCP 端口会停止正在运行的 Shizuku。</string>
+    <string name="settings_tcp_mode_dialog_close_port_loopback">Loopback 使用 TCP 模式在 Wi-Fi 断开后恢复 Shizuku，并会在下次启动时重新开启它。现在关闭 TCP 端口会停止正在运行的 Shizuku，且在没有 Wi-Fi 网络的情况下可能无法恢复 Loopback 连接。</string>
     <string name="start_tcp_mode_turned_on">Loopback 已开启 TCP 模式，它需要靠它在没有 Wi-Fi 网络时重启。</string>
     <string name="settings_loopback_needs_tcp_mode">Loopback 需要 TCP 模式：Wi-Fi 断开时，Android 会同时停止 ADB 和 Shizuku，而 Loopback 通过 TCP 端口将它们恢复。选择 Loopback 后，TCP 模式会从下次启动起开启。</string>
     <string name="settings_tcp_mode_dialog_close_port">关闭 TCP 端口会重启 ADB，从而停止 Shizuku。重新开启 TCP 模式需要 Wi-Fi。</string>
