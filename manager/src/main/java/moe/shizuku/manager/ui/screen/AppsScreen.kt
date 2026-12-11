@@ -115,7 +115,7 @@ private class AppsState(
 ) {
     var all by mutableStateOf<List<PackageInfo>>(emptyList())
     var query by mutableStateOf("")
-    var selected by mutableStateOf(setOf<String>())
+    var selected by mutableStateOf(setOf<Int>())
     var version by mutableIntStateOf(0)
     var searchOpen by mutableStateOf(false)
     var filter by mutableStateOf(AppFilter.ALL)
@@ -136,7 +136,7 @@ private class AppsState(
     var pendingStopProcess by mutableStateOf<ClientProcessInfo?>(null)
 
     private var loadedFor: Triple<Boolean, Int, Set<Int>?>? = null
-    var permanentGrantedNames by mutableStateOf(emptySet<String>())
+    var permanentGrantedUids by mutableStateOf(emptySet<Int>())
 
     val selectionMode: Boolean
         get() = selected.isNotEmpty()
@@ -156,9 +156,11 @@ private class AppsState(
                     .let { filterByServedUsers(it, servedUsers) }
             }
         all = loaded
+        val loadedUids = loaded.mapNotNull { it.applicationInfo?.uid }.toSet()
+        selected = selected.intersect(loadedUids)
         clientProcessesByUid =
             withContext(Dispatchers.IO) {
-                val uids = loaded.mapNotNull { it.applicationInfo?.uid }.distinct().toIntArray()
+                val uids = loadedUids.toIntArray()
                 if (uids.isEmpty()) emptyMap() else AuthorizationManager.getClientProcesses(uids).groupBy { it.uid }
             }
         expandedProcessUid = null
@@ -170,18 +172,15 @@ private class AppsState(
     /** A server round trip per app, so once per loaded list and version, off the main thread. */
     suspend fun deriveGranted(enabled: Boolean) {
         if (!enabled || all.isEmpty()) {
-            permanentGrantedNames = emptySet()
+            permanentGrantedUids = emptySet()
             return
         }
         val apps = all
-        permanentGrantedNames =
+        permanentGrantedUids =
             withContext(Dispatchers.IO) {
                 apps
-                    .filter {
-                        val uid = it.applicationInfo?.uid ?: return@filter false
-                        runCatching { AuthorizationManager.granted(uid) }.getOrDefault(false)
-                    }
-                    .map { it.packageName }
+                    .mapNotNull { it.applicationInfo?.uid }
+                    .filter { uid -> runCatching { AuthorizationManager.granted(uid) }.getOrDefault(false) }
                     .toSet()
             }
     }
@@ -191,8 +190,8 @@ private class AppsState(
         refreshKey++
     }
 
-    fun toggleSelected(packageName: String) {
-        selected = if (packageName in selected) selected - packageName else selected + packageName
+    fun toggleSelected(uid: Int) {
+        selected = if (uid in selected) selected - uid else selected + uid
     }
 
     /** The switch moves with the tap and the read-back settles it. */
@@ -307,33 +306,29 @@ internal fun filterByServedUsers(apps: List<PackageInfo>, servedUsers: Set<Int>?
 }
 
 /** A temporary grant lives in an attached process, not the saved flags; it still counts as granted. */
-private fun oneTimeGrantNames(
-    all: List<PackageInfo>,
+internal fun oneTimeGrantUids(
     clientProcessesByUid: Map<Int, List<ClientProcessInfo>>,
-    permanentGrantedNames: Set<String>,
-): Set<String> {
-    val namesByUid = all.mapNotNull { pi -> pi.applicationInfo?.uid?.let { uid -> uid to pi.packageName } }.toMap()
-    return clientProcessesByUid
+    permanentGrantedUids: Set<Int>,
+): Set<Int> =
+    clientProcessesByUid
         .filterValues { processes -> processes.any { it.allowed } }
         .keys
-        .mapNotNull { namesByUid[it] }
-        .filterNot { it in permanentGrantedNames }
+        .filterNot { it in permanentGrantedUids }
         .toSet()
-}
 
 private fun List<PackageInfo>.shownFor(
     query: String,
     order: SortOrder,
     appFilter: AppFilter,
-    grantedNames: Set<String>,
+    grantedUids: Set<Int>,
     pm: PackageManager,
 ): List<PackageInfo> {
     val q = query.trim()
     val byFilter =
         when (appFilter) {
             ALL -> this
-            GRANTED -> this.filter { it.packageName in grantedNames }
-            REVOKED -> this.filter { it.packageName !in grantedNames }
+            GRANTED -> this.filter { it.applicationInfo?.uid in grantedUids }
+            REVOKED -> this.filter { it.applicationInfo?.uid !in grantedUids }
         }
     val filtered =
         if (q.isBlank()) {
@@ -377,25 +372,25 @@ fun AppsScreen(
     }
     LaunchedEffect(state.all, state.version, active, warmUp) { state.deriveGranted(enabled = active || warmUp) }
 
-    val oneTimeNames =
-        remember(state.all, state.clientProcessesByUid, state.permanentGrantedNames) {
-            oneTimeGrantNames(state.all, state.clientProcessesByUid, state.permanentGrantedNames)
+    val oneTimeUids =
+        remember(state.clientProcessesByUid, state.permanentGrantedUids) {
+            oneTimeGrantUids(state.clientProcessesByUid, state.permanentGrantedUids)
         }
-    val grantedNames = state.permanentGrantedNames + oneTimeNames
+    val grantedUids = state.permanentGrantedUids + oneTimeUids
 
-    LaunchedEffect(grantedNames.size) { onGrantedCount(grantedNames.size) }
+    LaunchedEffect(grantedUids.size) { onGrantedCount(grantedUids.size) }
 
     val shown =
-        remember(state.all, state.query, sort.order, state.filter, grantedNames) {
-            state.all.shownFor(state.query, sort.order, state.filter, grantedNames, pm)
+        remember(state.all, state.query, sort.order, state.filter, grantedUids) {
+            state.all.shownFor(state.query, sort.order, state.filter, grantedUids, pm)
         }
 
     val listState = rememberLazyListState()
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            AppsTopBar(state, sort, shown, grantedNames)
-            AppsFilterAndSearch(state, grantedCount = grantedNames.size)
+            AppsTopBar(state, sort, shown, grantedUids)
+            AppsFilterAndSearch(state, grantedCount = grantedUids.size)
 
             RefreshBox(
                 isRefreshing = state.refreshing,
@@ -412,7 +407,7 @@ fun AppsScreen(
                         item(key = "access") { AccessPauseRow(paused, onChange = state::setAccessPaused) }
                     }
                     items(shown, key = { it.rowKey() }) { pi ->
-                        AppRow(state, pi, oneTime = pi.packageName in oneTimeNames)
+                        AppRow(state, pi, oneTime = pi.applicationInfo?.uid in oneTimeUids)
                     }
                 }
 
@@ -472,19 +467,19 @@ private fun AppsTopBar(
     state: AppsState,
     sort: AppSortState,
     shown: List<PackageInfo>,
-    grantedNames: Set<String>,
+    grantedUids: Set<Int>,
 ) {
     val watch = LocalWatch.current
-    val selectAll = { state.selected = shown.map { it.packageName }.toSet() }
+    val selectAll = { state.selected = shown.mapNotNull { it.applicationInfo?.uid }.toSet() }
     // A temporary grant counts, or Toggle all would grant it permanently rather than take it away.
     val toggleAll: (() -> Unit)? =
         if (shown.isEmpty()) null
         else {
-            { state.pendingToggleAll = !shown.all { it.packageName in grantedNames } }
+            { state.pendingToggleAll = !shown.all { it.applicationInfo?.uid in grantedUids } }
         }
     when {
         state.selectionMode -> AppsSelectionBar(state, selectAll)
-        watch -> WatchAppsBar(state, sort, toggleAll, grantedCount = grantedNames.size)
+        watch -> WatchAppsBar(state, sort, toggleAll, grantedCount = grantedUids.size)
         else -> AppsBar(state, sort, toggleAll)
     }
 }
@@ -646,13 +641,13 @@ private fun AppRow(state: AppsState, pi: PackageInfo, oneTime: Boolean) {
     val pm = LocalContext.current.packageManager
     val uid = pi.applicationInfo!!.uid
     val permanentGranted =
-        remember(pi.packageName, state.version) {
+        remember(uid, state.version) {
             runCatching { AuthorizationManager.granted(uid) }.getOrDefault(false)
         }
     // On for either kind of access, so turning it off revokes a temporary grant too.
     val granted = permanentGranted || oneTime
     val selectionMode = state.selectionMode
-    val isSelected = pi.packageName in state.selected
+    val isSelected = uid in state.selected
     val processes = state.clientProcessesByUid[uid].orEmpty().filter { it.allowed }
     val expanded = state.expandedProcessUid == uid
 
@@ -666,9 +661,9 @@ private fun AppRow(state: AppsState, pi: PackageInfo, oneTime: Boolean) {
                 modifier =
                     Modifier.combinedClickable(
                         onClick = {
-                            if (selectionMode) state.toggleSelected(pi.packageName) else state.updateGrant(pi, !granted)
+                            if (selectionMode) state.toggleSelected(uid) else state.updateGrant(pi, !granted)
                         },
-                        onLongClick = { state.toggleSelected(pi.packageName) },
+                        onLongClick = { state.toggleSelected(uid) },
                     ),
                 leadingContent = { AppIcon(pi) },
                 headlineContent = {
@@ -764,7 +759,7 @@ private fun AppsDialogs(state: AppsState, shown: List<PackageInfo>) {
                 pluralStringResource(R.plurals.app_management_batch_message, state.selected.size, state.selected.size),
             onDismiss = { state.pendingBatch = null },
             onConfirm = {
-                val target = state.all.filter { it.packageName in state.selected }
+                val target = state.all.filter { it.applicationInfo?.uid in state.selected }
                 state.pendingBatch = null
                 state.selected = emptySet()
                 state.applyBatch(grant, target)
