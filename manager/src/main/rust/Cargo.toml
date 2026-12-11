@@ -15,7 +15,7 @@ publish = false
 [workspace.dependencies]
 # Build-time only (pairing's build.rs): no logging and no formatting of the generated bindings, which need neither.
 # 0.72, the newest on syn 2, which jni-sys's proc macro uses too; 0.73 moved to syn 3.
-bindgen = { version = "0.72.1", default-features = false, features = ["runtime"] }
+bindgen = { version = "0.73.0", default-features = false, features = ["runtime"] }
 cmake = "0.1.58"
 jni-sys = "0.4.1"
 libc = { version = "0.2.191", default-features = false }
