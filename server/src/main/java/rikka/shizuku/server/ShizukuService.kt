@@ -356,7 +356,9 @@ private constructor(
     }
 
     private fun getApplications(userId: Int): ParcelableListSlice<PackageInfo> {
-        val users = if (userId == ALL_USERS) UsersCompat.getUserIdsNoThrow() else listOf(userId)
+        val users =
+            if (userId == ALL_USERS) UsersCompat.getUserIdsNoThrow().filter(::servesUser)
+            else listOf(userId).filter(::servesUser)
         val flags = (PackageManager.GET_META_DATA or PackageManager.GET_PERMISSIONS).toLong()
         return ParcelableListSlice(
             users
