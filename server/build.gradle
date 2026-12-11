@@ -12,6 +12,7 @@ android {
         // The server runs from kirizuku's APK, so its records carry kirizuku's version.
         buildConfigField "String", "VERSION_NAME", "\"${rootProject.ext.versionName}\""
         buildConfigField "long", "VERSION_CODE", "${rootProject.ext.versionCode}L"
+        buildConfigField "String", "SERVER_HASH", "\"${rootProject.ext.serverHash}\""
     }
 }
 

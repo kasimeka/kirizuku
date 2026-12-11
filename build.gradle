@@ -75,7 +75,42 @@ def gitCommitCount = isReleaseTask
     : 1
 def baseVersionName = "1.9.0"
 def isBeta = project.hasProperty("beta")
+
+// Content-only SHA-256 of server modules (sorted relative paths + bytes, no timestamps) so APK-only upgrades
+// can distinguish real server changes from manager UI edits when deciding whether a fallback restart is required.
+def computeServerHash = {
+    def digest = java.security.MessageDigest.getInstance("SHA-256")
+    def roots = [
+        "server/src/main",
+        "starter/src/main",
+        "api/server/src/main",
+        "api/protocol/src/main",
+        "api/log/src/main",
+        "api/kish/src/main",
+    ]
+    def files = []
+    roots.each { rel ->
+        def dir = file(rel)
+        if (dir.exists()) {
+            fileTree(dir).files.each { f ->
+                if (f.isFile()) files << f
+            }
+        }
+    }
+    def rootPath = rootDir.toPath()
+    files.sort { a, b -> rootPath.relativize(a.toPath()).toString() <=> rootPath.relativize(b.toPath()).toString() }
+    files.each { f ->
+        def rel = rootPath.relativize(f.toPath()).toString().replace('\\', '/')
+        digest.update(rel.getBytes("UTF-8"))
+        digest.update((byte) 0)
+        digest.update(f.bytes)
+        digest.update((byte) 0)
+    }
+    digest.digest().collect { String.format("%02x", it) }.join("")
+}
+
 ext {
     versionCode = gitCommitCount
     versionName = "${baseVersionName}${if (isBeta) "-beta" else ""}"
+    serverHash = computeServerHash()
 }

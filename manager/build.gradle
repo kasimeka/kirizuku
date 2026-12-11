@@ -180,6 +180,26 @@ def moduleDex(String task, String module, String asset) {
 def stubDex = moduleDex("stubDex", ":stub", "stub_shizuku.dex")
 def kishDex = moduleDex("kishDex", ":kish-loader", "kish.dex")
 
+abstract class WriteServerHash extends DefaultTask {
+    @Input
+    abstract Property<String> getHash()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void write() {
+        def dir = outputDir.get().asFile
+        dir.mkdirs()
+        new File(dir, "server.sha256").text = hash.get() + "\n"
+    }
+}
+
+def serverHashAsset = tasks.register("serverHashAsset", WriteServerHash) {
+    hash = rootProject.ext.serverHash
+    outputDir = layout.buildDirectory.dir("generated/serverHashAsset")
+}
+
 // StubApkTest builds a stub APK around the real stub dex.
 tasks.withType(Test).configureEach {
     def stubDexDir = stubDex.flatMap { it.outputDir }
@@ -203,6 +223,7 @@ androidComponents {
     onVariants(selector().all()) { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(stubDex) { it.outputDir }
         variant.sources.assets?.addGeneratedSourceDirectory(kishDex) { it.outputDir }
+        variant.sources.assets?.addGeneratedSourceDirectory(serverHashAsset) { it.outputDir }
     }
     onVariants(selector().withBuildType("release")) { variant ->
         def name = variant.name.capitalize()

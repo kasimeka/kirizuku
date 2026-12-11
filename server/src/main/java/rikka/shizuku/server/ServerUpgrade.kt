@@ -1,6 +1,9 @@
 package rikka.shizuku.server
 
+import java.util.zip.ZipFile
+
 const val MAX_UPGRADE_ATTEMPTS = 3
+const val SERVER_HASH_ASSET = "assets/server.sha256"
 
 private const val SETSID_BIN = "/system/bin/setsid"
 private val UPGRADE_SETTLE_DELAYS_MS = longArrayOf(50L, 150L, 400L, 1000L)
@@ -8,6 +11,8 @@ private val UPGRADE_SETTLE_DELAYS_MS = longArrayOf(50L, 150L, 400L, 1000L)
 @JvmInline value class ApkPath(val value: String)
 
 @JvmInline value class StarterPath(val value: String)
+
+@JvmInline value class ServerHash(val value: String)
 
 data class UpgradeCheck(
     val runningApk: ApkPath,
@@ -27,6 +32,14 @@ sealed interface UpgradeDecision {
     data object BudgetExhausted : UpgradeDecision
 }
 
+enum class FallbackAction {
+    /** Server code changed or hash is unreadable: exit fail-closed so the manager restarts with the new server. */
+    EXIT_OUTDATED,
+
+    /** Server code is identical: keep running and re-attach to the upgraded manager without a slow restart. */
+    KEEP_RUNNING,
+}
+
 fun decideServerUpgrade(check: UpgradeCheck): UpgradeDecision =
     when {
         check.runningApk == check.installedApk -> UpgradeDecision.AlreadyCurrent
@@ -35,9 +48,29 @@ fun decideServerUpgrade(check: UpgradeCheck): UpgradeDecision =
         else -> UpgradeDecision.Relaunch(check.installedApk, check.starter)
     }
 
+/** Only used if cheap live replacement fails; a matching server hash avoids a disruptive fallback restart. */
+fun decideUpgradeFallback(runningHash: ServerHash, installedHash: ServerHash?): FallbackAction =
+    if (runningHash.value.isNotEmpty() && installedHash != null && runningHash == installedHash) {
+        FallbackAction.KEEP_RUNNING
+    } else {
+        FallbackAction.EXIT_OUTDATED
+    }
+
 /** Runs the new APK's starter in its own session so it survives killing this server process. */
 fun upgradeCommand(plan: UpgradeDecision.Relaunch): List<String> =
     listOf(SETSID_BIN, plan.starter.value, "--apk=${plan.apk.value}")
 
 /** Short bounded backoff while PackageManager finishes committing the replacement APK. */
 fun nextUpgradeSettleDelayMs(retryIndex: Int): Long? = UPGRADE_SETTLE_DELAYS_MS.getOrNull(retryIndex)
+
+/** Reads the server content hash from an installed APK; null on any error (callers treat null as changed). */
+fun readServerHashFromApk(apk: ApkPath): ServerHash? =
+    runCatching {
+            ZipFile(apk.value).use { zip ->
+                val entry = zip.getEntry(SERVER_HASH_ASSET) ?: return null
+                zip.getInputStream(entry).bufferedReader().use { it.readText().trim() }
+            }
+        }
+        .getOrNull()
+        ?.takeIf { it.isNotEmpty() }
+        ?.let(::ServerHash)

@@ -282,10 +282,10 @@ private constructor(
                 if (delay != null) {
                     val _ = mainHandler.postDelayed({ onManagerApkChanged(settleRetry + 1) }, delay)
                 } else {
-                    exitOutdatedServer()
+                    handleUpgradeFallback(ApkPath(installed.sourceDir))
                 }
             }
-            UpgradeDecision.BudgetExhausted -> exitOutdatedServer()
+            UpgradeDecision.BudgetExhausted -> handleUpgradeFallback(ApkPath(installed.sourceDir))
             is UpgradeDecision.Relaunch -> relaunchForUpgrade(decision)
         }
     }
@@ -305,13 +305,27 @@ private constructor(
                         .start()
                 true
             } catch (
-                // Never leave an outdated server alive if spawning the replacement starter fails.
+                // Fall back to hash-gated exit/keep decision if spawning the replacement starter fails.
                 @Suppress("TooGenericExceptionCaught") _: Throwable) {
                 false
             }
-        if (!launched) exitOutdatedServer()
+        if (!launched) {
+            handleUpgradeFallback(plan.apk)
+            return
+        }
         // Fail closed if the replacement starter crashes before killing this process.
-        val _ = mainHandler.postDelayed(::exitOutdatedServer, UPGRADE_SELF_EXIT_MS)
+        val _ = mainHandler.postDelayed({ handleUpgradeFallback(plan.apk) }, UPGRADE_SELF_EXIT_MS)
+    }
+
+    private fun handleUpgradeFallback(installedApk: ApkPath) {
+        val action = decideUpgradeFallback(ServerHash(BuildConfig.SERVER_HASH), readServerHashFromApk(installedApk))
+        when (action) {
+            FallbackAction.EXIT_OUTDATED -> exitOutdatedServer()
+            FallbackAction.KEEP_RUNNING -> {
+                watchManagerApk(installedApk.value)
+                UsersCompat.getUserIdsNoThrow().forEach { handover.toManager(it, START) }
+            }
+        }
     }
 
     private fun exitOutdatedServer(): Nothing {

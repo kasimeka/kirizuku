@@ -81,4 +81,14 @@ class ServerUpgradeTest {
         assertEquals(1000L, nextUpgradeSettleDelayMs(3))
         assertEquals(null, nextUpgradeSettleDelayMs(4))
     }
+
+    @Test
+    fun `fallback keeps running only when server hash matches`() {
+        val hashA = ServerHash("a".repeat(64))
+        val hashB = ServerHash("b".repeat(64))
+        assertEquals(FallbackAction.KEEP_RUNNING, decideUpgradeFallback(hashA, hashA))
+        assertEquals(FallbackAction.EXIT_OUTDATED, decideUpgradeFallback(hashA, hashB))
+        assertEquals(FallbackAction.EXIT_OUTDATED, decideUpgradeFallback(hashA, null))
+        assertEquals(FallbackAction.EXIT_OUTDATED, decideUpgradeFallback(ServerHash(""), ServerHash("")))
+    }
 }
