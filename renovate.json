@@ -1,0 +1,169 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:best-practices",
+    ":dependencyDashboard",
+    ":gitSubmodules",
+    ":enableVulnerabilityAlertsWithLabel(security)",
+    "security:openssf-scorecard",
+    "replacements:all",
+    "workarounds:all"
+  ],
+  "osvVulnerabilityAlerts": true,
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "separateMajorMinor": true,
+  "separateMultipleMajor": true,
+  "prConcurrentLimit": 10,
+  "prHourlyLimit": 4,
+  "automerge": false,
+  "nix": {
+    "enabled": true
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": [
+      "before 6am on Monday"
+    ],
+    "automerge": false
+  },
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "labels": [
+      "security"
+    ],
+    "minimumReleaseAge": "0 days",
+    "schedule": [
+      "at any time"
+    ]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Track BoringSSL commit pin in flake.nix for wireless pairing crypto",
+      "managerFilePatterns": [
+        "/^flake\\.nix$/"
+      ],
+      "matchStrings": [
+        "url\\s*=\\s*\"github:google/boringssl/(?<currentDigest>[0-9a-f]{40})\";"
+      ],
+      "depNameTemplate": "google/boringssl",
+      "datasourceTemplate": "git-refs",
+      "packageNameTemplate": "https://github.com/google/boringssl",
+      "currentValueTemplate": "main"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Keep Renovate itself floating on latest; pin everything else",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepNames": [
+        "renovatebot/github-action"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Security advisories bypass grouping and cooldown immediately",
+      "matchCurrentVersion": "/.*/",
+      "isVulnerabilityAlert": true,
+      "groupName": null,
+      "minimumReleaseAge": "0 days",
+      "schedule": [
+        "at any time"
+      ],
+      "addLabels": [
+        "security"
+      ]
+    },
+    {
+      "description": "BoringSSL crypto updates stay isolated and labeled security",
+      "matchDepNames": [
+        "google/boringssl"
+      ],
+      "groupName": null,
+      "addLabels": [
+        "security",
+        "crypto"
+      ]
+    },
+    {
+      "description": "Group Android/Kotlin/Rikka build toolchain non-major updates",
+      "matchManagers": [
+        "gradle"
+      ],
+      "matchPackageNames": [
+        "/^com\\.android\\.tools\\.build:/",
+        "/^com\\.android\\.(application|library)$/",
+        "/^org\\.jetbrains\\.kotlin/",
+        "/^dev\\.rikka\\./"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "android-build-toolchain",
+      "groupSlug": "android-build-toolchain"
+    },
+    {
+      "description": "Group AndroidX, Compose, and Material non-major updates",
+      "matchManagers": [
+        "gradle"
+      ],
+      "matchPackageNames": [
+        "/^androidx\\./",
+        "/^com\\.google\\.android\\.material:/"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "androidx-and-compose",
+      "groupSlug": "androidx-and-compose"
+    },
+    {
+      "description": "Group remaining Gradle non-major updates",
+      "matchManagers": [
+        "gradle"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "gradle-minor-patch",
+      "groupSlug": "gradle-minor-patch"
+    },
+    {
+      "description": "Group Rust Cargo crate non-major updates",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "rust-crates",
+      "groupSlug": "rust-crates"
+    },
+    {
+      "description": "Group Nix flake inputs weekly",
+      "matchManagers": [
+        "nix"
+      ],
+      "groupName": "nix-flake-inputs",
+      "groupSlug": "nix-flake-inputs",
+      "schedule": [
+        "before 6am on Monday"
+      ]
+    },
+    {
+      "description": "Keep kirizuku-api git submodule updates in their own PR",
+      "matchManagers": [
+        "git-submodules"
+      ],
+      "groupName": "kirizuku-api-submodule",
+      "groupSlug": "kirizuku-api-submodule"
+    }
+  ]
+}
