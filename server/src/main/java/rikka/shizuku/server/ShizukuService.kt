@@ -52,6 +52,7 @@ class ShizukuService
 private constructor(
     private val manager: String,
     managerApp: ApplicationInfo,
+    private val pinnedManagerSigner: SignerSha256,
     private val mainHandler: Handler,
     private val configManager: ShizukuConfigManager,
     private val servicesWaitMs: Long,
@@ -59,7 +60,7 @@ private constructor(
 
     private val server = ShizukuServer(this, UserServiceRegistry(ShizukuUserServiceManager(manager), mainHandler))
     private val clients = server.clients
-    private val handover = BinderHandover(server, manager, ::servesUser)
+    private val handover = BinderHandover(server, manager, ::servesUser, ::verifyManagerSignerOrExit)
 
     /** Each user's kind, read once: [accessFor] asks on every call an app makes. A user added later is read then. */
     private val userKinds = ConcurrentHashMap<Int, UserKind>()
@@ -146,7 +147,8 @@ private constructor(
         }
         val clientPackage = if (pid > 0) clients.find(uid, pid)?.packageName else null
         val recordedPackages = if (clientPackage != null) (packages + clientPackage).distinct() else packages
-        if (!configManager.setTimedGrant(uid, recordedPackages, lease)) return false
+        val signer = resolveUidSigner(uid, recordedPackages) ?: return false
+        if (!configManager.setTimedGrant(uid, recordedPackages, lease, signer)) return false
         scheduleNextExpiry()
         clients.ofUid(uid).forEach { clients.setAllowed(it.id, true) }
         if (pid > 0) {
@@ -218,7 +220,8 @@ private constructor(
             mainHandler.postDelayed(
                 {
                     val installed = managerApplicationInfo(manager) ?: return@postDelayed exitManagerMissing()
-                    val _ = updateManagerAppId(installed)
+                    val _ = verifyManagerSignerOrExit()
+        val _ = updateManagerAppId(installed)
                     if (sourceDir != installed.sourceDir || !File(sourceDir).exists()) {
                         onManagerApkChanged()
                     }
@@ -255,6 +258,7 @@ private constructor(
             }
             exitManagerMissing()
         }
+        val _ = verifyManagerSignerOrExit()
         val _ = updateManagerAppId(installed)
         linkStarter(manager)
         val starterFile = File(installed.nativeLibraryDir, "libshizuku.so")
@@ -362,8 +366,22 @@ private constructor(
         return true
     }
 
+    private fun verifyManagerSignerOrExit(): Boolean {
+        val actual = resolvePackageSigner(manager, 0)
+        if (verifyPinnedSigner(pinnedManagerSigner, actual) == SignerCheck.Match) return true
+        exitManagerSignerMismatch()
+    }
+
+    private fun exitManagerSignerMismatch(): Nothing {
+        configManager.flush()
+        Log.ended(ServerExit.managerUninstalled())
+        ServerWatchdog.stop()
+        exitProcess(0)
+    }
+
     private fun recheckManager() {
         val ai = managerApplicationInfo(manager) ?: return
+        val _ = verifyManagerSignerOrExit()
         if (updateManagerAppId(ai)) watchManagerApk(ai.sourceDir)
     }
 
@@ -420,9 +438,20 @@ private constructor(
     }
 
     override fun onAttached(client: Client) {
-        if (client.packageName != manager) return
-        // So a fresh install can switch wireless debugging on without a computer.
-        val _ = Android17Compat.grantRuntimePermission(manager, WRITE_SECURE_SETTINGS, Uids.userId(client.id.uid))
+        if (client.packageName == manager) {
+            val _ = verifyManagerSignerOrExit()
+            // So a fresh install can switch wireless debugging on without a computer.
+            val _ = Android17Compat.grantRuntimePermission(manager, WRITE_SECURE_SETTINGS, Uids.userId(client.id.uid))
+            return
+        }
+        val uid = client.id.uid
+        if (storedGrant(uid) == Allowed) {
+            val pinned = SignerSha256.parseOrNull(configManager.find(uid)?.signerSha256)
+            val actual = resolvePackageSigner(client.packageName, Uids.userId(uid))
+            if (verifyPinnedSigner(pinned, actual) != SignerCheck.Match) {
+                updateFlagsForUid(uid, PermissionFlags.MASK_PERMISSION, PermissionFlags.DENIED)
+            }
+        }
     }
 
     override fun showPermissionConfirmation(client: Client, requestCode: Int) {
@@ -452,7 +481,8 @@ private constructor(
     }
 
     override fun onPermanentDecision(uid: Int, packages: List<String>, grant: Grant) {
-        configManager.update(uid, packages, PermissionFlags.MASK_PERMISSION, PermissionFlags.flagsOf(grant))
+        val signer = if (grant == Allowed) resolveUidSigner(uid, packages) ?: return else null
+        configManager.update(uid, packages, PermissionFlags.MASK_PERMISSION, PermissionFlags.flagsOf(grant), signer)
         scheduleNextExpiry()
         if (grant != Allowed) return
         val userId = Uids.userId(uid)
@@ -485,29 +515,29 @@ private constructor(
         }
 
     override fun updateFlagsForUid(uid: Int, mask: Int, value: Int) {
-        val packages =
-            if ((mask and PermissionFlags.MASK_PERMISSION) != 0) {
-                val allowed = PermissionFlags.grantOf(value) == Allowed
-                val userId = Uids.userId(uid)
+        val touchingPermission = (mask and PermissionFlags.MASK_PERMISSION) != 0
+        val allowed = touchingPermission && PermissionFlags.grantOf(value) == Allowed
+        val packages = if (touchingPermission) packagesRequestingPermission(uid) else emptyList()
+        val signer = if (allowed) resolveUidSigner(uid, packages) ?: return else null
 
-                clients.ofUid(uid).forEach { client ->
-                    clients.setAllowed(client.id, allowed)
-                    if (!allowed) {
-                        ActivityManagerApis.forceStopPackageNoThrow(client.packageName, userId)
-                        server.userServices.removeForPackage(client.packageName)
-                    }
+        if (touchingPermission) {
+            val userId = Uids.userId(uid)
+            clients.ofUid(uid).forEach { client ->
+                clients.setAllowed(client.id, allowed)
+                if (!allowed) {
+                    ActivityManagerApis.forceStopPackageNoThrow(client.packageName, userId)
+                    server.userServices.removeForPackage(client.packageName)
                 }
-
-                // The app list and start-up clean-up read the record's packages; an empty one hides granted apps.
-                packagesRequestingPermission(uid).onEach {
-                    val _ =
-                        if (allowed) Android17Compat.grantRuntimePermission(it, PERMISSION, userId)
-                        else Android17Compat.revokeRuntimePermission(it, PERMISSION, userId)
-                }
-            } else {
-                emptyList()
             }
-        configManager.update(uid, packages, mask, value)
+
+            // The app list and start-up clean-up read the record's packages; an empty one hides granted apps.
+            packages.forEach {
+                val _ =
+                    if (allowed) Android17Compat.grantRuntimePermission(it, PERMISSION, userId)
+                    else Android17Compat.revokeRuntimePermission(it, PERMISSION, userId)
+            }
+        }
+        configManager.update(uid, packages, mask, value, signer)
         scheduleNextExpiry()
     }
 
@@ -769,11 +799,13 @@ private constructor(
             val servicesWaitMs = SystemClock.uptimeMillis() - waitStarted
 
             val managerApp = manager?.let(::managerApplicationInfo)
-            if (manager == null || managerApp == null) {
+            val managerSigner = manager?.let { resolvePackageSigner(it, 0) }
+            if (manager == null || managerApp == null || managerSigner == null) {
                 val _ = Log.started(ServerStart.ManagerMissing(manager, servicesWaitMs, configManager.listing))
                 exitProcess(ServerConstants.MANAGER_APP_NOT_FOUND)
             }
-            ShizukuService(manager, managerApp, mainHandler, configManager, servicesWaitMs).serve(managerApp.sourceDir)
+            ShizukuService(manager, managerApp, managerSigner, mainHandler, configManager, servicesWaitMs)
+                .serve(managerApp.sourceDir)
         }
 
         internal fun waitSystemService(name: String) {

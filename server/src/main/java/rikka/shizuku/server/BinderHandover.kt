@@ -23,9 +23,11 @@ class BinderHandover(
     private val binder: Binder,
     private val manager: String,
     val servesUser: (userId: Int) -> Boolean,
+    private val verifyManager: () -> Boolean = { true },
 ) {
 
     fun toManager(userId: Int, trigger: BinderTrigger) {
+        if (!verifyManager()) return
         if (toApp(manager, userId, MANAGER, trigger, attempt = 1) == TAKEN) return
         // The retry force stops the manager: pointless, and costly, in a work profile it is not installed in.
         if (!managerMayBeInstalled(userId)) {

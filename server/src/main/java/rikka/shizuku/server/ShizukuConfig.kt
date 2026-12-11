@@ -27,6 +27,8 @@ class ShizukuConfig {
 
         @field:SerializedName("timed_boot_id") var timedBootId: String? = null
 
+        @field:SerializedName("signer_sha256") var signerSha256: String? = null
+
         val isAllowed: Boolean
             get() = PermissionFlags.grantOf(flags) == Allowed
 

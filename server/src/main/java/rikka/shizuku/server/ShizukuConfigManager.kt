@@ -79,7 +79,21 @@ class ShizukuConfigManager {
                         if (!it) Log.event(ServerEvent.ConfigCleanupPutOff(entryUser))
                     }
                 }
-            if (believed && cleanUp(entry, packages, installed)) changed = true
+            if (believed && cleanUp(entry, packages, installed)) {
+                changed = true
+            } else if (believed && entry.isAllowed) {
+                val pinned = SignerSha256.parseOrNull(entry.signerSha256)
+                val actual = resolveUidSigner(entry.uid, packages)
+                if (verifyPinnedSigner(pinned, actual) != SignerCheck.Match) {
+                    val _ = clearTimedLeaseLocked(entry)
+                    entry.flags = entry.flags and PermissionFlags.MASK_PERMISSION.inv()
+                    entry.signerSha256 = null
+                    packages.forEach {
+                        val _ = Android17Compat.revokeRuntimePermission(it, ServerConstants.PERMISSION, entryUser)
+                    }
+                    changed = true
+                }
+            }
         }
 
         val nowElapsed = ElapsedMs(SystemClock.elapsedRealtime())
@@ -167,8 +181,16 @@ class ShizukuConfigManager {
             }
 
         when {
-            allowed == true ->
-                updateLocked(uid, listOf(pi.packageName), PermissionFlags.MASK_PERMISSION, PermissionFlags.ALLOWED)
+            allowed == true -> {
+                val signer = resolvePackageSigner(pi.packageName, Uids.userId(uid)) ?: return false
+                updateLocked(
+                    uid,
+                    listOf(pi.packageName),
+                    PermissionFlags.MASK_PERMISSION,
+                    PermissionFlags.ALLOWED,
+                    signer,
+                )
+            }
             // A record is a decision and outranks the platform's state, which can lose grants (#145).
             allowed == false && find(uid)?.isAllowed == true -> {
                 val _ =
@@ -194,10 +216,11 @@ class ShizukuConfigManager {
             .mapValues { (_, lease) -> lease.displayExpiry.value }
 
     @Synchronized
-    fun setTimedGrant(uid: Int, packages: List<String>, lease: TimedLease): Boolean {
+    fun setTimedGrant(uid: Int, packages: List<String>, lease: TimedLease, signer: SignerSha256): Boolean {
         if (!timedLeases.containsKey(uid) && timedLeases.size >= MAX_ACTIVE_LEASES) return false
         val entry = findLocked(uid) ?: ShizukuConfig.PackageEntry(uid, 0).also { entries += it }
         entry.flags = (entry.flags and PermissionFlags.MASK_PERMISSION.inv()) or PermissionFlags.ALLOWED
+        entry.signerSha256 = signer.hex
         entry.timedDeadlineElapsedMs = lease.deadline.value
         entry.timedExpiresAtWallMs = lease.displayExpiry.value
         entry.timedBootId = lease.bootId.value
@@ -216,6 +239,7 @@ class ShizukuConfigManager {
         findLocked(uid)?.let { entry ->
             val _ = clearTimedLeaseLocked(entry)
             entry.flags = entry.flags and PermissionFlags.MASK_PERMISSION.inv()
+            entry.signerSha256 = null
         }
         scheduleWriteLocked()
         return true
@@ -241,11 +265,16 @@ class ShizukuConfigManager {
     }
 
     @Synchronized
-    fun update(uid: Int, packages: List<String>, mask: Int, values: Int) = updateLocked(uid, packages, mask, values)
+    fun update(uid: Int, packages: List<String>, mask: Int, values: Int, signer: SignerSha256? = null) =
+        updateLocked(uid, packages, mask, values, signer)
 
     private fun findLocked(uid: Int): ShizukuConfig.PackageEntry? = entries.firstOrNull { it.uid == uid }
 
-    private fun updateLocked(uid: Int, packages: List<String>, mask: Int, values: Int) {
+    private fun updateLocked(uid: Int, packages: List<String>, mask: Int, values: Int, signer: SignerSha256? = null) {
+        val touchingPermission = (mask and PermissionFlags.MASK_PERMISSION) != 0
+        val granting = touchingPermission && PermissionFlags.grantOf(mask and values) == Allowed
+        if (granting && signer == null) return
+
         val existing = findLocked(uid)
         val entry = existing ?: ShizukuConfig.PackageEntry(uid, mask and values).also { entries += it }
         var changed = existing == null
@@ -254,8 +283,15 @@ class ShizukuConfigManager {
             entry.flags = flags
             changed = true
         }
-        if ((mask and PermissionFlags.MASK_PERMISSION) != 0 && clearTimedLeaseLocked(entry)) {
-            changed = true
+        if (touchingPermission) {
+            val nextSigner = if (granting) signer?.hex else null
+            if (entry.signerSha256 != nextSigner) {
+                entry.signerSha256 = nextSigner
+                changed = true
+            }
+            if (clearTimedLeaseLocked(entry)) {
+                changed = true
+            }
         }
         val names = entry.packages ?: ArrayList<String>().also { entry.packages = it }
         packages
