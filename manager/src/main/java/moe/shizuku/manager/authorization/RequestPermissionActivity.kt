@@ -111,6 +111,7 @@ class RequestPermissionActivity : AppActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.setOverlayProtection(true)
 
         if (!waitForBinder()) {
             finish()
@@ -167,6 +168,7 @@ class RequestPermissionActivity : AppActivity() {
                 .setOnDismissListener { finish() }
                 .create()
         dialog.setCanceledOnTouchOutside(false)
+        dialog.window?.setOverlayProtection(true)
         dialog.show()
     }
 

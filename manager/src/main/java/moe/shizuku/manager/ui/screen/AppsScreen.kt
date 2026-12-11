@@ -49,6 +49,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -68,6 +70,8 @@ import moe.shizuku.manager.authorization.AuthorizationManager
 import moe.shizuku.manager.authorization.ClientProcessInfo
 import moe.shizuku.manager.authorization.GrantAuthenticator
 import moe.shizuku.manager.authorization.GrantLifetime
+import moe.shizuku.manager.authorization.findActivity
+import moe.shizuku.manager.authorization.setOverlayProtection
 import moe.shizuku.manager.authorization.RemainingTime
 import moe.shizuku.manager.authorization.TemporaryGrantPreset
 import moe.shizuku.manager.authorization.labelRes
@@ -896,9 +900,21 @@ private fun temporaryRemainingLabel(state: AppsState, uid: Int, permanentGranted
 @Composable
 private fun GrantDurationDialog(state: AppsState, pi: PackageInfo) {
     val context = LocalContext.current
+    DisposableEffect(context) {
+        val activityWindow = context.findActivity()?.window
+        activityWindow?.setOverlayProtection(true)
+        onDispose { activityWindow?.setOverlayProtection(false) }
+    }
     AppAlertDialog(
         onDismissRequest = { state.pendingGrant = null },
-        title = { Text(stringResource(R.string.grant_duration_title)) },
+        title = {
+            val dialogView = LocalView.current
+            DisposableEffect(dialogView) {
+                (dialogView.parent as? DialogWindowProvider)?.window?.setOverlayProtection(true)
+                onDispose {}
+            }
+            Text(stringResource(R.string.grant_duration_title))
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton(

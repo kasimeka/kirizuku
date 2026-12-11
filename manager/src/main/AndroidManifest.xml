@@ -42,6 +42,8 @@
     <!-- Permanent grants are confirmed with the device's own biometric or credential prompt. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.USE_FINGERPRINT" />
+    <!-- Hide non-system overlays over permission and grant dialogs to prevent tapjacking. -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
     <!--
     The two grants the hiding watch needs, both declared so they can be given at all.
     A permission an app has not declared cannot be granted to it, which is why the same
