@@ -9,7 +9,7 @@
     };
     # Pairing's crypto (manager/src/main/rust/pairing), built from this source by its build script.
     boringssl = {
-      url = "github:google/boringssl/e03ce00244c9e38f60a52245d3c8a4e4669780ea";
+      url = "github:google/boringssl/d6467d0883ec51ec0a1f91736b0fb45c7ae7268f";
       flake = false;
     };
   };
