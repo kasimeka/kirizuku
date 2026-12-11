@@ -11,6 +11,7 @@ import androidx.annotation.Keep
 import java.lang.reflect.Proxy
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.system.exitProcess
+import moe.shizuku.manager.utils.HiddenApiExemption
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 
 /**
@@ -167,7 +168,7 @@ class HidingActivityWatcherService() : IHidingActivityWatcher.Stub() {
     @SuppressLint("PrivateApi") // as above
     private fun callManager(name: String): Boolean =
         runCatching {
-                HiddenApiBypass.addHiddenApiExemptions("Landroid/app/")
+                val _ = HiddenApiExemption.ensureExempted()
                 val am = ActivityManager::class.java.getMethod("getService").invoke(null) ?: return false
                 val iface = Class.forName(OBSERVER_DESCRIPTOR)
                 am.javaClass.getMethod(name, iface).invoke(am, proxyFor(OBSERVER_DESCRIPTOR, observerBinder))
@@ -178,7 +179,7 @@ class HidingActivityWatcherService() : IHidingActivityWatcher.Stub() {
     @SuppressLint("PrivateApi") // as above
     private fun setActivityController(controller: Any?): Boolean =
         runCatching {
-                HiddenApiBypass.addHiddenApiExemptions("Landroid/app/")
+                val _ = HiddenApiExemption.ensureExempted()
                 val am = ActivityManager::class.java.getMethod("getService").invoke(null) ?: return false
                 val iface = Class.forName(CONTROLLER_DESCRIPTOR)
                 val method = am.javaClass.getMethod("setActivityController", iface, Boolean::class.javaPrimitiveType)

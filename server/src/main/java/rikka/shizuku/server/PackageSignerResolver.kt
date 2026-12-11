@@ -3,7 +3,22 @@ package rikka.shizuku.server
 import android.content.pm.PackageManager
 import rikka.shizuku.server.util.Android17Compat
 
-internal fun resolvePackageSigner(packageName: String, userId: Int): SignerSha256? {
+internal fun resolvePackageSigner(packageName: String, userId: Int): SignerSha256? =
+    resolvePackageSignerChecked(packageName, userId, expectedUid = null)
+
+/** Resolves [packageName]'s signer only if the installed package currently owns [expectedUid]. */
+internal fun resolvePackageSignerForUid(packageName: String, expectedUid: Int): SignerSha256? =
+    resolvePackageSignerChecked(packageName, Uids.userId(expectedUid), expectedUid = expectedUid)
+
+internal fun resolveUidSigner(uid: Int, packages: List<String>): SignerSha256? {
+    for (pkg in packages) {
+        val signer = resolvePackageSignerForUid(pkg, uid)
+        if (signer != null) return signer
+    }
+    return null
+}
+
+private fun resolvePackageSignerChecked(packageName: String, userId: Int, expectedUid: Int?): SignerSha256? {
     val pi =
         try {
             Android17Compat.getPackageInfo(
@@ -16,6 +31,7 @@ internal fun resolvePackageSigner(packageName: String, userId: Int): SignerSha25
             @Suppress("TooGenericExceptionCaught") _: Throwable) {
             null
         } ?: return null
+    if (expectedUid != null && pi.applicationInfo?.uid != expectedUid) return null
     val signingInfo = pi.signingInfo
     val signers =
         if (signingInfo != null) {
@@ -25,13 +41,4 @@ internal fun resolvePackageSigner(packageName: String, userId: Int): SignerSha25
             pi.signatures?.map { it.toByteArray() }.orEmpty()
         }
     return computePackageSignerSha256(signers)
-}
-
-internal fun resolveUidSigner(uid: Int, packages: List<String>): SignerSha256? {
-    val userId = Uids.userId(uid)
-    for (pkg in packages) {
-        val signer = resolvePackageSigner(pkg, userId)
-        if (signer != null) return signer
-    }
-    return null
 }

@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,13 +31,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindowProvider
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.authorization.disableOverlayProtection
+import moe.shizuku.manager.authorization.enableOverlayProtection
+import moe.shizuku.manager.authorization.findActivity
 import moe.shizuku.manager.control.AllowedAutomationCaller
 import moe.shizuku.manager.control.ControlMethod
 import moe.shizuku.manager.control.ControlProvider
@@ -63,6 +69,12 @@ fun IntentsScreen(onBack: () -> Unit) {
     var enabled by remember { mutableStateOf(ShizukuSettings.getAutomationEnabled()) }
     var allowlist by remember { mutableStateOf(ShizukuSettings.getAutomationAllowlist()) }
     var pickingApp by remember { mutableStateOf(false) }
+
+    DisposableEffect(context) {
+        val activityWindow = context.findActivity()?.window
+        activityWindow?.enableOverlayProtection()
+        onDispose { activityWindow?.disableOverlayProtection() }
+    }
 
     fun copy(label: String, text: String) {
         if (ClipboardUtils.put(context, text)) {
@@ -277,6 +289,11 @@ private fun AutomationAppPickerDialog(
         }
 
     CancelDialog(title = stringResource(R.string.intents_add_app), onDismiss = onDismiss) {
+        val dialogView = LocalView.current
+        DisposableEffect(dialogView) {
+            (dialogView.parent as? DialogWindowProvider)?.window?.enableOverlayProtection()
+            onDispose {}
+        }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = query,

@@ -407,8 +407,15 @@ private constructor(
         val entry = configManager.find(uid) ?: return null
         val grant = PermissionFlags.grantOf(entry.flags)
         if (grant != Allowed) return grant
-        val packages = entry.packages.orEmpty().ifEmpty { PackageManagerApis.getPackagesForUidNoThrow(uid) }
-        return when (verifyPinnedSigner(SignerSha256.parseOrNull(entry.signerSha256), resolveUidSigner(uid, packages))) {
+        // Always intersect with live packages for this UID so recycled UIDs cannot inherit an old package's signer.
+        val livePackages = PackageManagerApis.getPackagesForUidNoThrow(uid)
+        val recordedPackages = entry.packages.orEmpty()
+        val matchingPackages =
+            if (recordedPackages.isEmpty()) livePackages
+            else livePackages.filter { it in recordedPackages }
+        return when (
+            verifyPinnedSigner(SignerSha256.parseOrNull(entry.signerSha256), resolveUidSigner(uid, matchingPackages))
+        ) {
             SignerCheck.Match -> Allowed
             SignerCheck.MissingPinned,
             SignerCheck.MissingActual,

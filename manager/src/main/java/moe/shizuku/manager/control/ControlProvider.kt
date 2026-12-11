@@ -134,10 +134,24 @@ class ControlProvider : ContentProvider() {
 
         private fun okBundle(): Bundle = Bundle().apply { putBoolean(KEY_OK, true) }
 
-        private fun errorBundle(reason: AutomationDenyReason): Bundle =
-            Bundle().apply {
+        private fun errorBundle(reason: AutomationDenyReason): Bundle {
+            // Collapse unauthenticated denials to a single wire error so callers cannot probe automation state.
+            val wireError =
+                when (reason) {
+                    AutomationDenyReason.DISABLED,
+                    AutomationDenyReason.EMPTY_ALLOWLIST,
+                    AutomationDenyReason.NO_MATCHING_PACKAGE,
+                    AutomationDenyReason.SIGNER_MISMATCH -> "denied"
+                    AutomationDenyReason.UNAVAILABLE,
+                    AutomationDenyReason.RATE_LIMITED,
+                    AutomationDenyReason.REPLAYED_NONCE,
+                    AutomationDenyReason.INVALID_NONCE,
+                    AutomationDenyReason.UNKNOWN_METHOD -> reason.wire
+                }
+            return Bundle().apply {
                 putBoolean(KEY_OK, false)
-                putString(KEY_ERROR, reason.wire)
+                putString(KEY_ERROR, wireError)
             }
+        }
     }
 }

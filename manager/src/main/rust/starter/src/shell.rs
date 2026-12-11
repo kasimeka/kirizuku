@@ -94,6 +94,9 @@ pub fn run<'a>(args: impl Iterator<Item = &'a CStr>) -> ! {
             }
             Err(errno) => {
                 out.say(Say::LockFailed(errno.0));
+                if errno == Errno(libc::ELOOP) || errno == Errno(libc::EPERM) {
+                    break 'run ExitCode::SelfPath;
+                }
                 None
             }
         };

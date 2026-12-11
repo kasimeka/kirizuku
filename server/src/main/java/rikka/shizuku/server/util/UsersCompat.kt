@@ -44,10 +44,14 @@ object UsersCompat {
     fun getUsersNoThrow(): List<UserInfo>? {
         val um = userManager.get() ?: return null
         val singleFirst = preferSingleArgGetUsers(Build.VERSION.SDK_INT)
-        val order = if (singleFirst) arrayOf(ONE_BOOLEAN, THREE_BOOLEANS) else arrayOf(THREE_BOOLEANS, ONE_BOOLEAN)
+        val overloads =
+            ShapedCalls.overloads(IUserManager::class.java, "getUsers").sortedBy { method ->
+                val preferredParams = if (singleFirst) 1 else THREE_BOOLEANS.size
+                if (method.parameterCount == preferredParams) 0 else 1
+            }
         val users =
-            ShapedCalls.overloads(IUserManager::class.java, "getUsers").firstNotNullOfOrNull { method ->
-                (ShapedCalls.invokeFirst(method, um, *order) as? Invocation.Ran)?.let { ran ->
+            overloads.firstNotNullOfOrNull { method ->
+                (ShapedCalls.invokeFirst(method, um, THREE_BOOLEANS, ONE_BOOLEAN) as? Invocation.Ran)?.let { ran ->
                     val raw = (ran.result as? List<*>).orEmpty().filterIsInstance<UserInfo>()
                     val filtered = if (method.parameterCount == 1) raw.filter(::isUserComplete) else raw
                     filtered.takeIf { it.isNotEmpty() }

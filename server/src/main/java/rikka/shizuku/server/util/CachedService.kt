@@ -30,12 +30,6 @@ class CachedService<T : Any>(
             State.Unasked -> synchronized(this) { askLocked() }
         }
 
-    fun invalidate() {
-        synchronized(this) {
-            if (state is State.Got) state = State.Unasked
-        }
-    }
-
     private fun refreshIfDeadLocked(): T? =
         when (val seen = state) {
             is State.Got ->

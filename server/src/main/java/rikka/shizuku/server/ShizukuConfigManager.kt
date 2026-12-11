@@ -12,7 +12,6 @@ import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import java.io.File
 import java.io.FileInputStream
-import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStreamReader
 import java.util.concurrent.ConcurrentHashMap
@@ -353,9 +352,10 @@ class ShizukuConfigManager(private val managerPackage: String?) {
         val ATOMIC_FILE = AtomicFile(CONFIG_FILE)
 
         fun load(): ShizukuConfig {
-            val st =
+            // Open with O_NOFOLLOW and validate via fstat(fd) to prevent symlink-swap TOCTOU between stat and open.
+            val fd =
                 try {
-                    Os.lstat(CONFIG_FILE.path)
+                    Os.open(CONFIG_FILE.path, OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW, 0)
                 } catch (e: ErrnoException) {
                     if (e.errno == OsConstants.ENOENT) {
                         Log.event(ServerEvent.ConfigCreated)
@@ -364,45 +364,37 @@ class ShizukuConfigManager(private val managerPackage: String?) {
                     }
                     return ShizukuConfig()
                 }
-            val check =
-                validateConfigFile(
-                    FileSecurityStat(
-                        isRegularFile = OsConstants.S_ISREG(st.st_mode),
-                        uid = st.st_uid,
-                        mode = st.st_mode,
-                    ),
-                    expectedUid = Process.myUid(),
-                )
-            when (check) {
-                ConfigFileCheck.Valid -> Unit
-                ConfigFileCheck.NotRegularFile,
-                is ConfigFileCheck.WrongOwner,
-                is ConfigFileCheck.UnsafePermissions -> {
-                    Log.event(ServerEvent.ConfigUnreadable(SecurityException("Rejected config file: $check")))
-                    return ShizukuConfig()
+            val stream = FileInputStream(fd)
+            return try {
+                val st = Os.fstat(fd)
+                val check =
+                    validateConfigFile(
+                        FileSecurityStat(
+                            isRegularFile = OsConstants.S_ISREG(st.st_mode),
+                            uid = st.st_uid,
+                            mode = st.st_mode,
+                        ),
+                        expectedUid = Process.myUid(),
+                    )
+                when (check) {
+                    ConfigFileCheck.Valid ->
+                        GSON_IN.fromJson(InputStreamReader(stream), ShizukuConfig::class.java) ?: ShizukuConfig()
+                    ConfigFileCheck.NotRegularFile,
+                    is ConfigFileCheck.WrongOwner,
+                    is ConfigFileCheck.UnsafePermissions -> {
+                        Log.event(ServerEvent.ConfigUnreadable(SecurityException("Rejected config file: $check")))
+                        ShizukuConfig()
+                    }
                 }
+            } catch (
+                // Whatever is wrong with the file, the server starts with no saved permissions.
+                @Suppress("TooGenericExceptionCaught") tr: Throwable) {
+                Log.event(ServerEvent.ConfigUnreadable(tr))
+                ShizukuConfig()
+            } finally {
+                // Closing FileInputStream closes the underlying FileDescriptor as well.
+                val _ = runCatching { stream.close() }
             }
-            // Read the validated file directly instead of AtomicFile.openRead(), which may silently promote .bak.
-            val stream =
-                try {
-                    FileInputStream(CONFIG_FILE)
-                } catch (_: FileNotFoundException) {
-                    Log.event(ServerEvent.ConfigCreated)
-                    return ShizukuConfig()
-                }
-            val config =
-                try {
-                    GSON_IN.fromJson(InputStreamReader(stream), ShizukuConfig::class.java)
-                } catch (
-                    // Whatever is wrong with the file, the server starts with no saved permissions.
-                    @Suppress("TooGenericExceptionCaught") tr: Throwable) {
-                    Log.event(ServerEvent.ConfigUnreadable(tr))
-                    null
-                } finally {
-                    // What was read is read; the stream only goes.
-                    val _ = runCatching { stream.close() }
-                }
-            return config ?: ShizukuConfig()
         }
 
         fun write(config: ShizukuConfig) {

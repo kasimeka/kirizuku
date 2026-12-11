@@ -136,8 +136,9 @@ pub fn open_log(path: &CStr, max_bytes: u64) -> Option<Fd> {
     (fd >= 0).then_some(Fd(fd))
 }
 
-/// Acquires an exclusive non-blocking `flock` on `path` (`0600`, `O_CLOEXEC`, `O_NOFOLLOW`) so concurrent
-/// starter invocations cannot race. Returns `Ok(None)` when another starter already holds it.
+/// Acquires an exclusive non-blocking `flock` on `path` (`0600`, `O_CLOEXEC`, `O_NOFOLLOW`) after verifying
+/// regular-file type and ownership so concurrent starter invocations cannot race or follow symlinks.
+/// Returns `Ok(None)` when another starter already holds the lock.
 pub fn try_lock_exclusive(path: &CStr) -> Result<Option<Fd>, Errno> {
     // SAFETY: `path` is a C string; `O_CLOEXEC` keeps the lock out of the forked server and `O_NOFOLLOW` refuses symlinks.
     let fd = unsafe {
@@ -147,8 +148,15 @@ pub fn try_lock_exclusive(path: &CStr) -> Result<Option<Fd>, Errno> {
         return Err(errno());
     }
     let file = Fd(fd);
+    // SAFETY: an all-zero stat is a valid value for fstat to overwrite.
+    let mut stat: libc::stat = unsafe { core::mem::zeroed() };
+    // SAFETY: `file.0` is an open descriptor owned by `file` and `stat` is writable.
+    check(unsafe { libc::fstat(file.0, &raw mut stat) })?;
+    if (stat.st_mode & libc::S_IFMT) != libc::S_IFREG || stat.st_uid != uid() {
+        return Err(Errno(libc::EPERM));
+    }
     // SAFETY: `file.0` is an open descriptor owned by `file`.
-    let _ = unsafe { libc::fchmod(file.0, 0o600) };
+    check(unsafe { libc::fchmod(file.0, 0o600) })?;
     // SAFETY: `file.0` is an open descriptor owned by `file`.
     if unsafe { libc::flock(file.0, libc::LOCK_EX | libc::LOCK_NB) } == 0 {
         return Ok(Some(file));
