@@ -25,6 +25,7 @@ const SPOOL: Spool = Spool {
 };
 
 const SHELL_UID: u32 = 2000;
+const LOCK_PATH: &CStr = c"/data/user_de/0/com.android.shell/shizuku_starter.lock";
 
 /// How long the starter watches the new server, and how often: a server that dies the moment the starter leaves and
 /// one that runs without handing its binder over look the same from the app, and are different bugs.
@@ -85,6 +86,14 @@ pub fn run<'a>(args: impl Iterator<Item = &'a CStr>) -> ! {
             out.say(Say::WrongUid(uid));
             break 'run ExitCode::WrongUid;
         }
+        let _lock = match sys::try_lock_exclusive(LOCK_PATH) {
+            Ok(Some(lock)) => Some(lock),
+            Ok(None) => {
+                out.say(Say::AlreadyLocked);
+                break 'run ExitCode::Success;
+            }
+            Err(_) => None,
+        };
         out.say(Say::Begin);
         progress.old_servers = Some(kill_old_servers(&out));
 

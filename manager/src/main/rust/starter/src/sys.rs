@@ -136,6 +136,27 @@ pub fn open_log(path: &CStr, max_bytes: u64) -> Option<Fd> {
     (fd >= 0).then_some(Fd(fd))
 }
 
+/// Acquires an exclusive non-blocking `flock` on `path` (`0600`, `O_CLOEXEC`) so concurrent
+/// starter invocations cannot race. Returns `Ok(None)` when another starter already holds it.
+pub fn try_lock_exclusive(path: &CStr) -> Result<Option<Fd>, Errno> {
+    // SAFETY: `path` is a C string; `O_CLOEXEC` keeps the lock out of the forked server.
+    let fd = unsafe { libc::open(path.as_ptr(), libc::O_RDWR | libc::O_CREAT | libc::O_CLOEXEC, 0o600) };
+    if fd < 0 {
+        return Err(errno());
+    }
+    let file = Fd(fd);
+    // SAFETY: `file.0` is an open descriptor owned by `file`.
+    if unsafe { libc::flock(file.0, libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        return Ok(Some(file));
+    }
+    let err = errno();
+    if err == Errno(libc::EWOULDBLOCK) || err == Errno(libc::EAGAIN) {
+        Ok(None)
+    } else {
+        Err(err)
+    }
+}
+
 /// Up to `buf.len()` bytes of a file under `dir`; nothing when it cannot be read.
 pub fn read_at<'a>(dir: &Fd, name: &CStr, buf: &'a mut [u8]) -> &'a [u8] {
     // SAFETY: `name` is a C string and `dir` an open directory.

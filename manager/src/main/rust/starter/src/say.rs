@@ -19,6 +19,7 @@ pub enum Say<'a> {
     LogIs(&'a [u8]),
     NoLogPlace(&'a [u8]),
     WrongUid(u32),
+    AlreadyLocked,
     Begin,
     Checking,
     Found(i32),
@@ -72,6 +73,7 @@ impl Say<'_> {
             | Self::Exited { .. } => Stream::Stderr,
             Self::LogStart
             | Self::LogIs(_)
+            | Self::AlreadyLocked
             | Self::Begin
             | Self::Checking
             | Self::Found(_)
@@ -103,6 +105,7 @@ impl Say<'_> {
             | Self::LogIs(_)
             | Self::NoLogPlace(_)
             | Self::WrongUid(_)
+            | Self::AlreadyLocked
             | Self::Begin
             | Self::CannotKill(_)
             | Self::NoManagerPath
@@ -132,6 +135,7 @@ impl Say<'_> {
             Self::LogIs(path) => out.around("info: starter log is ", path, "\n"),
             Self::NoLogPlace(dir) => out.around("warn: no writable place for the starter's log in ", dir, "\n"),
             Self::WrongUid(uid) => writeln!(out, "fatal: run Shizuku from the adb shell user (uid={uid})."),
+            Self::AlreadyLocked => out.text("info: another starter is already running, exiting\n"),
             Self::Begin => out.text("info: starter begin\n"),
             Self::Checking => out.text("info: checking for existing server processes...\n"),
             Self::Found(pid) => writeln!(out, "info: found active server process {pid}"),
