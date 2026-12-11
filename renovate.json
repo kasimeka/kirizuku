@@ -3,7 +3,6 @@
   "extends": [
     "config:best-practices",
     ":dependencyDashboard",
-    ":gitSubmodules",
     ":enableVulnerabilityAlertsWithLabel(security)",
     "security:openssf-scorecard",
     "replacements:all",
@@ -18,6 +17,9 @@
   "prHourlyLimit": 4,
   "automerge": false,
   "nix": {
+    "enabled": true
+  },
+  "git-submodules": {
     "enabled": true
   },
   "lockFileMaintenance": {
