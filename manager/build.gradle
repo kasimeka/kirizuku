@@ -298,7 +298,7 @@ dependencies {
     implementation "androidx.work:work-runtime-ktx:2.10.4"
 
     implementation "com.android.tools.build:apksig:8.13.2"
-    implementation "com.google.android.material:material:1.14.0-alpha08"
+    implementation "com.google.android.material:material:1.14.0-alpha09"
 
     implementation "dev.rikka.rikkax.appcompat:appcompat:1.6.1"
     implementation "dev.rikka.rikkax.compatibility:compatibility:2.0.0"
