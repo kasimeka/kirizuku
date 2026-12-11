@@ -73,10 +73,10 @@ class ShizukuSettingsTest {
                 "persist_adb_port_declined",
                 "persist_adb_port_refused_build",
                 "hotspot_displaces_wifi_build",
-                "require_intent_token",
+                "automation_enabled",
+                "automation_allowlist",
                 "setup_done",
                 "lastPromptedVersion",
-                "auth_token",
             ),
             listOf(
                 Keys.KEY_START_ON_BOOT,
@@ -121,10 +121,10 @@ class ShizukuSettingsTest {
                 Keys.KEY_PERSIST_ADB_PORT_DECLINED,
                 Keys.KEY_PERSIST_ADB_PORT_REFUSED_BUILD,
                 Keys.KEY_HOTSPOT_DISPLACES_WIFI_BUILD,
-                Keys.KEY_REQUIRE_INTENT_TOKEN,
+                Keys.KEY_AUTOMATION_ENABLED,
+                Keys.KEY_AUTOMATION_ALLOWLIST,
                 Keys.KEY_SETUP_DONE,
                 Keys.KEY_LAST_PROMPTED_VERSION,
-                Keys.KEY_AUTH_TOKEN,
             ),
         )
         assertEquals("settings", ShizukuSettings.NAME)

@@ -8,12 +8,14 @@ import android.content.pm.PackageManager
 import android.provider.Settings
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.edit
+import moe.shizuku.manager.control.AllowedAutomationCaller
+import moe.shizuku.manager.control.decodeAllowlist
+import moe.shizuku.manager.control.encodeAllowlist
 import moe.shizuku.manager.receiver.BootCompleteReceiver
 import moe.shizuku.manager.receiver.WatchdogAlarmReceiver
 import moe.shizuku.manager.service.WatchdogService
 import moe.shizuku.manager.utils.EmptySharedPreferencesImpl
 import moe.shizuku.manager.utils.EnvironmentUtils
-import moe.shizuku.manager.utils.Token
 
 /**
  * The app's settings, in the device-protected `settings` preferences. Keys and value formats are what earlier versions
@@ -75,11 +77,11 @@ object ShizukuSettings {
         const val KEY_PERSIST_ADB_PORT_DECLINED = "persist_adb_port_declined"
         const val KEY_PERSIST_ADB_PORT_REFUSED_BUILD = "persist_adb_port_refused_build"
         const val KEY_HOTSPOT_DISPLACES_WIFI_BUILD = "hotspot_displaces_wifi_build"
-        const val KEY_REQUIRE_INTENT_TOKEN = "require_intent_token"
+        const val KEY_AUTOMATION_ENABLED = "automation_enabled"
+        const val KEY_AUTOMATION_ALLOWLIST = "automation_allowlist"
         const val KEY_SETUP_DONE = "setup_done"
 
         internal const val KEY_LAST_PROMPTED_VERSION = "lastPromptedVersion"
-        internal const val KEY_AUTH_TOKEN = "auth_token"
     }
 
     /** What every start follows (button, boot, watchdog, intents), rather than whichever method worked last. */
@@ -225,15 +227,15 @@ object ShizukuSettings {
 
     fun setLastNotifiedUpdate(version: String) = put(Keys.KEY_LAST_NOTIFIED_UPDATE, version)
 
-    /** Off lets any app start and stop Shizuku; it exists for one Tasker task driving many devices. */
-    fun getRequireIntentToken(): Boolean = bool(Keys.KEY_REQUIRE_INTENT_TOKEN, true)
+    fun getAutomationEnabled(): Boolean = bool(Keys.KEY_AUTOMATION_ENABLED, false)
 
-    fun setRequireIntentToken(require: Boolean) = put(Keys.KEY_REQUIRE_INTENT_TOKEN, require)
+    fun setAutomationEnabled(enable: Boolean) = put(Keys.KEY_AUTOMATION_ENABLED, enable)
 
-    fun getAuthToken(): String =
-        preferences.getString(Keys.KEY_AUTH_TOKEN, null)?.takeIf { it.isNotEmpty() } ?: generateAuthToken()
+    fun getAutomationAllowlist(): List<AllowedAutomationCaller> =
+        decodeAllowlist(preferences.getString(Keys.KEY_AUTOMATION_ALLOWLIST, null))
 
-    fun generateAuthToken(): String = Token.generateToken().also { put(Keys.KEY_AUTH_TOKEN, it) }
+    fun setAutomationAllowlist(callers: List<AllowedAutomationCaller>) =
+        put(Keys.KEY_AUTOMATION_ALLOWLIST, encodeAllowlist(callers))
 
     /** The stored setting, not the receiver's state: the receiver is shared with ADB without Developer options. */
     fun getStartOnBoot(): Boolean = bool(Keys.KEY_START_ON_BOOT, true)

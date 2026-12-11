@@ -1,16 +1,25 @@
 package moe.shizuku.manager.ui.screen
 
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -19,14 +28,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.control.AllowedAutomationCaller
+import moe.shizuku.manager.control.ControlProvider
+import moe.shizuku.manager.control.MAX_ALLOWED_CALLERS
 import moe.shizuku.manager.starter.Starter
+import moe.shizuku.manager.ui.component.CancelDialog
 import moe.shizuku.manager.ui.component.DetailTopBar
 import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.ui.component.ScrollToTopButton
@@ -38,18 +53,28 @@ import rikka.core.util.ClipboardUtils
 private val PACKAGE: String
     get() = ShizukuApplication.appContext.packageName
 
+private const val SIGNER_PREVIEW_LEN = 12
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun IntentsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    var token by remember { mutableStateOf(ShizukuSettings.getAuthToken()) }
-    var requireToken by remember { mutableStateOf(ShizukuSettings.getRequireIntentToken()) }
+    var enabled by remember { mutableStateOf(ShizukuSettings.getAutomationEnabled()) }
+    var allowlist by remember { mutableStateOf(ShizukuSettings.getAutomationAllowlist()) }
+    var pickingApp by remember { mutableStateOf(false) }
 
     fun copy(label: String, text: String) {
         if (ClipboardUtils.put(context, text)) {
             Toast.makeText(context, label, Toast.LENGTH_SHORT).show()
         }
     }
+
+    fun updateAllowlist(next: List<AllowedAutomationCaller>) {
+        allowlist = next
+        ShizukuSettings.setAutomationAllowlist(next)
+    }
+
+    val authority = "$PACKAGE.control"
 
     Column(modifier = Modifier.fillMaxSize()) {
         DetailTopBar(stringResource(R.string.intents_title), onBack)
@@ -72,46 +97,59 @@ fun IntentsScreen(onBack: () -> Unit) {
                     SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
                         item {
                             SegmentedListItem(
-                                headlineContent = { Text(stringResource(R.string.intents_require_token)) },
+                                headlineContent = { Text(stringResource(R.string.intents_automation_enable)) },
                                 supportingContent = {
-                                    Text(stringResource(R.string.intents_require_token_summary))
+                                    Text(stringResource(R.string.intents_automation_enable_summary))
                                 },
-                                switchState = requireToken,
+                                switchState = enabled,
                                 onSwitchChange = { checked ->
-                                    requireToken = checked
-                                    ShizukuSettings.setRequireIntentToken(checked)
+                                    enabled = checked
+                                    ShizukuSettings.setAutomationEnabled(checked)
                                 },
                             )
                         }
                         item {
                             SegmentedListItem(
-                                headlineContent = { Text(stringResource(R.string.intents_token)) },
+                                headlineContent = { Text(stringResource(R.string.intents_allowed_apps)) },
                                 supportingContent = {
-                                    Text(token, fontFamily = FontFamily.Monospace)
+                                    Text(
+                                        if (allowlist.isEmpty()) stringResource(R.string.intents_allowed_apps_empty)
+                                        else "${allowlist.size} / $MAX_ALLOWED_CALLERS"
+                                    )
                                 },
-                                trailingContent = {
-                                    PillButtonQuiet(onClick = { copy("Copied", token) }) {
-                                        Text(stringResource(R.string.copy))
-                                    }
-                                },
-                            )
-                        }
-                        item {
-                            SegmentedListItem(
-                                headlineContent = { Text(stringResource(R.string.intents_regenerate)) },
                                 trailingContent = {
                                     PillButtonQuiet(
-                                        onClick = {
-                                            token = ShizukuSettings.generateAuthToken()
-                                        }
+                                        enabled = allowlist.size < MAX_ALLOWED_CALLERS,
+                                        onClick = { pickingApp = true },
                                     ) {
-                                        Text(stringResource(R.string.intents_regenerate))
+                                        Text(stringResource(R.string.intents_add_app))
                                     }
                                 },
                             )
                         }
-                        // The one broadcast this app sends, which an automation must match to react to Shizuku stopping
-                        // (#80).
+                        allowlist.forEach { caller ->
+                            item {
+                                SegmentedListItem(
+                                    headlineContent = { Text(caller.packageName) },
+                                    supportingContent = {
+                                        Text(
+                                            "SHA-256: ${caller.signerSha256.take(SIGNER_PREVIEW_LEN)}…",
+                                            fontFamily = FontFamily.Monospace,
+                                        )
+                                    },
+                                    trailingContent = {
+                                        PillButtonQuiet(
+                                            onClick = {
+                                                updateAllowlist(allowlist.filterNot { it.packageName == caller.packageName })
+                                            }
+                                        ) {
+                                            Text(stringResource(R.string.intents_remove_app))
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                        // The one broadcast this app sends, which an automation must match to react to Shizuku stopping.
                         item {
                             SegmentedListItem(
                                 headlineContent = { Text(stringResource(R.string.intents_status_broadcast)) },
@@ -149,47 +187,6 @@ fun IntentsScreen(onBack: () -> Unit) {
                 }
 
                 item {
-                    SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
-                        item {
-                            CopyRow(
-                                label = stringResource(R.string.start),
-                                value = broadcast("$PACKAGE.START", token.takeIf { requireToken }),
-                                onCopy = { copy("Copied", it) },
-                            )
-                        }
-                        item {
-                            CopyRow(
-                                label = stringResource(R.string.stop),
-                                value = broadcast("$PACKAGE.STOP", token.takeIf { requireToken }),
-                                onCopy = { copy("Copied", it) },
-                            )
-                        }
-                        item {
-                            CopyRow(
-                                label = stringResource(R.string.intents_watchdog_on),
-                                value = broadcast("$PACKAGE.WATCHDOG_ON", token.takeIf { requireToken }),
-                                onCopy = { copy("Copied", it) },
-                            )
-                        }
-                        item {
-                            CopyRow(
-                                label = stringResource(R.string.intents_watchdog_off),
-                                value = broadcast("$PACKAGE.WATCHDOG_OFF", token.takeIf { requireToken }),
-                                onCopy = { copy("Copied", it) },
-                            )
-                        }
-                        item {
-                            CopyRow(
-                                label = stringResource(R.string.intents_watchdog_toggle),
-                                value = broadcast("$PACKAGE.WATCHDOG_TOGGLE", token.takeIf { requireToken }),
-                                onCopy = { copy("Copied", it) },
-                            )
-                        }
-                    }
-                }
-
-                // Action and package as separate values, as automation apps ask for them (#121).
-                item {
                     Text(
                         text = stringResource(R.string.intents_values),
                         style = MaterialTheme.typography.titleSmall,
@@ -200,20 +197,16 @@ fun IntentsScreen(onBack: () -> Unit) {
                     SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
                         item {
                             CopyRow(
-                                label = stringResource(R.string.package_label),
-                                value = PACKAGE,
+                                label = stringResource(R.string.intents_provider_authority),
+                                value = authority,
                                 onCopy = { copy("Copied", it) },
                             )
                         }
-                        actions.forEach { (label, action) ->
+                        methods.forEach { (label, method) ->
                             item {
                                 CopyRow(
-                                    label =
-                                        stringResource(
-                                            R.string.intents_action_for,
-                                            stringResource(label),
-                                        ),
-                                    value = "$PACKAGE.$action",
+                                    label = stringResource(label),
+                                    value = contentCall(authority, method),
                                     onCopy = { copy("Copied", it) },
                                 )
                             }
@@ -227,6 +220,80 @@ fun IntentsScreen(onBack: () -> Unit) {
                 bottomPadding = 16.dp,
                 modifier = Modifier.align(Alignment.BottomEnd),
             )
+        }
+    }
+
+    if (pickingApp) {
+        AutomationAppPickerDialog(
+            alreadyAllowed = allowlist.mapTo(HashSet()) { it.packageName },
+            onDismiss = { pickingApp = false },
+            onPick = { pkg ->
+                pickingApp = false
+                val sha = ControlProvider.resolvePackageSignerSha256(context, pkg)
+                if (sha != null && allowlist.none { it.packageName == pkg }) {
+                    updateAllowlist(allowlist + AllowedAutomationCaller(pkg, sha))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun AutomationAppPickerDialog(
+    alreadyAllowed: Set<String>,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val pm = context.packageManager
+    var query by remember { mutableStateOf("") }
+    val installed =
+        remember(alreadyAllowed) {
+            val apps =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0L))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getInstalledApplications(0)
+                }
+            apps
+                .asSequence()
+                .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 }
+                .filter { it.packageName != context.packageName && it.packageName !in alreadyAllowed }
+                .map { app ->
+                    val label = runCatching { app.loadLabel(pm).toString() }.getOrDefault(app.packageName)
+                    label to app.packageName
+                }
+                .sortedBy { it.first.lowercase() }
+                .toList()
+        }
+    val filtered =
+        remember(installed, query) {
+            if (query.isBlank()) installed
+            else installed.filter { (label, pkg) ->
+                label.contains(query, ignoreCase = true) || pkg.contains(query, ignoreCase = true)
+            }
+        }
+
+    CancelDialog(title = stringResource(R.string.intents_add_app), onDismiss = onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                placeholder = { Text(stringResource(R.string.search_apps)) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                items(filtered, key = { it.second }) { (label, pkg) ->
+                    ListItem(
+                        modifier = Modifier.clickable { onPick(pkg) },
+                        content = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = { Text(pkg, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                }
+            }
         }
     }
 }
@@ -244,20 +311,15 @@ private fun CopyRow(label: String, value: String, onCopy: (String) -> Unit) {
     )
 }
 
-private val actions =
+private val methods =
     listOf(
-        R.string.start to "START",
-        R.string.stop to "STOP",
-        R.string.intents_watchdog_on to "WATCHDOG_ON",
-        R.string.intents_watchdog_off to "WATCHDOG_OFF",
-        R.string.intents_watchdog_toggle to "WATCHDOG_TOGGLE",
+        R.string.start to ControlProvider.METHOD_START,
+        R.string.stop to ControlProvider.METHOD_STOP,
+        R.string.intents_watchdog_on to ControlProvider.METHOD_WATCHDOG_ENABLE,
+        R.string.intents_watchdog_off to ControlProvider.METHOD_WATCHDOG_DISABLE,
+        R.string.intents_watchdog_toggle to ControlProvider.METHOD_WATCHDOG_TOGGLE,
+        R.string.intents_watchdog_status to ControlProvider.METHOD_WATCHDOG_STATUS,
     )
 
-/** `-p` addresses the broadcast to this package rather than every app that declares the action. */
-private fun broadcast(action: String, token: String?): String = buildString {
-    append("adb shell am broadcast -a ").append(action)
-    append(" -p ").append(PACKAGE)
-    if (token != null) {
-        append(" --es auth ").append(token)
-    }
-}
+private fun contentCall(authority: String, method: String): String =
+    "adb shell content call --uri content://$authority --method $method"

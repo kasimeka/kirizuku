@@ -664,51 +664,14 @@
             </intent-filter>
         </receiver>
 
-        <!-- Automation apps send this; the receiver checks the auth token extra itself. -->
-        <receiver
-            android:name=".receiver.ManualStartReceiver"
+        <!-- Kernel-verified automation control surface; verifies caller UID and pinned APK signer SHA-256. -->
+        <provider
+            android:name=".control.ControlProvider"
+            android:authorities="${applicationId}.control"
+            android:directBootAware="false"
             android:enabled="true"
             android:exported="true"
-            tools:ignore="ExportedReceiver">
-            <intent-filter>
-                <action android:name="${applicationId}.START" />
-            </intent-filter>
-        </receiver>
-
-        <!-- Automation apps send this; the receiver checks the auth token extra itself. -->
-        <receiver
-            android:name=".receiver.ManualStopReceiver"
-            android:enabled="true"
-            android:exported="true"
-            tools:ignore="ExportedReceiver">
-            <intent-filter>
-                <action android:name="${applicationId}.STOP" />
-            </intent-filter>
-        </receiver>
-
-        <!-- Automation apps send this; the receiver checks the auth token extra itself. -->
-        <receiver
-            android:name=".receiver.WatchdogToggleReceiver"
-            android:enabled="true"
-            android:exported="true"
-            tools:ignore="ExportedReceiver">
-            <intent-filter>
-                <action android:name="${applicationId}.WATCHDOG_TOGGLE" />
-                <action android:name="${applicationId}.WATCHDOG_ON" />
-                <action android:name="${applicationId}.WATCHDOG_OFF" />
-            </intent-filter>
-        </receiver>
-
-        <!-- Automation apps ask this; it only answers whether the watchdog is on. -->
-        <receiver
-            android:name=".receiver.WatchdogStatusReceiver"
-            android:enabled="true"
-            android:exported="true"
-            tools:ignore="ExportedReceiver">
-            <intent-filter>
-                <action android:name="${applicationId}.WATCHDOG_STATUS" />
-            </intent-filter>
-        </receiver>
+            tools:ignore="ExportedContentProvider" />
 
         <!-- The watchdog's backstop: an alarm the platform holds on the app's behalf, delivered
              by system_server so that it arrives even when this app's process has been killed or
