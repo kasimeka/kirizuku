@@ -585,7 +585,7 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="settings_section_startup">启动</string>
     <string name="settings_section_startup_summary">开机自启、看门狗和启动方式</string>
     <string name="settings_section_wireless_summary">无线调试、TCP 模式和 TCP 端口</string>
-    <string name="settings_section_hiding_summary">对你选择的应用隐藏的设置，以及隐藏多久</string>
+    <string name="settings_section_hiding_summary">在所选应用处于前台时临时关闭对应功能</string>
     <string name="settings_section_users">用户和资料</string>
     <string name="settings_section_users_summary">哪些用户和资料可以使用 Shizuku</string>
     <string name="users_need_shizuku">启动 Shizuku 后才能选择它为哪些用户和资料服务。</string>

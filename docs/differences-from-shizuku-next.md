@@ -23,7 +23,7 @@ kirizuku forked from [Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next
 
 ## Stealth & hiding
 
-- **Event-driven hiding:** A synchronous `IActivityController` hook hides a listed app's signals right as it launches, and an event-driven watch (`HidingWatchService`, with an `IProcessObserver` in `HidingActivityWatcherService`) notices it leaving the front, instead of polling.
+- **Event-driven hiding:** Temporarily disables the actual system feature (Developer options, USB debugging, wireless debugging, accessibility services, VPN, etc.) while a listed app is active, rather than spoofing a check, and restores it once you leave. Uses a synchronous `IActivityController` hook on launch plus an event-driven watch (`HidingWatchService`, with an `IProcessObserver` in `HidingActivityWatcherService`) instead of polling.
 - **Lists instead of switches:** Each setting hides from exactly the apps on its list, and an empty list puts it back; there is no separate on/off per setting. The six per-setting tiles and widgets are gone, and the Hiding tile and widget pause and resume hiding without touching the lists.
 - **Overlay hold & system apps:** Keeps signals hidden across overlays such as biometric prompts, and adds a system-apps filter to hiding lists.
 - **Grace through app handoffs:** A listed app's signals stay hidden for a grace after it leaves the front (1 minute by default, 1–30 minutes on a slider or off, per app), each app with its own deadline; the watch wakes once at the earliest deadline with an exact alarm, also with the screen off. A countdown notification lists the held apps and offers "Restore now" and "+1 min". Hiding's settings live on a Settings page instead of Labs.
@@ -32,13 +32,15 @@ kirizuku forked from [Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next
 ## App access
 
 - **Pause all apps:** One switch on the Apps page holds back every app at once while keeping their grants. Pausing stops the apps' user services, permission requests are answered "denied" without a prompt, and Home shows a card with a Resume button.
-- **Users and profiles:** A Settings page chooses which Android users have their apps served: the main user always, work profiles by default, other users and isolated spaces (Private Space, second space, app clones, Secure Folder) only when switched on. Apps in a user that isn't served are never handed the binder and cannot attach.
-- **Grants as before:** Allow once, always allow and deny are unchanged; there are no time-limited grants.
+- **Users and profiles:** A Settings page chooses which Android users have their apps served: the main user always, work profiles by default, other users and isolated spaces (Private Space, second space, app clones, Secure Folder) only when switched on. Apps in unserved users are excluded from the Apps list and never handed the binder, and multiselect/grant state is keyed by `uid` rather than package name.
+- **Server-enforced temporary grants (`13.6+kiri-1.1`):** The permission prompt offers Always allow, Allow once, Allow for 5m, Allow until… (native time picker, up to 24h), and Deny in a single dialog. Timed leases are enforced inline inside `shizuku_server` using monotonic `elapsedRealtime`, kernel `boot_id`, and a wall-clock bound (immune to clock rollback, invalidated on reboot, never granted the OS `API_V23` runtime permission). Expiry proactively tears down attached clients, user services, and processes with zero idle timers or polling when no timed grants are active.
+- **Permissions & health:** Merges the Permissions and Health Check screens into one **Permissions & health** page under Settings → Tools, keeping vendor-specific checks at the bottom and dropping checks already on Home.
 
 ## Log & updates
 
 - **One log:** kirizuku keeps one structured log of starts, the watchdog, hiding, pairing, and the server's and starter's own records, capped at 1 MiB and 24 hours. It works before the first unlock, mirrors to logcat under the `kirizuku` tag, and saves or shares as JSON lines. Wi-Fi passwords, network names and pairing codes are never logged.
 - **Updates show what changed:** The update card and Settings' update check open a dialog with the release notes of every release since the installed one, and nothing downloads until Update is tapped.
+- **Online server upgrades:** Upgrading the kirizuku APK replaces the running `shizuku_server` automatically in milliseconds via detached `setsid libshizuku.so` (flushing `shizuku.json` first so active timed leases survive) with no ADB required. If live replacement ever fails, a build-time server content hash (`assets/server.sha256` + `BuildConfig.SERVER_HASH`) decides whether the server must exit fail-closed for a `MY_PACKAGE_REPLACED` restart or can safely stay running when only the manager UI changed.
 
 ## Security
 

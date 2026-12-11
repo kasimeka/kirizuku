@@ -566,7 +566,7 @@
     <string name="settings_section_startup">Startup</string>
     <string name="settings_section_startup_summary">Boot start, watchdog and start method</string>
     <string name="settings_section_wireless_summary">Wireless debugging, TCP mode and the TCP port</string>
-    <string name="settings_section_hiding_summary">Settings hidden from the apps you choose, and for how long</string>
+    <string name="settings_section_hiding_summary">Temporarily disables chosen features while listed apps are active</string>
     <string name="settings_section_users">Users and profiles</string>
     <string name="settings_section_users_summary">Which users and profiles can use Shizuku</string>
     <string name="users_need_shizuku">Start Shizuku to choose which users and profiles it serves.</string>
