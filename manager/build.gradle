@@ -273,7 +273,7 @@ dependencies {
     implementation "androidx.activity:activity-compose:1.13.0"
     implementation "androidx.compose.ui:ui"
     implementation "androidx.compose.material3:material3:1.5.0"
-    implementation "com.materialkolor:material-kolor:3.0.1"
+    implementation "com.materialkolor:material-kolor:5.0.1"
     implementation "androidx.compose.runtime:runtime-livedata"
     implementation "androidx.lifecycle:lifecycle-runtime-compose:2.11.1"
 
@@ -297,7 +297,7 @@ dependencies {
     implementation "androidx.lifecycle:lifecycle-livedata-ktx:2.11.1"
     implementation "androidx.work:work-runtime-ktx:2.12.0"
 
-    implementation "com.android.tools.build:apksig:8.13.2"
+    implementation "com.android.tools.build:apksig:9.5.3"
     implementation "com.google.android.material:material:1.14.0"
 
     implementation "dev.rikka.rikkax.compatibility:compatibility:2.0.0"
