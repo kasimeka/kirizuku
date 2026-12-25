@@ -115,14 +115,7 @@ return {
 
     if event.type == "change" then
       local id = event.id
-      if id == "gate" then
-        local wanted = event.value == true
-        state.gate_on = wanted
-        kiri.spawn(function()
-          kiri.await("rotation", "set_enabled", { enabled = wanted })
-          refresh_all()
-        end)
-      elseif id == "search" then
+      if id == "search" then
         state.query = tostring(event.value or "")
       elseif id == "sort" then
         state.sort_order = tostring(event.value or "name")
@@ -168,8 +161,6 @@ return {
 
     if not state.running then
       items[#items + 1] = ui.note({ text = kiri.i18n("rotation_needs_shizuku"), error = true })
-    elseif not state.gate_on then
-      items[#items + 1] = ui.note({ text = kiri.i18n("rotation_gate_off", configured) })
     elseif configured > 0 then
       items[#items + 1] = ui.note({ text = kiri.i18n("rotation_count", configured) })
     end
@@ -235,8 +226,6 @@ return {
         title = "Rotation",
         back = true,
         refresh = true,
-        switch_id = "gate",
-        switch_checked = state.gate_on,
         search_id = "search",
         search_query = state.query,
         search_open = state.search_open,
@@ -253,7 +242,6 @@ return {
           },
         }),
       }),
-      dimmed = not state.gate_on,
       body = ui.list({ spacing_dp = 10, items = items }),
       dialog = dialog,
     })

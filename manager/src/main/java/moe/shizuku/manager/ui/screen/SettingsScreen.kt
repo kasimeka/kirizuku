@@ -56,6 +56,7 @@ import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -1052,6 +1053,7 @@ private fun SegmentedColumnScope.ThemeSwitchItem(
 private fun AboutSection(state: SettingsState) {
     val context = LocalContext.current
     val resources = LocalResources.current
+    var extGuideOpen by remember { mutableStateOf(false) }
     SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
         item {
             SegmentedListItem(
@@ -1088,6 +1090,13 @@ private fun AboutSection(state: SettingsState) {
         }
         LinkItem(Icons.Outlined.MenuBook, R.string.settings_help, null) {
             CustomTabsHelper.launchUrlOrCopy(context, resources.getString(R.string.help_url))
+        }
+        LinkItem(
+            Icons.Outlined.Widgets,
+            R.string.ext_guide_title,
+            stringResource(R.string.ext_guide_summary),
+        ) {
+            extGuideOpen = true
         }
         LinkItem(Icons.Outlined.BugReport, R.string.settings_report_bug, null) {
             context.startActivity(Intent(context, BugReportDialogActivity::class.java))
@@ -1130,6 +1139,19 @@ private fun AboutSection(state: SettingsState) {
                 }
             },
             onDismiss = { state.updateOffer = null },
+        )
+    }
+
+    if (extGuideOpen) {
+        moe.shizuku.manager.ui.component.AppAlertDialog(
+            onDismissRequest = { extGuideOpen = false },
+            title = { Text(stringResource(R.string.ext_guide_title)) },
+            text = { Text(stringResource(R.string.ext_guide_body)) },
+            confirmButton = {
+                moe.shizuku.manager.ui.component.PillButton(onClick = { extGuideOpen = false }) {
+                    Text(stringResource(R.string.done))
+                }
+            },
         )
     }
 }

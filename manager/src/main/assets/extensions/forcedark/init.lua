@@ -117,14 +117,7 @@ return {
 
     if event.type == "change" then
       local id = event.id
-      if id == "gate" then
-        local wanted = event.value == true
-        state.gate_on = wanted
-        kiri.spawn(function()
-          kiri.await("forcedark", "set_enabled", { enabled = wanted })
-          refresh_all()
-        end)
-      elseif id == "search" then
+      if id == "search" then
         state.query = tostring(event.value or "")
       elseif id == "sort" then
         state.sort_order = tostring(event.value or "name")
@@ -178,9 +171,7 @@ return {
     local forced_count = count_set(state.forced)
     local items = {}
 
-    if not state.gate_on then
-      items[#items + 1] = ui.note({ text = kiri.i18n("force_dark_gate_disabled") })
-    elseif forced_count > 0 then
+    if forced_count > 0 then
       items[#items + 1] = ui.note({ text = kiri.i18n("force_dark_count", forced_count) })
     end
 
@@ -223,7 +214,7 @@ return {
           show_pin = false,
           switch_id = "toggle:" .. pkg,
           switch_checked = is_forced,
-          switch_enabled = state.gate_on,
+          switch_enabled = true,
           action_id = (is_forced and state.running) and ("restart:" .. pkg) or nil,
           action_icon = (is_forced and state.running) and "outlined.restart_alt" or nil,
           action_label = (is_forced and state.running) and "Restart" or nil,
@@ -236,8 +227,6 @@ return {
         title = kiri.i18n("tab_force_dark"),
         back = true,
         refresh = true,
-        switch_id = "gate",
-        switch_checked = state.gate_on,
         search_id = "search",
         search_query = state.query,
         search_open = state.search_open,
@@ -254,7 +243,6 @@ return {
           },
         }),
       }),
-      dimmed = not state.gate_on,
       body = ui.list({ spacing_dp = 10, items = items }),
     })
   end,

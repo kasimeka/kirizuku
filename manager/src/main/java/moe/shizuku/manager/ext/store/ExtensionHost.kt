@@ -45,9 +45,13 @@ import moe.shizuku.manager.log.ExtensionWhat
 import moe.shizuku.manager.log.HidingWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.WatchCause
+import moe.shizuku.manager.manage.AppFirewall
 import moe.shizuku.manager.manage.AppOps
+import moe.shizuku.manager.manage.FirewallList
 import moe.shizuku.manager.manage.LabSwitch
 import moe.shizuku.manager.manage.RotationLock
+import moe.shizuku.manager.manage.RotationOverride
+import moe.shizuku.manager.manage.gate.BlockedGates
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.toolbox.BackupApps
 import moe.shizuku.manager.toolbox.BackupFile
@@ -296,28 +300,55 @@ object ExtensionHost {
         ExtensionId.parse(id)?.let { store(context).isEnabled(it) } ?: false
 
     fun setExtensionEnabled(context: Context, extension: InstalledExtension, enabled: Boolean) {
-        val extStore = store(context)
+        val appContext = context.applicationContext
+        val extStore = store(appContext)
         val id = extension.manifest.id
         extStore.cacheManifest(extension.manifest)
         extStore.setEnabled(id, enabled)
         if (!enabled) {
             val session = synchronized(this) { activeSessions.remove(id) }
             session?.close()
-            when (id.value) {
-                "forcedark" -> {
-                    val _ = runCatching { ForceDarkHold.restore() }
-                }
-                "rotation" -> {
-                    val _ = runCatching { RotationLock.restore() }
-                }
-            }
         }
         when (id.value) {
-            "forcedark",
-            "rotation" -> HidingWatchService.refresh(context.applicationContext)
-            "ringerlock" -> RingerLockService.refresh(context.applicationContext)
-            "accessibility" -> AccessibilityKeepAliveService.refresh(context.applicationContext)
+            "firewall" -> {
+                val _ = runCatching {
+                    BlockedGates.set("FIREWALL", enabled, FirewallList::readFirewallBlockedInstalled) { app, block ->
+                        AppFirewall.setNetworkBlocked(appContext, app, block)
+                    }
+                }
+            }
+            "autostart" -> {
+                val _ = runCatching { AutoStartGate.setOn(enabled) }
+            }
+            "forcedark" -> {
+                ForceDark.setEnabled(enabled)
+                if (!enabled) {
+                    val _ = runCatching { ForceDarkHold.restoreAlways() }
+                }
+                HidingWatchService.refresh(appContext)
+            }
+            "rotation" -> {
+                val _ = runCatching { RotationOverride.setEnabled(enabled) }
+                if (!enabled) {
+                    val _ = runCatching { RotationLock.restore() }
+                }
+                HidingWatchService.refresh(appContext)
+            }
+            "ringerlock" -> RingerLock.setEnabled(appContext, enabled)
+            "accessibility" -> {
+                AccessibilityKeepAlive.setEnabled(appContext, enabled)
+                AccessibilityKeepAliveService.refresh(appContext)
+            }
         }
+    }
+
+    fun setExtensionHidden(context: Context, extension: InstalledExtension, hidden: Boolean) {
+        val extStore = store(context)
+        extStore.cacheManifest(extension.manifest)
+        if (hidden) {
+            setExtensionEnabled(context, extension, false)
+        }
+        extStore.setHidden(extension.manifest.id, hidden)
     }
 
     fun store(context: Context = ShizukuApplication.appContext): ExtensionStore =
@@ -363,8 +394,8 @@ object ExtensionHost {
 
     fun listToolboxItems(context: Context = ShizukuApplication.appContext): List<ExtensionToolboxItem> {
         val extStore = store(context)
-        val builtIn = extStore.listBuiltIn()
-        val user = extStore.listUser().filter { it.enabled }
+        val builtIn = extStore.listBuiltIn().filter { !it.hidden }
+        val user = extStore.listUser().filter { it.enabled && !it.hidden }
         return (builtIn + user).map(::ExtensionToolboxItem)
     }
 

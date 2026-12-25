@@ -176,14 +176,7 @@ return {
 
     if event.type == "change" then
       local id = event.id
-      if id == "gate" then
-        local wanted = event.value == true
-        state.gate_on = wanted
-        kiri.spawn(function()
-          kiri.await("appops", "autostart_gate_set", { on = wanted })
-          refresh_all()
-        end)
-      elseif id == "search" then
+      if id == "search" then
         state.query = tostring(event.value or "")
       elseif id == "sort" then
         state.sort_order = tostring(event.value or "name")
@@ -270,9 +263,6 @@ return {
     if not state.running then
       items[#items + 1] = ui.note({ text = "Start Shizuku to change autostart rules.", error = true })
     end
-    if not state.gate_on then
-      items[#items + 1] = ui.note({ text = "Autostart blocking is paused." })
-    end
 
     items[#items + 1] = ui.flow_row({
       spacing_dp = 8,
@@ -311,7 +301,7 @@ return {
           selecting = sel_count > 0,
           switch_id = "toggle:" .. key,
           switch_checked = is_blocked,
-          switch_enabled = state.running and state.gate_on,
+          switch_enabled = state.running,
           chips = chips,
           on_long_click_id = "app:" .. key,
         })
@@ -334,8 +324,6 @@ return {
         title = kiri.i18n("tab_autostart"),
         back = true,
         refresh = true,
-        switch_id = "gate",
-        switch_checked = state.gate_on,
         search_id = "search",
         search_query = state.query,
         search_open = state.search_open,
@@ -358,7 +346,6 @@ return {
     return ui.screen({
       top_bar = top_bar,
       selection_top_bar = sel_bar,
-      dimmed = not state.gate_on,
       body = ui.list({ spacing_dp = 10, items = items }),
     })
   end,

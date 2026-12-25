@@ -30,6 +30,7 @@ data class InstalledExtension(
     val manifest: ExtensionManifest,
     val source: ExtensionSource,
     val enabled: Boolean,
+    val hidden: Boolean = false,
 ) {
     val builtIn: Boolean
         get() = source is ExtensionSource.BuiltIn
@@ -69,6 +70,7 @@ class ExtensionStore(
             .filter { !it.startsWith("_") }
             .mapNotNull { id ->
                 val enabled = prefs.getBoolean(enabledKey(id), true)
+                val hidden = prefs.getBoolean(hiddenKey(id), false)
                 // Disabled modules serve metadata from cache without touching Lua or creating a VM.
                 if (!enabled) {
                     readCachedManifest(id)?.let { cached ->
@@ -76,6 +78,7 @@ class ExtensionStore(
                             manifest = cached,
                             source = ExtensionSource.BuiltIn("extensions/$id"),
                             enabled = false,
+                            hidden = hidden,
                         )
                     }
                 }
@@ -90,6 +93,7 @@ class ExtensionStore(
                             manifest = parsed.manifest,
                             source = ExtensionSource.BuiltIn(prefix),
                             enabled = enabled,
+                            hidden = hidden,
                         )
                     }
                     is ManifestResult.Err -> {
@@ -107,12 +111,14 @@ class ExtensionStore(
             .mapNotNull { dir ->
                 val dirId = dir.name
                 val enabled = prefs.getBoolean(enabledKey(dirId), true)
+                val hidden = prefs.getBoolean(hiddenKey(dirId), false)
                 if (!enabled) {
                     readCachedManifest(dirId)?.let { cached ->
                         return@mapNotNull InstalledExtension(
                             manifest = cached,
                             source = ExtensionSource.User(dir),
                             enabled = false,
+                            hidden = hidden,
                         )
                     }
                 }
@@ -127,6 +133,7 @@ class ExtensionStore(
                             manifest = parsed.manifest,
                             source = ExtensionSource.User(dir),
                             enabled = prefs.getBoolean(enabledKey(id), true),
+                            hidden = prefs.getBoolean(hiddenKey(id), false),
                         )
                     }
                     is ManifestResult.Err -> null
@@ -228,6 +235,12 @@ class ExtensionStore(
         prefs.edit { putBoolean(enabledKey(id.value), enabled) }
     }
 
+    fun isHidden(id: ExtensionId): Boolean = prefs.getBoolean(hiddenKey(id.value), false)
+
+    fun setHidden(id: ExtensionId, hidden: Boolean) {
+        prefs.edit { putBoolean(hiddenKey(id.value), hidden) }
+    }
+
     fun cacheManifest(manifest: ExtensionManifest) {
         val obj =
             JSONObject()
@@ -293,6 +306,7 @@ class ExtensionStore(
         if (removed) {
             prefs.edit {
                 remove(enabledKey(id.value))
+                remove(hiddenKey(id.value))
                 remove(metaKey(id.value))
             }
             logger.log(ExtensionLogEvent.REMOVED, id.value)
@@ -324,6 +338,8 @@ class ExtensionStore(
     }
 
     private fun enabledKey(id: String): String = "enabled_$id"
+
+    private fun hiddenKey(id: String): String = "hidden_$id"
 
     private fun metaKey(id: String): String = "meta_$id"
 

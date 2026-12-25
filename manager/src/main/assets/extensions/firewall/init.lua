@@ -208,15 +208,6 @@ return {
         kiri.spawn(function()
           kiri.await("prefs", "put_bool", { key = "keep_in_place", value = state.keep_in_place })
         end)
-      elseif id == "gate" then
-        local target = event.value == true
-        state.gate_on = target
-        kiri.spawn(function()
-          local ok = kiri.await("firewall", "set_gate", { on = target })
-          if not ok then
-            load_all()
-          end
-        end)
       elseif type(id) == "string" and string.sub(id, 1, 7) == "toggle:" then
         local key = string.sub(id, 8)
         local block = event.value == true
@@ -500,10 +491,7 @@ return {
     return ui.screen({
       top_bar = ui.top_bar({
         title = "Firewall",
-        subtitle = state.gate_on and nil or "Off",
         back = true,
-        switch_id = "gate",
-        switch_checked = state.gate_on,
         search_id = "search",
         search_hint = "Search apps",
         search_open = state.search_open,
@@ -529,7 +517,6 @@ return {
         },
       }) or nil,
       filter_bar = #pills > 0 and { pills = pills, clear_id = "filter_clear" } or nil,
-      dimmed = not state.gate_on,
       body = body,
       dialog = dialog,
       sheet = sheet,

@@ -29,26 +29,11 @@ return {
     if event.type == "resume" or (event.type == "click" and event.id == "refresh") then
       return read_status()
     end
-    if event.type == "change" and event.id == "enabled" then
-      local next_enabled = event.value == true
-      kiri.spawn(function()
-        local ok, result = pcall(kiri.await, "ringer", "set_enabled", { enabled = next_enabled })
-        local next_state = kiri.state()
-        if ok then
-          next_state.enabled = result == true
-        else
-          local refreshed = read_status()
-          next_state.enabled = refreshed.enabled == true
-        end
-        kiri.commit(next_state)
-      end)
-      return state
-    end
     return state
   end,
 
   view = function(state)
-    local summary = state.enabled and kiri.i18n("ringer_lock_on_summary") or kiri.i18n("ringer_lock_off_summary")
+    local summary = state.supported and kiri.i18n("ringer_lock_on_summary") or kiri.i18n("ringer_lock_off_summary")
     return ui.screen({
       top_bar = ui.top_bar({ title = kiri.i18n("sound_lock"), back = true }),
       body = ui.list({
@@ -56,12 +41,9 @@ return {
         items = {
           ui.note({ text = kiri.i18n("ringer_lock_summary") }),
           ui.segmented_card({
-            child = ui.switch({
-              id = "enabled",
-              label = kiri.i18n("ringer_lock_switch"),
+            child = ui.list_item({
+              headline = kiri.i18n("ringer_lock_switch"),
               supporting = summary,
-              checked = state.enabled == true,
-              enabled = state.supported == true,
             }),
           }),
           ui.note({ text = kiri.i18n("ringer_lock_requirements") }),

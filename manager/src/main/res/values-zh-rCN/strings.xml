@@ -141,7 +141,7 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="tab_home">主页</string>
     <string name="apps">应用</string>
     <string name="shell" tools:ignore="DuplicateStrings">Shell</string>
-    <string name="tab_toolbox">工具箱</string>
+    <string name="tab_toolbox">扩展</string>
     <string name="allowed">已允许</string>
     <string name="labs_filter_blocked">已阻止</string>
     <string name="labs_blocked_count" tools:ignore="PluralsCandidate">已阻止 %1$d 个</string>
@@ -844,7 +844,6 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="ext_manage">管理扩展</string>
     <string name="ext_guide_title">Lua 扩展</string>
     <string name="ext_guide_summary">工具箱中的工具运行在 Kirizuku 的沙盒 Lua 扩展 API 上。你可以安装或开发自己的扩展。</string>
-    <string name="ext_guide_button">开发指南</string>
     <string name="ext_guide_body">每个扩展都是包含 manifest.lua 和 init.lua 的 .kiriext、.zip 或 .lua 文件。\n\nmanifest.lua 声明 id、name、version、api = 1 以及所需权限。init.lua 使用 kiri.ui.* Material 3 Expressive 组件返回 { init, update, view }。\n\n完整 API 和 LuaLS 类型定义请查看 docs/lua-extensions.md 和 docs/lua-api/kiri.lua。</string>
     <string name="ext_capabilities_title">审查权限</string>
     <string name="ext_capabilities_message">%1$s（%2$s）请求以下权限：</string>
@@ -1053,9 +1052,10 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="ext_perm_action">操作：%1$s</string>
     <string name="ext_perm_ask_every_time">每次询问</string>
     <string name="ext_perm_timed">临时允许</string>
-    <string name="ext_perm_none_sensitive">无需敏感权限。</string>
     <string name="ext_module_background">后台模块</string>
     <string name="ext_module_background_toast">Shizuku 启动时自动运行。</string>
+    <string name="ext_hide">从扩展页隐藏</string>
+    <string name="ext_unhide">在扩展页显示</string>
     <string name="tab_activities">Activity 启动器</string>
     <plurals name="activities_apps_count">
         <item quantity="other">%1$d 个应用</item>

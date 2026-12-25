@@ -133,7 +133,6 @@ class Wave2ExtensionsTest {
     @Test
     fun `ringerlock extension toggles enabled state and exposes headless hooks`() {
         var enabled = false
-        val enabledLatch = CountDownLatch(1)
         val registry =
             CapabilityRegistry(
                 listOf(
@@ -153,7 +152,6 @@ class Wave2ExtensionsTest {
                                 )
                             "set_enabled" -> {
                                 enabled = args.asMapOrNull()?.get("enabled").asBoolOrNull() == true
-                                enabledLatch.countDown()
                                 LuaValue.Bool(enabled)
                             }
                             else -> LuaValue.Nil
@@ -173,14 +171,16 @@ class Wave2ExtensionsTest {
             ExtensionSession(manifest, prelude, entry, { null }, registry).use { session ->
                 scope.launch {
                     session.state.collect { st ->
-                        if (st is UiScreenState.Ready) ready.countDown()
+                        if (st is UiScreenState.Ready) {
+                            val list = st.screen.body as? UiNode.ListContainer
+                            if (list != null && list.items.any { it is UiNode.SegmentedCard }) {
+                                ready.countDown()
+                            }
+                        }
                     }
                 }
                 session.start()
-                assertTrue(ready.await(3, TimeUnit.SECONDS))
-                session.dispatchChange("enabled", LuaValue.Bool(true))
-                assertTrue("expected enabled to flip true", enabledLatch.await(3, TimeUnit.SECONDS))
-                assertTrue("expected enabled to flip true", enabled)
+                assertTrue("expected ringerlock status card", ready.await(3, TimeUnit.SECONDS))
             }
         } finally {
             scope.cancel()

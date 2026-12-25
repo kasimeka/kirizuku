@@ -64,14 +64,7 @@ return {
 
     if event.type == "change" then
       local id = event.id
-      if id == "keep_alive" then
-        local wanted = event.value == true
-        state.keep_alive = wanted
-        kiri.spawn(function()
-          kiri.await("accessibility", "set_keep_alive", { enabled = wanted })
-          refresh()
-        end)
-      elseif id == "auto_boot" then
+      if id == "auto_boot" then
         local wanted = event.value == true
         state.auto_boot = wanted
         kiri.spawn(function()
@@ -112,9 +105,7 @@ return {
     local count = enabled_count(state.services)
     local items = {}
 
-    if not state.keep_alive then
-      items[#items + 1] = ui.note({ text = kiri.i18n("accessibility_gate_off") })
-    elseif count > 0 then
+    if count > 0 then
       items[#items + 1] = ui.note({ text = kiri.i18n("accessibility_count", count) })
     end
 
@@ -153,8 +144,6 @@ return {
         title = kiri.i18n("tab_accessibility"),
         back = true,
         refresh = true,
-        switch_id = "keep_alive",
-        switch_checked = state.keep_alive,
         search_id = "search",
         search_query = state.query,
         search_open = state.search_open,

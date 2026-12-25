@@ -1,0 +1,482 @@
+package moe.shizuku.manager.ui.screen
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import moe.shizuku.manager.R
+import moe.shizuku.manager.ext.cap.Capability
+import moe.shizuku.manager.ext.cap.ExtensionGrant
+import moe.shizuku.manager.ext.cap.RiskLevel
+import moe.shizuku.manager.ext.manifest.ExtensionManifest
+import moe.shizuku.manager.ext.manifest.ManifestResult
+import moe.shizuku.manager.ext.store.ExtensionHost
+import moe.shizuku.manager.ext.store.ExtensionStore
+import moe.shizuku.manager.ext.store.InstallResult
+import moe.shizuku.manager.ext.store.InstalledExtension
+import moe.shizuku.manager.ext.ui.IconRegistry
+import moe.shizuku.manager.ui.component.AppAlertDialog
+import moe.shizuku.manager.ui.component.BarNavigation
+import moe.shizuku.manager.ui.component.BarTitle
+import moe.shizuku.manager.ui.component.ChipEmphasis
+import moe.shizuku.manager.ui.component.ConfirmDialog
+import moe.shizuku.manager.ui.component.EmptyMessage
+import moe.shizuku.manager.ui.component.FeaturePlateIcon
+import moe.shizuku.manager.ui.component.IconAction
+import moe.shizuku.manager.ui.component.PillButton
+import moe.shizuku.manager.ui.component.ScreenTopBar
+import moe.shizuku.manager.ui.component.ScrollingList
+import moe.shizuku.manager.ui.component.SegmentedColumn
+import moe.shizuku.manager.ui.component.SegmentedListItem
+import moe.shizuku.manager.ui.component.StatusChip
+
+internal data class PendingExtensionInstall(
+    val fileName: String,
+    val bytes: ByteArray,
+    val manifest: ExtensionManifest,
+)
+
+private enum class ExtensionFilter(val label: String) {
+    ALL("All"),
+    BUILT_IN("Built-in"),
+    CUSTOM("Custom"),
+    HIDDEN("Hidden"),
+}
+
+/** Full-screen Material 3 Expressive manager for built-in and custom Lua extensions. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ManageExtensionsScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+
+    var refresh by remember { mutableIntStateOf(0) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf(ExtensionFilter.ALL) }
+    var allExtensions by remember { mutableStateOf<List<InstalledExtension>>(emptyList()) }
+    var extensionGrants by remember { mutableStateOf<Map<String, Map<Capability, ExtensionGrant>>>(emptyMap()) }
+    var pendingInstall by remember { mutableStateOf<PendingExtensionInstall?>(null) }
+    var guideDialogOpen by remember { mutableStateOf(false) }
+
+    val installPicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                val (fileName, bytes) =
+                    withContext(Dispatchers.IO) {
+                        val name = queryDisplayName(context, uri) ?: "extension.kiriext"
+                        val data =
+                            context.contentResolver.openInputStream(uri)?.use {
+                                ExtensionStore.readBounded(it, ExtensionStore.MAX_ARCHIVE_BYTES)
+                            }
+                        name to data
+                    }
+                if (bytes == null) {
+                    Toast.makeText(
+                        context,
+                        resources.getString(R.string.ext_install_failed, "unreadable file"),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return@launch
+                }
+                when (
+                    val inspected =
+                        withContext(Dispatchers.IO) { ExtensionHost.store(context).inspectPackage(bytes, fileName) }
+                ) {
+                    is ManifestResult.Ok ->
+                        pendingInstall = PendingExtensionInstall(fileName, bytes, inspected.manifest)
+                    is ManifestResult.Err ->
+                        Toast.makeText(
+                            context,
+                            resources.getString(R.string.ext_install_failed, inspected.reason),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                }
+            }
+        }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
+    LaunchedEffect(refresh) {
+        val (loaded, grants) =
+            withContext(Dispatchers.IO) {
+                val extStore = ExtensionHost.store(context)
+                val items = extStore.listBuiltIn() + extStore.listUser()
+                val perms = ExtensionHost.permissions(context)
+                items to items.associate { ext -> ext.manifest.id.value to perms.listGrants(ext.manifest.id) }
+            }
+        allExtensions = loaded
+        extensionGrants = grants
+    }
+
+    val query = searchQuery.trim().lowercase()
+    val filtered =
+        remember(allExtensions, filter, query) {
+            allExtensions.filter { ext ->
+                val matchesFilter =
+                    when (filter) {
+                        ExtensionFilter.ALL -> true
+                        ExtensionFilter.BUILT_IN -> ext.builtIn
+                        ExtensionFilter.CUSTOM -> !ext.builtIn
+                        ExtensionFilter.HIDDEN -> ext.hidden
+                    }
+                val matchesQuery =
+                    query.isEmpty() ||
+                        ext.manifest.name.lowercase().contains(query) ||
+                        ext.manifest.id.value.lowercase().contains(query) ||
+                        ext.manifest.description.lowercase().contains(query)
+                matchesFilter && matchesQuery
+            }
+        }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        ScreenTopBar(
+            title =
+                if (searchOpen) {
+                    BarTitle.Search(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        hint = stringResource(R.string.ext_manage),
+                    )
+                } else {
+                    BarTitle.Text(stringResource(R.string.ext_manage))
+                },
+            navigation =
+                BarNavigation.Back(
+                    onClick = {
+                        if (searchOpen) {
+                            searchOpen = false
+                            searchQuery = ""
+                        } else {
+                            onBack()
+                        }
+                    }
+                ),
+            actions = {
+                if (searchOpen) {
+                    IconAction(
+                        icon = Icons.Outlined.Close,
+                        contentDescription = stringResource(R.string.shell_search_close),
+                    ) {
+                        searchOpen = false
+                        searchQuery = ""
+                    }
+                } else {
+                    IconAction(
+                        icon = Icons.Outlined.Search,
+                        contentDescription = stringResource(R.string.shell_search),
+                    ) { searchOpen = true }
+                    IconAction(
+                        icon = Icons.Outlined.MenuBook,
+                        contentDescription = stringResource(R.string.ext_guide_title),
+                    ) { guideDialogOpen = true }
+                    IconAction(
+                        icon = Icons.Filled.Add,
+                        contentDescription = stringResource(R.string.ext_install),
+                    ) { installPicker.launch(arrayOf("*/*")) }
+                }
+            },
+        )
+
+        ScrollingList(
+            bottomPadding = 0.dp,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+            spacing = 13.dp,
+        ) {
+            item(key = "manage-note") {
+                Text(
+                    text = stringResource(R.string.ext_modules_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            item(key = "manage-filters") {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    ExtensionFilter.entries.forEach { option ->
+                        FilterChip(
+                            selected = filter == option,
+                            onClick = { filter = option },
+                            label = { Text(option.label) },
+                        )
+                    }
+                }
+            }
+
+            if (filtered.isEmpty()) {
+                item(key = "manage-empty") {
+                    EmptyMessage(
+                        if (filter == ExtensionFilter.CUSTOM && query.isEmpty()) {
+                            stringResource(R.string.ext_user_none)
+                        } else {
+                            stringResource(R.string.ext_user_none)
+                        }
+                    )
+                }
+            } else {
+                items(filtered, key = { it.manifest.id.value }) { ext ->
+                    val extId = ext.manifest.id
+                    val sensitiveCaps = ext.manifest.capabilities.filter { it.risk != RiskLevel.STANDARD }
+                    val grants = extensionGrants[extId.value].orEmpty()
+                    SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
+                        item {
+                            SegmentedListItem(
+                                centerSlots = true,
+                                leadingContent = { FeaturePlateIcon(IconRegistry.resolve(ext.manifest.icon)) },
+                                headlineContent = { Text(ext.manifest.name) },
+                                supportingContent = {
+                                    val kind = if (ext.builtIn) "built-in" else "custom"
+                                    val hiddenSuffix =
+                                        if (ext.hidden) " · ${stringResource(R.string.hidden).lowercase()}" else ""
+                                    Text("${extId.value} · v${ext.manifest.version} · $kind$hiddenSuffix")
+                                },
+                                switchState = ext.enabled,
+                                onSwitchChange = { enabled ->
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            if (enabled && ext.hidden) {
+                                                ExtensionHost.setExtensionHidden(context, ext, false)
+                                            }
+                                            ExtensionHost.setExtensionEnabled(context, ext, enabled)
+                                        }
+                                        refresh++
+                                    }
+                                },
+                                trailingContent =
+                                    if (!ext.builtIn) {
+                                        {
+                                            IconAction(
+                                                Icons.Outlined.Delete,
+                                                contentDescription = stringResource(R.string.stealth_uninstall),
+                                            ) {
+                                                ExtensionHost.store(context).uninstall(extId)
+                                                refresh++
+                                            }
+                                        }
+                                    } else {
+                                        {
+                                            IconAction(
+                                                icon =
+                                                    if (ext.hidden) {
+                                                        Icons.Outlined.Visibility
+                                                    } else {
+                                                        Icons.Outlined.VisibilityOff
+                                                    },
+                                                contentDescription =
+                                                    stringResource(
+                                                        if (ext.hidden) R.string.ext_unhide else R.string.ext_hide
+                                                    ),
+                                            ) {
+                                                scope.launch {
+                                                    withContext(Dispatchers.IO) {
+                                                        ExtensionHost.setExtensionHidden(context, ext, !ext.hidden)
+                                                    }
+                                                    refresh++
+                                                }
+                                            }
+                                        }
+                                    },
+                            )
+                        }
+
+                        sensitiveCaps.forEach { cap ->
+                            item {
+                                val grant = grants[cap]
+                                val alwaysAllowed = grant is ExtensionGrant.Permanent
+                                val stateText =
+                                    when (grant) {
+                                        ExtensionGrant.Permanent ->
+                                            stringResource(R.string.grant_dialog_button_allow_always)
+                                        is ExtensionGrant.Timed ->
+                                            stringResource(R.string.ext_perm_timed)
+                                        ExtensionGrant.Once,
+                                        ExtensionGrant.Denied,
+                                        null -> stringResource(R.string.ext_perm_ask_every_time)
+                                    }
+                                val (riskLabel, emphasis) =
+                                    if (cap.risk == RiskLevel.HIGH) {
+                                        stringResource(R.string.ext_risk_high) to ChipEmphasis.WARN
+                                    } else {
+                                        stringResource(R.string.ext_risk_elevated) to ChipEmphasis.SOFT
+                                    }
+                                SegmentedListItem(
+                                    centerSlots = true,
+                                    leadingContent = {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Shield,
+                                            contentDescription = null,
+                                            tint =
+                                                if (cap.risk == RiskLevel.HIGH) {
+                                                    MaterialTheme.colorScheme.error
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                        )
+                                    },
+                                    headlineContent = {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(cap.label, style = MaterialTheme.typography.bodyMedium)
+                                            StatusChip(riskLabel, emphasis = emphasis)
+                                        }
+                                    },
+                                    supportingContent = { Text(stateText) },
+                                    switchState = alwaysAllowed,
+                                    onSwitchChange = { allowAlways ->
+                                        val perms = ExtensionHost.permissions(context)
+                                        if (allowAlways) {
+                                            perms.record(extId, cap, ExtensionGrant.Permanent)
+                                        } else {
+                                            perms.revoke(extId, cap)
+                                        }
+                                        refresh++
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pendingInstall?.let { pending ->
+        CapabilityReviewDialog(
+            manifest = pending.manifest,
+            onDismiss = { pendingInstall = null },
+            onConfirm = {
+                pendingInstall = null
+                scope.launch {
+                    when (
+                        val result =
+                            withContext(Dispatchers.IO) {
+                                ExtensionHost.store(context).installPackage(pending.bytes, pending.fileName)
+                            }
+                    ) {
+                        is InstallResult.Ok -> {
+                            Toast.makeText(
+                                context,
+                                resources.getString(R.string.ext_installed, result.manifest.name),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                            refresh++
+                        }
+                        is InstallResult.Err ->
+                            Toast.makeText(
+                                context,
+                                resources.getString(R.string.ext_install_failed, result.reason),
+                                Toast.LENGTH_LONG,
+                            ).show()
+                    }
+                }
+            },
+        )
+    }
+
+    if (guideDialogOpen) {
+        AppAlertDialog(
+            onDismissRequest = { guideDialogOpen = false },
+            title = { Text(stringResource(R.string.ext_guide_title)) },
+            text = { Text(stringResource(R.string.ext_guide_body)) },
+            confirmButton = {
+                PillButton(onClick = { guideDialogOpen = false }) { Text(stringResource(R.string.done)) }
+            },
+        )
+    }
+}
+
+@Composable
+internal fun CapabilityReviewDialog(
+    manifest: ExtensionManifest,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    ConfirmDialog(
+        title = stringResource(R.string.ext_capabilities_title),
+        confirmLabel = stringResource(R.string.install),
+        onDismiss = onDismiss,
+        onConfirm = onConfirm,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.ext_capabilities_message, manifest.name, manifest.version))
+            if (manifest.capabilities.isEmpty()) {
+                Text(stringResource(R.string.ext_capabilities_none), style = MaterialTheme.typography.bodySmall)
+            } else {
+                manifest.capabilities.forEach { cap ->
+                    val (riskLabel, emphasis) =
+                        when (cap.risk) {
+                            RiskLevel.HIGH -> stringResource(R.string.ext_risk_high) to ChipEmphasis.WARN
+                            RiskLevel.ELEVATED -> stringResource(R.string.ext_risk_elevated) to ChipEmphasis.SOFT
+                            RiskLevel.STANDARD -> stringResource(R.string.ext_risk_standard) to ChipEmphasis.NONE
+                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(cap.label, style = MaterialTheme.typography.bodyMedium)
+                            Text(cap.summary, style = MaterialTheme.typography.bodySmall)
+                        }
+                        StatusChip(riskLabel, emphasis = emphasis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun queryDisplayName(context: Context, uri: Uri): String? =
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) cursor.getString(0) else null
+    }

@@ -113,7 +113,7 @@
     <string name="tab_home">Home</string>
     <string name="apps">Apps</string>
     <string name="shell" tools:ignore="DuplicateStrings">Shell</string>
-    <string name="tab_toolbox">Toolbox</string>
+    <string name="tab_toolbox">Extensions</string>
     <string name="allowed">Allowed</string>
     <string name="labs_filter_blocked">Blocked</string>
     <string name="labs_blocked_count" tools:ignore="PluralsCandidate">%1$d blocked</string>
@@ -872,7 +872,6 @@
     <string name="ext_manage">Manage extensions</string>
     <string name="ext_guide_title">Lua extensions</string>
     <string name="ext_guide_summary">Toolbox tools run on Kirizuku’s sandboxed Lua Extension API. You can install or build your own extensions.</string>
-    <string name="ext_guide_button">Developer guide</string>
     <string name="ext_guide_body">Each extension is a .kiriext, .zip, or .lua file with a manifest.lua and init.lua.\n\nmanifest.lua declares id, name, version, api = 1, and only the capabilities it needs. init.lua returns { init, update, view } using kiri.ui.* Material 3 Expressive components.\n\nSee docs/lua-extensions.md and docs/lua-api/kiri.lua for the full API and LuaLS type stubs.</string>
     <string name="ext_capabilities_title">Review capabilities</string>
     <string name="ext_capabilities_message">%1$s (%2$s) requests:</string>
@@ -1083,9 +1082,10 @@
     <string name="ext_perm_action">Action: %1$s</string>
     <string name="ext_perm_ask_every_time">Ask every time</string>
     <string name="ext_perm_timed">Allowed temporarily</string>
-    <string name="ext_perm_none_sensitive">No sensitive permissions required.</string>
     <string name="ext_module_background">Background module</string>
     <string name="ext_module_background_toast">Runs automatically when Shizuku starts.</string>
+    <string name="ext_hide">Hide from Extensions</string>
+    <string name="ext_unhide">Show in Extensions</string>
     <string name="tab_activities">Activity launcher</string>
     <plurals name="activities_apps_count">
         <item quantity="one">%1$d app</item>

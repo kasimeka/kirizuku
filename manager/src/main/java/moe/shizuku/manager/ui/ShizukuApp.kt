@@ -134,6 +134,7 @@ import moe.shizuku.manager.ui.screen.IntentsScreen
 import moe.shizuku.manager.ui.screen.SettingsScreen
 import moe.shizuku.manager.ui.screen.StealthScreen
 import moe.shizuku.manager.ui.screen.TerminalScreen
+import moe.shizuku.manager.ui.screen.ManageExtensionsScreen
 import moe.shizuku.manager.ui.screen.ToolboxScreen
 import moe.shizuku.manager.ui.theme.LocalAmoledTheme
 import moe.shizuku.manager.ui.theme.LocalTelevision
@@ -169,10 +170,13 @@ sealed interface Destination {
     data class Extension(val item: ExtensionToolboxItem) : Destination
 
     data class AppDetail(val app: UserPackage) : Destination
+
+    data object ManageExtensions : Destination
 }
 
 private const val EXT_KEY_PREFIX = "ext:"
 private const val APP_DETAIL_KEY_PREFIX = "appdetail:"
+private const val MANAGE_EXT_KEY = "manage_extensions"
 
 /** By name and route; a page of a slice this build lacks is dropped. */
 private val DestinationsSaver =
@@ -183,12 +187,14 @@ private val DestinationsSaver =
                     is Destination.Core -> it.detail.name
                     is Destination.Extension -> EXT_KEY_PREFIX + it.item.route
                     is Destination.AppDetail -> "$APP_DETAIL_KEY_PREFIX${it.app.user.value}:${it.app.packageName}"
+                    Destination.ManageExtensions -> MANAGE_EXT_KEY
                 }
             }
         },
         restore = { keys ->
             keys.mapNotNull { key ->
                 when {
+                    key == MANAGE_EXT_KEY -> Destination.ManageExtensions
                     key.startsWith(EXT_KEY_PREFIX) -> {
                         val route = key.removePrefix(EXT_KEY_PREFIX)
                         ExtensionHost.findByRoute(route)?.let(Destination::Extension)
@@ -385,6 +391,7 @@ private fun DetailScreen(
                 onBack = closeDetail,
                 onChanged = {},
             )
+        Destination.ManageExtensions -> ManageExtensionsScreen(onBack = closeDetail)
         is Destination.Core ->
             when (val detail = destination.detail) {
                 HIDE_DEVELOPER_OPTIONS,
@@ -601,6 +608,7 @@ private fun PhonePage(
                 bottomPadding = bottomPadding,
                 active = active,
                 onOpenExtension = { onOpenDetail(Destination.Extension(it)) },
+                onManageExtensions = { onOpenDetail(Destination.ManageExtensions) },
             )
         SETTINGS ->
             SettingsScreen(
@@ -1016,6 +1024,7 @@ private fun TelevisionPage(
             ToolboxScreen(
                 bottomPadding = 0.dp,
                 onOpenExtension = { onOpenDetail(Destination.Extension(it)) },
+                onManageExtensions = { onOpenDetail(Destination.ManageExtensions) },
             )
         SETTINGS ->
             SettingsScreen(
