@@ -237,6 +237,10 @@ object ExtensionHost {
                     ShizukuStateMachine.State.STOPPING -> Unit
                 }
             }
+            if (ShizukuStateMachine.isRunning() && serverStartDispatched.compareAndSet(false, true)) {
+                val uid = runCatching { Shizuku.requireServer().uid }.getOrDefault(-1)
+                thread(name = "kiri-ext-server-start") { onServerStarted(app, uid) }
+            }
             builtInsInitialized = true
         }
     }
@@ -341,6 +345,14 @@ object ExtensionHost {
                 AccessibilityKeepAliveService.refresh(appContext)
             }
         }
+        if (enabled && extension.manifest.hooks.onServerStart && ShizukuStateMachine.isRunning()) {
+            val live = extension.copy(enabled = true)
+            val uid = runCatching { Shizuku.requireServer().uid }.getOrDefault(-1)
+            val payload = serverStartPayload(uid)
+            thread(name = "kiri-ext-server-start-${id.value}") {
+                val _ = runCatching { callHook(live, "on_server_start", payload, appContext) }
+            }
+        }
     }
 
     fun setExtensionHidden(context: Context, extension: InstalledExtension, hidden: Boolean) {
@@ -405,13 +417,15 @@ object ExtensionHost {
                 ).also { runnerRef = it }
         }
 
+    private fun serverStartPayload(uid: Int): LuaValue =
+        LuaValue.map(
+            "uid" to LuaValue.of(uid),
+            "sdk" to LuaValue.of(Build.VERSION.SDK_INT),
+        )
+
     fun onServerStarted(context: Context = ShizukuApplication.appContext, uid: Int) {
         val extStore = store(context)
-        val payload =
-            LuaValue.map(
-                "uid" to LuaValue.of(uid),
-                "sdk" to LuaValue.of(Build.VERSION.SDK_INT),
-            )
+        val payload = serverStartPayload(uid)
         (extStore.listBuiltIn() + extStore.listUser()).forEach { ext ->
             if (!ext.enabled || !ext.manifest.hooks.onServerStart) return@forEach
             val _ = runCatching { callHook(ext, "on_server_start", payload, context) }
