@@ -33,7 +33,7 @@ import org.junit.Test
 class Wave2ExtensionsTest {
 
     private val extRoot = File("src/main/assets/extensions")
-    private val prelude: String = File(extRoot, "_prelude.lua").readText()
+    private val prelude: String = File("../extensions/src/main/assets/extensions/_prelude.lua").readText()
 
     private fun loadManifest(id: String) =
         (ManifestLoader.load(File(extRoot, "$id/manifest.lua").readText()) as ManifestResult.Ok).manifest
@@ -215,8 +215,9 @@ class Wave2ExtensionsTest {
         ExtensionSession(loadManifest("forcedark"), prelude, loadEntry("forcedark"), { null }, registry).use { session ->
             scope.launch {
                 session.state.collect { st ->
-                    if (st is UiScreenState.Ready && (st.screen.body as? UiNode.ListContainer)?.items?.any { it is UiNode.AppRow } == true) {
-                        val rows = st.screen.body.items.filterIsInstance<UiNode.AppRow>()
+                    val body = (st as? UiScreenState.Ready)?.screen?.body as? UiNode.ListContainer
+                    if (body != null && body.items.any { it is UiNode.AppRow }) {
+                        val rows = body.items.filterIsInstance<UiNode.AppRow>()
                         assertEquals("com.a", rows.first().packageName)
                         assertEquals("Also in user 10", rows.first().alsoInText)
                         loaded.countDown()
@@ -359,8 +360,9 @@ class Wave2ExtensionsTest {
         ExtensionSession(loadManifest("deviceinfo"), prelude, loadEntry("deviceinfo"), { null }, registry).use { session ->
             scope.launch {
                 session.state.collect { st ->
-                    if (st is UiScreenState.Ready && st.screen.body is UiNode.ListContainer) {
-                        val items = st.screen.body.items
+                    val body = (st as? UiScreenState.Ready)?.screen?.body as? UiNode.ListContainer
+                    if (body != null) {
+                        val items = body.items
                         if (items.any { it is UiNode.Sparkline }) {
                             assertTrue(items.any { it is UiNode.MetricCard.Headline })
                             assertTrue(items.any { it is UiNode.MetricCard.Measure })
@@ -426,8 +428,9 @@ class Wave2ExtensionsTest {
         ExtensionSession(loadManifest("powerthermal"), prelude, loadEntry("powerthermal"), { null }, registry).use { session ->
             scope.launch {
                 session.state.collect { st ->
-                    if (st is UiScreenState.Ready && st.screen.body is UiNode.ListContainer) {
-                        val items = st.screen.body.items
+                    val body = (st as? UiScreenState.Ready)?.screen?.body as? UiNode.ListContainer
+                    if (body != null) {
+                        val items = body.items
                         if (items.any { it is UiNode.SegmentedCard && it.tone == CardTone.ERROR }) {
                             rendered.countDown()
                         }

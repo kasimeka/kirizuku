@@ -222,13 +222,14 @@ private fun RenderScreen(
                 },
             )
         } else if (topBar != null) {
+            val backId = topBar.backId
             val effectiveBack: () -> Unit =
-                if (topBar.backId != null) {
-                    { onClick(topBar.backId) }
+                if (backId != null) {
+                    { onClick(backId) }
                 } else {
                     onBack
                 }
-            if (topBar.backId != null) {
+            if (backId != null) {
                 BackHandler(onBack = effectiveBack)
             }
             RenderTopBar(
@@ -250,11 +251,12 @@ private fun RenderScreen(
         val contentModifier =
             Modifier.fillMaxWidth().weight(1f).then(if (screen.dimmed) Modifier.alpha(DIMMED_ALPHA) else Modifier)
         val tabs = screen.tabs
+        val body = screen.body
         if (tabs != null && tabs.items.isNotEmpty()) {
             RenderTabs(tabs, contentModifier, onClick, onLongClick, onChange)
-        } else if (screen.body != null) {
+        } else if (body != null) {
             Box(modifier = contentModifier) {
-                RenderNode(screen.body, onClick, onLongClick, onChange)
+                RenderNode(body, onClick, onLongClick, onChange)
             }
         }
     }
@@ -377,14 +379,14 @@ private fun RenderTopBar(
                 null
             },
         switch =
-            if (topBar.switchChecked != null && topBar.switchId != null) {
-                BarSwitch(
-                    checked = topBar.switchChecked,
-                    onCheckedChange = { onChange(topBar.switchId, LuaValue.Bool(it)) },
-                    enabled = topBar.switchEnabled,
-                )
-            } else {
-                null
+            topBar.switchChecked?.let { checked ->
+                topBar.switchId?.let { switchId ->
+                    BarSwitch(
+                        checked = checked,
+                        onCheckedChange = { onChange(switchId, LuaValue.Bool(it)) },
+                        enabled = topBar.switchEnabled,
+                    )
+                }
             },
         filter =
             if (filterButton != null) {
@@ -574,8 +576,9 @@ private fun RenderNode(
                     }
                 }
             }
-            if (node.onRefreshId != null) {
-                RefreshBox(isRefreshing = node.refreshing, onRefresh = { onClick(node.onRefreshId) }) {
+            val onRefreshId = node.onRefreshId
+            if (onRefreshId != null) {
+                RefreshBox(isRefreshing = node.refreshing, onRefresh = { onClick(onRefreshId) }) {
                     content()
                 }
             } else {
@@ -775,11 +778,9 @@ private fun RenderNode(
                         else -> KeyboardOptions.Default
                     },
                 keyboardActions =
-                    if (node.submitId != null) {
-                        KeyboardActions(onSend = { onClick(node.submitId) })
-                    } else {
-                        KeyboardActions.Default
-                    },
+                    node.submitId?.let { submitId ->
+                        KeyboardActions(onSend = { onClick(submitId) })
+                    } ?: KeyboardActions.Default,
             )
         is UiNode.SearchField ->
             ListSearch(
@@ -813,11 +814,12 @@ private fun RenderNode(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (node.fraction == null) {
+                val fraction = node.fraction
+                if (fraction == null) {
                     ContainedLoadingIndicator()
                 } else {
                     LinearProgressIndicator(
-                        progress = { node.fraction.coerceIn(0f, 1f) },
+                        progress = { fraction.coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth().height((node.heightDp ?: 6).dp),
                         color = resolveToneColor(node.tone),
                         strokeCap = StrokeCap.Round,
@@ -835,8 +837,10 @@ private fun RenderNode(
         is UiNode.ErrorCard ->
             ErrorCard(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(node.message, style = MaterialTheme.typography.bodyMedium)
-                if (node.actionId != null && node.actionLabel != null) {
-                    PillButton(onClick = { onClick(node.actionId) }) { Text(node.actionLabel) }
+                val actionId = node.actionId
+                val actionLabel = node.actionLabel
+                if (actionId != null && actionLabel != null) {
+                    PillButton(onClick = { onClick(actionId) }) { Text(actionLabel) }
                 }
             }
     }
@@ -867,12 +871,19 @@ private fun RenderListItem(
             }
             else -> null
         }
+    val checkboxChecked = item.checkboxChecked
+    val actionId = item.actionId
+    val actionIcon = item.actionIcon
+    val action2Id = item.action2Id
+    val action2Icon = item.action2Icon
+    val onLongClickId = item.onLongClickId
+    val switchId = item.switchId
     val trailing: (@Composable () -> Unit)? =
         when {
-            item.checkboxChecked != null -> {
-                { Checkbox(checked = item.checkboxChecked, onCheckedChange = null) }
+            checkboxChecked != null -> {
+                { Checkbox(checked = checkboxChecked, onCheckedChange = null) }
             }
-            item.chip != null || item.actionId != null || item.action2Id != null || item.trailingChevron || item.trailingText != null -> {
+            item.chip != null || actionId != null || action2Id != null || item.trailingChevron || item.trailingText != null -> {
                 {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -888,18 +899,18 @@ private fun RenderListItem(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        if (item.actionId != null && item.actionIcon != null) {
+                        if (actionId != null && actionIcon != null) {
                             IconAction(
-                                icon = IconRegistry.resolve(item.actionIcon),
-                                contentDescription = item.actionLabel ?: item.actionId,
-                                onClick = { onClick(item.actionId) },
+                                icon = IconRegistry.resolve(actionIcon),
+                                contentDescription = item.actionLabel ?: actionId,
+                                onClick = { onClick(actionId) },
                             )
                         }
-                        if (item.action2Id != null && item.action2Icon != null) {
+                        if (action2Id != null && action2Icon != null) {
                             IconAction(
-                                icon = IconRegistry.resolve(item.action2Icon),
-                                contentDescription = item.action2Label ?: item.action2Id,
-                                onClick = { onClick(item.action2Id) },
+                                icon = IconRegistry.resolve(action2Icon),
+                                contentDescription = item.action2Label ?: action2Id,
+                                onClick = { onClick(action2Id) },
                             )
                         }
                         if (item.trailingChevron) {
@@ -912,10 +923,10 @@ private fun RenderListItem(
         }
     val baseMod = if (item.dimmed) Modifier.alpha(DIMMED_ALPHA) else Modifier
     val mod =
-        if (item.onLongClickId != null) {
+        if (onLongClickId != null) {
             baseMod.combinedClickable(
                 onClick = { item.id?.let(onClick) },
-                onLongClick = { onLongClick(item.onLongClickId) },
+                onLongClick = { onLongClick(onLongClickId) },
             )
         } else {
             baseMod
@@ -928,14 +939,12 @@ private fun RenderListItem(
         leadingContent = leading,
         trailingContent = trailing,
         enabled = item.enabled,
-        onClick = if (item.onLongClickId == null) item.id?.let { id -> { onClick(id) } } else null,
+        onClick = if (onLongClickId == null) item.id?.let { id -> { onClick(id) } } else null,
         switchState = item.switchChecked,
         switchEnabled = item.switchEnabled,
         onSwitchChange =
-            if (item.switchId != null) {
-                { checked -> onChange(item.switchId, LuaValue.Bool(checked)) }
-            } else {
-                null
+            switchId?.let { id ->
+                { checked -> onChange(id, LuaValue.Bool(checked)) }
             },
     )
 }
@@ -969,8 +978,9 @@ private fun RenderAppRow(
                 centerSlots = true,
                 leadingContent = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (row.showPin && !isWatch && !row.selecting && row.pinId != null) {
-                            PinAppButton(pinned = row.pinned, onClick = { onClick(row.pinId) })
+                        val pinId = row.pinId
+                        if (row.showPin && !isWatch && !row.selecting && pinId != null) {
+                            PinAppButton(pinned = row.pinned, onClick = { onClick(pinId) })
                         }
                         AppIcon(row.packageName)
                     }
@@ -1012,11 +1022,13 @@ private fun RenderAppRow(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                if (row.actionId != null && row.actionIcon != null) {
+                                val rowActionId = row.actionId
+                                val rowActionIcon = row.actionIcon
+                                if (rowActionId != null && rowActionIcon != null) {
                                     IconAction(
-                                        icon = IconRegistry.resolve(row.actionIcon),
-                                        contentDescription = row.actionLabel ?: row.actionId,
-                                        onClick = { onClick(row.actionId) },
+                                        icon = IconRegistry.resolve(rowActionIcon),
+                                        contentDescription = row.actionLabel ?: rowActionId,
+                                        onClick = { onClick(rowActionId) },
                                     )
                                 }
                                 row.trailingIcon?.let { iconName ->
@@ -1033,11 +1045,13 @@ private fun RenderAppRow(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                if (row.switchChecked != null && row.switchId != null) {
+                                val rowSwitchChecked = row.switchChecked
+                                val rowSwitchId = row.switchId
+                                if (rowSwitchChecked != null && rowSwitchId != null) {
                                     ExpressiveSwitch(
-                                        checked = row.switchChecked,
+                                        checked = rowSwitchChecked,
                                         enabled = row.switchEnabled,
-                                        onCheckedChange = { onChange(row.switchId, LuaValue.Bool(it)) },
+                                        onCheckedChange = { onChange(rowSwitchId, LuaValue.Bool(it)) },
                                     )
                                 }
                                 if (row.trailingChevron) {
@@ -1442,11 +1456,9 @@ private fun RenderCodeLog(node: UiNode.CodeLog, onClick: (String) -> Unit) {
                         Modifier.fillMaxWidth()
                             .background(bg)
                             .then(
-                                if (line.clickableId != null) {
-                                    Modifier.clickable { onClick(line.clickableId) }
-                                } else {
-                                    Modifier
-                                }
+                                line.clickableId?.let { clickId ->
+                                    Modifier.clickable { onClick(clickId) }
+                                } ?: Modifier
                             )
                             .padding(horizontal = 4.dp, vertical = 1.dp)
                     val textComposable: @Composable () -> Unit = {

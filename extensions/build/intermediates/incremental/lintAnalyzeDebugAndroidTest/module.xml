@@ -1,0 +1,36 @@
+<lint-module
+    format="1"
+    dir="/data/data/com.termux/files/home/kirizuku/extensions"
+    name=":extensions"
+    type="LIBRARY"
+    maven="kirizuku:extensions:unspecified"
+    agpVersion="9.5.3"
+    buildFolder="build"
+    bootClassPath="/data/data/com.termux/files/home/android-sdk/platforms/android-37.1/android.jar:/data/data/com.termux/files/home/android-sdk/build-tools/36.0.0/core-lambda-stubs.jar"
+    javaSourceLevel="21"
+    compileTarget="android-37.1"
+    neverShrinking="true"
+    highlightGradualR8Api="false">
+  <lintOptions
+      lintConfig="/data/data/com.termux/files/home/kirizuku/manager/lint.xml"
+      disable="AndroidGradlePluginVersion,GradleDependency,NewerVersionAvailable"
+      abortOnError="true"
+      absolutePaths="true"
+      checkAllWarnings="true"
+      warningsAsErrors="true"
+      checkReleaseBuilds="true"
+      explainIssues="true">
+    <severities>
+      <severity
+        id="AndroidGradlePluginVersion"
+        severity="IGNORE" />
+      <severity
+        id="GradleDependency"
+        severity="IGNORE" />
+      <severity
+        id="NewerVersionAvailable"
+        severity="IGNORE" />
+    </severities>
+  </lintOptions>
+  <variant name="debug"/>
+</lint-module>

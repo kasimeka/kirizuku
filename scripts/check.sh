@@ -40,8 +40,8 @@ step "Shell (shellcheck)"
 git ls-files -co --exclude-standard -z '*.sh' ':!api/**' | xargs -0 shellcheck --enable=all
 
 step "Lua (stylua, selene, lua-language-server)"
-stylua --check docs/lua-api manager/src/main/assets/extensions
-selene manager/src/main/assets/extensions
+stylua --check docs/lua-api extensions/src/main/assets/extensions manager/src/main/assets/extensions
+selene extensions/src/main/assets/extensions manager/src/main/assets/extensions
 lua-language-server --check . --checklevel=Warning
 
 step "Rust (clippy for every ABI and the host tests, host tests, cargo deny, cargo machete)"

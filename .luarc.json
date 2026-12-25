@@ -12,7 +12,7 @@
   "workspace": {
     "library": ["docs/lua-api"],
     "checkThirdParty": false,
-    "ignoreDir": [".git", "build", "manager/build", "manager/src/main/rust/lua/vendor"]
+    "ignoreDir": [".git", "build", "extensions/build", "manager/build", "manager/src/main/rust/lua/vendor"]
   },
   "diagnostics": {
     "globals": ["kiri"],

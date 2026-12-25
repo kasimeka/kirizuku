@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="moe.shizuku.manager.ext.ui.UiNodeParserTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-25T10:24:26.613Z" hostname="localhost" time="0.009">
+  <properties/>
+  <testcase name="bounds excessive nesting depth" classname="moe.shizuku.manager.ext.ui.UiNodeParserTest" time="0.001"/>
+  <testcase name="parses screen with top_bar filter_bar display_menu app_row and dialog" classname="moe.shizuku.manager.ext.ui.UiNodeParserTest" time="0.004"/>
+  <testcase name="parses sparkline metric cards progress tone card tone and app_row extras" classname="moe.shizuku.manager.ext.ui.UiNodeParserTest" time="0.004"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

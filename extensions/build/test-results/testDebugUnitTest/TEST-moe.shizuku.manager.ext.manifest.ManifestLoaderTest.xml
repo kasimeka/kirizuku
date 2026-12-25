@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="moe.shizuku.manager.ext.manifest.ManifestLoaderTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-25T10:24:26.553Z" hostname="localhost" time="0.038">
+  <properties/>
+  <testcase name="parses valid manifest table" classname="moe.shizuku.manager.ext.manifest.ManifestLoaderTest" time="0.03"/>
+  <testcase name="rejects invalid id api capability and traversal" classname="moe.shizuku.manager.ext.manifest.ManifestLoaderTest" time="0.005"/>
+  <testcase name="manifest VM blocks host calls" classname="moe.shizuku.manager.ext.manifest.ManifestLoaderTest" time="0.001"/>
+  <testcase name="extracts manifest from single-file extension" classname="moe.shizuku.manager.ext.manifest.ManifestLoaderTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

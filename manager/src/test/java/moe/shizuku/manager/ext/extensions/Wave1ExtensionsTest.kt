@@ -31,7 +31,7 @@ import org.junit.Test
 class Wave1ExtensionsTest {
 
     private val extRoot = File("src/main/assets/extensions")
-    private val prelude: String = File(extRoot, "_prelude.lua").readText()
+    private val prelude: String = File("../extensions/src/main/assets/extensions/_prelude.lua").readText()
 
     private fun loadManifest(id: String) =
         (ManifestLoader.load(File(extRoot, "$id/manifest.lua").readText()) as ManifestResult.Ok).manifest
@@ -236,7 +236,7 @@ class Wave1ExtensionsTest {
             scope.launch {
                 session.state.collect { st ->
                     if (st is UiScreenState.Ready && st.screen.topBar?.displayMenu != null && st.screen.body is UiNode.ListContainer) {
-                        assertNotNull(st.screen.topBar.filterButton)
+                        assertNotNull(st.screen.topBar?.filterButton)
                         loaded.countDown()
                     }
                 }

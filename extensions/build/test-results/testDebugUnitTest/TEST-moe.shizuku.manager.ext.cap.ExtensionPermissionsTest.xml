@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="moe.shizuku.manager.ext.cap.ExtensionPermissionsTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-25T10:24:25.592Z" hostname="localhost" time="0.958">
+  <properties/>
+  <testcase name="session prompts on sensitive await and caches permanent grant" classname="moe.shizuku.manager.ext.cap.ExtensionPermissionsTest" time="0.933"/>
+  <testcase name="on_server_start enforces runtime grants in headless runner" classname="moe.shizuku.manager.ext.cap.ExtensionPermissionsTest" time="0.018"/>
+  <testcase name="permanent timed once denied and revoke respect fake clock" classname="moe.shizuku.manager.ext.cap.ExtensionPermissionsTest" time="0.005"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

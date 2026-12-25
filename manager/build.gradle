@@ -252,42 +252,12 @@ def serverHashAsset = tasks.register("serverHashAsset", WriteServerHash) {
     outputDir = layout.buildDirectory.dir("generated/serverHashAsset")
 }
 
-def buildHostKirilua = tasks.register("buildHostKirilua") {
-    def rustDir = file("src/main/rust")
-    def ndkDir = new File(androidComponents.sdkComponents.sdkDirectory.get().asFile, "ndk/${android.ndkVersion}").absolutePath
-    def outDir = layout.buildDirectory.dir("host-native")
-    def outSo = outDir.map { it.file("libkirilua.so") }
-    def execOps = services.get(ExecOperations)
-    inputs.dir(file("src/main/rust/lua/src"))
-    inputs.dir(file("src/main/rust/lua/cshim"))
-    inputs.file(file("src/main/rust/lua/CMakeLists.txt"))
-    inputs.file(file("src/main/rust/lua/libkirilua.map"))
-    outputs.dir(outDir)
-    doLast {
-        def targetDir = outDir.get().asFile
-        targetDir.mkdirs()
-        execOps.exec {
-            workingDir rustDir
-            environment("ANDROID_NDK_ROOT", ndkDir)
-            commandLine "cargo", "build", "-p", "lua", "--lib"
-        }
-        execOps.exec {
-            workingDir rustDir
-            commandLine "clang", "-shared", "-o", outSo.get().asFile.absolutePath,
-                "-Wl,--whole-archive", "target/debug/liblua.a", "-Wl,--no-whole-archive",
-                "-Wl,--undefined=JNI_OnLoad",
-                "-Wl,--version-script=lua/libkirilua.map",
-                "-Wl,--gc-sections", "-Wl,--as-needed",
-                "-lm", "-lc", "-ldl"
-        }
-    }
-}
-
 // StubApkTest builds a stub APK around the real stub dex.
 tasks.withType(Test).configureEach {
-    dependsOn buildHostKirilua
+    def extHostKirilua = project(":extensions").tasks.named("buildHostKirilua")
+    dependsOn extHostKirilua
     def stubDexDir = stubDex.flatMap { it.outputDir }
-    def hostNativeDir = buildHostKirilua.map { it.outputs.files.singleFile }
+    def hostNativeDir = extHostKirilua.map { it.outputs.files.singleFile }
     inputs.dir(stubDexDir)
     // SchemaTest compares it with the record types; KishRecordsTest, PairingNativeRecordsTest and StarterSpoolTest
     // read the natives' sample records against it.
@@ -347,6 +317,7 @@ dependencies {
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0"
 
+    implementation project(":extensions")
     implementation project(":server")
     implementation "kirizuku.api:kish"
     implementation project(":starter")

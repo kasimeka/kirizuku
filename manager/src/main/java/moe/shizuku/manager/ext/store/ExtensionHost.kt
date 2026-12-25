@@ -34,11 +34,16 @@ import moe.shizuku.manager.ext.cap.ShellCapability
 import moe.shizuku.manager.ext.cap.WifiCapability
 import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.runtime.ExtensionHeadlessRunner
+import moe.shizuku.manager.ext.runtime.ExtensionLogEvent
+import moe.shizuku.manager.ext.runtime.ExtensionLogger
 import moe.shizuku.manager.ext.runtime.ExtensionSession
 import moe.shizuku.manager.ext.vm.LuaError
 import moe.shizuku.manager.ext.vm.LuaResult
 import moe.shizuku.manager.ext.vm.LuaValue
+import moe.shizuku.manager.log.ExtensionEvent
+import moe.shizuku.manager.log.ExtensionWhat
 import moe.shizuku.manager.log.HidingWhat
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.WatchCause
 import moe.shizuku.manager.manage.AppOps
 import moe.shizuku.manager.manage.LabSwitch
@@ -77,6 +82,17 @@ object ExtensionHost {
     private val backupRegistry = mutableListOf<SliceBackup>()
     private val lifecycleRegistry = mutableListOf<Pair<ExtensionId, ExtensionLifecycle>>()
     private val activeSessions = mutableMapOf<ExtensionId, ExtensionSession>()
+    private val extensionLogger = ExtensionLogger { event, id ->
+        val what =
+            when (event) {
+                ExtensionLogEvent.INSTALLED -> ExtensionWhat.INSTALLED
+                ExtensionLogEvent.REMOVED -> ExtensionWhat.REMOVED
+                ExtensionLogEvent.LOAD_FAILED -> ExtensionWhat.LOAD_FAILED
+                ExtensionLogEvent.RUNTIME_ERROR -> ExtensionWhat.RUNTIME_ERROR
+                ExtensionLogEvent.BUDGET_EXCEEDED -> ExtensionWhat.BUDGET_EXCEEDED
+            }
+        Log.event(ExtensionEvent(what, id))
+    }
 
     @Volatile private var builtInsInitialized = false
     private val serverStartDispatched = AtomicBoolean(false)
@@ -296,7 +312,7 @@ object ExtensionHost {
 
     fun store(context: Context = ShizukuApplication.appContext): ExtensionStore =
         storeRef ?: synchronized(this) {
-            storeRef ?: ExtensionStore(context.applicationContext).also { storeRef = it }
+            storeRef ?: ExtensionStore(context.applicationContext, extensionLogger).also { storeRef = it }
         }
 
     fun registry(context: Context = ShizukuApplication.appContext): CapabilityRegistry =
@@ -366,6 +382,7 @@ object ExtensionHost {
                 moduleLoader = { mod -> extStore.readModuleSource(extension, mod) },
                 capabilities = registry(context),
                 permissions = permissions(context),
+                logger = extensionLogger,
             )
         synchronized(this) { activeSessions[extension.manifest.id] = session }
         return session

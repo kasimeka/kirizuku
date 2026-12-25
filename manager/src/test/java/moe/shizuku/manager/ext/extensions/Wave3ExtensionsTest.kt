@@ -32,7 +32,7 @@ import org.junit.Test
 class Wave3ExtensionsTest {
 
     private val extRoot = File("src/main/assets/extensions")
-    private val prelude: String = File(extRoot, "_prelude.lua").readText()
+    private val prelude: String = File("../extensions/src/main/assets/extensions/_prelude.lua").readText()
 
     private fun loadManifest(id: String) =
         (ManifestLoader.load(File(extRoot, "$id/manifest.lua").readText()) as ManifestResult.Ok).manifest
