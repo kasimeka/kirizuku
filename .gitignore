@@ -5,6 +5,7 @@ local.properties
 /.idea/libraries
 .DS_Store
 /build
+/extensions/build
 /captures
 .externalNativeBuild
 /.idea

@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="moe.shizuku.manager.ext.runtime.ExtensionSessionTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-25T10:24:26.594Z" hostname="localhost" time="0.016">
-  <properties/>
-  <testcase name="mounts view dispatches click and resumes async coroutine job" classname="moe.shizuku.manager.ext.runtime.ExtensionSessionTest" time="0.01"/>
-  <testcase name="isolates capability denial as Failed state" classname="moe.shizuku.manager.ext.runtime.ExtensionSessionTest" time="0.006"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>
