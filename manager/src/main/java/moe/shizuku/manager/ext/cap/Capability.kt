@@ -9,16 +9,8 @@ enum class RiskLevel {
 /** Closed set of capability slices an extension may declare in `manifest.lua`. */
 enum class Capability(val id: String, val risk: RiskLevel, val label: String, val summary: String) {
     APPS_READ("apps.read", RiskLevel.STANDARD, "Read installed apps", "List apps, labels, and users"),
-    APPS_MANAGE(
-        "apps.manage",
-        RiskLevel.HIGH,
-        "Manage apps",
-        "Force-stop, disable, suspend, clear, or uninstall apps",
-    ),
     APPOPS("appops", RiskLevel.ELEVATED, "App Ops", "Read and change per-app operation modes"),
     FIREWALL("firewall", RiskLevel.ELEVATED, "Firewall", "Block or allow app network access"),
-    SETTINGS_READ("settings.read", RiskLevel.STANDARD, "Read settings", "Read Android system, secure, and global settings"),
-    SETTINGS_WRITE("settings.write", RiskLevel.HIGH, "Write settings", "Modify Android system, secure, and global settings"),
     DISPLAY("display", RiskLevel.ELEVATED, "Display overrides", "Change resolution, density, and refresh rate"),
     ROTATION("rotation", RiskLevel.ELEVATED, "Per-app rotation", "Control orientation overrides"),
     FORCEDARK("forcedark", RiskLevel.ELEVATED, "Force dark", "Toggle per-app HWUI force dark"),
@@ -38,7 +30,6 @@ enum class Capability(val id: String, val risk: RiskLevel, val label: String, va
     SHELL("shell", RiskLevel.HIGH, "Raw shell", "Run arbitrary commands as the Shizuku shell user"),
     PREFS("prefs", RiskLevel.STANDARD, "Extension preferences", "Store private settings for this extension"),
     PINS("pins", RiskLevel.STANDARD, "Pinned apps", "Read and update shared pinned apps"),
-    GATES("gates", RiskLevel.STANDARD, "Feature gates", "Manage reversible master switches"),
     SWITCH("switch", RiskLevel.STANDARD, "Tile & widget switch", "Expose a switch to Quick Settings tiles and widgets");
 
     companion object {

@@ -19,7 +19,6 @@ import moe.shizuku.manager.ext.cap.ExtensionStrings
 import moe.shizuku.manager.ext.cap.FilesCapability
 import moe.shizuku.manager.ext.cap.FirewallCapability
 import moe.shizuku.manager.ext.cap.ForceDarkCapability
-import moe.shizuku.manager.ext.cap.GatesCapability
 import moe.shizuku.manager.ext.cap.InstallerCapability
 import moe.shizuku.manager.ext.cap.LogcatCapability
 import moe.shizuku.manager.ext.cap.MergeSplitsCapability
@@ -308,7 +307,6 @@ object ExtensionHost {
                         add(CoreCapability(context.applicationContext))
                         add(PrefsCapability(context.applicationContext))
                         add(PinsCapability())
-                        add(GatesCapability())
                         addAll(extraProviders)
                     }
                 ).also { registryRef = it }

@@ -112,18 +112,6 @@ class InstallerCapability(private val context: Context) : CapabilityProvider {
                 }
                 LuaValue.map("packages" to LuaValue.Array(staged), "unread" to LuaValue.Array(unread))
             }
-            "cleanup_staged" -> {
-                val paths = m["paths"].asArrayOrNull().orEmpty().mapNotNull { it.asStrOrNull() }
-                paths.forEach { path ->
-                    val _ = runCatching {
-                        val file = File(path)
-                        if (file.exists() && path.startsWith(context.cacheDir.absolutePath)) {
-                            file.delete()
-                        }
-                    }
-                }
-                LuaValue.Bool(true)
-            }
             "inspect" -> {
                 val path = m["path"].asStrOrNull() ?: return LuaValue.map("status" to LuaValue.of("unreadable"))
                 val checkInstalled = m["check_installed"].asBoolOrNull() ?: true

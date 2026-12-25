@@ -23,7 +23,9 @@ import moe.shizuku.manager.log.Log
 private const val PREVIEW_LIMIT = 64 * 1024
 
 internal val FILE_ROOTS: Set<String> by lazy {
-    val sdcard = Environment.getExternalStorageDirectory().path
+    // Host JVM unit tests return null from Environment.getExternalStorageDirectory().
+    @Suppress("SdCardPath")
+    val sdcard = Environment.getExternalStorageDirectory()?.path ?: "/sdcard"
     setOf(
         sdcard,
         "$sdcard/Android/data",

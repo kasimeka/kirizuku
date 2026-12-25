@@ -219,7 +219,6 @@ class Wave1ExtensionsTest {
                     },
                     fakeProvider(Capability.PINS, "pins") { _, _ -> LuaValue.array() },
                     fakeProvider(Capability.PREFS, "prefs") { _, _ -> LuaValue.Bool(true) },
-                    fakeProvider(Capability.GATES, "gates") { _, _ -> LuaValue.Bool(true) },
                 )
             )
         val runner = ExtensionHeadlessRunner(prelude, registry)

@@ -9,7 +9,6 @@ return {
   entry = "init.lua",
   capabilities = {
     "activities",
-    "prefs",
   },
   hooks = {
     is_supported = false,

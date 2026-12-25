@@ -115,7 +115,6 @@ import moe.shizuku.manager.ui.component.ConfirmDialog
 import moe.shizuku.manager.ui.component.DoneDialog
 import moe.shizuku.manager.ui.component.EmptyMessage
 import moe.shizuku.manager.ui.component.ErrorCard
-import moe.shizuku.manager.ui.component.ExpressiveCard
 import moe.shizuku.manager.ui.component.ExpressiveSwitch
 import moe.shizuku.manager.ui.component.IconAction
 import moe.shizuku.manager.ui.component.IconMenu
@@ -685,14 +684,6 @@ private fun RenderNode(
             }
         is UiNode.ListItem -> RenderListItem(node, onClick, onLongClick, onChange)
         is UiNode.AppRow -> RenderAppRow(node, onClick, onLongClick, onChange)
-        is UiNode.ExpressiveCard ->
-            ExpressiveCard(
-                icon = IconRegistry.resolve(node.icon),
-                title = node.title,
-                body = node.body,
-                enabled = node.enabled,
-                onClick = node.id?.let { id -> { onClick(id) } },
-            )
         is UiNode.SectionHeader -> SectionHeader(node.text)
         is UiNode.SectionTitle -> SectionTitle(node.text)
         is UiNode.Note -> Note(node.text, error = node.error)
@@ -759,7 +750,6 @@ private fun RenderNode(
                 enabled = node.enabled,
                 label = { Text(node.label, maxLines = 1, softWrap = false) },
             )
-        is UiNode.StatusChip -> StatusChip(node.chip.text, emphasis = mapEmphasis(node.chip.emphasis))
         is UiNode.TextField ->
             OutlinedTextField(
                 value = node.value,

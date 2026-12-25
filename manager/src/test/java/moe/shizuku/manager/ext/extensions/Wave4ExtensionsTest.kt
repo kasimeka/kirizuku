@@ -126,7 +126,7 @@ class Wave4ExtensionsTest {
     fun `wave 4 manifests parse with expected ids and capabilities`() {
         val expected =
             mapOf(
-                "activities" to setOf(Capability.ACTIVITIES, Capability.PREFS),
+                "activities" to setOf(Capability.ACTIVITIES),
                 "appops" to setOf(Capability.APPS_READ, Capability.APPOPS, Capability.PINS),
                 "log" to setOf(Capability.LOGCAT),
                 "files" to setOf(Capability.FILES),

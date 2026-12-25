@@ -51,9 +51,6 @@ local ui = {
   app_row = function(props)
     return make_node("app_row", props)
   end,
-  expressive_card = function(props)
-    return make_node("expressive_card", props)
-  end,
   section_header = function(props)
     return make_node("section_header", props)
   end,
@@ -72,9 +69,6 @@ local ui = {
   icon_action = function(props)
     return make_node("icon_action", props)
   end,
-  icon_menu = function(props)
-    return make_node("icon_menu", props)
-  end,
   switch = function(props)
     return make_node("switch", props)
   end,
@@ -89,9 +83,6 @@ local ui = {
   end,
   assist_chip = function(props)
     return make_node("assist_chip", props)
-  end,
-  status_chip = function(props)
-    return make_node("status_chip", props)
   end,
   text_field = function(props)
     return make_node("text_field", props)
@@ -128,9 +119,6 @@ local ui = {
   end,
   error_card = function(props)
     return make_node("error_card", props)
-  end,
-  filter_bar = function(props)
-    return make_node("filter_bar", props)
   end,
   display_menu = function(props)
     return make_node("display_menu", props)
@@ -235,10 +223,6 @@ function kiri.toast(message)
   kiri.call("core", "toast", { message = message })
 end
 
-function kiri.snackbar(message)
-  kiri.call("core", "snackbar", { message = message })
-end
-
 function kiri.i18n(key, ...)
   return kiri.call("core", "i18n", { key = key, args = { ... } })
 end
@@ -257,10 +241,6 @@ end
 
 function kiri.shizuku_status()
   return kiri.call("core", "shizuku_status", nil)
-end
-
-function kiri.device_info()
-  return kiri.call("core", "device_info", nil)
 end
 
 function kiri.clipboard_copy(text, sensitive)

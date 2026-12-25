@@ -17,7 +17,6 @@ import moe.shizuku.manager.ext.vm.asIntOrNull
 import moe.shizuku.manager.ext.vm.asLongOrNull
 import moe.shizuku.manager.ext.vm.asMapOrNull
 import moe.shizuku.manager.ext.vm.asStrOrNull
-import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import rikka.shizuku.Shizuku
 
@@ -32,11 +31,6 @@ class CoreCapability(private val context: Context) : CapabilityProvider {
         val map = args.asMapOrNull().orEmpty()
         return when (method) {
             "toast" -> {
-                val msg = map["message"].asStrOrNull().orEmpty()
-                mainHandler.post { Toast.makeText(context.applicationContext, msg, Toast.LENGTH_SHORT).show() }
-                LuaValue.Nil
-            }
-            "snackbar" -> {
                 val msg = map["message"].asStrOrNull().orEmpty()
                 mainHandler.post { Toast.makeText(context.applicationContext, msg, Toast.LENGTH_SHORT).show() }
                 LuaValue.Nil
@@ -82,14 +76,6 @@ class CoreCapability(private val context: Context) : CapabilityProvider {
                 val uid = if (running) runCatching { Shizuku.requireServer().uid }.getOrDefault(-1) else -1
                 LuaValue.map("running" to LuaValue.Bool(running), "uid" to LuaValue.of(uid))
             }
-            "device_info" ->
-                LuaValue.map(
-                    "sdk" to LuaValue.of(Build.VERSION.SDK_INT),
-                    "model" to LuaValue.of(Build.MODEL.orEmpty()),
-                    "manufacturer" to LuaValue.of(Build.MANUFACTURER.orEmpty()),
-                    "watch" to LuaValue.Bool(EnvironmentUtils.isWatch()),
-                    "tv" to LuaValue.Bool(EnvironmentUtils.isTelevision()),
-                )
             "clipboard_copy" -> {
                 val text = map["text"].asStrOrNull().orEmpty()
                 val sensitive = map["sensitive"].asBoolOrNull() == true
@@ -114,7 +100,6 @@ class CoreCapability(private val context: Context) : CapabilityProvider {
                 }
                 LuaValue.Bool(true)
             }
-            "now_ms" -> LuaValue.of(System.currentTimeMillis())
             else -> throw IllegalArgumentException("unknown core method: $method")
         }
     }

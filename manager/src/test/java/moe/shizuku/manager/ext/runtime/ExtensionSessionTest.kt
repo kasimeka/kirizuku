@@ -48,7 +48,7 @@ class ExtensionSessionTest {
                         override val sliceName: String = "prefs"
 
                         override fun invoke(ctx: CallContext, method: String, args: LuaValue): LuaValue =
-                            LuaValue.Str("loaded-async")
+                            LuaValue.Bool(true)
                     }
                 )
             )
@@ -63,9 +63,9 @@ class ExtensionSessionTest {
                 if event.type == "click" and event.id == "load" then
                   state.text = "loading"
                   kiri.spawn(function()
-                    local v = kiri.await("prefs", "get_string", { key = "k" })
+                    local v = kiri.await("prefs", "get_bool", { key = "k" })
                     local s = kiri.state()
-                    s.text = v
+                    s.text = v and "loaded-async" or "false"
                     kiri.commit(s)
                   end)
                 end

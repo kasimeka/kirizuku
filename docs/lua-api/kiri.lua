@@ -2,11 +2,8 @@
 
 ---@alias KiriCapability
 ---| "apps.read"
----| "apps.manage"
 ---| "appops"
 ---| "firewall"
----| "settings.read"
----| "settings.write"
 ---| "display"
 ---| "rotation"
 ---| "forcedark"
@@ -26,7 +23,6 @@
 ---| "shell"
 ---| "prefs"
 ---| "pins"
----| "gates"
 ---| "switch"
 
 ---@class KiriManifest
@@ -115,10 +111,6 @@ function ui.app_row(props) end
 
 ---@param props table
 ---@return KiriUiNode
-function ui.expressive_card(props) end
-
----@param props table
----@return KiriUiNode
 function ui.section_header(props) end
 
 ---@param props table
@@ -143,10 +135,6 @@ function ui.icon_action(props) end
 
 ---@param props table
 ---@return KiriUiNode
-function ui.icon_menu(props) end
-
----@param props table
----@return KiriUiNode
 function ui.switch(props) end
 
 ---@param props table
@@ -164,10 +152,6 @@ function ui.filter_chip(props) end
 ---@param props table
 ---@return KiriUiNode
 function ui.assist_chip(props) end
-
----@param props table
----@return KiriUiNode
-function ui.status_chip(props) end
 
 ---@param props table
 ---@return KiriUiNode
@@ -216,10 +200,6 @@ function ui.loading(props) end
 ---@param props table
 ---@return KiriUiNode
 function ui.error_card(props) end
-
----@param props table
----@return KiriUiNode
-function ui.filter_bar(props) end
 
 ---@param props table
 ---@return KiriUiNode
@@ -281,9 +261,6 @@ function kiri.state() end
 ---@param message string
 function kiri.toast(message) end
 
----@param message string
-function kiri.snackbar(message) end
-
 ---@param key string
 ---@param ... any
 ---@return string
@@ -306,9 +283,6 @@ function kiri.open_extension(id) end
 
 ---@return { running: boolean, uid: integer }
 function kiri.shizuku_status() end
-
----@return { sdk: integer, model: string, manufacturer: string, watch: boolean, tv: boolean }
-function kiri.device_info() end
 
 ---@param text string
 ---@param sensitive boolean?

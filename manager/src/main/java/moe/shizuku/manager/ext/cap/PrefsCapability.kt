@@ -17,17 +17,6 @@ class PrefsCapability(private val context: Context) : CapabilityProvider {
         val map = args.asMapOrNull().orEmpty()
         val key = map["key"].asStrOrNull()
         return when (method) {
-            "get_string" -> {
-                val k = requireNotNull(key) { "prefs.get_string requires key" }
-                val value = prefs.getString(k, null)
-                if (value == null) LuaValue.Nil else LuaValue.Str(value)
-            }
-            "put_string" -> {
-                val k = requireNotNull(key) { "prefs.put_string requires key" }
-                val v = map["value"].asStrOrNull()
-                prefs.edit { if (v == null) remove(k) else putString(k, v) }
-                LuaValue.Bool(true)
-            }
             "get_bool" -> {
                 val k = requireNotNull(key) { "prefs.get_bool requires key" }
                 val default = map["default"].asBoolOrNull() ?: false
@@ -37,11 +26,6 @@ class PrefsCapability(private val context: Context) : CapabilityProvider {
                 val k = requireNotNull(key) { "prefs.put_bool requires key" }
                 val v = map["value"].asBoolOrNull() ?: false
                 prefs.edit { putBoolean(k, v) }
-                LuaValue.Bool(true)
-            }
-            "remove" -> {
-                val k = requireNotNull(key) { "prefs.remove requires key" }
-                prefs.edit { remove(k) }
                 LuaValue.Bool(true)
             }
             else -> throw IllegalArgumentException("unknown prefs method: $method")

@@ -304,6 +304,10 @@ tasks.withType(Test).configureEach {
 }
 
 // A minified build's APK and mapping, kept under out/ by version.
+base {
+    archivesName = "kirizuku-v${rootProject.ext.versionName}"
+}
+
 androidComponents {
     onVariants(selector().all()) { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(stubDex) { it.outputDir }

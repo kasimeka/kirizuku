@@ -251,14 +251,6 @@ object UiNodeParser {
                     footer = m["footer"]?.let { parseNode(it, counter, depth + 1) },
                     onLongClickId = m["on_long_click_id"].asStrOrNull(),
                 )
-            "expressive_card" ->
-                UiNode.ExpressiveCard(
-                    id = m["id"].asStrOrNull(),
-                    icon = m["icon"].asStrOrNull() ?: "outlined.extension",
-                    title = m["title"].asStrOrNull().orEmpty(),
-                    body = m["body"].asStrOrNull(),
-                    enabled = m["enabled"].asBoolOrNull() ?: true,
-                )
             "section_header" -> UiNode.SectionHeader(m["text"].asStrOrNull().orEmpty())
             "section_title" -> UiNode.SectionTitle(m["text"].asStrOrNull().orEmpty())
             "note" -> UiNode.Note(m["text"].asStrOrNull().orEmpty(), error = m["error"].asBoolOrNull() == true)
@@ -321,13 +313,6 @@ object UiNodeParser {
                     id = m["id"].asStrOrNull().orEmpty(),
                     label = m["label"].asStrOrNull().orEmpty(),
                     enabled = m["enabled"].asBoolOrNull() ?: true,
-                )
-            "status_chip" ->
-                UiNode.StatusChip(
-                    UiStatusChip(
-                        text = m["text"].asStrOrNull().orEmpty(),
-                        emphasis = ChipEmphasis.fromId(m["emphasis"].asStrOrNull()),
-                    )
                 )
             "text_field" ->
                 UiNode.TextField(

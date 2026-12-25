@@ -208,14 +208,6 @@ sealed interface UiNode {
         val onLongClickId: String? = null,
     ) : UiNode
 
-    data class ExpressiveCard(
-        val id: String? = null,
-        val icon: String,
-        val title: String,
-        val body: String? = null,
-        val enabled: Boolean = true,
-    ) : UiNode
-
     data class SectionHeader(val text: String) : UiNode
 
     data class SectionTitle(val text: String) : UiNode
@@ -276,8 +268,6 @@ sealed interface UiNode {
         val label: String,
         val enabled: Boolean = true,
     ) : UiNode
-
-    data class StatusChip(val chip: UiStatusChip) : UiNode
 
     data class TextField(
         val id: String,
