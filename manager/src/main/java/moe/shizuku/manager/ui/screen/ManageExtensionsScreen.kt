@@ -20,10 +20,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -83,7 +82,7 @@ private enum class ExtensionFilter(val label: String) {
     ALL("All"),
     BUILT_IN("Built-in"),
     CUSTOM("Custom"),
-    HIDDEN("Hidden"),
+    REMOVED("Removed"),
 }
 
 /** Full-screen Material 3 Expressive manager for built-in and custom Lua extensions. */
@@ -159,10 +158,10 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
             allExtensions.filter { ext ->
                 val matchesFilter =
                     when (filter) {
-                        ExtensionFilter.ALL -> true
-                        ExtensionFilter.BUILT_IN -> ext.builtIn
-                        ExtensionFilter.CUSTOM -> !ext.builtIn
-                        ExtensionFilter.HIDDEN -> ext.hidden
+                        ExtensionFilter.ALL -> !ext.hidden
+                        ExtensionFilter.BUILT_IN -> ext.builtIn && !ext.hidden
+                        ExtensionFilter.CUSTOM -> !ext.builtIn && !ext.hidden
+                        ExtensionFilter.REMOVED -> ext.hidden
                     }
                 val matchesQuery =
                     query.isEmpty() ||
@@ -254,10 +253,10 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
             if (filtered.isEmpty()) {
                 item(key = "manage-empty") {
                     EmptyMessage(
-                        if (filter == ExtensionFilter.CUSTOM && query.isEmpty()) {
-                            stringResource(R.string.ext_user_none)
-                        } else {
-                            stringResource(R.string.ext_user_none)
+                        when {
+                            filter == ExtensionFilter.REMOVED && query.isEmpty() ->
+                                stringResource(R.string.ext_removed_empty)
+                            else -> stringResource(R.string.ext_user_none)
                         }
                     )
                 }
@@ -274,50 +273,47 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                                 headlineContent = { Text(ext.manifest.name) },
                                 supportingContent = {
                                     val kind = if (ext.builtIn) "built-in" else "custom"
-                                    val hiddenSuffix =
-                                        if (ext.hidden) " · ${stringResource(R.string.hidden).lowercase()}" else ""
-                                    Text("${extId.value} · v${ext.manifest.version} · $kind$hiddenSuffix")
+                                    val removedSuffix = if (ext.hidden) " · removed" else ""
+                                    Text("${extId.value} · v${ext.manifest.version} · $kind$removedSuffix")
                                 },
-                                switchState = ext.enabled,
-                                onSwitchChange = { enabled ->
-                                    scope.launch {
-                                        withContext(Dispatchers.IO) {
-                                            if (enabled && ext.hidden) {
-                                                ExtensionHost.setExtensionHidden(context, ext, false)
+                                switchState = if (ext.hidden) null else ext.enabled,
+                                onSwitchChange =
+                                    if (ext.hidden) {
+                                        null
+                                    } else {
+                                        { enabled ->
+                                            scope.launch {
+                                                withContext(Dispatchers.IO) {
+                                                    ExtensionHost.setExtensionEnabled(context, ext, enabled)
+                                                }
+                                                refresh++
                                             }
-                                            ExtensionHost.setExtensionEnabled(context, ext, enabled)
                                         }
-                                        refresh++
-                                    }
-                                },
+                                    },
                                 trailingContent =
-                                    if (!ext.builtIn) {
+                                    if (ext.hidden) {
                                         {
                                             IconAction(
-                                                Icons.Outlined.Delete,
-                                                contentDescription = stringResource(R.string.stealth_uninstall),
+                                                icon = Icons.Outlined.Restore,
+                                                contentDescription = stringResource(R.string.ext_restore),
                                             ) {
-                                                ExtensionHost.store(context).uninstall(extId)
-                                                refresh++
+                                                scope.launch {
+                                                    withContext(Dispatchers.IO) {
+                                                        ExtensionHost.restoreBuiltIn(context, ext)
+                                                    }
+                                                    refresh++
+                                                }
                                             }
                                         }
                                     } else {
                                         {
                                             IconAction(
-                                                icon =
-                                                    if (ext.hidden) {
-                                                        Icons.Outlined.Visibility
-                                                    } else {
-                                                        Icons.Outlined.VisibilityOff
-                                                    },
-                                                contentDescription =
-                                                    stringResource(
-                                                        if (ext.hidden) R.string.ext_unhide else R.string.ext_hide
-                                                    ),
+                                                icon = Icons.Outlined.Delete,
+                                                contentDescription = stringResource(R.string.stealth_uninstall),
                                             ) {
                                                 scope.launch {
                                                     withContext(Dispatchers.IO) {
-                                                        ExtensionHost.setExtensionHidden(context, ext, !ext.hidden)
+                                                        ExtensionHost.uninstallExtension(context, ext)
                                                     }
                                                     refresh++
                                                 }
@@ -327,61 +323,63 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                             )
                         }
 
-                        sensitiveCaps.forEach { cap ->
-                            item {
-                                val grant = grants[cap]
-                                val alwaysAllowed = grant is ExtensionGrant.Permanent
-                                val stateText =
-                                    when (grant) {
-                                        ExtensionGrant.Permanent ->
-                                            stringResource(R.string.grant_dialog_button_allow_always)
-                                        is ExtensionGrant.Timed ->
-                                            stringResource(R.string.ext_perm_timed)
-                                        ExtensionGrant.Once,
-                                        ExtensionGrant.Denied,
-                                        null -> stringResource(R.string.ext_perm_ask_every_time)
-                                    }
-                                val (riskLabel, emphasis) =
-                                    if (cap.risk == RiskLevel.HIGH) {
-                                        stringResource(R.string.ext_risk_high) to ChipEmphasis.WARN
-                                    } else {
-                                        stringResource(R.string.ext_risk_elevated) to ChipEmphasis.SOFT
-                                    }
-                                SegmentedListItem(
-                                    centerSlots = true,
-                                    leadingContent = {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Shield,
-                                            contentDescription = null,
-                                            tint =
-                                                if (cap.risk == RiskLevel.HIGH) {
-                                                    MaterialTheme.colorScheme.error
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                                },
-                                        )
-                                    },
-                                    headlineContent = {
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(cap.label, style = MaterialTheme.typography.bodyMedium)
-                                            StatusChip(riskLabel, emphasis = emphasis)
+                        if (!ext.hidden) {
+                            sensitiveCaps.forEach { cap ->
+                                item {
+                                    val grant = grants[cap]
+                                    val alwaysAllowed = grant is ExtensionGrant.Permanent
+                                    val stateText =
+                                        when (grant) {
+                                            ExtensionGrant.Permanent ->
+                                                stringResource(R.string.grant_dialog_button_allow_always)
+                                            is ExtensionGrant.Timed ->
+                                                stringResource(R.string.ext_perm_timed)
+                                            ExtensionGrant.Once,
+                                            ExtensionGrant.Denied,
+                                            null -> stringResource(R.string.ext_perm_ask_every_time)
                                         }
-                                    },
-                                    supportingContent = { Text(stateText) },
-                                    switchState = alwaysAllowed,
-                                    onSwitchChange = { allowAlways ->
-                                        val perms = ExtensionHost.permissions(context)
-                                        if (allowAlways) {
-                                            perms.record(extId, cap, ExtensionGrant.Permanent)
+                                    val (riskLabel, emphasis) =
+                                        if (cap.risk == RiskLevel.HIGH) {
+                                            stringResource(R.string.ext_risk_high) to ChipEmphasis.WARN
                                         } else {
-                                            perms.revoke(extId, cap)
+                                            stringResource(R.string.ext_risk_elevated) to ChipEmphasis.SOFT
                                         }
-                                        refresh++
-                                    },
-                                )
+                                    SegmentedListItem(
+                                        centerSlots = true,
+                                        leadingContent = {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Shield,
+                                                contentDescription = null,
+                                                tint =
+                                                    if (cap.risk == RiskLevel.HIGH) {
+                                                        MaterialTheme.colorScheme.error
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
+                                            )
+                                        },
+                                        headlineContent = {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(cap.label, style = MaterialTheme.typography.bodyMedium)
+                                                StatusChip(riskLabel, emphasis = emphasis)
+                                            }
+                                        },
+                                        supportingContent = { Text(stateText) },
+                                        switchState = alwaysAllowed,
+                                        onSwitchChange = { allowAlways ->
+                                            val perms = ExtensionHost.permissions(context)
+                                            if (allowAlways) {
+                                                perms.record(extId, cap, ExtensionGrant.Permanent)
+                                            } else {
+                                                perms.revoke(extId, cap)
+                                            }
+                                            refresh++
+                                        },
+                                    )
+                                }
                             }
                         }
                     }

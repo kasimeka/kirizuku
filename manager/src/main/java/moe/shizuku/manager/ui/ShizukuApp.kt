@@ -275,6 +275,7 @@ fun ShizukuApp(
     onRunSetup: () -> Unit,
     openToolRoute: String? = null,
     onOpenToolRouteConsumed: () -> Unit = {},
+    initialTabExtensions: Boolean = false,
 ) {
     ShizukuTheme {
         var alwaysShowNavigationBar by remember {
@@ -296,11 +297,13 @@ fun ShizukuApp(
                         rememberSaveable(stateSaver = DestinationsSaver) { mutableStateOf(listOf<Destination>()) }
                     val openDetail: (Destination) -> Unit = { details = details + it }
                     val closeDetail: () -> Unit = { details = details.dropLast(1) }
-                    val pagerState = rememberPagerState(pageCount = { Tabs.size })
+                    val initialIndex =
+                        if (initialTabExtensions && Page.TOOLBOX in Tabs) Page.TOOLBOX.index else 0
+                    val pagerState = rememberPagerState(initialPage = initialIndex, pageCount = { Tabs.size })
                     val pill = remember { TabPill() }
                     // Holds the pages' scroll positions while a detail has them out of the composition.
                     val pages = rememberSaveableStateHolder()
-                    var tvTab by rememberSaveable { mutableIntStateOf(0) }
+                    var tvTab by rememberSaveable { mutableIntStateOf(initialIndex) }
                     // So the TV's tabs, back from a detail, focus the page it was opened from rather than the rail.
                     var tvDetailWasOpen by remember { mutableStateOf(false) }
                     val tvReturn = remember { TelevisionReturn() }

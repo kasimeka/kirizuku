@@ -2,6 +2,7 @@ package moe.shizuku.manager.ext.store
 
 import android.content.Context
 import android.os.Build
+import androidx.core.content.edit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import moe.shizuku.manager.ShizukuApplication
@@ -349,6 +350,31 @@ object ExtensionHost {
             setExtensionEnabled(context, extension, false)
         }
         extStore.setHidden(extension.manifest.id, hidden)
+    }
+
+    /**
+     * Uninstalls an extension: stops/unloads it, disables its gate/services, revokes runtime permissions, and clears
+     * its private prefs. Custom extensions are deleted from disk; built-in APK assets are marked removed so zero Lua
+     * loads until restored from the Removed filter in Manage extensions.
+     */
+    fun uninstallExtension(context: Context, extension: InstalledExtension) {
+        val appContext = context.applicationContext
+        val id = extension.manifest.id
+        setExtensionEnabled(appContext, extension, false)
+        permissions(appContext).revokeAll(id)
+        appContext.getSharedPreferences("lua_ext_${id.value}", Context.MODE_PRIVATE).edit { clear() }
+        if (extension.builtIn) {
+            store(appContext).setHidden(id, true)
+        } else {
+            val _ = store(appContext).uninstall(id)
+        }
+    }
+
+    /** Restores a previously removed built-in extension and re-enables it. */
+    fun restoreBuiltIn(context: Context, extension: InstalledExtension) {
+        val appContext = context.applicationContext
+        store(appContext).setHidden(extension.manifest.id, false)
+        setExtensionEnabled(appContext, extension, true)
     }
 
     fun store(context: Context = ShizukuApplication.appContext): ExtensionStore =

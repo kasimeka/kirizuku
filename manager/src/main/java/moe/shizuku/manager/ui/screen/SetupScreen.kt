@@ -25,6 +25,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.HomeRepairService
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.Notifications
@@ -71,6 +75,8 @@ import moe.shizuku.manager.ui.component.ErrorCard
 import moe.shizuku.manager.ui.component.PermissionRow
 import moe.shizuku.manager.ui.component.PillButton
 import moe.shizuku.manager.ui.component.PillButtonQuiet
+import moe.shizuku.manager.ui.component.SegmentedColumn
+import moe.shizuku.manager.ui.component.SegmentedListItem
 import moe.shizuku.manager.ui.component.stripHtmlTags
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.SettingsHelper
@@ -83,7 +89,7 @@ import rikka.compatibility.DeviceCompatibility
  * a fresh install has no pairing for a wireless start. Every page is skippable; anything left undone stays on home.
  */
 @Composable
-fun SetupScreen(onFinish: () -> Unit) {
+fun SetupScreen(onFinish: () -> Unit, onOpenExtensions: () -> Unit = onFinish) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -181,6 +187,7 @@ fun SetupScreen(onFinish: () -> Unit) {
                             },
                         )
                     2 -> LoopbackPage()
+                    3 -> ExtensionsPage()
                 }
             }
 
@@ -190,18 +197,38 @@ fun SetupScreen(onFinish: () -> Unit) {
                 last = pager.currentPage >= PAGES - 1,
                 onNext = { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
                 onFinish = onFinish,
+                onOpenExtensions = onOpenExtensions,
             )
         }
     }
 }
 
 @Composable
-private fun NextButton(last: Boolean, onNext: () -> Unit, onFinish: () -> Unit) {
-    PillButton(
-        onClick = if (last) onFinish else onNext,
-        modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 16.dp),
-    ) {
-        Text(text = stringResource(if (last) R.string.done else R.string.continue_label))
+private fun NextButton(
+    last: Boolean,
+    onNext: () -> Unit,
+    onFinish: () -> Unit,
+    onOpenExtensions: () -> Unit,
+) {
+    if (last) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PillButton(onClick = onOpenExtensions, modifier = Modifier.fillMaxWidth()) {
+                Text(text = stringResource(R.string.setup_action_explore_extensions))
+            }
+            PillButtonQuiet(onClick = onFinish, modifier = Modifier.fillMaxWidth()) {
+                Text(text = stringResource(R.string.done))
+            }
+        }
+    } else {
+        PillButton(
+            onClick = onNext,
+            modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 16.dp),
+        ) {
+            Text(text = stringResource(R.string.continue_label))
+        }
     }
 }
 
@@ -228,7 +255,48 @@ private fun PageDots(current: Int) {
     }
 }
 
-private const val PAGES = 3
+private const val PAGES = 4
+
+@Composable
+private fun ExtensionsPage() {
+    SetupPage {
+        SetupHero(Icons.Outlined.HomeRepairService)
+        SetupTitle(stringResource(R.string.setup_extensions_title))
+        SetupBody(stringResource(R.string.setup_extensions_body))
+        SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
+            item {
+                SegmentedListItem(
+                    centerSlots = true,
+                    leadingContent = {
+                        Icon(Icons.Outlined.Widgets, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    },
+                    headlineContent = { Text(stringResource(R.string.setup_extensions_builtin_title)) },
+                    supportingContent = { Text(stringResource(R.string.setup_extensions_builtin_body)) },
+                )
+            }
+            item {
+                SegmentedListItem(
+                    centerSlots = true,
+                    leadingContent = {
+                        Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    },
+                    headlineContent = { Text(stringResource(R.string.setup_extensions_uninstall_title)) },
+                    supportingContent = { Text(stringResource(R.string.setup_extensions_uninstall_body)) },
+                )
+            }
+            item {
+                SegmentedListItem(
+                    centerSlots = true,
+                    leadingContent = {
+                        Icon(Icons.Outlined.Code, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    },
+                    headlineContent = { Text(stringResource(R.string.setup_extensions_custom_title)) },
+                    supportingContent = { Text(stringResource(R.string.setup_extensions_custom_body)) },
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun WelcomePage() {

@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var setup by rememberSaveable { mutableStateOf(showSetup) }
+            var startOnExtensions by rememberSaveable { mutableStateOf(false) }
             if (setup && !skipSetupForTool.value) {
                 ShizukuTheme {
                     SetupScreen(
@@ -68,8 +69,14 @@ class MainActivity : ComponentActivity() {
                             // asked again, and whatever was left undone is still on the home
                             // screen, where it was before.
                             ShizukuSettings.setSetupDone()
+                            startOnExtensions = false
                             setup = false
-                        }
+                        },
+                        onOpenExtensions = {
+                            ShizukuSettings.setSetupDone()
+                            startOnExtensions = true
+                            setup = false
+                        },
                     )
                 }
             } else {
@@ -77,6 +84,7 @@ class MainActivity : ComponentActivity() {
                     onRunSetup = { setup = true },
                     openToolRoute = openToolRoute.value,
                     onOpenToolRouteConsumed = { openToolRoute.value = null },
+                    initialTabExtensions = startOnExtensions,
                 )
             }
         }
