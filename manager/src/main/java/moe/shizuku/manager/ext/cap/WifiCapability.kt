@@ -6,6 +6,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.runBlocking
+import moe.shizuku.manager.ext.store.ExtensionStore
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.ext.vm.asBoolOrNull
 import moe.shizuku.manager.ext.vm.asMapOrNull
@@ -76,7 +77,9 @@ class WifiCapability(private val context: Context) : CapabilityProvider {
                 val password = m["password"].asStrOrNull()?.ifEmpty { null }
                 val bytes =
                     runCatching {
-                        context.contentResolver.openInputStream(uriStr.toUri())?.use { it.readBytes() }
+                        context.contentResolver.openInputStream(uriStr.toUri())?.use {
+                            ExtensionStore.readBounded(it, MAX_BACKUP_BYTES)
+                        }
                     }.getOrNull() ?: return LuaValue.map("status" to LuaValue.Str("unreadable"))
                 when (val decoded = WifiBackup.decode(bytes, password)) {
                     WifiBackup.Decoded.NeedsPassword -> LuaValue.map("status" to LuaValue.Str("needs_password"))
@@ -118,4 +121,8 @@ class WifiCapability(private val context: Context) : CapabilityProvider {
                 )
             }
         }
+
+    private companion object {
+        const val MAX_BACKUP_BYTES = 2 * 1024 * 1024
+    }
 }

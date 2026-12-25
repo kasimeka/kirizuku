@@ -47,6 +47,7 @@ import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.WatchCause
 import moe.shizuku.manager.manage.AppOps
 import moe.shizuku.manager.manage.LabSwitch
+import moe.shizuku.manager.manage.RotationLock
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.toolbox.BackupApps
 import moe.shizuku.manager.toolbox.BackupFile
@@ -289,6 +290,8 @@ object ExtensionHost {
         hooks.forEach { (id, hook) -> if (extStore.isEnabled(id)) hook.start(context, cause) }
     }
 
+    fun isExtensionEnabled(id: String): Boolean = isExtensionEnabled(ShizukuApplication.appContext, id)
+
     fun isExtensionEnabled(context: Context, id: String): Boolean =
         ExtensionId.parse(id)?.let { store(context).isEnabled(it) } ?: false
 
@@ -300,6 +303,14 @@ object ExtensionHost {
         if (!enabled) {
             val session = synchronized(this) { activeSessions.remove(id) }
             session?.close()
+            when (id.value) {
+                "forcedark" -> {
+                    val _ = runCatching { ForceDarkHold.restore() }
+                }
+                "rotation" -> {
+                    val _ = runCatching { RotationLock.restore() }
+                }
+            }
         }
         when (id.value) {
             "forcedark",

@@ -121,7 +121,10 @@ class HidingWatchService : Service() {
 
         fun isArmed(): Boolean = HidingLists.hasWorkToDo() || hasAuxWork()
 
-        internal fun hasAuxWork(): Boolean = holds().any { it.hasWork() } || RotationOverride.hasForceWork()
+        internal fun rotationHasWork(): Boolean =
+            ExtensionHost.isExtensionEnabled("rotation") && RotationOverride.hasForceWork()
+
+        internal fun hasAuxWork(): Boolean = holds().any { it.hasWork() } || rotationHasWork()
 
         /** Not direct-boot aware, so before the first unlock the platform does not find it; the unlock calls again. */
         fun startIfArmed(context: Context, cause: WatchCause) {
@@ -290,7 +293,7 @@ class HidingWatchService : Service() {
 
     private fun holdRotationAndDark(foreground: String?) {
         runCatching {
-                if (RotationOverride.hasForceWork()) RotationLock.applyFor(foreground) else RotationLock.restore()
+                if (rotationHasWork()) RotationLock.applyFor(foreground) else RotationLock.restore()
             }
             .onFailure { note(ROTATION_PASS_FAILED, it) }
 
@@ -553,7 +556,7 @@ class HidingWatchService : Service() {
     private fun idleContent(builder: NotificationCompat.Builder) {
         val hiding = HidingLists.isActive()
         val rotating = RotationLock.applied()
-        val rotationWaiting = RotationOverride.hasForceWork()
+        val rotationWaiting = rotationHasWork()
         val activeHolds = holds()
         val held = (activeHolds.firstOrNull { it.hasWork() } ?: activeHolds.firstOrNull())?.notice()
         val title =

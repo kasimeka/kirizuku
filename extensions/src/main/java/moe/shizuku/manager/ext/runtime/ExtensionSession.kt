@@ -84,7 +84,7 @@ class ExtensionSession(
     private val callContext = CallContext(extensionId = manifest.id, granted = manifest.capabilities)
 
     private var vm: LuaVm? = null
-    private var closed = false
+    @Volatile private var closed = false
 
     private val _state = MutableStateFlow<UiScreenState>(UiScreenState.Loading)
     val state: StateFlow<UiScreenState> = _state.asStateFlow()

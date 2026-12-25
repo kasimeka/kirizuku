@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -128,8 +129,8 @@ class ExtensionPermissionsTest {
         val perms = ExtensionPermissions(prefs) { 10_000L }
         val prompts = mutableListOf<UiPermissionRequest>()
         val executed = mutableListOf<String>()
-        var execLatch = CountDownLatch(1)
-        var promptLatch = CountDownLatch(1)
+        val execLatch = AtomicReference(CountDownLatch(1))
+        val promptLatch = AtomicReference(CountDownLatch(1))
         val registry =
             CapabilityRegistry(
                 listOf(
@@ -141,7 +142,7 @@ class ExtensionPermissionsTest {
 
                         override fun invoke(ctx: CallContext, method: String, args: LuaValue): LuaValue {
                             executed.add(method)
-                            execLatch.countDown()
+                            execLatch.get().countDown()
                             return LuaValue.Bool(true)
                         }
                     }
@@ -183,7 +184,7 @@ class ExtensionPermissionsTest {
             }
             """.trimIndent()
         val prelude = File("src/main/assets/extensions/_prelude.lua").readText()
-        var nextDecision: ExtensionGrant = ExtensionGrant.Denied
+        val nextDecision = AtomicReference<ExtensionGrant>(ExtensionGrant.Denied)
         val ready = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
 
@@ -197,8 +198,9 @@ class ExtensionPermissionsTest {
                 permissions = perms,
                 permissionHandler = { req ->
                     prompts.add(req)
-                    promptLatch.countDown()
-                    nextDecision
+                    val decision = nextDecision.get()
+                    promptLatch.get().countDown()
+                    decision
                 },
             ).use { session ->
                 scope.launch {
@@ -207,36 +209,36 @@ class ExtensionPermissionsTest {
                 session.start()
                 assertTrue(ready.await(3, TimeUnit.SECONDS))
 
-                execLatch = CountDownLatch(1)
+                execLatch.set(CountDownLatch(1))
                 session.dispatchClick("read")
-                assertTrue("read did not execute", execLatch.await(3, TimeUnit.SECONDS))
+                assertTrue("read did not execute", execLatch.get().await(3, TimeUnit.SECONDS))
                 assertEquals(listOf("read"), executed)
                 assertEquals(0, prompts.size)
 
-                nextDecision = ExtensionGrant.Denied
-                promptLatch = CountDownLatch(1)
+                nextDecision.set(ExtensionGrant.Denied)
+                promptLatch.set(CountDownLatch(1))
                 session.dispatchClick("set_density")
-                assertTrue("expected prompt for set_density", promptLatch.await(3, TimeUnit.SECONDS))
+                assertTrue("expected prompt for set_density", promptLatch.get().await(3, TimeUnit.SECONDS))
                 assertEquals(1, prompts.size)
                 assertEquals(listOf("read"), executed)
 
-                nextDecision = ExtensionGrant.Once
-                execLatch = CountDownLatch(1)
+                nextDecision.set(ExtensionGrant.Once)
+                execLatch.set(CountDownLatch(1))
                 session.dispatchClick("set_density")
-                assertTrue("set_density did not execute after Once grant", execLatch.await(3, TimeUnit.SECONDS))
+                assertTrue("set_density did not execute after Once grant", execLatch.get().await(3, TimeUnit.SECONDS))
                 assertEquals(2, prompts.size)
                 assertEquals(listOf("read", "set_density"), executed)
 
-                nextDecision = ExtensionGrant.Permanent
-                execLatch = CountDownLatch(1)
+                nextDecision.set(ExtensionGrant.Permanent)
+                execLatch.set(CountDownLatch(1))
                 session.dispatchClick("set_size")
-                assertTrue("set_size did not execute after Permanent grant", execLatch.await(3, TimeUnit.SECONDS))
+                assertTrue("set_size did not execute after Permanent grant", execLatch.get().await(3, TimeUnit.SECONDS))
                 assertEquals(3, prompts.size)
                 assertEquals(listOf("read", "set_density", "set_size"), executed)
 
-                execLatch = CountDownLatch(1)
+                execLatch.set(CountDownLatch(1))
                 session.dispatchClick("set_size")
-                assertTrue("set_size did not execute on cached grant", execLatch.await(3, TimeUnit.SECONDS))
+                assertTrue("set_size did not execute on cached grant", execLatch.get().await(3, TimeUnit.SECONDS))
                 assertEquals("permanent grant should not prompt again", 3, prompts.size)
                 assertEquals(listOf("read", "set_density", "set_size", "set_size"), executed)
             }
