@@ -85,6 +85,9 @@
               # Linters and formatters (README, "Checks")
               pkgs.detekt
               pkgs.ktfmt
+              pkgs.lua-language-server
+              pkgs.stylua
+              pkgs.selene
               pkgs.shellcheck
               pkgs.shellharden
               pkgs.shfmt

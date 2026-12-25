@@ -871,4 +871,20 @@
     <string name="health_check_permission_missing">Not granted. Wireless discovery may need Android’s device picker or fail.</string>
     <string name="navigate_up">Back</string>
     <string name="more_options">More options</string>
+    <string name="ext_install">Install extension</string>
+    <string name="ext_manage">Manage extensions</string>
+    <string name="ext_guide_title">Lua extensions</string>
+    <string name="ext_guide_summary">Toolbox tools run on Kirizuku’s sandboxed Lua Extension API. You can install or build your own extensions.</string>
+    <string name="ext_guide_button">Developer guide</string>
+    <string name="ext_guide_body">Each extension is a .kiriext, .zip, or .lua file with a manifest.lua and init.lua.\n\nmanifest.lua declares id, name, version, api = 1, and only the capabilities it needs. init.lua returns { init, update, view } using kiri.ui.* Material 3 Expressive components.\n\nSee docs/lua-extensions.md and docs/lua-api/kiri.lua for the full API and LuaLS type stubs.</string>
+    <string name="ext_capabilities_title">Review capabilities</string>
+    <string name="ext_capabilities_message">%1$s (%2$s) requests:</string>
+    <string name="ext_capabilities_none">No privileged capabilities requested.</string>
+    <string name="ext_install_failed">Could not install extension: %1$s</string>
+    <string name="ext_installed">Installed %1$s</string>
+    <string name="ext_user_none">No custom extensions installed yet.</string>
+    <string name="ext_uninstall">Remove</string>
+    <string name="ext_risk_high">High risk</string>
+    <string name="ext_risk_elevated">Elevated</string>
+    <string name="ext_risk_standard">Standard</string>
 </resources>

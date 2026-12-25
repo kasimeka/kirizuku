@@ -1,0 +1,887 @@
+package moe.shizuku.manager.ext.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import moe.shizuku.manager.R
+import moe.shizuku.manager.ext.runtime.UiScreenState
+import moe.shizuku.manager.ext.vm.LuaValue
+import moe.shizuku.manager.ui.component.AppAlertDialog
+import moe.shizuku.manager.ui.component.AppIcon
+import moe.shizuku.manager.ui.component.BarNavigation
+import moe.shizuku.manager.ui.component.BarRefresh
+import moe.shizuku.manager.ui.component.BarSearchToggle
+import moe.shizuku.manager.ui.component.BarSwitch
+import moe.shizuku.manager.ui.component.BarTitle
+import moe.shizuku.manager.ui.component.CancelDialog
+import moe.shizuku.manager.ui.component.ChoiceRow
+import moe.shizuku.manager.ui.component.ConfirmDialog
+import moe.shizuku.manager.ui.component.DoneDialog
+import moe.shizuku.manager.ui.component.EmptyMessage
+import moe.shizuku.manager.ui.component.ErrorCard
+import moe.shizuku.manager.ui.component.ExpressiveCard
+import moe.shizuku.manager.ui.component.ExpressiveSwitch
+import moe.shizuku.manager.ui.component.IconAction
+import moe.shizuku.manager.ui.component.IconMenu
+import moe.shizuku.manager.ui.component.ListSearch
+import moe.shizuku.manager.ui.component.LoadingMessage
+import moe.shizuku.manager.ui.component.MenuItem
+import moe.shizuku.manager.ui.component.NameDialog
+import moe.shizuku.manager.ui.component.Note
+import moe.shizuku.manager.ui.component.PillButton
+import moe.shizuku.manager.ui.component.PillButtonQuiet
+import moe.shizuku.manager.ui.component.PinAppButton
+import moe.shizuku.manager.ui.component.ProgressDialog
+import moe.shizuku.manager.ui.component.RefreshBox
+import moe.shizuku.manager.ui.component.ScreenTopBar
+import moe.shizuku.manager.ui.component.ScrollingList
+import moe.shizuku.manager.ui.component.SectionHeader
+import moe.shizuku.manager.ui.component.SectionTitle
+import moe.shizuku.manager.ui.component.SegmentedCard
+import moe.shizuku.manager.ui.component.SegmentedChoice
+import moe.shizuku.manager.ui.component.SegmentedColumn
+import moe.shizuku.manager.ui.component.SegmentedListItem
+import moe.shizuku.manager.ui.component.StatusChip
+import moe.shizuku.manager.ui.component.TooltipPlacement
+import moe.shizuku.manager.ui.component.UserChip
+import moe.shizuku.manager.ui.component.WithTooltip
+import moe.shizuku.manager.ui.component.televisionTextInput
+import moe.shizuku.manager.ui.component.ChipEmphasis as AppChipEmphasis
+import moe.shizuku.manager.ui.theme.LocalWatch
+import moe.shizuku.manager.users.UserId
+import moe.shizuku.manager.users.UserPackage
+
+private const val DIMMED_ALPHA = 0.45f
+private val SCREEN_PADDING_DP = 16.dp
+private val TILE_ICON_SIZE = 40.dp
+
+@Composable
+fun LuaExtensionScreen(
+    title: String,
+    state: UiScreenState,
+    onBack: () -> Unit,
+    onClick: (String) -> Unit,
+    onLongClick: (String) -> Unit,
+    onChange: (String, LuaValue) -> Unit,
+) {
+    when (state) {
+        UiScreenState.Loading ->
+            Column(modifier = Modifier.fillMaxSize()) {
+                ScreenTopBar(BarTitle.Text(title), navigation = BarNavigation.Back(onBack))
+                LoadingMessage()
+            }
+        is UiScreenState.Failed ->
+            Column(modifier = Modifier.fillMaxSize()) {
+                ScreenTopBar(BarTitle.Text(title), navigation = BarNavigation.Back(onBack))
+                Box(modifier = Modifier.fillMaxWidth().padding(SCREEN_PADDING_DP)) {
+                    ErrorCard {
+                        Text(title, style = MaterialTheme.typography.titleMedium)
+                        Text(state.message, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        is UiScreenState.Ready ->
+            RenderScreen(
+                screen = state.screen,
+                fallbackTitle = title,
+                onBack = onBack,
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onChange = onChange,
+            )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RenderScreen(
+    screen: UiScreenNode,
+    fallbackTitle: String,
+    onBack: () -> Unit,
+    onClick: (String) -> Unit,
+    onLongClick: (String) -> Unit,
+    onChange: (String, LuaValue) -> Unit,
+) {
+    var displaySheetOpen by remember { mutableStateOf(false) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        val selBar = screen.selectionTopBar
+        val topBar = screen.topBar
+        if (selBar != null) {
+            BackHandler { onClick(selBar.closeId) }
+            ScreenTopBar(
+                title = BarTitle.Text(stringResource(R.string.batch_selected_count, selBar.count)),
+                navigation =
+                    BarNavigation.Close(stringResource(R.string.manage_selection_close)) { onClick(selBar.closeId) },
+                actions = {
+                    val allSelected = selBar.total > 0 && selBar.count >= selBar.total
+                    IconAction(
+                        Icons.Filled.SelectAll,
+                        contentDescription =
+                            stringResource(
+                                if (allSelected) R.string.manage_clear_selection else R.string.manage_select_all
+                            ),
+                        enabled = selBar.total > 0,
+                    ) { onClick(selBar.selectAllId) }
+                    RenderSelectionActions(selBar.actions, onClick)
+                },
+            )
+        } else if (topBar != null) {
+            RenderTopBar(
+                topBar = topBar,
+                onBack = onBack,
+                onClick = onClick,
+                onChange = onChange,
+                onOpenDisplay = { displaySheetOpen = true },
+            )
+        } else {
+            ScreenTopBar(BarTitle.Text(fallbackTitle), navigation = BarNavigation.Back(onBack))
+        }
+
+        val filterBar = screen.filterBar
+        if (filterBar != null && filterBar.pills.isNotEmpty() && !LocalWatch.current) {
+            RenderFilterPills(filterBar, onClick)
+        }
+
+        val contentModifier =
+            Modifier.fillMaxWidth().weight(1f).then(if (screen.dimmed) Modifier.alpha(DIMMED_ALPHA) else Modifier)
+        val tabs = screen.tabs
+        if (tabs != null && tabs.items.isNotEmpty()) {
+            RenderTabs(tabs, contentModifier, onClick, onLongClick, onChange)
+        } else if (screen.body != null) {
+            Box(modifier = contentModifier) {
+                RenderNode(screen.body, onClick, onLongClick, onChange)
+            }
+        }
+    }
+
+    screen.dialog?.let { dialog ->
+        RenderDialog(dialog, onClick, onLongClick, onChange)
+    }
+
+    screen.sheet?.let { sheet ->
+        ModalBottomSheet(onDismissRequest = { onClick("${sheet.id}:dismiss") }) {
+            Column(modifier = Modifier.fillMaxWidth().padding(SCREEN_PADDING_DP), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(sheet.title, style = MaterialTheme.typography.titleMedium)
+                RenderNode(sheet.content, onClick, onLongClick, onChange)
+            }
+        }
+    }
+
+    val displayMenu = screen.topBar?.displayMenu
+    if (displaySheetOpen && displayMenu != null) {
+        ModalBottomSheet(onDismissRequest = { displaySheetOpen = false }) {
+            Column(modifier = Modifier.fillMaxWidth().padding(SCREEN_PADDING_DP), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.tab_display), style = MaterialTheme.typography.titleMedium)
+                displayMenu.orders.forEach { option ->
+                    ChoiceRow(
+                        selected = option.value == displayMenu.selectedOrder,
+                        label = option.label,
+                        onClick = {
+                            onChange(displayMenu.id, LuaValue.Str(option.value))
+                            displaySheetOpen = false
+                        },
+                    )
+                }
+                displayMenu.switches.forEach { sw ->
+                    SegmentedListItem(
+                        headlineContent = { Text(sw.label) },
+                        switchState = sw.checked,
+                        onSwitchChange = { onChange(sw.id, LuaValue.Bool(it)) },
+                    )
+                }
+                displayMenu.actions.forEach { action ->
+                    PillButtonQuiet(
+                        onClick = {
+                            displaySheetOpen = false
+                            onClick(action.id)
+                        },
+                        enabled = action.enabled,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(action.label) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RenderTopBar(
+    topBar: UiTopBar,
+    onBack: () -> Unit,
+    onClick: (String) -> Unit,
+    onChange: (String, LuaValue) -> Unit,
+    onOpenDisplay: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val searchId = topBar.searchId
+    val filterButton = topBar.filterButton
+    val displayMenu = topBar.displayMenu
+
+    ScreenTopBar(
+        title = BarTitle.Text(topBar.title, topBar.subtitle),
+        navigation = if (topBar.back) BarNavigation.Back(onBack) else null,
+        refresh =
+            if (topBar.refresh) {
+                BarRefresh(refreshing = topBar.refreshing) { onClick("refresh") }
+            } else {
+                null
+            },
+        watchSearch =
+            if (searchId != null) {
+                BarSearchToggle(
+                    open = topBar.searchOpen,
+                    onOpenChange = { onChange("${searchId}_open", LuaValue.Bool(it)) },
+                    contentDescription = topBar.searchHint ?: stringResource(R.string.search_apps),
+                )
+            } else {
+                null
+            },
+        switch =
+            if (topBar.switchChecked != null && topBar.switchId != null) {
+                BarSwitch(
+                    checked = topBar.switchChecked,
+                    onCheckedChange = { onChange(topBar.switchId, LuaValue.Bool(it)) },
+                    enabled = topBar.switchEnabled,
+                )
+            } else {
+                null
+            },
+        filter =
+            if (filterButton != null) {
+                {
+                    WithTooltip(stringResource(R.string.filter), placement = TooltipPlacement.Below) {
+                        IconButton(onClick = { onClick(filterButton.id) }) {
+                            BadgedBox(
+                                badge = {
+                                    if (filterButton.activeCount > 0) {
+                                        Badge { Text(filterButton.activeCount.toString()) }
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Filled.FilterList, contentDescription = stringResource(R.string.filter))
+                            }
+                        }
+                    }
+                }
+            } else {
+                null
+            },
+        display =
+            if (displayMenu != null) {
+                {
+                    IconAction(
+                        Icons.Outlined.Tune,
+                        contentDescription = stringResource(R.string.tab_display),
+                        onClick = onOpenDisplay,
+                    )
+                }
+            } else {
+                null
+            },
+        overflow =
+            if (topBar.menu.isNotEmpty()) {
+                {
+                    IconMenu(
+                        Icons.Filled.MoreVert,
+                        contentDescription = stringResource(R.string.more_options),
+                        expanded = menuOpen,
+                        onExpandedChange = { menuOpen = it },
+                    ) {
+                        topBar.menu.forEach { item ->
+                            MenuItem(
+                                label = item.label,
+                                icon = item.icon?.let(IconRegistry::resolve),
+                                enabled = item.enabled,
+                                onClick = {
+                                    menuOpen = false
+                                    onClick(item.id)
+                                },
+                            )
+                        }
+                    }
+                }
+            } else {
+                null
+            },
+        actions = {
+            topBar.actions.forEach { action ->
+                IconAction(
+                    icon = IconRegistry.resolve(action.icon),
+                    contentDescription = action.label,
+                    enabled = action.enabled,
+                ) { onClick(action.id) }
+            }
+        },
+    )
+}
+
+@Composable
+private fun RenderSelectionActions(actions: List<UiAction>, onClick: (String) -> Unit) {
+    if (LocalWatch.current) {
+        var open by remember { mutableStateOf(false) }
+        IconMenu(
+            Icons.Filled.MoreVert,
+            contentDescription = stringResource(R.string.more_options),
+            expanded = open,
+            onExpandedChange = { open = it },
+        ) {
+            actions.forEach { action ->
+                MenuItem(
+                    label = action.label,
+                    enabled = action.enabled,
+                    onClick = {
+                        open = false
+                        onClick(action.id)
+                    },
+                )
+            }
+        }
+    } else {
+        actions.forEach { action ->
+            PillButtonQuiet(
+                onClick = { onClick(action.id) },
+                enabled = action.enabled,
+                modifier = Modifier.padding(end = 4.dp),
+            ) { Text(action.label) }
+        }
+    }
+}
+
+@Composable
+private fun RenderFilterPills(filterBar: UiFilterBar, onClick: (String) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = SCREEN_PADDING_DP, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        filterBar.pills.forEach { pill ->
+            val label =
+                if (pill.operatorLabel != null) "${pill.operatorLabel} ${pill.label}" else pill.label
+            InputChip(
+                selected = true,
+                onClick = { onClick(pill.id) },
+                label = { Text(label) },
+                trailingIcon = { Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp)) },
+            )
+        }
+        filterBar.clearId?.let { clearId ->
+            AssistChip(onClick = { onClick(clearId) }, label = { Text(stringResource(R.string.clear)) })
+        }
+    }
+}
+
+@Composable
+private fun RenderTabs(
+    tabs: UiTabs,
+    modifier: Modifier,
+    onClick: (String) -> Unit,
+    onLongClick: (String) -> Unit,
+    onChange: (String, LuaValue) -> Unit,
+) {
+    val pagerState = rememberPagerState(initialPage = tabs.selectedIndex) { tabs.items.size }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(tabs.selectedIndex) {
+        if (pagerState.currentPage != tabs.selectedIndex) {
+            pagerState.animateScrollToPage(tabs.selectedIndex)
+        }
+    }
+    Column(modifier = modifier) {
+        PrimaryTabRow(selectedTabIndex = pagerState.currentPage) {
+            tabs.items.forEachIndexed { index, tab ->
+                Tab(
+                    selected = pagerState.currentPage == index,
+                    onClick = {
+                        scope.launch { pagerState.animateScrollToPage(index) }
+                        onChange(tabs.id, LuaValue.of(index))
+                    },
+                    text = { Text(tab.label) },
+                )
+            }
+        }
+        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth().weight(1f)) { page ->
+            RenderNode(tabs.items[page].content, onClick, onLongClick, onChange)
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun RenderNode(
+    node: UiNode,
+    onClick: (String) -> Unit,
+    onLongClick: (String) -> Unit,
+    onChange: (String, LuaValue) -> Unit,
+) {
+    when (node) {
+        is UiNode.ListContainer -> {
+            val content: @Composable () -> Unit = {
+                ScrollingList(
+                    bottomPadding = SCREEN_PADDING_DP,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(SCREEN_PADDING_DP),
+                    spacing = node.spacingDp.dp,
+                ) {
+                    items(node.items.size) { index ->
+                        RenderNode(node.items[index], onClick, onLongClick, onChange)
+                    }
+                }
+            }
+            if (node.onRefreshId != null) {
+                RefreshBox(isRefreshing = node.refreshing, onRefresh = { onClick(node.onRefreshId) }) {
+                    content()
+                }
+            } else {
+                content()
+            }
+        }
+        is UiNode.Column ->
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(node.spacingDp.dp)) {
+                node.children.forEach { RenderNode(it, onClick, onLongClick, onChange) }
+            }
+        is UiNode.Row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(node.spacingDp.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                node.children.forEach { RenderNode(it, onClick, onLongClick, onChange) }
+            }
+        is UiNode.FlowRow ->
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(node.spacingDp.dp),
+                verticalArrangement = Arrangement.spacedBy(node.spacingDp.dp),
+            ) {
+                node.children.forEach { RenderNode(it, onClick, onLongClick, onChange) }
+            }
+        is UiNode.SegmentedCard -> {
+            val base = if (node.dimmed) Modifier.alpha(DIMMED_ALPHA) else Modifier
+            val clickable =
+                if (node.onClickId != null || node.onLongClickId != null) {
+                    base.combinedClickable(
+                        onClick = { node.onClickId?.let(onClick) },
+                        onLongClick = node.onLongClickId?.let { id -> { onLongClick(id) } },
+                    )
+                } else {
+                    base
+                }
+            val color =
+                if (node.selected) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                }
+            SegmentedCard(modifier = clickable, color = color) {
+                RenderNode(node.child, onClick, onLongClick, onChange)
+            }
+        }
+        is UiNode.SegmentedColumn ->
+            SegmentedColumn {
+                node.items.forEach { child ->
+                    item { RenderNode(child, onClick, onLongClick, onChange) }
+                }
+            }
+        is UiNode.ListItem -> RenderListItem(node, onClick, onChange)
+        is UiNode.AppRow -> RenderAppRow(node, onClick, onLongClick, onChange)
+        is UiNode.ExpressiveCard ->
+            ExpressiveCard(
+                icon = IconRegistry.resolve(node.icon),
+                title = node.title,
+                body = node.body,
+                enabled = node.enabled,
+                onClick = node.id?.let { id -> { onClick(id) } },
+            )
+        is UiNode.SectionHeader -> SectionHeader(node.text)
+        is UiNode.SectionTitle -> SectionTitle(node.text)
+        is UiNode.Note -> Note(node.text, error = node.error)
+        is UiNode.TextBlock ->
+            Text(
+                node.text,
+                fontFamily = if (node.monospace) FontFamily.Monospace else FontFamily.Default,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        is UiNode.Button ->
+            if (node.quiet) {
+                PillButtonQuiet(onClick = { onClick(node.id) }, enabled = node.enabled) { Text(node.label) }
+            } else {
+                PillButton(onClick = { onClick(node.id) }, enabled = node.enabled) { Text(node.label) }
+            }
+        is UiNode.SwitchRow ->
+            SegmentedListItem(
+                headlineContent = { Text(node.label) },
+                supportingContent = node.supporting?.let { s -> { Text(s) } },
+                enabled = node.enabled,
+                switchState = node.checked,
+                switchEnabled = node.enabled,
+                onSwitchChange = { onChange(node.id, LuaValue.Bool(it)) },
+            )
+        is UiNode.ChoiceRow ->
+            ChoiceRow(
+                selected = node.selected,
+                label = node.label,
+                supporting = node.supporting,
+                enabled = node.enabled,
+                onClick = { onClick(node.id) },
+            )
+        is UiNode.SegmentedChoice ->
+            SegmentedChoice(
+                options = node.options.map { it.value },
+                selected = node.selected,
+                onSelect = { onChange(node.id, LuaValue.Str(it)) },
+                label = { value -> node.options.firstOrNull { it.value == value }?.label ?: value },
+            )
+        is UiNode.FilterChip ->
+            FilterChip(
+                selected = node.selected,
+                onClick = { onClick(node.id) },
+                enabled = node.enabled,
+                label = { Text(node.label) },
+            )
+        is UiNode.AssistChip ->
+            AssistChip(
+                onClick = { onClick(node.id) },
+                enabled = node.enabled,
+                label = { Text(node.label) },
+            )
+        is UiNode.StatusChip -> StatusChip(node.chip.text, emphasis = mapEmphasis(node.chip.emphasis))
+        is UiNode.TextField ->
+            OutlinedTextField(
+                value = node.value,
+                onValueChange = { onChange(node.id, LuaValue.Str(it)) },
+                modifier = Modifier.fillMaxWidth().televisionTextInput(),
+                label = node.label?.let { l -> { Text(l) } },
+                placeholder = node.placeholder?.let { p -> { Text(p) } },
+                supportingText = node.error?.let { e -> { Text(e) } },
+                isError = node.error != null,
+                singleLine = node.singleLine,
+                enabled = node.enabled,
+                textStyle =
+                    if (node.monospace) {
+                        MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                    } else {
+                        MaterialTheme.typography.bodyMedium
+                    },
+                keyboardOptions =
+                    if (node.numeric) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
+            )
+        is UiNode.SearchField ->
+            ListSearch(
+                query = node.query,
+                onQueryChange = { onChange(node.id, LuaValue.Str(it)) },
+                hint = node.hint,
+                watchOpen = node.watchOpen,
+            )
+        is UiNode.Slider ->
+            Column(modifier = Modifier.fillMaxWidth()) {
+                node.label?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+                val sliderState =
+                    remember(node.id, node.min, node.max) {
+                        SliderState(value = node.value.coerceIn(node.min, node.max), trackRange = node.min..node.max)
+                    }
+                LaunchedEffect(node.value) {
+                    val target = node.value.coerceIn(node.min, node.max)
+                    if (sliderState.value != target) sliderState.value = target
+                }
+                Slider(
+                    state = sliderState,
+                    onValueChange = {
+                        sliderState.value = it
+                        onChange(node.id, LuaValue.DoubleVal(it.toDouble()))
+                    },
+                )
+            }
+        is UiNode.Progress ->
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (node.fraction == null) {
+                    LoadingIndicator()
+                } else {
+                    LinearProgressIndicator(progress = { node.fraction.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                }
+                node.caption?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+        is UiNode.Empty -> EmptyMessage(node.text)
+        is UiNode.Loading -> LoadingMessage()
+        is UiNode.ErrorCard ->
+            ErrorCard(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(node.message, style = MaterialTheme.typography.bodyMedium)
+                if (node.actionId != null && node.actionLabel != null) {
+                    PillButton(onClick = { onClick(node.actionId) }) { Text(node.actionLabel) }
+                }
+            }
+    }
+}
+
+@Composable
+private fun RenderListItem(
+    item: UiNode.ListItem,
+    onClick: (String) -> Unit,
+    onChange: (String, LuaValue) -> Unit,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val drawableRes =
+        remember(item.iconDrawable) {
+            item.iconDrawable?.let { name ->
+                context.resources.getIdentifier(name, "drawable", context.packageName).takeIf { it != 0 }
+            }
+        }
+    val leading: (@Composable () -> Unit)? =
+        when {
+            drawableRes != null -> {
+                {
+                    Icon(
+                        painter = painterResource(drawableRes),
+                        contentDescription = null,
+                        modifier = Modifier.size(TILE_ICON_SIZE),
+                    )
+                }
+            }
+            item.icon != null -> {
+                { Icon(IconRegistry.resolve(item.icon), contentDescription = null) }
+            }
+            else -> null
+        }
+    val trailing: (@Composable () -> Unit)? =
+        when {
+            item.checkboxChecked != null -> {
+                { Checkbox(checked = item.checkboxChecked, onCheckedChange = null) }
+            }
+            item.trailingChevron -> {
+                { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) }
+            }
+            item.trailingText != null -> {
+                { Text(item.trailingText, style = MaterialTheme.typography.labelMedium) }
+            }
+            else -> null
+        }
+    val mod = if (item.dimmed) Modifier.alpha(DIMMED_ALPHA) else Modifier
+    SegmentedListItem(
+        modifier = mod,
+        headlineContent = { Text(item.headline) },
+        supportingContent = item.supporting?.let { s -> { Text(s) } },
+        leadingContent = leading,
+        trailingContent = trailing,
+        enabled = item.enabled,
+        onClick = item.id?.let { id -> { onClick(id) } },
+        switchState = item.switchChecked,
+        switchEnabled = item.switchEnabled,
+        onSwitchChange =
+            if (item.switchId != null) {
+                { checked -> onChange(item.switchId, LuaValue.Bool(checked)) }
+            } else {
+                null
+            },
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@Composable
+private fun RenderAppRow(
+    row: UiNode.AppRow,
+    onClick: (String) -> Unit,
+    onLongClick: (String) -> Unit,
+    onChange: (String, LuaValue) -> Unit,
+) {
+    val isWatch = LocalWatch.current
+    val cardColor =
+        if (row.selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        }
+    SegmentedCard(
+        modifier =
+            Modifier.combinedClickable(
+                onClick = { onClick(row.id) },
+                onLongClick = row.onLongClickId?.let { id -> { onLongClick(id) } },
+            ),
+        color = cardColor,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            SegmentedListItem(
+                focusableOnTelevision = false,
+                leadingContent = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (row.showPin && !isWatch && !row.selecting && row.pinId != null) {
+                            PinAppButton(pinned = row.pinned, onClick = { onClick(row.pinId) })
+                        }
+                        AppIcon(row.packageName)
+                    }
+                },
+                headlineContent = { Text(row.label ?: row.packageName) },
+                supportingContent = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(row.subtitle ?: row.packageName, style = MaterialTheme.typography.bodySmall)
+                        if (!isWatch && (row.userId != 0 || row.chips.isNotEmpty())) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (row.userId != 0) {
+                                    UserChip(UserId(row.userId))
+                                }
+                                row.chips.forEach { chip ->
+                                    StatusChip(chip.text, emphasis = mapEmphasis(chip.emphasis))
+                                }
+                            }
+                        }
+                    }
+                },
+                trailingContent = {
+                    when {
+                        row.selecting -> Checkbox(checked = row.selected, onCheckedChange = null)
+                        row.switchChecked != null && row.switchId != null ->
+                            ExpressiveSwitch(
+                                checked = row.switchChecked,
+                                enabled = row.switchEnabled,
+                                onCheckedChange = { onChange(row.switchId, LuaValue.Bool(it)) },
+                            )
+                        else -> Unit
+                    }
+                },
+                onClick = { onClick(row.id) },
+            )
+            row.footer?.let { footer ->
+                Box(modifier = Modifier.fillMaxWidth().padding(start = SCREEN_PADDING_DP, end = SCREEN_PADDING_DP, bottom = 12.dp)) {
+                    RenderNode(footer, onClick, onLongClick, onChange)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RenderDialog(
+    dialog: UiDialog,
+    onClick: (String) -> Unit,
+    onLongClick: (String) -> Unit,
+    onChange: (String, LuaValue) -> Unit,
+) {
+    when (dialog) {
+        is UiDialog.Confirm ->
+            ConfirmDialog(
+                title = dialog.title,
+                message = dialog.message,
+                confirmLabel = dialog.confirmLabel,
+                onDismiss = { onClick("${dialog.id}:dismiss") },
+                onConfirm = { onClick("${dialog.id}:confirm") },
+            )
+        is UiDialog.Alert ->
+            AppAlertDialog(
+                onDismissRequest = { onClick("${dialog.id}:dismiss") },
+                title = { Text(dialog.title) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        dialog.message?.let { Text(it) }
+                        dialog.content?.let { RenderNode(it, onClick, onLongClick, onChange) }
+                    }
+                },
+                confirmButton = {
+                    PillButton(onClick = { onClick("${dialog.id}:confirm") }) { Text(dialog.confirmLabel) }
+                },
+            )
+        is UiDialog.Name ->
+            NameDialog(
+                title = dialog.title,
+                initial = dialog.initial,
+                label = dialog.label,
+                onDismiss = { onClick("${dialog.id}:dismiss") },
+                onConfirm = { name -> onChange("${dialog.id}:confirm", LuaValue.Str(name)) },
+            )
+        is UiDialog.Progress ->
+            ProgressDialog(
+                title = dialog.title,
+                fraction = dialog.fraction,
+                caption = dialog.caption,
+                onCancel = if (dialog.cancellable) ({ onClick("${dialog.id}:cancel") }) else null,
+            ) {}
+        is UiDialog.Done ->
+            DoneDialog(
+                title = dialog.title,
+                onDismiss = { onClick("${dialog.id}:dismiss") },
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(dialog.message)
+                    dialog.content?.let { RenderNode(it, onClick, onLongClick, onChange) }
+                }
+            }
+        is UiDialog.Cancel ->
+            CancelDialog(
+                title = dialog.title,
+                onDismiss = { onClick("${dialog.id}:dismiss") },
+            ) {
+                RenderNode(dialog.content, onClick, onLongClick, onChange)
+            }
+    }
+}
+
+private fun mapEmphasis(emphasis: ChipEmphasis): AppChipEmphasis =
+    when (emphasis) {
+        ChipEmphasis.NONE -> AppChipEmphasis.NONE
+        ChipEmphasis.SOFT -> AppChipEmphasis.SOFT
+        ChipEmphasis.WARN -> AppChipEmphasis.WARN
+        ChipEmphasis.SYSTEM -> AppChipEmphasis.SYSTEM
+        ChipEmphasis.USER -> AppChipEmphasis.USER
+        ChipEmphasis.HIDDEN -> AppChipEmphasis.HIDDEN
+    }

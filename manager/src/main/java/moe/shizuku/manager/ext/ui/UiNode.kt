@@ -1,0 +1,327 @@
+package moe.shizuku.manager.ext.ui
+
+/** Closed declarative AST of Material 3 Expressive UI nodes emitted by Lua extensions. */
+data class UiScreenNode(
+    val topBar: UiTopBar?,
+    val selectionTopBar: UiSelectionTopBar?,
+    val tabs: UiTabs?,
+    val filterBar: UiFilterBar? = null,
+    val body: UiNode?,
+    val dialog: UiDialog?,
+    val sheet: UiSheet?,
+    val dimmed: Boolean = false,
+)
+
+data class UiAction(
+    val id: String,
+    val label: String,
+    val icon: String? = null,
+    val enabled: Boolean = true,
+)
+
+data class UiTopBar(
+    val title: String,
+    val subtitle: String? = null,
+    val back: Boolean = true,
+    val refresh: Boolean = false,
+    val refreshing: Boolean = false,
+    val switchChecked: Boolean? = null,
+    val switchEnabled: Boolean = true,
+    val switchId: String? = null,
+    val searchQuery: String? = null,
+    val searchHint: String? = null,
+    val searchOpen: Boolean = false,
+    val searchId: String? = null,
+    val filterButton: UiFilterButton? = null,
+    val displayMenu: UiDisplayMenu? = null,
+    val actions: List<UiAction> = emptyList(),
+    val menu: List<UiAction> = emptyList(),
+)
+
+data class UiFilterButton(
+    val id: String,
+    val activeCount: Int = 0,
+)
+
+data class UiFilterPill(
+    val id: String,
+    val label: String,
+    val operatorLabel: String? = null,
+)
+
+data class UiFilterBar(
+    val pills: List<UiFilterPill> = emptyList(),
+    val clearId: String? = null,
+)
+
+data class UiDisplayMenu(
+    val id: String,
+    val orders: List<UiChoiceOption>,
+    val selectedOrder: String,
+    val switches: List<UiDisplaySwitch> = emptyList(),
+    val actions: List<UiAction> = emptyList(),
+)
+
+data class UiDisplaySwitch(
+    val id: String,
+    val label: String,
+    val checked: Boolean,
+)
+
+data class UiSelectionTopBar(
+    val count: Int,
+    val total: Int,
+    val closeId: String = "selection_close",
+    val selectAllId: String = "selection_all",
+    val actions: List<UiAction> = emptyList(),
+)
+
+data class UiTabItem(
+    val id: String,
+    val label: String,
+    val content: UiNode,
+)
+
+data class UiTabs(
+    val id: String,
+    val selectedIndex: Int,
+    val items: List<UiTabItem>,
+)
+
+sealed interface UiNode {
+    data class ListContainer(
+        val id: String? = null,
+        val items: List<UiNode>,
+        val spacingDp: Int = 12,
+        val refreshing: Boolean = false,
+        val onRefreshId: String? = null,
+    ) : UiNode
+
+    data class Column(val children: List<UiNode>, val spacingDp: Int = 8) : UiNode
+
+    data class Row(val children: List<UiNode>, val spacingDp: Int = 8) : UiNode
+
+    data class FlowRow(val children: List<UiNode>, val spacingDp: Int = 8) : UiNode
+
+    data class SegmentedCard(
+        val child: UiNode,
+        val selected: Boolean = false,
+        val dimmed: Boolean = false,
+        val onClickId: String? = null,
+        val onLongClickId: String? = null,
+    ) : UiNode
+
+    data class SegmentedColumn(val items: List<UiNode>) : UiNode
+
+    data class ListItem(
+        val id: String? = null,
+        val headline: String,
+        val supporting: String? = null,
+        val icon: String? = null,
+        val iconDrawable: String? = null,
+        val trailingChevron: Boolean = false,
+        val trailingText: String? = null,
+        val switchChecked: Boolean? = null,
+        val switchEnabled: Boolean = true,
+        val switchId: String? = null,
+        val checkboxChecked: Boolean? = null,
+        val enabled: Boolean = true,
+        val dimmed: Boolean = false,
+    ) : UiNode
+
+    data class AppRow(
+        val id: String,
+        val packageName: String,
+        val userId: Int,
+        val label: String? = null,
+        val subtitle: String? = null,
+        val system: Boolean = false,
+        val pinned: Boolean = false,
+        val showPin: Boolean = true,
+        val pinId: String? = null,
+        val selected: Boolean = false,
+        val selecting: Boolean = false,
+        val switchChecked: Boolean? = null,
+        val switchEnabled: Boolean = true,
+        val switchId: String? = null,
+        val chips: List<UiStatusChip> = emptyList(),
+        val footer: UiNode? = null,
+        val onLongClickId: String? = null,
+    ) : UiNode
+
+    data class ExpressiveCard(
+        val id: String? = null,
+        val icon: String,
+        val title: String,
+        val body: String? = null,
+        val enabled: Boolean = true,
+    ) : UiNode
+
+    data class SectionHeader(val text: String) : UiNode
+
+    data class SectionTitle(val text: String) : UiNode
+
+    data class Note(val text: String, val error: Boolean = false) : UiNode
+
+    data class TextBlock(val text: String, val monospace: Boolean = false) : UiNode
+
+    data class Button(
+        val id: String,
+        val label: String,
+        val quiet: Boolean = false,
+        val enabled: Boolean = true,
+    ) : UiNode
+
+    data class SwitchRow(
+        val id: String,
+        val label: String,
+        val supporting: String? = null,
+        val checked: Boolean,
+        val enabled: Boolean = true,
+    ) : UiNode
+
+    data class ChoiceRow(
+        val id: String,
+        val label: String,
+        val supporting: String? = null,
+        val selected: Boolean,
+        val enabled: Boolean = true,
+    ) : UiNode
+
+    data class SegmentedChoice(
+        val id: String,
+        val options: List<UiChoiceOption>,
+        val selected: String,
+    ) : UiNode
+
+    data class FilterChip(
+        val id: String,
+        val label: String,
+        val selected: Boolean,
+        val enabled: Boolean = true,
+    ) : UiNode
+
+    data class AssistChip(
+        val id: String,
+        val label: String,
+        val enabled: Boolean = true,
+    ) : UiNode
+
+    data class StatusChip(val chip: UiStatusChip) : UiNode
+
+    data class TextField(
+        val id: String,
+        val value: String,
+        val label: String? = null,
+        val placeholder: String? = null,
+        val error: String? = null,
+        val monospace: Boolean = false,
+        val singleLine: Boolean = true,
+        val numeric: Boolean = false,
+        val enabled: Boolean = true,
+    ) : UiNode
+
+    data class SearchField(
+        val id: String,
+        val query: String,
+        val hint: String,
+        val watchOpen: Boolean = false,
+    ) : UiNode
+
+    data class Slider(
+        val id: String,
+        val value: Float,
+        val min: Float,
+        val max: Float,
+        val label: String? = null,
+    ) : UiNode
+
+    data class Progress(
+        val fraction: Float? = null,
+        val caption: String? = null,
+    ) : UiNode
+
+    data class Empty(val text: String) : UiNode
+
+    data class Loading(val text: String? = null) : UiNode
+
+    data class ErrorCard(val message: String, val actionId: String? = null, val actionLabel: String? = null) : UiNode
+}
+
+data class UiChoiceOption(val value: String, val label: String)
+
+enum class ChipEmphasis {
+    NONE,
+    SOFT,
+    WARN,
+    SYSTEM,
+    USER,
+    HIDDEN;
+
+    companion object {
+        fun fromId(raw: String?): ChipEmphasis =
+            when (raw) {
+                "soft" -> SOFT
+                "warn" -> WARN
+                "system" -> SYSTEM
+                "user" -> USER
+                "hidden" -> HIDDEN
+                else -> NONE
+            }
+    }
+}
+
+data class UiStatusChip(val text: String, val emphasis: ChipEmphasis = ChipEmphasis.NONE)
+
+sealed interface UiDialog {
+    data class Confirm(
+        val id: String,
+        val title: String,
+        val message: String,
+        val confirmLabel: String,
+        val dismissLabel: String? = null,
+        val content: UiNode? = null,
+    ) : UiDialog
+
+    data class Alert(
+        val id: String,
+        val title: String,
+        val message: String? = null,
+        val confirmLabel: String,
+        val content: UiNode? = null,
+    ) : UiDialog
+
+    data class Name(
+        val id: String,
+        val title: String,
+        val label: String,
+        val initial: String,
+    ) : UiDialog
+
+    data class Progress(
+        val id: String,
+        val title: String,
+        val fraction: Float? = null,
+        val caption: String? = null,
+        val cancellable: Boolean = false,
+    ) : UiDialog
+
+    data class Done(
+        val id: String,
+        val title: String,
+        val message: String,
+        val content: UiNode? = null,
+    ) : UiDialog
+
+    data class Cancel(
+        val id: String,
+        val title: String,
+        val content: UiNode,
+    ) : UiDialog
+}
+
+data class UiSheet(
+    val id: String,
+    val title: String,
+    val content: UiNode,
+)

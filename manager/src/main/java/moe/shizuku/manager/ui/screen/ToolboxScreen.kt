@@ -1,19 +1,34 @@
 package moe.shizuku.manager.ui.screen
 
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,28 +36,48 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
+import moe.shizuku.manager.ext.cap.RiskLevel
+import moe.shizuku.manager.ext.manifest.ExtensionManifest
+import moe.shizuku.manager.ext.manifest.ManifestResult
+import moe.shizuku.manager.ext.store.ExtensionHost
+import moe.shizuku.manager.ext.store.ExtensionToolboxItem
+import moe.shizuku.manager.ext.store.InstallResult
+import moe.shizuku.manager.ext.store.InstalledExtension
 import moe.shizuku.manager.toolbox.ToolboxSlice
 import moe.shizuku.manager.toolbox.ToolboxSlices
 import moe.shizuku.manager.ui.Destination
+import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.BarTitle
+import moe.shizuku.manager.ui.component.ChipEmphasis
+import moe.shizuku.manager.ui.component.ConfirmDialog
+import moe.shizuku.manager.ui.component.EmptyMessage
+import moe.shizuku.manager.ui.component.ExpressiveCard
 import moe.shizuku.manager.ui.component.FeaturePlateIcon
+import moe.shizuku.manager.ui.component.IconAction
+import moe.shizuku.manager.ui.component.PillButton
+import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.ui.component.ScreenTopBar
 import moe.shizuku.manager.ui.component.ScrollingList
 import moe.shizuku.manager.ui.component.SegmentedCard
 import moe.shizuku.manager.ui.component.SegmentedListItem
+import moe.shizuku.manager.ui.component.StatusChip
 import moe.shizuku.manager.ui.televisionReturnFocus
 
 private val ActiveDotSize = 10.dp
@@ -50,30 +85,125 @@ private val ActiveDotSize = 10.dp
 /** Not a theme role: the palette follows the wallpaper, and this dot must mean the same on every device. */
 private val ActiveGreen = Color(0xFF34C759)
 
-/** The screens that are gone to rather than lived in, as one list instead of a tab each: the built Toolbox slices. */
-@Composable
-fun ToolboxScreen(bottomPadding: Dp, active: Boolean = true, onOpenTool: (ToolboxSlice) -> Unit) {
-    val context = LocalContext.current
+private sealed interface ToolboxRow {
+    val key: String
+    val icon: ImageVector
+    val destination: Destination
 
-    // Re-read on every return to the tab, which is when a change made in a list is about to be looked at.
+    data class KotlinTool(val slice: ToolboxSlice, val titleRes: Int) : ToolboxRow {
+        override val key: String = "kt:${slice.route}"
+        override val icon: ImageVector = slice.icon
+        override val destination: Destination = Destination.Tool(slice)
+    }
+
+    data class LuaExtension(val item: ExtensionToolboxItem) : ToolboxRow {
+        override val key: String = item.route
+        override val icon: ImageVector = item.icon
+        override val destination: Destination = Destination.Extension(item)
+    }
+}
+
+private data class PendingInstall(
+    val fileName: String,
+    val bytes: ByteArray,
+    val manifest: ExtensionManifest,
+)
+
+/** Unified Toolbox & Lua Extensions launcher and manager. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ToolboxScreen(
+    bottomPadding: Dp,
+    active: Boolean = true,
+    onOpenTool: (ToolboxSlice) -> Unit,
+    onOpenExtension: (ExtensionToolboxItem) -> Unit = {},
+) {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+
     var refresh by remember { mutableIntStateOf(0) }
-    var activeSlices by remember { mutableStateOf<Set<ToolboxSlice>>(emptySet()) }
-    var supported by remember { mutableStateOf(ToolboxSlices.ALL.filter { it.isSupported() }) }
+    var activeKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var supportedKotlin by remember { mutableStateOf(ToolboxSlices.ALL.filter { it.isSupported() }) }
+    var luaItems by remember { mutableStateOf<List<ExtensionToolboxItem>>(emptyList()) }
+    var userExtensions by remember { mutableStateOf<List<InstalledExtension>>(emptyList()) }
+    var pendingInstall by remember { mutableStateOf<PendingInstall?>(null) }
+    var manageSheetOpen by remember { mutableStateOf(false) }
+    var guideDialogOpen by remember { mutableStateOf(false) }
+
+    val installPicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                val (fileName, bytes) =
+                    withContext(Dispatchers.IO) {
+                        val name = queryDisplayName(context, uri) ?: "extension.kiriext"
+                        val data = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        name to data
+                    }
+                if (bytes == null) {
+                    Toast.makeText(
+                        context,
+                        resources.getString(R.string.ext_install_failed, "unreadable file"),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return@launch
+                }
+                when (val inspected = withContext(Dispatchers.IO) { ExtensionHost.store(context).inspectPackage(bytes, fileName) }) {
+                    is ManifestResult.Ok -> pendingInstall = PendingInstall(fileName, bytes, inspected.manifest)
+                    is ManifestResult.Err ->
+                        Toast.makeText(
+                            context,
+                            resources.getString(R.string.ext_install_failed, inspected.reason),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                }
+            }
+        }
+
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (active) refresh++
     }
     LaunchedEffect(active, refresh) {
         if (!active) return@LaunchedEffect
-        supported = withContext(Dispatchers.IO) { ToolboxSlices.ALL.filter { it.askSupported() } }
-        activeSlices = withContext(Dispatchers.IO) { activeSlices(context) }
+        val loadedKotlin = withContext(Dispatchers.IO) { ToolboxSlices.ALL.filter { it.askSupported() } }
+        val loadedLua =
+            withContext(Dispatchers.IO) {
+                ExtensionHost.listToolboxItems(context).filter { it.isSupported() }
+            }
+        val loadedUser = withContext(Dispatchers.IO) { ExtensionHost.store(context).listUser() }
+        val activeSet =
+            withContext(Dispatchers.IO) {
+                buildSet {
+                    loadedKotlin.forEach { if (it.isActive(context)) add("kt:${it.route}") }
+                    loadedLua.forEach { if (it.isActive()) add(it.route) }
+                }
+            }
+        supportedKotlin = loadedKotlin
+        luaItems = loadedLua
+        userExtensions = loadedUser
+        activeKeys = activeSet
     }
 
-    // By translated name, so a new row lands where its name goes.
     val rows =
-        supported.map { slice -> slice to stringResource(slice.title) }.sortedBy { (_, label) -> label.lowercase() }
+        (supportedKotlin.map { ToolboxRow.KotlinTool(it, it.title) to stringResource(it.title) } +
+                luaItems.map { ToolboxRow.LuaExtension(it) to it.title })
+            .sortedBy { (_, label) -> label.lowercase() }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        ScreenTopBar(BarTitle.Text(stringResource(R.string.tab_toolbox)))
+        ScreenTopBar(
+            title = BarTitle.Text(stringResource(R.string.tab_toolbox)),
+            actions = {
+                IconAction(
+                    icon = Icons.Outlined.Tune,
+                    contentDescription = stringResource(R.string.ext_manage),
+                ) { manageSheetOpen = true }
+                IconAction(
+                    icon = Icons.Filled.Add,
+                    contentDescription = stringResource(R.string.ext_install),
+                ) { installPicker.launch(arrayOf("*/*")) }
+            },
+        )
 
         ScrollingList(
             bottomPadding = bottomPadding,
@@ -87,16 +217,15 @@ fun ToolboxScreen(bottomPadding: Dp, active: Boolean = true, onOpenTool: (Toolbo
                 ),
             spacing = 13.dp,
         ) {
-            items(rows, key = { (slice, _) -> slice.route }) { (slice, label) ->
+            items(rows, key = { (row, _) -> row.key }) { (row, label) ->
                 SegmentedCard {
                     SegmentedListItem(
-                        modifier = Modifier.televisionReturnFocus(Destination.Tool(slice)),
+                        modifier = Modifier.televisionReturnFocus(row.destination),
                         centerSlots = true,
                         leadingContent = {
                             Box {
-                                FeaturePlateIcon(slice.icon)
-
-                                if (slice in activeSlices) {
+                                FeaturePlateIcon(row.icon)
+                                if (row.key in activeKeys) {
                                     Box(
                                         modifier =
                                             Modifier.align(Alignment.BottomEnd)
@@ -114,17 +243,169 @@ fun ToolboxScreen(bottomPadding: Dp, active: Boolean = true, onOpenTool: (Toolbo
                                 contentDescription = null,
                             )
                         },
-                        onClick = { onOpenTool(slice) },
+                        onClick = {
+                            when (row) {
+                                is ToolboxRow.KotlinTool -> onOpenTool(row.slice)
+                                is ToolboxRow.LuaExtension -> onOpenExtension(row.item)
+                            }
+                        },
                     )
+                }
+            }
+
+            item(key = "lua-extensions-callout") {
+                ExpressiveCard(
+                    icon = Icons.Outlined.Widgets,
+                    title = stringResource(R.string.ext_guide_title),
+                    body = stringResource(R.string.ext_guide_summary),
+                    onClick = { guideDialogOpen = true },
+                    trailing = {
+                        PillButtonQuiet(onClick = { guideDialogOpen = true }) {
+                            Text(stringResource(R.string.ext_guide_button))
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    pendingInstall?.let { pending ->
+        CapabilityReviewDialog(
+            manifest = pending.manifest,
+            onDismiss = { pendingInstall = null },
+            onConfirm = {
+                pendingInstall = null
+                scope.launch {
+                    when (val result = withContext(Dispatchers.IO) { ExtensionHost.store(context).installPackage(pending.bytes, pending.fileName) }) {
+                        is InstallResult.Ok -> {
+                            Toast.makeText(
+                                context,
+                                resources.getString(R.string.ext_installed, result.manifest.name),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                            refresh++
+                        }
+                        is InstallResult.Err ->
+                            Toast.makeText(
+                                context,
+                                resources.getString(R.string.ext_install_failed, result.reason),
+                                Toast.LENGTH_LONG,
+                            ).show()
+                    }
+                }
+            },
+        )
+    }
+
+    if (manageSheetOpen) {
+        ModalBottomSheet(onDismissRequest = { manageSheetOpen = false }) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(stringResource(R.string.ext_manage), style = MaterialTheme.typography.titleMedium)
+                if (userExtensions.isEmpty()) {
+                    EmptyMessage(stringResource(R.string.ext_user_none))
+                } else {
+                    userExtensions.forEach { ext ->
+                        SegmentedCard {
+                            SegmentedListItem(
+                                headlineContent = { Text(ext.manifest.name) },
+                                supportingContent = {
+                                    Text("${ext.manifest.id.value} · v${ext.manifest.version}")
+                                },
+                                switchState = ext.enabled,
+                                onSwitchChange = { enabled ->
+                                    ExtensionHost.store(context).setEnabled(ext.manifest.id, enabled)
+                                    refresh++
+                                },
+                                trailingContent = {
+                                    IconAction(
+                                        Icons.Outlined.Delete,
+                                        contentDescription = stringResource(R.string.ext_uninstall),
+                                    ) {
+                                        ExtensionHost.store(context).uninstall(ext.manifest.id)
+                                        refresh++
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButtonQuiet(
+                        onClick = {
+                            manageSheetOpen = false
+                            guideDialogOpen = true
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text(stringResource(R.string.ext_guide_button)) }
+                    PillButton(
+                        onClick = {
+                            manageSheetOpen = false
+                            installPicker.launch(arrayOf("*/*"))
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text(stringResource(R.string.ext_install)) }
+                }
+            }
+        }
+    }
+
+    if (guideDialogOpen) {
+        AppAlertDialog(
+            onDismissRequest = { guideDialogOpen = false },
+            title = { Text(stringResource(R.string.ext_guide_title)) },
+            text = { Text(stringResource(R.string.ext_guide_body)) },
+            confirmButton = {
+                PillButton(onClick = { guideDialogOpen = false }) { Text(stringResource(R.string.done)) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CapabilityReviewDialog(
+    manifest: ExtensionManifest,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    ConfirmDialog(
+        title = stringResource(R.string.ext_capabilities_title),
+        confirmLabel = stringResource(R.string.install),
+        onDismiss = onDismiss,
+        onConfirm = onConfirm,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.ext_capabilities_message, manifest.name, manifest.version))
+            if (manifest.capabilities.isEmpty()) {
+                Text(stringResource(R.string.ext_capabilities_none), style = MaterialTheme.typography.bodySmall)
+            } else {
+                manifest.capabilities.forEach { cap ->
+                    val (riskLabel, emphasis) =
+                        when (cap.risk) {
+                            RiskLevel.HIGH -> stringResource(R.string.ext_risk_high) to ChipEmphasis.WARN
+                            RiskLevel.ELEVATED -> stringResource(R.string.ext_risk_elevated) to ChipEmphasis.SOFT
+                            RiskLevel.STANDARD -> stringResource(R.string.ext_risk_standard) to ChipEmphasis.NONE
+                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(cap.label, style = MaterialTheme.typography.bodyMedium)
+                            Text(cap.summary, style = MaterialTheme.typography.bodySmall)
+                        }
+                        StatusChip(riskLabel, emphasis = emphasis)
+                    }
                 }
             }
         }
     }
 }
 
-/**
- * The slices doing something now: switched on *and* with apps to act on, since either alone is a setting, not a state.
- * Some ask the platform, so this runs off the main thread. Browsers like app ops have no state to report.
- */
-private fun activeSlices(context: Context): Set<ToolboxSlice> =
-    ToolboxSlices.ALL.filterTo(mutableSetOf()) { it.isActive(context) }
+private fun queryDisplayName(context: Context, uri: Uri): String? =
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) cursor.getString(0) else null
+    }

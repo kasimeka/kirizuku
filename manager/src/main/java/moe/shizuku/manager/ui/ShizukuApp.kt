@@ -115,8 +115,11 @@ import androidx.compose.ui.zIndex
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.ext.store.ExtensionHost
+import moe.shizuku.manager.ext.store.ExtensionToolboxItem
 import moe.shizuku.manager.toolbox.ToolboxSlice
 import moe.shizuku.manager.toolbox.ToolboxSlices
 import moe.shizuku.manager.ui.component.TelevisionFocusOutline
@@ -163,9 +166,12 @@ sealed interface Destination {
     data class Core(val detail: Detail) : Destination
 
     data class Tool(val slice: ToolboxSlice) : Destination
+
+    data class Extension(val item: ExtensionToolboxItem) : Destination
 }
 
 private const val TOOL_KEY_PREFIX = "toolbox:"
+private const val EXT_KEY_PREFIX = "ext:"
 
 /** By name and route; a page of a slice this build lacks is dropped. */
 private val DestinationsSaver =
@@ -175,16 +181,22 @@ private val DestinationsSaver =
                 when (it) {
                     is Destination.Core -> it.detail.name
                     is Destination.Tool -> TOOL_KEY_PREFIX + it.slice.route
+                    is Destination.Extension -> EXT_KEY_PREFIX + it.item.route
                 }
             }
         },
         restore = { keys ->
             keys.mapNotNull { key ->
-                if (key.startsWith(TOOL_KEY_PREFIX)) {
-                    val route = key.removePrefix(TOOL_KEY_PREFIX)
-                    ToolboxSlices.ALL.firstOrNull { it.route == route }?.let(Destination::Tool)
-                } else {
-                    Destination.Core(Detail.valueOf(key))
+                when {
+                    key.startsWith(TOOL_KEY_PREFIX) -> {
+                        val route = key.removePrefix(TOOL_KEY_PREFIX)
+                        ToolboxSlices.ALL.firstOrNull { it.route == route }?.let(Destination::Tool)
+                    }
+                    key.startsWith(EXT_KEY_PREFIX) -> {
+                        val route = key.removePrefix(EXT_KEY_PREFIX)
+                        ExtensionHost.findByRoute(route)?.let(Destination::Extension)
+                    }
+                    else -> Destination.Core(Detail.valueOf(key))
                 }
             }
         },
@@ -218,8 +230,8 @@ private enum class Page(
     SETTINGS(R.string.settings, Icons.Filled.Settings, Icons.Outlined.Settings),
 }
 
-/** The tabs this build has: no Toolbox without a slice to list. */
-private val Tabs = Page.entries.filter { it != TOOLBOX || ToolboxSlices.ALL.isNotEmpty() }
+/** The tabs this build has: no Toolbox when built with `-Pkiri.toolbox=false`. */
+private val Tabs = Page.entries.filter { it != TOOLBOX || BuildConfig.TOOLBOX_ENABLED }
 
 private val Page.index: Int
     get() = Tabs.indexOf(this)
@@ -344,6 +356,7 @@ fun ShizukuApp(
 private fun DetailScreen(destination: Destination, closeDetail: () -> Unit) {
     when (destination) {
         is Destination.Tool -> destination.slice.Screen(onBack = closeDetail)
+        is Destination.Extension -> destination.item.Screen(onBack = closeDetail)
         is Destination.Core ->
             when (val detail = destination.detail) {
                 HIDE_DEVELOPER_OPTIONS,
@@ -560,6 +573,7 @@ private fun PhonePage(
                 bottomPadding = bottomPadding,
                 active = active,
                 onOpenTool = { onOpenDetail(Destination.Tool(it)) },
+                onOpenExtension = { onOpenDetail(Destination.Extension(it)) },
             )
         SETTINGS ->
             SettingsScreen(
@@ -971,7 +985,12 @@ private fun TelevisionPage(
                 warmUp = false,
                 onGrantedCount = onGrantedCount,
             )
-        TOOLBOX -> ToolboxScreen(bottomPadding = 0.dp, onOpenTool = { onOpenDetail(Destination.Tool(it)) })
+        TOOLBOX ->
+            ToolboxScreen(
+                bottomPadding = 0.dp,
+                onOpenTool = { onOpenDetail(Destination.Tool(it)) },
+                onOpenExtension = { onOpenDetail(Destination.Extension(it)) },
+            )
         SETTINGS ->
             SettingsScreen(
                 bottomPadding = 0.dp,

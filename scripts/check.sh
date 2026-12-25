@@ -39,6 +39,11 @@ nixfmt --check flake.nix
 step "Shell (shellcheck)"
 git ls-files -co --exclude-standard -z '*.sh' ':!api/**' | xargs -0 shellcheck --enable=all
 
+step "Lua (stylua, selene, lua-language-server)"
+stylua --check docs/lua-api manager/src/main/assets/extensions
+selene manager/src/main/assets/extensions
+lua-language-server --check .
+
 step "Rust (clippy for every ABI and the host tests, host tests, cargo deny, cargo machete)"
 # From the workspace, so its .cargo/config.toml applies; host-clippy and host-test are its aliases.
 (

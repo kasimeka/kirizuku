@@ -1,0 +1,6 @@
+std = "kirizuku"
+
+[lints]
+global_usage = "deny"
+shadowing = "allow"
+unused_variable = "warn"

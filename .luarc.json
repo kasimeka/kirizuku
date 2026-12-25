@@ -1,0 +1,34 @@
+{
+  "$schema": "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
+  "runtime": {
+    "version": "Lua 5.4",
+    "builtin": {
+      "io": "disable",
+      "os": "disable",
+      "package": "disable",
+      "debug": "disable"
+    }
+  },
+  "workspace": {
+    "library": ["docs/lua-api"],
+    "checkThirdParty": false,
+    "ignoreDir": [".git", "build", "manager/build", "manager/src/main/rust/lua/vendor"]
+  },
+  "diagnostics": {
+    "globals": ["kiri"],
+    "severity": {
+      "undefined-global": "Error",
+      "undefined-field": "Error",
+      "param-type-mismatch": "Error",
+      "return-type-mismatch": "Error",
+      "assign-type-mismatch": "Error",
+      "missing-return": "Error",
+      "unused-local": "Warning",
+      "unused-function": "Warning"
+    }
+  },
+  "type": {
+    "castNumberToInteger": false,
+    "checkTableShape": true
+  }
+}

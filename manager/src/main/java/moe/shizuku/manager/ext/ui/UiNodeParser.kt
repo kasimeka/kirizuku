@@ -1,0 +1,391 @@
+package moe.shizuku.manager.ext.ui
+
+import moe.shizuku.manager.ext.vm.LuaValue
+import moe.shizuku.manager.ext.vm.asArrayOrNull
+import moe.shizuku.manager.ext.vm.asBoolOrNull
+import moe.shizuku.manager.ext.vm.asDoubleOrNull
+import moe.shizuku.manager.ext.vm.asIntOrNull
+import moe.shizuku.manager.ext.vm.asMapOrNull
+import moe.shizuku.manager.ext.vm.asStrOrNull
+
+/** Parses declarative Lua UI tables into strongly typed [UiScreenNode] trees with depth/node bounds. */
+object UiNodeParser {
+    private const val MAX_NODES = 16_384
+    private const val MAX_DEPTH = 24
+
+    fun parseScreen(root: LuaValue): UiScreenNode {
+        val map = root.asMapOrNull() ?: return UiScreenNode(null, null, null, null, UiNode.ErrorCard("screen must be a table"), null, null)
+        val counter = Counter()
+        return UiScreenNode(
+            topBar = map["top_bar"]?.let { parseTopBar(it) },
+            selectionTopBar = map["selection_top_bar"]?.let { parseSelectionTopBar(it) },
+            tabs = map["tabs"]?.let { parseTabs(it, counter, 1) },
+            filterBar = map["filter_bar"]?.let { parseFilterBar(it) },
+            body = map["body"]?.let { parseNode(it, counter, 1) },
+            dialog = map["dialog"]?.let { parseDialog(it, counter, 1) },
+            sheet = map["sheet"]?.let { parseSheet(it, counter, 1) },
+            dimmed = map["dimmed"].asBoolOrNull() == true,
+        )
+    }
+
+    class Counter {
+        var count: Int = 0
+
+        fun take(): Boolean {
+            count++
+            return count <= MAX_NODES
+        }
+    }
+
+    private fun parseActions(raw: LuaValue?): List<UiAction> =
+        raw.asArrayOrNull().orEmpty().mapNotNull { item ->
+            val m = item.asMapOrNull() ?: return@mapNotNull null
+            val id = m["id"].asStrOrNull() ?: return@mapNotNull null
+            val label = m["label"].asStrOrNull().orEmpty()
+            UiAction(
+                id = id,
+                label = label,
+                icon = m["icon"].asStrOrNull(),
+                enabled = m["enabled"].asBoolOrNull() ?: true,
+            )
+        }
+
+    private fun parseTopBar(raw: LuaValue): UiTopBar? {
+        val m = raw.asMapOrNull() ?: return null
+        val title = m["title"].asStrOrNull() ?: ""
+        return UiTopBar(
+            title = title,
+            subtitle = m["subtitle"].asStrOrNull(),
+            back = m["back"].asBoolOrNull() ?: true,
+            refresh = m["refresh"].asBoolOrNull() == true,
+            refreshing = m["refreshing"].asBoolOrNull() == true,
+            switchChecked = m["switch_checked"].asBoolOrNull(),
+            switchEnabled = m["switch_enabled"].asBoolOrNull() ?: true,
+            switchId = m["switch_id"].asStrOrNull(),
+            searchQuery = m["search_query"].asStrOrNull(),
+            searchHint = m["search_hint"].asStrOrNull(),
+            searchOpen = m["search_open"].asBoolOrNull() == true,
+            searchId = m["search_id"].asStrOrNull(),
+            filterButton = m["filter_button"]?.let { parseFilterButton(it) },
+            displayMenu = m["display_menu"]?.let { parseDisplayMenu(it) },
+            actions = parseActions(m["actions"]),
+            menu = parseActions(m["menu"]),
+        )
+    }
+
+    private fun parseFilterButton(raw: LuaValue): UiFilterButton? {
+        val m = raw.asMapOrNull() ?: return null
+        val id = m["id"].asStrOrNull() ?: return null
+        return UiFilterButton(id = id, activeCount = m["active_count"].asIntOrNull() ?: 0)
+    }
+
+    private fun parseFilterBar(raw: LuaValue): UiFilterBar? {
+        val m = raw.asMapOrNull() ?: return null
+        val pills =
+            m["pills"].asArrayOrNull().orEmpty().mapNotNull { entry ->
+                val pm = entry.asMapOrNull() ?: return@mapNotNull null
+                val id = pm["id"].asStrOrNull() ?: return@mapNotNull null
+                val label = pm["label"].asStrOrNull() ?: return@mapNotNull null
+                UiFilterPill(id = id, label = label, operatorLabel = pm["operator"].asStrOrNull())
+            }
+        return UiFilterBar(pills = pills, clearId = m["clear_id"].asStrOrNull())
+    }
+
+    private fun parseDisplayMenu(raw: LuaValue): UiDisplayMenu? {
+        val m = raw.asMapOrNull() ?: return null
+        val id = m["id"].asStrOrNull() ?: "display"
+        val orders =
+            m["orders"].asArrayOrNull().orEmpty().mapNotNull { entry ->
+                val om = entry.asMapOrNull() ?: return@mapNotNull null
+                val value = om["value"].asStrOrNull() ?: return@mapNotNull null
+                UiChoiceOption(value = value, label = om["label"].asStrOrNull() ?: value)
+            }
+        val switches =
+            m["switches"].asArrayOrNull().orEmpty().mapNotNull { entry ->
+                val sm = entry.asMapOrNull() ?: return@mapNotNull null
+                val sid = sm["id"].asStrOrNull() ?: return@mapNotNull null
+                UiDisplaySwitch(
+                    id = sid,
+                    label = sm["label"].asStrOrNull() ?: sid,
+                    checked = sm["checked"].asBoolOrNull() == true,
+                )
+            }
+        return UiDisplayMenu(
+            id = id,
+            orders = orders,
+            selectedOrder = m["selected_order"].asStrOrNull().orEmpty(),
+            switches = switches,
+            actions = parseActions(m["actions"]),
+        )
+    }
+
+    private fun parseSelectionTopBar(raw: LuaValue): UiSelectionTopBar? {
+        val m = raw.asMapOrNull() ?: return null
+        return UiSelectionTopBar(
+            count = m["count"].asIntOrNull() ?: 0,
+            total = m["total"].asIntOrNull() ?: 0,
+            closeId = m["close_id"].asStrOrNull() ?: "selection_close",
+            selectAllId = m["select_all_id"].asStrOrNull() ?: "selection_all",
+            actions = parseActions(m["actions"]),
+        )
+    }
+
+    private fun parseTabs(raw: LuaValue, counter: Counter, depth: Int): UiTabs? {
+        val m = raw.asMapOrNull() ?: return null
+        val id = m["id"].asStrOrNull() ?: "tabs"
+        val items =
+            m["items"].asArrayOrNull().orEmpty().mapNotNull { entry ->
+                val tabMap = entry.asMapOrNull() ?: return@mapNotNull null
+                val tabId = tabMap["id"].asStrOrNull() ?: return@mapNotNull null
+                val label = tabMap["label"].asStrOrNull() ?: tabId
+                val content = tabMap["content"]?.let { parseNode(it, counter, depth + 1) } ?: return@mapNotNull null
+                UiTabItem(id = tabId, label = label, content = content)
+            }
+        return UiTabs(
+            id = id,
+            selectedIndex = (m["selected_index"].asIntOrNull() ?: 0).coerceIn(0, (items.size - 1).coerceAtLeast(0)),
+            items = items,
+        )
+    }
+
+    private fun parseChip(raw: LuaValue): UiStatusChip? {
+        val m = raw.asMapOrNull() ?: return null
+        val text = m["text"].asStrOrNull() ?: return null
+        return UiStatusChip(text = text, emphasis = ChipEmphasis.fromId(m["emphasis"].asStrOrNull()))
+    }
+
+    private fun parseChildren(raw: LuaValue?, counter: Counter, depth: Int): List<UiNode> =
+        raw.asArrayOrNull().orEmpty().mapNotNull { parseNode(it, counter, depth + 1) }
+
+    fun parseNode(raw: LuaValue, counter: Counter = Counter(), depth: Int = 0): UiNode {
+        if (depth > MAX_DEPTH || !counter.take()) return UiNode.Note("UI tree limit exceeded", error = true)
+        val m = raw.asMapOrNull() ?: return UiNode.Note("UI node must be a table", error = true)
+        return when (val type = m["type"].asStrOrNull()) {
+            "list" ->
+                UiNode.ListContainer(
+                    id = m["id"].asStrOrNull(),
+                    items = parseChildren(m["items"], counter, depth),
+                    spacingDp = m["spacing_dp"].asIntOrNull() ?: 12,
+                    refreshing = m["refreshing"].asBoolOrNull() == true,
+                    onRefreshId = m["on_refresh_id"].asStrOrNull(),
+                )
+            "column" -> UiNode.Column(parseChildren(m["children"], counter, depth), m["spacing_dp"].asIntOrNull() ?: 8)
+            "row" -> UiNode.Row(parseChildren(m["children"], counter, depth), m["spacing_dp"].asIntOrNull() ?: 8)
+            "flow_row" -> UiNode.FlowRow(parseChildren(m["children"], counter, depth), m["spacing_dp"].asIntOrNull() ?: 8)
+            "segmented_card" ->
+                UiNode.SegmentedCard(
+                    child = m["child"]?.let { parseNode(it, counter, depth + 1) } ?: UiNode.Empty(""),
+                    selected = m["selected"].asBoolOrNull() == true,
+                    dimmed = m["dimmed"].asBoolOrNull() == true,
+                    onClickId = m["on_click_id"].asStrOrNull(),
+                    onLongClickId = m["on_long_click_id"].asStrOrNull(),
+                )
+            "segmented_column" -> UiNode.SegmentedColumn(parseChildren(m["items"], counter, depth))
+            "list_item" ->
+                UiNode.ListItem(
+                    id = m["id"].asStrOrNull(),
+                    headline = m["headline"].asStrOrNull().orEmpty(),
+                    supporting = m["supporting"].asStrOrNull(),
+                    icon = m["icon"].asStrOrNull(),
+                    iconDrawable = m["icon_drawable"].asStrOrNull(),
+                    trailingChevron = m["trailing_chevron"].asBoolOrNull() == true,
+                    trailingText = m["trailing_text"].asStrOrNull(),
+                    switchChecked = m["switch_checked"].asBoolOrNull(),
+                    switchEnabled = m["switch_enabled"].asBoolOrNull() ?: true,
+                    switchId = m["switch_id"].asStrOrNull(),
+                    checkboxChecked = m["checkbox_checked"].asBoolOrNull(),
+                    enabled = m["enabled"].asBoolOrNull() ?: true,
+                    dimmed = m["dimmed"].asBoolOrNull() == true,
+                )
+            "app_row" ->
+                UiNode.AppRow(
+                    id = m["id"].asStrOrNull().orEmpty(),
+                    packageName = m["package_name"].asStrOrNull().orEmpty(),
+                    userId = m["user_id"].asIntOrNull() ?: 0,
+                    label = m["label"].asStrOrNull(),
+                    subtitle = m["subtitle"].asStrOrNull(),
+                    system = m["system"].asBoolOrNull() == true,
+                    pinned = m["pinned"].asBoolOrNull() == true,
+                    showPin = m["show_pin"].asBoolOrNull() ?: true,
+                    pinId = m["pin_id"].asStrOrNull(),
+                    selected = m["selected"].asBoolOrNull() == true,
+                    selecting = m["selecting"].asBoolOrNull() == true,
+                    switchChecked = m["switch_checked"].asBoolOrNull(),
+                    switchEnabled = m["switch_enabled"].asBoolOrNull() ?: true,
+                    switchId = m["switch_id"].asStrOrNull(),
+                    chips = m["chips"].asArrayOrNull().orEmpty().mapNotNull(::parseChip),
+                    footer = m["footer"]?.let { parseNode(it, counter, depth + 1) },
+                    onLongClickId = m["on_long_click_id"].asStrOrNull(),
+                )
+            "expressive_card" ->
+                UiNode.ExpressiveCard(
+                    id = m["id"].asStrOrNull(),
+                    icon = m["icon"].asStrOrNull() ?: "outlined.extension",
+                    title = m["title"].asStrOrNull().orEmpty(),
+                    body = m["body"].asStrOrNull(),
+                    enabled = m["enabled"].asBoolOrNull() ?: true,
+                )
+            "section_header" -> UiNode.SectionHeader(m["text"].asStrOrNull().orEmpty())
+            "section_title" -> UiNode.SectionTitle(m["text"].asStrOrNull().orEmpty())
+            "note" -> UiNode.Note(m["text"].asStrOrNull().orEmpty(), error = m["error"].asBoolOrNull() == true)
+            "text" -> UiNode.TextBlock(m["text"].asStrOrNull().orEmpty(), monospace = m["monospace"].asBoolOrNull() == true)
+            "button" ->
+                UiNode.Button(
+                    id = m["id"].asStrOrNull().orEmpty(),
+                    label = m["label"].asStrOrNull().orEmpty(),
+                    quiet = m["quiet"].asBoolOrNull() == true,
+                    enabled = m["enabled"].asBoolOrNull() ?: true,
+                )
+            "switch" ->
+                UiNode.SwitchRow(
+                    id = m["id"].asStrOrNull().orEmpty(),
+                    label = m["label"].asStrOrNull().orEmpty(),
+                    supporting = m["supporting"].asStrOrNull(),
+                    checked = m["checked"].asBoolOrNull() == true,
+                    enabled = m["enabled"].asBoolOrNull() ?: true,
+                )
+            "choice_row" ->
+                UiNode.ChoiceRow(
+                    id = m["id"].asStrOrNull().orEmpty(),
+                    label = m["label"].asStrOrNull().orEmpty(),
+                    supporting = m["supporting"].asStrOrNull(),
+                    selected = m["selected"].asBoolOrNull() == true,
+                    enabled = m["enabled"].asBoolOrNull() ?: true,
+                )
+            "segmented_choice" ->
+                UiNode.SegmentedChoice(
+                    id = m["id"].asStrOrNull().orEmpty(),
+                    options =
+                        m["options"].asArrayOrNull().orEmpty().mapNotNull { entry ->
+                            val om = entry.asMapOrNull() ?: return@mapNotNull null
+                            val value = om["value"].asStrOrNull() ?: return@mapNotNull null
+                            UiChoiceOption(value, om["label"].asStrOrNull() ?: value)
+                        },
+                    selected = m["selected"].asStrOrNull().orEmpty(),
+                )
+            "filter_chip" ->
+                UiNode.FilterChip(
+                    id = m["id"].asStrOrNull().orEmpty(),
+                    label = m["label"].asStrOrNull().orEmpty(),
+                    selected = m["selected"].asBoolOrNull() == true,
+                    enabled = m["enabled"].asBoolOrNull() ?: true,
+                )
+            "assist_chip" ->
+                UiNode.AssistChip(
+                    id = m["id"].asStrOrNull().orEmpty(),
+                    label = m["label"].asStrOrNull().orEmpty(),
+                    enabled = m["enabled"].asBoolOrNull() ?: true,
+                )
+            "status_chip" ->
+                UiNode.StatusChip(
+                    UiStatusChip(
+                        text = m["text"].asStrOrNull().orEmpty(),
+                        emphasis = ChipEmphasis.fromId(m["emphasis"].asStrOrNull()),
+                    )
+                )
+            "text_field" ->
+                UiNode.TextField(
+                    id = m["id"].asStrOrNull().orEmpty(),
+                    value = m["value"].asStrOrNull().orEmpty(),
+                    label = m["label"].asStrOrNull(),
+                    placeholder = m["placeholder"].asStrOrNull(),
+                    error = m["error"].asStrOrNull(),
+                    monospace = m["monospace"].asBoolOrNull() == true,
+                    singleLine = m["single_line"].asBoolOrNull() ?: true,
+                    numeric = m["numeric"].asBoolOrNull() == true,
+                    enabled = m["enabled"].asBoolOrNull() ?: true,
+                )
+            "search_field" ->
+                UiNode.SearchField(
+                    id = m["id"].asStrOrNull().orEmpty(),
+                    query = m["query"].asStrOrNull().orEmpty(),
+                    hint = m["hint"].asStrOrNull().orEmpty(),
+                    watchOpen = m["watch_open"].asBoolOrNull() == true,
+                )
+            "slider" ->
+                UiNode.Slider(
+                    id = m["id"].asStrOrNull().orEmpty(),
+                    value = (m["value"].asDoubleOrNull() ?: 0.0).toFloat(),
+                    min = (m["min"].asDoubleOrNull() ?: 0.0).toFloat(),
+                    max = (m["max"].asDoubleOrNull() ?: 1.0).toFloat(),
+                    label = m["label"].asStrOrNull(),
+                )
+            "progress" ->
+                UiNode.Progress(
+                    fraction = m["fraction"].asDoubleOrNull()?.toFloat(),
+                    caption = m["caption"].asStrOrNull(),
+                )
+            "empty" -> UiNode.Empty(m["text"].asStrOrNull().orEmpty())
+            "loading" -> UiNode.Loading(m["text"].asStrOrNull())
+            "error_card" ->
+                UiNode.ErrorCard(
+                    message = m["message"].asStrOrNull().orEmpty(),
+                    actionId = m["action_id"].asStrOrNull(),
+                    actionLabel = m["action_label"].asStrOrNull(),
+                )
+            else -> UiNode.Note("Unsupported UI node: $type", error = true)
+        }
+    }
+
+    private fun parseDialog(raw: LuaValue, counter: Counter, depth: Int): UiDialog? {
+        val m = raw.asMapOrNull() ?: return null
+        val id = m["id"].asStrOrNull() ?: "dialog"
+        val title = m["title"].asStrOrNull().orEmpty()
+        return when (m["type"].asStrOrNull()) {
+            "confirm_dialog" ->
+                UiDialog.Confirm(
+                    id = id,
+                    title = title,
+                    message = m["message"].asStrOrNull().orEmpty(),
+                    confirmLabel = m["confirm_label"].asStrOrNull() ?: "OK",
+                    dismissLabel = m["dismiss_label"].asStrOrNull(),
+                    content = m["content"]?.let { parseNode(it, counter, depth + 1) },
+                )
+            "alert_dialog" ->
+                UiDialog.Alert(
+                    id = id,
+                    title = title,
+                    message = m["message"].asStrOrNull(),
+                    confirmLabel = m["confirm_label"].asStrOrNull() ?: "OK",
+                    content = m["content"]?.let { parseNode(it, counter, depth + 1) },
+                )
+            "name_dialog" ->
+                UiDialog.Name(
+                    id = id,
+                    title = title,
+                    label = m["label"].asStrOrNull().orEmpty(),
+                    initial = m["initial"].asStrOrNull().orEmpty(),
+                )
+            "progress_dialog" ->
+                UiDialog.Progress(
+                    id = id,
+                    title = title,
+                    fraction = m["fraction"].asDoubleOrNull()?.toFloat(),
+                    caption = m["caption"].asStrOrNull(),
+                    cancellable = m["cancellable"].asBoolOrNull() == true,
+                )
+            "done_dialog" ->
+                UiDialog.Done(
+                    id = id,
+                    title = title,
+                    message = m["message"].asStrOrNull().orEmpty(),
+                    content = m["content"]?.let { parseNode(it, counter, depth + 1) },
+                )
+            "cancel_dialog" ->
+                UiDialog.Cancel(
+                    id = id,
+                    title = title,
+                    content = m["content"]?.let { parseNode(it, counter, depth + 1) } ?: UiNode.Empty(""),
+                )
+            else -> null
+        }
+    }
+
+    private fun parseSheet(raw: LuaValue, counter: Counter, depth: Int): UiSheet? {
+        val m = raw.asMapOrNull() ?: return null
+        val id = m["id"].asStrOrNull() ?: "sheet"
+        val title = m["title"].asStrOrNull().orEmpty()
+        val content = m["content"]?.let { parseNode(it, counter, depth + 1) } ?: return null
+        return UiSheet(id = id, title = title, content = content)
+    }
+}

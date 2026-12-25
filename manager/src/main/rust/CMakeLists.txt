@@ -6,7 +6,7 @@ project(shizuku LANGUAGES C)
 # packages only CMake's own targets, so those are executables and libraries of an empty C file each.
 # From the dev shell (Corrosion_ROOT), which is the host's, so the NDK's re-rooting of package searches is off for it.
 find_package(Corrosion REQUIRED NO_CMAKE_FIND_ROOT_PATH)
-corrosion_import_crate(MANIFEST_PATH Cargo.toml CRATES starter pairing LOCKED NO_STD)
+corrosion_import_crate(MANIFEST_PATH Cargo.toml CRATES lua pairing starter LOCKED NO_STD)
 # The version is written by Gradle (writeNativeVersion) into a generated file rather than passed as -D arguments
 # on CMake's command line, so AGP's .cxx/<hash> cache (Rust crates + BoringSSL) survives commits and version bumps.
 set(KIRIZUKU_VERSION_FILE "${CMAKE_CURRENT_LIST_DIR}/../../../build/generated/nativeVersion/version.cmake")
@@ -16,6 +16,8 @@ endif ()
 # The version goes into both crates' records.
 corrosion_set_env_vars(starter
         "KIRIZUKU_VERSION_NAME=${KIRIZUKU_VERSION_NAME}" "KIRIZUKU_VERSION_CODE=${KIRIZUKU_VERSION_CODE}")
+# Lua's build script compiles Lua 5.4.9 and the C shim with this ABI's NDK.
+corrosion_set_env_vars(lua "ANDROID_NDK_ROOT=${ANDROID_NDK}")
 # Pairing's build script builds BoringSSL with this ABI's NDK.
 corrosion_set_env_vars(pairing
         "KIRIZUKU_VERSION_NAME=${KIRIZUKU_VERSION_NAME}" "KIRIZUKU_VERSION_CODE=${KIRIZUKU_VERSION_CODE}"
@@ -39,6 +41,18 @@ target_link_libraries(adb PRIVATE pairing log)
 target_link_options(adb PRIVATE
         -Wl,--undefined=JNI_OnLoad
         "-Wl,--version-script=${ADB_EXPORTS}"
+        -Wl,--gc-sections
+        -Wl,--as-needed
+)
+
+# Sandboxed Lua 5.4.9 VM and TLV codec, libkirilua.so.
+set(LUA_EXPORTS "${CMAKE_CURRENT_LIST_DIR}/lua/libkirilua.map")
+add_library(kirilua SHARED "${CMAKE_CURRENT_BINARY_DIR}/empty.c")
+set_target_properties(kirilua PROPERTIES LINK_DEPENDS "${LUA_EXPORTS}")
+target_link_libraries(kirilua PRIVATE lua m log)
+target_link_options(kirilua PRIVATE
+        -Wl,--undefined=JNI_OnLoad
+        "-Wl,--version-script=${LUA_EXPORTS}"
         -Wl,--gc-sections
         -Wl,--as-needed
 )

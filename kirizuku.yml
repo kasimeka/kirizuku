@@ -1,0 +1,51 @@
+globals:
+  kiri:
+    any: true
+  require:
+    args:
+      - type: string
+    any: true
+  assert:
+    any: true
+  error:
+    any: true
+  ipairs:
+    any: true
+  next:
+    any: true
+  pairs:
+    any: true
+  pcall:
+    any: true
+  rawequal:
+    any: true
+  rawget:
+    any: true
+  rawlen:
+    any: true
+  rawset:
+    any: true
+  select:
+    any: true
+  setmetatable:
+    any: true
+  getmetatable:
+    any: true
+  tonumber:
+    any: true
+  tostring:
+    any: true
+  type:
+    any: true
+  xpcall:
+    any: true
+  coroutine:
+    any: true
+  table:
+    any: true
+  string:
+    any: true
+  utf8:
+    any: true
+  math:
+    any: true
