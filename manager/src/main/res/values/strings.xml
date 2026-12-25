@@ -872,7 +872,10 @@
     <string name="ext_manage">Manage extensions</string>
     <string name="ext_guide_title">Lua extensions</string>
     <string name="ext_guide_summary">Toolbox tools run on Kirizuku’s sandboxed Lua Extension API. You can install or build your own extensions.</string>
-    <string name="ext_guide_body">Each extension is a .kiriext, .zip, or .lua file with a manifest.lua and init.lua.\n\nmanifest.lua declares id, name, version, api = 1, and only the capabilities it needs. init.lua returns { init, update, view } using kiri.ui.* Material 3 Expressive components.\n\nSee docs/lua-extensions.md and docs/lua-api/kiri.lua for the full API and LuaLS type stubs.</string>
+    <string name="ext_guide_body">Each extension is a .kiriext, .zip, or .lua file with a manifest.lua and init.lua.\n\nmanifest.lua declares id, name, version, api = 1, and only the capabilities it needs. init.lua returns { init, update, view } using kiri.ui.* Material 3 Expressive components.\n\nOpen the docs below for the full API and LuaLS type stubs.</string>
+    <string name="ext_doc_guide">Extension API guide</string>
+    <string name="ext_doc_types">LuaLS type stubs</string>
+    <string name="ext_doc_library">Embeddable library README</string>
     <string name="ext_capabilities_title">Review capabilities</string>
     <string name="ext_capabilities_message">%1$s (%2$s) requests:</string>
     <string name="ext_capabilities_none">No privileged capabilities requested.</string>

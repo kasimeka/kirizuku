@@ -72,6 +72,7 @@ import moe.shizuku.manager.ui.component.ScrollingList
 import moe.shizuku.manager.ui.component.SegmentedColumn
 import moe.shizuku.manager.ui.component.SegmentedListItem
 import moe.shizuku.manager.ui.component.StatusChip
+import moe.shizuku.manager.utils.CustomTabsHelper
 
 internal data class PendingExtensionInstall(
     val fileName: String,
@@ -426,15 +427,79 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
     }
 
     if (guideDialogOpen) {
-        AppAlertDialog(
-            onDismissRequest = { guideDialogOpen = false },
-            title = { Text(stringResource(R.string.ext_guide_title)) },
-            text = { Text(stringResource(R.string.ext_guide_body)) },
-            confirmButton = {
-                PillButton(onClick = { guideDialogOpen = false }) { Text(stringResource(R.string.done)) }
-            },
-        )
+        ExtensionGuideDialog(onDismiss = { guideDialogOpen = false })
     }
+}
+
+private const val EXT_DOCS_GUIDE_URL =
+    "https://github.com/kasimeka/kirizuku/blob/extensions/docs/lua-extensions.md"
+private const val EXT_DOCS_TYPES_URL =
+    "https://github.com/kasimeka/kirizuku/blob/extensions/docs/lua-api/kiri.lua"
+private const val EXT_DOCS_LIBRARY_URL =
+    "https://github.com/kasimeka/kirizuku/blob/extensions/extensions/README.md"
+
+@Composable
+internal fun ExtensionGuideDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.ext_guide_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.ext_guide_body))
+                SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
+                    item {
+                        SegmentedListItem(
+                            centerSlots = true,
+                            leadingContent = {
+                                Icon(
+                                    Icons.Outlined.MenuBook,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            },
+                            headlineContent = { Text(stringResource(R.string.ext_doc_guide)) },
+                            supportingContent = { Text("docs/lua-extensions.md") },
+                            onClick = { CustomTabsHelper.launchUrlOrCopy(context, EXT_DOCS_GUIDE_URL) },
+                        )
+                    }
+                    item {
+                        SegmentedListItem(
+                            centerSlots = true,
+                            leadingContent = {
+                                Icon(
+                                    Icons.Outlined.MenuBook,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            },
+                            headlineContent = { Text(stringResource(R.string.ext_doc_types)) },
+                            supportingContent = { Text("docs/lua-api/kiri.lua") },
+                            onClick = { CustomTabsHelper.launchUrlOrCopy(context, EXT_DOCS_TYPES_URL) },
+                        )
+                    }
+                    item {
+                        SegmentedListItem(
+                            centerSlots = true,
+                            leadingContent = {
+                                Icon(
+                                    Icons.Outlined.MenuBook,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            },
+                            headlineContent = { Text(stringResource(R.string.ext_doc_library)) },
+                            supportingContent = { Text("extensions/README.md") },
+                            onClick = { CustomTabsHelper.launchUrlOrCopy(context, EXT_DOCS_LIBRARY_URL) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            PillButton(onClick = onDismiss) { Text(stringResource(R.string.done)) }
+        },
+    )
 }
 
 @Composable

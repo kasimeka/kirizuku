@@ -844,7 +844,10 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="ext_manage">管理扩展</string>
     <string name="ext_guide_title">Lua 扩展</string>
     <string name="ext_guide_summary">工具箱中的工具运行在 Kirizuku 的沙盒 Lua 扩展 API 上。你可以安装或开发自己的扩展。</string>
-    <string name="ext_guide_body">每个扩展都是包含 manifest.lua 和 init.lua 的 .kiriext、.zip 或 .lua 文件。\n\nmanifest.lua 声明 id、name、version、api = 1 以及所需权限。init.lua 使用 kiri.ui.* Material 3 Expressive 组件返回 { init, update, view }。\n\n完整 API 和 LuaLS 类型定义请查看 docs/lua-extensions.md 和 docs/lua-api/kiri.lua。</string>
+    <string name="ext_guide_body">每个扩展都是包含 manifest.lua 和 init.lua 的 .kiriext、.zip 或 .lua 文件。\n\nmanifest.lua 声明 id、name、version、api = 1 以及所需权限。init.lua 使用 kiri.ui.* Material 3 Expressive 组件返回 { init, update, view }。\n\n点击下方文档查看完整 API 和 LuaLS 类型定义。</string>
+    <string name="ext_doc_guide">扩展 API 指南</string>
+    <string name="ext_doc_types">LuaLS 类型定义</string>
+    <string name="ext_doc_library">可嵌入库说明</string>
     <string name="ext_capabilities_title">审查权限</string>
     <string name="ext_capabilities_message">%1$s（%2$s）请求以下权限：</string>
     <string name="ext_capabilities_none">未请求任何特权能力。</string>

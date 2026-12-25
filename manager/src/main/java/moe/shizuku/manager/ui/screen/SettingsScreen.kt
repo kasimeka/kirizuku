@@ -1143,16 +1143,7 @@ private fun AboutSection(state: SettingsState) {
     }
 
     if (extGuideOpen) {
-        moe.shizuku.manager.ui.component.AppAlertDialog(
-            onDismissRequest = { extGuideOpen = false },
-            title = { Text(stringResource(R.string.ext_guide_title)) },
-            text = { Text(stringResource(R.string.ext_guide_body)) },
-            confirmButton = {
-                moe.shizuku.manager.ui.component.PillButton(onClick = { extGuideOpen = false }) {
-                    Text(stringResource(R.string.done))
-                }
-            },
-        )
+        ExtensionGuideDialog(onDismiss = { extGuideOpen = false })
     }
 }
 
