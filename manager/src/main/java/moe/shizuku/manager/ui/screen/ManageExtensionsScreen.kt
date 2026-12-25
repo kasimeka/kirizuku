@@ -628,11 +628,11 @@ fun ManageExtensionsScreen(
 }
 
 private const val EXT_DOCS_GUIDE_URL =
-    "https://github.com/kasimeka/kirizuku/blob/extensions/docs/lua-extensions.md"
+    "https://github.com/kasimeka/kirizuku/blob/main/docs/lua-extensions.md"
 private const val EXT_DOCS_TYPES_URL =
-    "https://github.com/kasimeka/kirizuku/blob/extensions/docs/lua-api/kiri.lua"
+    "https://github.com/kasimeka/kirizuku/blob/main/docs/lua-api/kiri.lua"
 private const val EXT_DOCS_LIBRARY_URL =
-    "https://github.com/kasimeka/kirizuku/blob/extensions/extensions/README.md"
+    "https://github.com/kasimeka/kirizuku/blob/main/extensions/README.md"
 
 @Composable
 internal fun ExtensionGuideDialog(onDismiss: () -> Unit) {
