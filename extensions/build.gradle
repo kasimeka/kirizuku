@@ -6,6 +6,9 @@ plugins {
 
 android {
     namespace = "moe.shizuku.extensions"
+    defaultConfig {
+        consumerProguardFiles "consumer-rules.pro"
+    }
     testOptions {
         unitTests.returnDefaultValues = true
     }
