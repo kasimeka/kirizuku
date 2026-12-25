@@ -2,6 +2,7 @@ package moe.shizuku.manager.ext.runtime
 
 import moe.shizuku.manager.ext.cap.CallContext
 import moe.shizuku.manager.ext.cap.CapabilityRegistry
+import moe.shizuku.manager.ext.cap.ExtensionPermissions
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import moe.shizuku.manager.ext.vm.LuaResult
 import moe.shizuku.manager.ext.vm.LuaValue
@@ -9,10 +10,11 @@ import moe.shizuku.manager.ext.vm.LuaVm
 import moe.shizuku.manager.ext.vm.VmLimits
 import moe.shizuku.manager.ext.vm.asStrOrNull
 
-/** Runs short-lived headless extension hooks (`is_supported`, `is_active`, `switch_*`) off the main thread. */
+/** Runs short-lived headless extension hooks (`is_supported`, `is_active`, `switch_*`, `on_server_start`). */
 class ExtensionHeadlessRunner(
     private val preludeSource: String,
     private val capabilities: CapabilityRegistry,
+    private val permissions: ExtensionPermissions? = null,
 ) {
     fun callHook(
         manifest: ExtensionManifest,
@@ -29,6 +31,13 @@ class ExtensionHeadlessRunner(
                 val source = moduleLoader(name) ?: throw IllegalArgumentException("module not found: $name")
                 LuaValue.Str(source)
             } else {
+                val provider = capabilities.providerFor(slice)
+                val required = provider?.capability
+                if (required != null && provider.requiresRuntimeGrant(method) && permissions != null) {
+                    if (!permissions.check(manifest.id, required)) {
+                        throw SecurityException("permission required for '${required.id}'")
+                    }
+                }
                 capabilities.invoke(ctx, slice, method, args)
             }
         }

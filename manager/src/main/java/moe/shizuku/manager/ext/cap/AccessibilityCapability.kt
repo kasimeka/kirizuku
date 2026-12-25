@@ -15,6 +15,9 @@ class AccessibilityCapability(private val context: Context) : CapabilityProvider
     override val capability: Capability = Capability.ACCESSIBILITY
     override val sliceName: String = "accessibility"
 
+    override fun requiresRuntimeGrant(method: String): Boolean =
+        method !in setOf("list_services", "is_active")
+
     override fun invoke(ctx: CallContext, method: String, args: LuaValue): LuaValue {
         val app = context.applicationContext
         val m = args.asMapOrNull().orEmpty()

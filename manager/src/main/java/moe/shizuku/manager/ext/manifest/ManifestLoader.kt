@@ -89,15 +89,14 @@ object ManifestLoader {
                 is CapParse.Ok -> capabilities.set
             }
 
+        val hasUi = map["has_ui"].asBoolOrNull() ?: true
         val hooksMap = map["hooks"].asMapOrNull().orEmpty()
         val hooks =
             ExtensionHooks(
                 isSupported = hooksMap["is_supported"].asBoolOrNull() == true,
                 isActive = hooksMap["is_active"].asBoolOrNull() == true,
                 switch = hooksMap["switch"].asBoolOrNull() == true,
-                foregroundHold = hooksMap["foreground_hold"].asBoolOrNull() == true,
-                backup = hooksMap["backup"].asBoolOrNull() == true,
-                boot = hooksMap["boot"].asBoolOrNull() == true,
+                onServerStart = hooksMap["on_server_start"].asBoolOrNull() == true,
             )
 
         return ManifestResult.Ok(
@@ -112,6 +111,7 @@ object ManifestLoader {
                 entry = entry,
                 capabilities = parsedCaps,
                 hooks = hooks,
+                hasUi = hasUi,
             )
         )
     }

@@ -1097,4 +1097,15 @@
     </plurals>
     <string name="wifi_backup_unreadable">Could not read the file, or the password is wrong. Check the log for details.</string>
     <string name="wifi_backup_unwritable">Could not write the file. Check the log for details.</string>
+    <string name="ext_modules_note">Each toggled module runs in a sandboxed Lua VM. Turning a module off completely unloads it.</string>
+    <string name="ext_module_badge">Lua module</string>
+    <string name="ext_module_unloaded">Unloaded</string>
+    <string name="ext_module_disabled_toast">Enable this module to open it.</string>
+    <string name="ext_perm_title">Allow %1$s?</string>
+    <string name="ext_perm_action">Action: %1$s</string>
+    <string name="ext_perm_ask_every_time">Ask every time</string>
+    <string name="ext_perm_timed">Allowed temporarily</string>
+    <string name="ext_perm_none_sensitive">No sensitive permissions required.</string>
+    <string name="ext_module_background">Background module</string>
+    <string name="ext_module_background_toast">Runs automatically when Shizuku starts.</string>
 </resources>

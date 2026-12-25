@@ -13,5 +13,8 @@ interface CapabilityProvider {
     val capability: Capability?
     val sliceName: String
 
+    fun requiresRuntimeGrant(method: String): Boolean =
+        capability != null && capability?.risk != RiskLevel.STANDARD
+
     fun invoke(ctx: CallContext, method: String, args: LuaValue): LuaValue
 }

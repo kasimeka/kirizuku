@@ -15,6 +15,9 @@ class AppOpsCapability : CapabilityProvider {
     override val capability: Capability = Capability.APPOPS
     override val sliceName: String = "appops"
 
+    override fun requiresRuntimeGrant(method: String): Boolean =
+        method !in setOf("autostart_is_active", "autostart_gate_is_on", "read_denied")
+
     override fun invoke(ctx: CallContext, method: String, args: LuaValue): LuaValue {
         val m = args.asMapOrNull().orEmpty()
         return when (method) {

@@ -7,6 +7,8 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -694,6 +696,7 @@ private fun RowExtras(state: ToggleListState, pi: PackageInfo, slot: UserPackage
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FirewallScopeRow(
     state: ToggleListState,
@@ -702,8 +705,8 @@ private fun FirewallScopeRow(
     isMobileOnly: Boolean,
 ) {
     val enabled = state.gateOn && state.canReachPlatform
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    FlowRow(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.padding(top = 4.dp),
     ) {
@@ -711,18 +714,19 @@ private fun FirewallScopeRow(
             text = stringResource(R.string.firewall_block_scope_label),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.CenterVertically),
         )
         FilterChip(
             selected = isMobileOnly,
             enabled = enabled,
             onClick = { if (!isMobileOnly) state.toggleMobileOnly(lane, slot, isMobileOnly = false) },
-            label = { Text(stringResource(R.string.firewall_block_mobile_data)) },
+            label = { Text(stringResource(R.string.firewall_block_mobile_data), maxLines = 1, softWrap = false) },
         )
         FilterChip(
             selected = !isMobileOnly,
             enabled = enabled,
             onClick = { if (isMobileOnly) state.toggleMobileOnly(lane, slot, isMobileOnly = true) },
-            label = { Text(stringResource(R.string.all_networks)) },
+            label = { Text(stringResource(R.string.all_networks), maxLines = 1, softWrap = false) },
         )
     }
 }

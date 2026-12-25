@@ -25,6 +25,8 @@ class PowerThermalCapability : CapabilityProvider {
     override val capability: Capability = Capability.POWER_THERMAL
     override val sliceName: String = "power.thermal"
 
+    override fun requiresRuntimeGrant(method: String): Boolean = method != "read_telemetry"
+
     override fun invoke(ctx: CallContext, method: String, args: LuaValue): LuaValue {
         val m = args.asMapOrNull().orEmpty()
         return when (method) {

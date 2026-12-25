@@ -1064,4 +1064,15 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     </plurals>
     <string name="wifi_backup_unreadable">无法读取该文件，或密码错误。详情请查看日志。</string>
     <string name="wifi_backup_unwritable">无法写入该文件。详情请查看日志。</string>
+    <string name="ext_modules_note">每个开关模块都运行在沙盒 Lua 虚拟机中。关闭模块后会将其完全卸载。</string>
+    <string name="ext_module_badge">Lua 模块</string>
+    <string name="ext_module_unloaded">已卸载</string>
+    <string name="ext_module_disabled_toast">请先启用此模块再打开。</string>
+    <string name="ext_perm_title">允许 %1$s 吗？</string>
+    <string name="ext_perm_action">操作：%1$s</string>
+    <string name="ext_perm_ask_every_time">每次询问</string>
+    <string name="ext_perm_timed">临时允许</string>
+    <string name="ext_perm_none_sensitive">无需敏感权限。</string>
+    <string name="ext_module_background">后台模块</string>
+    <string name="ext_module_background_toast">Shizuku 启动时自动运行。</string>
 </resources>

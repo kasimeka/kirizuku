@@ -13,6 +13,8 @@ class DisplayCapability : CapabilityProvider {
     override val capability: Capability = Capability.DISPLAY
     override val sliceName: String = "display"
 
+    override fun requiresRuntimeGrant(method: String): Boolean = method != "read"
+
     override fun invoke(ctx: CallContext, method: String, args: LuaValue): LuaValue {
         val map = args.asMapOrNull().orEmpty()
         return when (method) {

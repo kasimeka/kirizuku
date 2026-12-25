@@ -38,6 +38,7 @@
 ---@field api integer
 ---@field min_sdk integer?
 ---@field entry string?
+---@field has_ui boolean?
 ---@field capabilities KiriCapability[]?
 ---@field hooks table<string, boolean>?
 
@@ -59,6 +60,7 @@
 ---@field is_active? fun(): boolean
 ---@field switch_is_on? fun(): boolean?
 ---@field switch_apply? fun(on: boolean): boolean?
+---@field on_server_start? fun(info: { uid: integer, sdk: integer })
 
 ---@class KiriUiNamespace
 local ui = {}

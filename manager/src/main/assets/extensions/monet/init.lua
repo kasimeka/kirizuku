@@ -183,37 +183,44 @@ return {
     })
 
     items[#items + 1] = ui.section_title({ text = kiri.i18n("monet_seed") })
-    items[#items + 1] = ui.color_bar({
-      label = kiri.i18n("monet_seed"),
-      hex = "#" .. state.seed_hex,
-      argb = state.seed_argb,
-    })
-    items[#items + 1] = ui.text_field({
-      id = "hex_field",
-      value = state.hex_field,
-      label = "Hex (RRGGBB)",
-      monospace = true,
-      single_line = true,
-    })
-    items[#items + 1] = ui.slider({
-      id = "hue",
-      label = kiri.i18n("monet_hue"),
-      value = state.hue,
-      min = 0,
-      max = 359,
-    })
-    items[#items + 1] = ui.slider({
-      id = "saturation",
-      label = kiri.i18n("monet_saturation"),
-      value = state.saturation,
-      min = 0,
-      max = 1,
-    })
-    items[#items + 1] = ui.button({
-      id = "from_wallpaper",
-      label = kiri.i18n("monet_from_wallpaper"),
-      quiet = true,
-      enabled = state.running and not state.busy,
+    items[#items + 1] = ui.segmented_card({
+      child = ui.column({
+        spacing_dp = 12,
+        children = {
+          ui.color_bar({
+            label = kiri.i18n("monet_seed"),
+            hex = "#" .. state.seed_hex,
+            argb = state.seed_argb,
+          }),
+          ui.text_field({
+            id = "hex_field",
+            value = state.hex_field,
+            label = "Hex (RRGGBB)",
+            monospace = true,
+            single_line = true,
+          }),
+          ui.slider({
+            id = "hue",
+            label = kiri.i18n("monet_hue"),
+            value = state.hue,
+            min = 0,
+            max = 359,
+          }),
+          ui.slider({
+            id = "saturation",
+            label = kiri.i18n("monet_saturation"),
+            value = state.saturation,
+            min = 0,
+            max = 1,
+          }),
+          ui.button({
+            id = "from_wallpaper",
+            label = kiri.i18n("monet_from_wallpaper"),
+            quiet = true,
+            enabled = state.running and not state.busy,
+          }),
+        },
+      }),
     })
 
     items[#items + 1] = ui.section_title({ text = kiri.i18n("monet_style") })

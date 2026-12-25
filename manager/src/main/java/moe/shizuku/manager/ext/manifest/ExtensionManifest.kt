@@ -17,9 +17,7 @@ data class ExtensionHooks(
     val isSupported: Boolean = false,
     val isActive: Boolean = false,
     val switch: Boolean = false,
-    val foregroundHold: Boolean = false,
-    val backup: Boolean = false,
-    val boot: Boolean = false,
+    val onServerStart: Boolean = false,
 )
 
 data class ExtensionManifest(
@@ -33,6 +31,7 @@ data class ExtensionManifest(
     val entry: String,
     val capabilities: Set<Capability>,
     val hooks: ExtensionHooks,
+    val hasUi: Boolean = true,
 ) {
     companion object {
         const val CURRENT_API_VERSION: Int = 1

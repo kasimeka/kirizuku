@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
@@ -53,6 +55,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
+import moe.shizuku.manager.ext.cap.Capability
+import moe.shizuku.manager.ext.cap.ExtensionGrant
 import moe.shizuku.manager.ext.cap.RiskLevel
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import moe.shizuku.manager.ext.manifest.ManifestResult
@@ -127,6 +131,8 @@ fun ToolboxScreen(
     var supportedKotlin by remember { mutableStateOf(ToolboxSlices.ALL.filter { it.isSupported() }) }
     var luaItems by remember { mutableStateOf<List<ExtensionToolboxItem>>(emptyList()) }
     var userExtensions by remember { mutableStateOf<List<InstalledExtension>>(emptyList()) }
+    var allExtensions by remember { mutableStateOf<List<InstalledExtension>>(emptyList()) }
+    var extensionGrants by remember { mutableStateOf<Map<String, Map<Capability, ExtensionGrant>>>(emptyMap()) }
     var pendingInstall by remember { mutableStateOf<PendingInstall?>(null) }
     var manageSheetOpen by remember { mutableStateOf(false) }
     var guideDialogOpen by remember { mutableStateOf(false) }
@@ -169,19 +175,29 @@ fun ToolboxScreen(
         val loadedKotlin = withContext(Dispatchers.IO) { ToolboxSlices.ALL.filter { it.askSupported() } }
         val loadedLua =
             withContext(Dispatchers.IO) {
-                ExtensionHost.listToolboxItems(context).filter { it.isSupported() }
+                ExtensionHost.listAllToolboxItems(context).filter { it.isSupported() }
             }
         val loadedUser = withContext(Dispatchers.IO) { ExtensionHost.store(context).listUser() }
+        val loadedAll = loadedLua.map { it.extension }
+        val grants =
+            withContext(Dispatchers.IO) {
+                val perms = ExtensionHost.permissions(context)
+                loadedAll.associate { ext ->
+                    ext.manifest.id.value to perms.listGrants(ext.manifest.id)
+                }
+            }
         val activeSet =
             withContext(Dispatchers.IO) {
                 buildSet {
                     loadedKotlin.forEach { if (it.isActive(context)) add("kt:${it.route}") }
-                    loadedLua.forEach { if (it.isActive()) add(it.route) }
+                    loadedLua.forEach { if (it.extension.enabled && it.isActive()) add(it.route) }
                 }
             }
         supportedKotlin = loadedKotlin
         luaItems = loadedLua
         userExtensions = loadedUser
+        allExtensions = loadedAll
+        extensionGrants = grants
         activeKeys = activeSet
     }
 
@@ -217,7 +233,16 @@ fun ToolboxScreen(
                 ),
             spacing = 13.dp,
         ) {
+            item(key = "lua-modules-header") {
+                Text(
+                    text = stringResource(R.string.ext_modules_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
             items(rows, key = { (row, _) -> row.key }) { (row, label) ->
+                val isEnabled = row !is ToolboxRow.LuaExtension || row.item.extension.enabled
                 SegmentedCard {
                     SegmentedListItem(
                         modifier = Modifier.televisionReturnFocus(row.destination),
@@ -225,7 +250,7 @@ fun ToolboxScreen(
                         leadingContent = {
                             Box {
                                 FeaturePlateIcon(row.icon)
-                                if (row.key in activeKeys) {
+                                if (isEnabled && row.key in activeKeys) {
                                     Box(
                                         modifier =
                                             Modifier.align(Alignment.BottomEnd)
@@ -237,16 +262,66 @@ fun ToolboxScreen(
                             }
                         },
                         headlineContent = { Text(label) },
-                        trailingContent = {
-                            Icon(
-                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = null,
-                            )
-                        },
+                        supportingContent =
+                            when {
+                                row is ToolboxRow.LuaExtension && !row.item.extension.enabled -> {
+                                    { Text(stringResource(R.string.ext_module_unloaded)) }
+                                }
+                                row is ToolboxRow.LuaExtension && !row.item.extension.manifest.hasUi -> {
+                                    { Text(stringResource(R.string.ext_module_background)) }
+                                }
+                                row is ToolboxRow.LuaExtension -> {
+                                    { Text(stringResource(R.string.ext_module_badge)) }
+                                }
+                                else -> null
+                            },
+                        switchState = if (row is ToolboxRow.LuaExtension) row.item.extension.enabled else null,
+                        onSwitchChange =
+                            if (row is ToolboxRow.LuaExtension) {
+                                { enabled ->
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            ExtensionHost.setExtensionEnabled(context, row.item.extension, enabled)
+                                        }
+                                        refresh++
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                        trailingContent =
+                            if (row is ToolboxRow.KotlinTool) {
+                                {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null,
+                                    )
+                                }
+                            } else {
+                                null
+                            },
                         onClick = {
                             when (row) {
                                 is ToolboxRow.KotlinTool -> onOpenTool(row.slice)
-                                is ToolboxRow.LuaExtension -> onOpenExtension(row.item)
+                                is ToolboxRow.LuaExtension -> {
+                                    if (!row.item.extension.enabled) {
+                                        Toast.makeText(
+                                                context,
+                                                resources.getString(R.string.ext_module_disabled_toast),
+                                                Toast.LENGTH_SHORT,
+                                            )
+                                            .show()
+                                    } else if (!row.item.extension.manifest.hasUi) {
+                                        Toast.makeText(
+                                                context,
+                                                resources.getString(R.string.ext_module_background_toast),
+                                                Toast.LENGTH_SHORT,
+                                            )
+                                            .show()
+                                    } else {
+                                        onOpenExtension(row.item)
+                                    }
+                                }
                             }
                         },
                     )
@@ -300,37 +375,110 @@ fun ToolboxScreen(
     if (manageSheetOpen) {
         ModalBottomSheet(onDismissRequest = { manageSheetOpen = false }) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(stringResource(R.string.ext_manage), style = MaterialTheme.typography.titleMedium)
-                if (userExtensions.isEmpty()) {
-                    EmptyMessage(stringResource(R.string.ext_user_none))
-                } else {
-                    userExtensions.forEach { ext ->
-                        SegmentedCard {
+                Text(
+                    stringResource(R.string.ext_modules_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                allExtensions.forEach { ext ->
+                    val extId = ext.manifest.id
+                    val sensitiveCaps = ext.manifest.capabilities.filter { it.risk != RiskLevel.STANDARD }
+                    val grants = extensionGrants[extId.value].orEmpty()
+                    SegmentedCard {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             SegmentedListItem(
                                 headlineContent = { Text(ext.manifest.name) },
                                 supportingContent = {
-                                    Text("${ext.manifest.id.value} · v${ext.manifest.version}")
+                                    val kind = if (ext.builtIn) "built-in" else "custom"
+                                    Text("${extId.value} · v${ext.manifest.version} · $kind")
                                 },
                                 switchState = ext.enabled,
                                 onSwitchChange = { enabled ->
-                                    ExtensionHost.store(context).setEnabled(ext.manifest.id, enabled)
-                                    refresh++
-                                },
-                                trailingContent = {
-                                    IconAction(
-                                        Icons.Outlined.Delete,
-                                        contentDescription = stringResource(R.string.stealth_uninstall),
-                                    ) {
-                                        ExtensionHost.store(context).uninstall(ext.manifest.id)
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            ExtensionHost.setExtensionEnabled(context, ext, enabled)
+                                        }
                                         refresh++
                                     }
                                 },
+                                trailingContent =
+                                    if (!ext.builtIn) {
+                                        {
+                                            IconAction(
+                                                Icons.Outlined.Delete,
+                                                contentDescription = stringResource(R.string.stealth_uninstall),
+                                            ) {
+                                                ExtensionHost.store(context).uninstall(extId)
+                                                refresh++
+                                            }
+                                        }
+                                    } else {
+                                        null
+                                    },
                             )
+                            if (sensitiveCaps.isEmpty()) {
+                                Text(
+                                    stringResource(R.string.ext_perm_none_sensitive),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                                )
+                            } else {
+                                sensitiveCaps.forEach { cap ->
+                                    val grant = grants[cap]
+                                    val alwaysAllowed = grant is ExtensionGrant.Permanent
+                                    val stateText =
+                                        when (grant) {
+                                            ExtensionGrant.Permanent ->
+                                                stringResource(R.string.grant_dialog_button_allow_always)
+                                            is ExtensionGrant.Timed ->
+                                                stringResource(R.string.ext_perm_timed)
+                                            ExtensionGrant.Once,
+                                            ExtensionGrant.Denied,
+                                            null -> stringResource(R.string.ext_perm_ask_every_time)
+                                        }
+                                    val (riskLabel, emphasis) =
+                                        if (cap.risk == RiskLevel.HIGH) {
+                                            stringResource(R.string.ext_risk_high) to ChipEmphasis.WARN
+                                        } else {
+                                            stringResource(R.string.ext_risk_elevated) to ChipEmphasis.SOFT
+                                        }
+                                    SegmentedListItem(
+                                        headlineContent = {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(cap.label, style = MaterialTheme.typography.bodyMedium)
+                                                StatusChip(riskLabel, emphasis = emphasis)
+                                            }
+                                        },
+                                        supportingContent = { Text(stateText) },
+                                        switchState = alwaysAllowed,
+                                        onSwitchChange = { allowAlways ->
+                                            val perms = ExtensionHost.permissions(context)
+                                            if (allowAlways) {
+                                                perms.record(extId, cap, ExtensionGrant.Permanent)
+                                            } else {
+                                                perms.revoke(extId, cap)
+                                            }
+                                            refresh++
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
+                }
+                if (userExtensions.isEmpty()) {
+                    EmptyMessage(stringResource(R.string.ext_user_none))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PillButtonQuiet(

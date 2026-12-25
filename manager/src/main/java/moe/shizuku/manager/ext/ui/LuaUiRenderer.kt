@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -73,10 +74,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.R
@@ -84,6 +87,7 @@ import moe.shizuku.manager.ext.runtime.UiScreenState
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.AppIcon
+import moe.shizuku.manager.ui.component.AppRowLine
 import moe.shizuku.manager.ui.component.BarNavigation
 import moe.shizuku.manager.ui.component.BarRefresh
 import moe.shizuku.manager.ui.component.BarSearchToggle
@@ -520,7 +524,15 @@ private fun RenderNode(
                 horizontalArrangement = Arrangement.spacedBy(node.spacingDp.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                node.children.forEach { RenderNode(it, onClick, onLongClick, onChange) }
+                node.children.forEach { child ->
+                    if (child is UiNode.TextField) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            RenderNode(child, onClick, onLongClick, onChange)
+                        }
+                    } else {
+                        RenderNode(child, onClick, onLongClick, onChange)
+                    }
+                }
             }
         is UiNode.FlowRow ->
             FlowRow(
@@ -551,14 +563,40 @@ private fun RenderNode(
                         CardTone.ERROR -> MaterialTheme.colorScheme.errorContainer
                     }
                 }
+            val needsPadding =
+                node.child !is UiNode.ListItem &&
+                    node.child !is UiNode.SwitchRow &&
+                    node.child !is UiNode.ChoiceRow &&
+                    node.child !is UiNode.AppRow &&
+                    node.child !is UiNode.SegmentedColumn
             SegmentedCard(modifier = clickable, color = color) {
-                RenderNode(node.child, onClick, onLongClick, onChange)
+                if (needsPadding) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(18.dp)) {
+                        RenderNode(node.child, onClick, onLongClick, onChange)
+                    }
+                } else {
+                    RenderNode(node.child, onClick, onLongClick, onChange)
+                }
             }
         }
         is UiNode.SegmentedColumn ->
             SegmentedColumn {
                 node.items.forEach { child ->
-                    item { RenderNode(child, onClick, onLongClick, onChange) }
+                    val needsPadding =
+                        child is UiNode.Column ||
+                            child is UiNode.Row ||
+                            child is UiNode.FlowRow ||
+                            child is UiNode.TextBlock ||
+                            child is UiNode.Progress
+                    item {
+                        if (needsPadding) {
+                            Box(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                                RenderNode(child, onClick, onLongClick, onChange)
+                            }
+                        } else {
+                            RenderNode(child, onClick, onLongClick, onChange)
+                        }
+                    }
                 }
             }
         is UiNode.ListItem -> RenderListItem(node, onClick, onChange)
@@ -615,13 +653,13 @@ private fun RenderNode(
                 selected = node.selected,
                 onClick = { onClick(node.id) },
                 enabled = node.enabled,
-                label = { Text(node.label) },
+                label = { Text(node.label, maxLines = 1, softWrap = false) },
             )
         is UiNode.AssistChip ->
             AssistChip(
                 onClick = { onClick(node.id) },
                 enabled = node.enabled,
-                label = { Text(node.label) },
+                label = { Text(node.label, maxLines = 1, softWrap = false) },
             )
         is UiNode.StatusChip -> StatusChip(node.chip.text, emphasis = mapEmphasis(node.chip.emphasis))
         is UiNode.TextField ->
@@ -677,18 +715,13 @@ private fun RenderNode(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (node.fraction == null) {
-                    LoadingIndicator()
+                    ContainedLoadingIndicator()
                 } else {
-                    val barMod =
-                        if (node.heightDp != null) {
-                            Modifier.fillMaxWidth().height(node.heightDp.dp)
-                        } else {
-                            Modifier.fillMaxWidth()
-                        }
                     LinearProgressIndicator(
                         progress = { node.fraction.coerceIn(0f, 1f) },
-                        modifier = barMod,
+                        modifier = Modifier.fillMaxWidth().height((node.heightDp ?: 6).dp),
                         color = resolveToneColor(node.tone),
+                        strokeCap = StrokeCap.Round,
                     )
                 }
                 node.caption?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -741,13 +774,22 @@ private fun RenderListItem(
                 { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) }
             }
             item.trailingText != null -> {
-                { Text(item.trailingText, style = MaterialTheme.typography.labelMedium) }
+                {
+                    Text(
+                        item.trailingText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             else -> null
         }
     val mod = if (item.dimmed) Modifier.alpha(DIMMED_ALPHA) else Modifier
     SegmentedListItem(
         modifier = mod,
+        centerSlots = true,
         headlineContent = { Text(item.headline) },
         supportingContent = item.supporting?.let { s -> { Text(s) } },
         leadingContent = leading,
@@ -791,6 +833,7 @@ private fun RenderAppRow(
         Column(modifier = Modifier.fillMaxWidth()) {
             SegmentedListItem(
                 focusableOnTelevision = false,
+                centerSlots = true,
                 leadingContent = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (row.showPin && !isWatch && !row.selecting && row.pinId != null) {
@@ -799,26 +842,32 @@ private fun RenderAppRow(
                         AppIcon(row.packageName)
                     }
                 },
-                headlineContent = { Text(row.label ?: row.packageName) },
+                headlineContent = {
+                    Text(row.label ?: row.packageName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
                 supportingContent = {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(row.subtitle ?: row.packageName, style = MaterialTheme.typography.bodySmall)
+                        AppRowLine(row.subtitle ?: row.packageName) {
+                            if (!isWatch && (row.userId != 0 || row.chips.isNotEmpty())) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    if (row.userId != 0) {
+                                        UserChip(UserId(row.userId))
+                                    }
+                                    row.chips.forEach { chip ->
+                                        StatusChip(chip.text, emphasis = mapEmphasis(chip.emphasis))
+                                    }
+                                }
+                            }
+                        }
                         row.alsoInText?.let { also ->
                             Text(
                                 also,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                        }
-                        if (!isWatch && (row.userId != 0 || row.chips.isNotEmpty())) {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                if (row.userId != 0) {
-                                    UserChip(UserId(row.userId))
-                                }
-                                row.chips.forEach { chip ->
-                                    StatusChip(chip.text, emphasis = mapEmphasis(chip.emphasis))
-                                }
-                            }
                         }
                     }
                 },

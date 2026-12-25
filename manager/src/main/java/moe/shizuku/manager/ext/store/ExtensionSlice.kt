@@ -5,15 +5,30 @@ import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import moe.shizuku.manager.R
+import moe.shizuku.manager.ext.cap.ExtensionGrant
+import moe.shizuku.manager.ext.cap.ExtensionPermissions
+import moe.shizuku.manager.ext.cap.RiskLevel
 import moe.shizuku.manager.ext.runtime.ExtensionSession
+import moe.shizuku.manager.ext.runtime.UiPermissionRequest
 import moe.shizuku.manager.ext.runtime.UiPickerRequest
 import moe.shizuku.manager.ext.ui.IconRegistry
 import moe.shizuku.manager.ext.ui.LuaExtensionScreen
@@ -21,6 +36,11 @@ import moe.shizuku.manager.ext.vm.LuaResult
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.ext.vm.asBoolOrNull
 import moe.shizuku.manager.manage.LabSwitch
+import moe.shizuku.manager.ui.component.AppAlertDialog
+import moe.shizuku.manager.ui.component.ChipEmphasis
+import moe.shizuku.manager.ui.component.PillButton
+import moe.shizuku.manager.ui.component.PillButtonQuiet
+import moe.shizuku.manager.ui.component.StatusChip
 
 /** Host-side metadata for one installed Lua extension shown in Toolbox. */
 class ExtensionToolboxItem(val extension: InstalledExtension) {
@@ -30,6 +50,7 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
 
     fun isSupported(): Boolean {
         if (android.os.Build.VERSION.SDK_INT < extension.manifest.minSdk) return false
+        if (!extension.enabled) return true
         if (!extension.manifest.hooks.isSupported) return true
         return when (val res = ExtensionHost.callHook(extension, "is_supported")) {
             is LuaResult.Ok -> res.value.asBoolOrNull() ?: true
@@ -38,7 +59,7 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
     }
 
     fun isActive(): Boolean {
-        if (!extension.manifest.hooks.isActive) return false
+        if (!extension.enabled || !extension.manifest.hooks.isActive) return false
         return when (val res = ExtensionHost.callHook(extension, "is_active")) {
             is LuaResult.Ok -> res.value.asBoolOrNull() == true
             is LuaResult.Err -> false
@@ -47,18 +68,26 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
 
     @Composable
     fun Screen(onBack: () -> Unit) {
+        if (!extension.enabled) {
+            LaunchedEffect(Unit) { onBack() }
+            return
+        }
         val session =
             remember(extension.manifest.id) {
                 ExtensionHost.createSession(extension).also(ExtensionSession::start)
             }
         DisposableEffect(session) {
-            onDispose { session.close() }
+            onDispose {
+                ExtensionHost.onSessionClosed(extension.manifest.id, session)
+                session.close()
+            }
         }
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
             session.dispatchResume()
         }
         val state by session.state.collectAsState()
         val pickerRequest by session.pickerRequest.collectAsState()
+        val permissionRequest by session.permissionRequest.collectAsState()
         val openDoc =
             rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 session.completePicker(listOfNotNull(uri?.toString()))
@@ -98,7 +127,74 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
             },
             onChange = session::dispatchChange,
         )
+        permissionRequest?.let { req ->
+            ExtensionPermissionDialog(
+                request = req,
+                onDecision = session::completePermission,
+            )
+        }
     }
+}
+
+@Composable
+private fun ExtensionPermissionDialog(
+    request: UiPermissionRequest,
+    onDecision: (ExtensionGrant) -> Unit,
+) {
+    val (riskLabel, emphasis) =
+        when (request.capability.risk) {
+            RiskLevel.HIGH -> stringResource(R.string.ext_risk_high) to ChipEmphasis.WARN
+            RiskLevel.ELEVATED -> stringResource(R.string.ext_risk_elevated) to ChipEmphasis.SOFT
+            RiskLevel.STANDARD -> stringResource(R.string.ext_risk_standard) to ChipEmphasis.NONE
+        }
+    AppAlertDialog(
+        onDismissRequest = { onDecision(ExtensionGrant.Denied) },
+        title = { Text(stringResource(R.string.ext_perm_title, request.extensionName)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(request.capability.label, style = MaterialTheme.typography.titleSmall)
+                    StatusChip(riskLabel, emphasis = emphasis)
+                }
+                Text(request.capability.summary, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    stringResource(R.string.ext_perm_action, "${request.capability.id}.${request.method}"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                PillButton(
+                    onClick = { onDecision(ExtensionGrant.Permanent) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.grant_dialog_button_allow_always)) }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButtonQuiet(
+                        onClick = { onDecision(ExtensionGrant.Once) },
+                        modifier = Modifier.weight(1f),
+                    ) { Text(stringResource(R.string.grant_dialog_button_allow_once)) }
+                    PillButtonQuiet(
+                        onClick = {
+                            onDecision(
+                                ExtensionGrant.Timed(System.currentTimeMillis() + ExtensionPermissions.FIVE_MINUTES_MS)
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text(stringResource(R.string.grant_dialog_button_allow_5m)) }
+                }
+                PillButtonQuiet(
+                    onClick = { onDecision(ExtensionGrant.Denied) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.deny)) }
+            }
+        },
+    )
 }
 
 /** [LabSwitch] adapter delegating Quick Settings tile & widget calls to an extension's Lua hooks. */

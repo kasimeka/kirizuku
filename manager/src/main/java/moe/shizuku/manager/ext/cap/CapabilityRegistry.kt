@@ -16,5 +16,7 @@ class CapabilityRegistry(providers: List<CapabilityProvider>) {
         return provider.invoke(ctx, method, args)
     }
 
+    fun providerFor(slice: String): CapabilityProvider? = bySlice[slice]
+
     fun sliceNames(): Set<String> = bySlice.keys
 }

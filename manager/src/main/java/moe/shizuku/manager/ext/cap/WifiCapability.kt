@@ -19,6 +19,8 @@ class WifiCapability(private val context: Context) : CapabilityProvider {
     override val capability: Capability = Capability.WIFI
     override val sliceName: String = "wifi"
 
+    override fun requiresRuntimeGrant(method: String): Boolean = method != "suggested_backup_name"
+
     override fun invoke(ctx: CallContext, method: String, args: LuaValue): LuaValue {
         val m = args.asMapOrNull().orEmpty()
         return when (method) {

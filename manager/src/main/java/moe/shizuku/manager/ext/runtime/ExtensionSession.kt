@@ -13,7 +13,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.ext.cap.CallContext
+import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.cap.CapabilityRegistry
+import moe.shizuku.manager.ext.cap.ExtensionGrant
+import moe.shizuku.manager.ext.cap.ExtensionPermissions
+import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import moe.shizuku.manager.ext.ui.UiNodeParser
 import moe.shizuku.manager.ext.ui.UiScreenNode
@@ -46,6 +50,13 @@ sealed interface UiPickerRequest {
     data class CreateDocument(val mimeType: String, val suggestedName: String) : UiPickerRequest
 }
 
+data class UiPermissionRequest(
+    val extensionId: ExtensionId,
+    val extensionName: String,
+    val capability: Capability,
+    val method: String,
+)
+
 /**
  * Owns one open extension screen's Lua VM on a dedicated single-thread dispatcher.
  * Coroutine jobs yielded by `kiri.await` execute on `Dispatchers.IO` and resume cleanly on the VM thread.
@@ -58,6 +69,8 @@ class ExtensionSession(
     private val capabilities: CapabilityRegistry,
     private val limits: VmLimits = VmLimits.SCREEN_UI,
     private val pickerHandler: (suspend (UiPickerRequest) -> List<String>)? = null,
+    private val permissions: ExtensionPermissions? = null,
+    private val permissionHandler: (suspend (UiPermissionRequest) -> ExtensionGrant)? = null,
 ) : AutoCloseable {
     private val vmExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "kiri-lua-${manifest.id.value}").apply { isDaemon = true }
@@ -76,10 +89,20 @@ class ExtensionSession(
     val pickerRequest: StateFlow<UiPickerRequest?> = _pickerRequest.asStateFlow()
     private var pendingPicker: CompletableDeferred<List<String>>? = null
 
+    private val _permissionRequest = MutableStateFlow<UiPermissionRequest?>(null)
+    val permissionRequest: StateFlow<UiPermissionRequest?> = _permissionRequest.asStateFlow()
+    private var pendingPermission: CompletableDeferred<ExtensionGrant>? = null
+
     fun completePicker(uris: List<String>) {
         _pickerRequest.value = null
         val deferred = synchronized(this) { pendingPicker.also { pendingPicker = null } }
         deferred?.complete(uris)
+    }
+
+    fun completePermission(grant: ExtensionGrant) {
+        _permissionRequest.value = null
+        val deferred = synchronized(this) { pendingPermission.also { pendingPermission = null } }
+        deferred?.complete(grant)
     }
 
     fun start() {
@@ -145,6 +168,13 @@ class ExtensionSession(
             val source = moduleLoader(name) ?: throw IllegalArgumentException("module not found: $name")
             return LuaValue.Str(source)
         }
+        val provider = capabilities.providerFor(slice)
+        val required = provider?.capability
+        if (required != null && provider.requiresRuntimeGrant(method) && permissions != null) {
+            if (!permissions.check(manifest.id, required)) {
+                throw SecurityException("permission required for '${required.id}' — use kiri.await")
+            }
+        }
         return capabilities.invoke(callContext, slice, method, args)
     }
 
@@ -174,8 +204,11 @@ class ExtensionSession(
                 if (slice == "core" && isPickerMethod(method)) {
                     runCatching { awaitPicker(method, args) }
                 } else {
-                    withContext(Dispatchers.IO) {
-                        runCatching { capabilities.invoke(callContext, slice, method, args) }
+                    runCatching {
+                        ensureRuntimePermission(slice, method)
+                        withContext(Dispatchers.IO) {
+                            capabilities.invoke(callContext, slice, method, args)
+                        }
                     }
                 }
             if (closed) return@launch
@@ -255,14 +288,48 @@ class ExtensionSession(
         }
     }
 
+    private suspend fun ensureRuntimePermission(slice: String, method: String) {
+        if (permissions == null && permissionHandler == null) return
+        val provider = capabilities.providerFor(slice) ?: return
+        val required = provider.capability ?: return
+        if (required !in manifest.capabilities) {
+            throw SecurityException("extension '${manifest.id}' lacks capability '${required.id}'")
+        }
+        if (!provider.requiresRuntimeGrant(method)) return
+        if (permissions?.check(manifest.id, required) == true) return
+        val req = UiPermissionRequest(manifest.id, manifest.name, required, method)
+        val grant =
+            if (permissionHandler != null) {
+                permissionHandler.invoke(req)
+            } else {
+                val deferred = CompletableDeferred<ExtensionGrant>()
+                val previous =
+                    synchronized(this) {
+                        val old = pendingPermission
+                        pendingPermission = deferred
+                        old
+                    }
+                previous?.cancel()
+                _permissionRequest.value = req
+                deferred.await()
+            }
+        permissions?.record(manifest.id, required, grant)
+        if (grant == ExtensionGrant.Denied) {
+            throw SecurityException("permission denied: ${required.label}")
+        }
+    }
+
     override fun close() {
         if (closed) return
         closed = true
         synchronized(this) {
             pendingPicker?.cancel()
             pendingPicker = null
+            pendingPermission?.cancel()
+            pendingPermission = null
         }
         _pickerRequest.value = null
+        _permissionRequest.value = null
         scope.cancel()
         vmExecutor.execute {
             val _ = runCatching { vm?.close() }

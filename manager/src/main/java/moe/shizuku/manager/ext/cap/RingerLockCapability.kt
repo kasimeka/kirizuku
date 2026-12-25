@@ -13,6 +13,9 @@ class RingerLockCapability(private val context: Context) : CapabilityProvider {
     override val capability: Capability = Capability.RINGER
     override val sliceName: String = "ringer"
 
+    override fun requiresRuntimeGrant(method: String): Boolean =
+        method !in setOf("status", "is_supported", "is_active")
+
     override fun invoke(ctx: CallContext, method: String, args: LuaValue): LuaValue {
         val m = args.asMapOrNull().orEmpty()
         return when (method) {

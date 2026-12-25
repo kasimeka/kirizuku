@@ -1,6 +1,9 @@
 package moe.shizuku.manager.ext.store
 
 import android.content.Context
+import android.os.Build
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ext.cap.AccessibilityCapability
 import moe.shizuku.manager.ext.cap.AppOpsCapability
@@ -10,6 +13,7 @@ import moe.shizuku.manager.ext.cap.CapabilityRegistry
 import moe.shizuku.manager.ext.cap.CoreCapability
 import moe.shizuku.manager.ext.cap.DeviceInfoCapability
 import moe.shizuku.manager.ext.cap.DisplayCapability
+import moe.shizuku.manager.ext.cap.ExtensionPermissions
 import moe.shizuku.manager.ext.cap.ExtensionStrings
 import moe.shizuku.manager.ext.cap.FirewallCapability
 import moe.shizuku.manager.ext.cap.ForceDarkCapability
@@ -24,14 +28,17 @@ import moe.shizuku.manager.ext.cap.QuickTilesCapability
 import moe.shizuku.manager.ext.cap.RingerLockCapability
 import moe.shizuku.manager.ext.cap.RotationCapability
 import moe.shizuku.manager.ext.cap.WifiCapability
+import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.runtime.ExtensionHeadlessRunner
 import moe.shizuku.manager.ext.runtime.ExtensionSession
+import moe.shizuku.manager.ext.vm.LuaError
 import moe.shizuku.manager.ext.vm.LuaResult
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.log.HidingWhat
 import moe.shizuku.manager.log.WatchCause
 import moe.shizuku.manager.manage.AppOps
 import moe.shizuku.manager.manage.LabSwitch
+import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.toolbox.BackupApps
 import moe.shizuku.manager.toolbox.BackupFile
 import moe.shizuku.manager.toolbox.ForegroundHold
@@ -46,7 +53,9 @@ import moe.shizuku.manager.toolbox.forcedark.ForceDarkHold
 import moe.shizuku.manager.toolbox.ringerlock.RingerLock
 import moe.shizuku.manager.toolbox.ringerlock.RingerLockService
 import moe.shizuku.manager.users.UserPackage
+import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.R
+import rikka.shizuku.Shizuku
 
 interface ExtensionLifecycle {
     fun wantsTheUnlock(): Boolean = false
@@ -58,12 +67,15 @@ interface ExtensionLifecycle {
 object ExtensionHost {
     private val extraProviders = mutableListOf<CapabilityProvider>()
     private val switchRegistry = mutableMapOf<String, LabSwitch>()
-    private val foregroundHoldRegistry = mutableListOf<ForegroundHold>()
+    private val foregroundHoldRegistry = mutableListOf<Pair<ExtensionId, ForegroundHold>>()
     private val backupRegistry = mutableListOf<SliceBackup>()
-    private val lifecycleRegistry = mutableListOf<ExtensionLifecycle>()
+    private val lifecycleRegistry = mutableListOf<Pair<ExtensionId, ExtensionLifecycle>>()
+    private val activeSessions = mutableMapOf<ExtensionId, ExtensionSession>()
 
     @Volatile private var builtInsInitialized = false
+    private val serverStartDispatched = AtomicBoolean(false)
     @Volatile private var storeRef: ExtensionStore? = null
+    @Volatile private var permissionsRef: ExtensionPermissions? = null
     @Volatile private var registryRef: CapabilityRegistry? = null
     @Volatile private var runnerRef: ExtensionHeadlessRunner? = null
 
@@ -128,34 +140,50 @@ object ExtensionHost {
                 )
             )
             foregroundHoldRegistry.add(
-                object : ForegroundHold {
-                    override fun hasWork() = ForceDark.hasWorkToDo()
+                requireNotNull(ExtensionId.parse("forcedark")) to
+                    object : ForegroundHold {
+                        override fun hasWork() = ForceDark.hasWorkToDo()
 
-                    override fun applyFor(foreground: String?) = ForceDarkHold.applyFor(foreground)
+                        override fun applyFor(foreground: String?) = ForceDarkHold.applyFor(foreground)
 
-                    override fun restore() = ForceDarkHold.restore()
+                        override fun restore() = ForceDarkHold.restore()
 
-                    override val passFailed = HidingWhat.FORCE_DARK_PASS_FAILED
+                        override val passFailed = HidingWhat.FORCE_DARK_PASS_FAILED
 
-                    override fun notice() =
-                        WatchNotice(
-                            R.string.force_dark_notification_title,
-                            if (ForceDarkHold.isApplied()) {
-                                R.string.force_dark_notification_text
-                            } else {
-                                R.string.force_dark_notification_watching
-                            },
-                        )
-                }
+                        override fun notice() =
+                            WatchNotice(
+                                R.string.force_dark_notification_title,
+                                if (ForceDarkHold.isApplied()) {
+                                    R.string.force_dark_notification_text
+                                } else {
+                                    R.string.force_dark_notification_watching
+                                },
+                            )
+                    }
             )
             lifecycleRegistry.add(
-                object : ExtensionLifecycle {
-                    override fun wantsTheUnlock() = RingerLock.hasWorkToDo()
+                requireNotNull(ExtensionId.parse("ringerlock")) to
+                    object : ExtensionLifecycle {
+                        override fun wantsTheUnlock() = RingerLock.hasWorkToDo()
 
-                    override fun start(context: Context, cause: WatchCause) =
-                        RingerLockService.startIfEnabled(context, cause)
-                }
+                        override fun start(context: Context, cause: WatchCause) =
+                            RingerLockService.startIfEnabled(context, cause)
+                    }
             )
+            ShizukuStateMachine.addListener { state ->
+                when (state) {
+                    ShizukuStateMachine.State.RUNNING -> {
+                        if (serverStartDispatched.compareAndSet(false, true)) {
+                            val uid = runCatching { Shizuku.requireServer().uid }.getOrDefault(-1)
+                            thread(name = "kiri-ext-server-start") { onServerStarted(app, uid) }
+                        }
+                    }
+                    ShizukuStateMachine.State.STOPPED,
+                    ShizukuStateMachine.State.CRASHED -> serverStartDispatched.set(false)
+                    ShizukuStateMachine.State.STARTING,
+                    ShizukuStateMachine.State.STOPPING -> Unit
+                }
+            }
             builtInsInitialized = true
         }
     }
@@ -176,11 +204,21 @@ object ExtensionHost {
 
     fun switchFor(id: String): LabSwitch? = synchronized(this) { switchRegistry[id] }
 
-    fun registerForegroundHold(hold: ForegroundHold) {
-        synchronized(this) { foregroundHoldRegistry.add(hold) }
+    fun permissions(context: Context = ShizukuApplication.appContext): ExtensionPermissions =
+        permissionsRef ?: synchronized(this) {
+            permissionsRef ?: ExtensionPermissions(context.applicationContext).also { permissionsRef = it }
+        }
+
+    fun registerForegroundHold(extensionId: ExtensionId, hold: ForegroundHold) {
+        synchronized(this) { foregroundHoldRegistry.add(extensionId to hold) }
     }
 
-    fun foregroundHolds(): List<ForegroundHold> = synchronized(this) { foregroundHoldRegistry.toList() }
+    fun foregroundHolds(): List<ForegroundHold> {
+        val extStore = store()
+        return synchronized(this) { foregroundHoldRegistry.toList() }
+            .filter { (id, _) -> extStore.isEnabled(id) }
+            .map { (_, hold) -> hold }
+    }
 
     fun registerBackup(backup: SliceBackup) {
         synchronized(this) { backupRegistry.add(backup) }
@@ -188,15 +226,44 @@ object ExtensionHost {
 
     fun backups(): List<SliceBackup> = synchronized(this) { backupRegistry.toList() }
 
-    fun registerLifecycle(hook: ExtensionLifecycle) {
-        synchronized(this) { lifecycleRegistry.add(hook) }
+    fun registerLifecycle(extensionId: ExtensionId, hook: ExtensionLifecycle) {
+        synchronized(this) { lifecycleRegistry.add(extensionId to hook) }
     }
 
-    fun wantsTheUnlock(): Boolean = synchronized(this) { lifecycleRegistry.any { it.wantsTheUnlock() } }
+    fun wantsTheUnlock(): Boolean {
+        val extStore = store()
+        return synchronized(this) { lifecycleRegistry.toList() }
+            .any { (id, hook) -> extStore.isEnabled(id) && hook.wantsTheUnlock() }
+    }
 
     fun startAll(context: Context, cause: WatchCause) {
+        val extStore = store(context)
         val hooks = synchronized(this) { lifecycleRegistry.toList() }
-        hooks.forEach { it.start(context, cause) }
+        hooks.forEach { (id, hook) -> if (extStore.isEnabled(id)) hook.start(context, cause) }
+    }
+
+    fun setExtensionEnabled(context: Context, extension: InstalledExtension, enabled: Boolean) {
+        val extStore = store(context)
+        val id = extension.manifest.id
+        extStore.cacheManifest(extension.manifest)
+        extStore.setEnabled(id, enabled)
+        if (!enabled) {
+            val session = synchronized(this) { activeSessions.remove(id) }
+            session?.close()
+            when (id.value) {
+                "forcedark",
+                "rotation" -> HidingWatchService.refresh(context.applicationContext)
+                "ringerlock" -> RingerLockService.refresh(context.applicationContext)
+                "accessibility" -> AccessibilityKeepAliveService.refresh(context.applicationContext)
+            }
+        } else {
+            when (id.value) {
+                "forcedark",
+                "rotation" -> HidingWatchService.refresh(context.applicationContext)
+                "ringerlock" -> RingerLockService.refresh(context.applicationContext)
+                "accessibility" -> AccessibilityKeepAliveService.refresh(context.applicationContext)
+            }
+        }
     }
 
     fun store(context: Context = ShizukuApplication.appContext): ExtensionStore =
@@ -224,8 +291,22 @@ object ExtensionHost {
                 ?: ExtensionHeadlessRunner(
                     preludeSource = store(context).preludeSource(),
                     capabilities = registry(context),
+                    permissions = permissions(context),
                 ).also { runnerRef = it }
         }
+
+    fun onServerStarted(context: Context = ShizukuApplication.appContext, uid: Int) {
+        val extStore = store(context)
+        val payload =
+            LuaValue.map(
+                "uid" to LuaValue.of(uid),
+                "sdk" to LuaValue.of(Build.VERSION.SDK_INT),
+            )
+        (extStore.listBuiltIn() + extStore.listUser()).forEach { ext ->
+            if (!ext.enabled || !ext.manifest.hooks.onServerStart) return@forEach
+            val _ = runCatching { callHook(ext, "on_server_start", payload, context) }
+        }
+    }
 
     fun listToolboxItems(context: Context = ShizukuApplication.appContext): List<ExtensionToolboxItem> {
         val extStore = store(context)
@@ -234,21 +315,39 @@ object ExtensionHost {
         return (builtIn + user).map(::ExtensionToolboxItem)
     }
 
+    fun listAllToolboxItems(context: Context = ShizukuApplication.appContext): List<ExtensionToolboxItem> {
+        val extStore = store(context)
+        return (extStore.listBuiltIn() + extStore.listUser()).map(::ExtensionToolboxItem)
+    }
+
     fun findByRoute(route: String, context: Context = ShizukuApplication.appContext): ExtensionToolboxItem? =
-        listToolboxItems(context).firstOrNull { it.route == route }
+        listAllToolboxItems(context).firstOrNull { it.route == route }
 
     fun createSession(
         extension: InstalledExtension,
         context: Context = ShizukuApplication.appContext,
     ): ExtensionSession {
         val extStore = store(context)
-        return ExtensionSession(
-            manifest = extension.manifest,
-            preludeSource = extStore.preludeSource(),
-            entrySource = extStore.readEntrySource(extension),
-            moduleLoader = { mod -> extStore.readModuleSource(extension, mod) },
-            capabilities = registry(context),
-        )
+        check(extension.enabled && extStore.isEnabled(extension.manifest.id)) {
+            "extension '${extension.manifest.id.value}' is disabled and unloaded"
+        }
+        val session =
+            ExtensionSession(
+                manifest = extension.manifest,
+                preludeSource = extStore.preludeSource(),
+                entrySource = extStore.readEntrySource(extension),
+                moduleLoader = { mod -> extStore.readModuleSource(extension, mod) },
+                capabilities = registry(context),
+                permissions = permissions(context),
+            )
+        synchronized(this) { activeSessions[extension.manifest.id] = session }
+        return session
+    }
+
+    fun onSessionClosed(id: ExtensionId, session: ExtensionSession) {
+        synchronized(this) {
+            if (activeSessions[id] === session) activeSessions.remove(id)
+        }
     }
 
     fun callHook(
@@ -258,6 +357,9 @@ object ExtensionHost {
         context: Context = ShizukuApplication.appContext,
     ): LuaResult<LuaValue> {
         val extStore = store(context)
+        if (!extension.enabled || !extStore.isEnabled(extension.manifest.id)) {
+            return LuaResult.Err(LuaError.RuntimeError("extension '${extension.manifest.id.value}' is disabled"))
+        }
         return runner(context).callHook(
             manifest = extension.manifest,
             entrySource = extStore.readEntrySource(extension),

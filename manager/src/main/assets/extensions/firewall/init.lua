@@ -236,6 +236,22 @@ return {
             load_all()
           end
         end)
+      elseif type(id) == "string" and string.sub(id, 1, 6) == "scope:" then
+        local key = string.sub(id, 7)
+        local uid, pkg = split_key(key)
+        local mobile_only = event.value == "mobile"
+        state.mobile_only[key] = mobile_only and true or nil
+        kiri.spawn(function()
+          local ok = kiri.await("firewall", "set_mobile_only", {
+            user_id = uid,
+            package_name = pkg,
+            mobile_only = mobile_only,
+          })
+          if not ok then
+            kiri.toast("Could not update scope.")
+            load_all()
+          end
+        end)
       end
       return state
     end
@@ -394,19 +410,12 @@ return {
           end
           local footer = nil
           if is_blocked and state.mobile_only_supported then
-            footer = ui.flow_row({
-              spacing_dp = 8,
-              children = {
-                ui.filter_chip({
-                  id = "scope_mobile:" .. key,
-                  label = "Mobile data",
-                  selected = is_mobile,
-                }),
-                ui.filter_chip({
-                  id = "scope_all:" .. key,
-                  label = "All networks",
-                  selected = not is_mobile,
-                }),
+            footer = ui.segmented_choice({
+              id = "scope:" .. key,
+              selected = is_mobile and "mobile" or "all",
+              options = {
+                { value = "mobile", label = "Mobile data" },
+                { value = "all", label = "All networks" },
               },
             })
           end

@@ -32,6 +32,9 @@ class MonetCapability(private val context: Context) : CapabilityProvider {
     override val capability: Capability = Capability.MONET
     override val sliceName: String = "monet"
 
+    override fun requiresRuntimeGrant(method: String): Boolean =
+        method in setOf("apply_preset", "apply_wallpaper")
+
     private val previewTones = listOf(90, 70, 50, 30)
 
     override fun invoke(ctx: CallContext, method: String, args: LuaValue): LuaValue {

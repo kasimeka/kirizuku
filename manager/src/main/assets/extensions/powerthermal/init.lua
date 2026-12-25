@@ -238,6 +238,7 @@ return {
               ui.progress({
                 fraction = (c.cap_percent or 0) / 100.0,
                 tone = c.capped and "error" or "primary",
+                height_dp = 6,
               }),
             },
           })

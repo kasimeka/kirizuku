@@ -19,6 +19,9 @@ class FirewallCapability(private val context: Context) : CapabilityProvider {
     override val capability: Capability = Capability.FIREWALL
     override val sliceName: String = "firewall"
 
+    override fun requiresRuntimeGrant(method: String): Boolean =
+        method !in setOf("is_supported", "is_active", "is_chain_on", "read_state")
+
     override fun invoke(ctx: CallContext, method: String, args: LuaValue): LuaValue {
         val map = args.asMapOrNull().orEmpty()
         return when (method) {
