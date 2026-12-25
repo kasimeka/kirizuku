@@ -15,14 +15,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.MenuBook
-import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,8 +56,10 @@ import moe.shizuku.manager.ext.cap.ExtensionGrant
 import moe.shizuku.manager.ext.cap.RiskLevel
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import moe.shizuku.manager.ext.manifest.ManifestResult
+import moe.shizuku.manager.ext.store.ExtensionCatalog
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ext.store.ExtensionStore
+import moe.shizuku.manager.ext.store.ExtensionUpdate
 import moe.shizuku.manager.ext.store.InstallResult
 import moe.shizuku.manager.ext.store.InstalledExtension
 import moe.shizuku.manager.ext.ui.IconRegistry
@@ -66,6 +72,7 @@ import moe.shizuku.manager.ui.component.EmptyMessage
 import moe.shizuku.manager.ui.component.FeaturePlateIcon
 import moe.shizuku.manager.ui.component.IconAction
 import moe.shizuku.manager.ui.component.PillButton
+import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.ui.component.RowSwitch
 import moe.shizuku.manager.ui.component.ScreenTopBar
 import moe.shizuku.manager.ui.component.ScrollingList
@@ -78,19 +85,23 @@ internal data class PendingExtensionInstall(
     val fileName: String,
     val bytes: ByteArray,
     val manifest: ExtensionManifest,
+    val sourceRepo: String? = null,
 )
 
 private enum class ExtensionFilter(val label: String) {
-    ALL("All"),
+    INSTALLED("Installed"),
     BUILT_IN("Built-in"),
     CUSTOM("Custom"),
-    REMOVED("Removed"),
+    AVAILABLE("Available"),
 }
 
-/** Full-screen Material 3 Expressive manager for built-in and custom Lua extensions. */
+/** Full-screen Material 3 Expressive manager for built-in, optional, and custom Lua extensions. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ManageExtensionsScreen(onBack: () -> Unit) {
+fun ManageExtensionsScreen(
+    onBack: () -> Unit,
+    onDiscover: () -> Unit = {},
+) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -98,11 +109,14 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
     var refresh by remember { mutableIntStateOf(0) }
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf(ExtensionFilter.ALL) }
+    var filter by remember { mutableStateOf(ExtensionFilter.INSTALLED) }
     var allExtensions by remember { mutableStateOf<List<InstalledExtension>>(emptyList()) }
     var extensionGrants by remember { mutableStateOf<Map<String, Map<Capability, ExtensionGrant>>>(emptyMap()) }
     var pendingInstall by remember { mutableStateOf<PendingExtensionInstall?>(null) }
     var guideDialogOpen by remember { mutableStateOf(false) }
+    var checkingUpdates by remember { mutableStateOf(false) }
+    var applyingUpdate by remember { mutableStateOf(false) }
+    var availableUpdates by remember { mutableStateOf<List<ExtensionUpdate>?>(null) }
 
     val installPicker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -110,7 +124,7 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
             scope.launch {
                 val (fileName, bytes) =
                     withContext(Dispatchers.IO) {
-                        val name = queryDisplayName(context, uri) ?: "extension.kiriext"
+                        val name = queryDisplayName(context, uri) ?: "extension.zip"
                         val data =
                             context.contentResolver.openInputStream(uri)?.use {
                                 ExtensionStore.readBounded(it, ExtensionStore.MAX_ARCHIVE_BYTES)
@@ -141,12 +155,80 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
             }
         }
 
+    fun applySingleUpdate(update: ExtensionUpdate, onDone: () -> Unit = {}) {
+        scope.launch {
+            applyingUpdate = true
+            val bytes = ExtensionCatalog.downloadAsset(update.asset)
+            applyingUpdate = false
+            if (bytes == null) {
+                Toast.makeText(
+                    context,
+                    resources.getString(R.string.ext_install_failed, "download failed"),
+                    Toast.LENGTH_LONG,
+                ).show()
+                onDone()
+                return@launch
+            }
+            when (
+                val inspected =
+                    withContext(Dispatchers.IO) {
+                        ExtensionHost.store(context).inspectPackage(bytes, update.asset.name)
+                    }
+            ) {
+                is ManifestResult.Ok -> {
+                    val newCaps = inspected.manifest.capabilities - update.extension.manifest.capabilities
+                    if (newCaps.isNotEmpty()) {
+                        pendingInstall =
+                            PendingExtensionInstall(
+                                fileName = update.asset.name,
+                                bytes = bytes,
+                                manifest = inspected.manifest,
+                                sourceRepo = update.repoFullName,
+                            )
+                    } else {
+                        when (
+                            val res =
+                                withContext(Dispatchers.IO) {
+                                    ExtensionHost.store(context)
+                                        .installPackage(bytes, update.asset.name, update.repoFullName)
+                                }
+                        ) {
+                            is InstallResult.Ok -> {
+                                Toast.makeText(
+                                    context,
+                                    resources.getString(R.string.ext_installed, res.manifest.name),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                                availableUpdates = availableUpdates?.filterNot {
+                                    it.extension.manifest.id == update.extension.manifest.id
+                                }?.takeIf { it.isNotEmpty() }
+                                refresh++
+                            }
+                            is InstallResult.Err ->
+                                Toast.makeText(
+                                    context,
+                                    resources.getString(R.string.ext_install_failed, res.reason),
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                        }
+                    }
+                }
+                is ManifestResult.Err ->
+                    Toast.makeText(
+                        context,
+                        resources.getString(R.string.ext_install_failed, inspected.reason),
+                        Toast.LENGTH_LONG,
+                    ).show()
+            }
+            onDone()
+        }
+    }
+
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
     LaunchedEffect(refresh) {
         val (loaded, grants) =
             withContext(Dispatchers.IO) {
-                val extStore = ExtensionHost.store(context)
-                val items = extStore.listBuiltIn() + extStore.listUser()
+                val items = ExtensionHost.store(context).listEffective()
                 val perms = ExtensionHost.permissions(context)
                 items to items.associate { ext -> ext.manifest.id.value to perms.listGrants(ext.manifest.id) }
             }
@@ -160,10 +242,10 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
             allExtensions.filter { ext ->
                 val matchesFilter =
                     when (filter) {
-                        ExtensionFilter.ALL -> !ext.hidden
+                        ExtensionFilter.INSTALLED -> !ext.hidden
                         ExtensionFilter.BUILT_IN -> ext.builtIn && !ext.hidden
                         ExtensionFilter.CUSTOM -> !ext.builtIn && !ext.hidden
-                        ExtensionFilter.REMOVED -> ext.hidden
+                        ExtensionFilter.AVAILABLE -> ext.hidden
                     }
                 val matchesQuery =
                     query.isEmpty() ||
@@ -212,6 +294,30 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                         contentDescription = stringResource(R.string.shell_search),
                     ) { searchOpen = true }
                     IconAction(
+                        icon = Icons.Outlined.SystemUpdate,
+                        contentDescription = stringResource(R.string.ext_check_updates),
+                        enabled = !checkingUpdates,
+                    ) {
+                        checkingUpdates = true
+                        scope.launch {
+                            val updates = ExtensionCatalog.checkUpdates(allExtensions)
+                            checkingUpdates = false
+                            if (updates.isEmpty()) {
+                                Toast.makeText(
+                                    context,
+                                    resources.getString(R.string.ext_updates_none),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            } else {
+                                availableUpdates = updates
+                            }
+                        }
+                    }
+                    IconAction(
+                        icon = Icons.Outlined.Storefront,
+                        contentDescription = stringResource(R.string.ext_discover_title),
+                    ) { onDiscover() }
+                    IconAction(
                         icon = Icons.Outlined.MenuBook,
                         contentDescription = stringResource(R.string.ext_guide_title),
                     ) { guideDialogOpen = true }
@@ -231,7 +337,7 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
         ) {
             item(key = "manage-note") {
                 Text(
-                    text = stringResource(R.string.ext_modules_note),
+                    text = stringResource(R.string.ext_separate_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -255,10 +361,10 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
             if (filtered.isEmpty()) {
                 item(key = "manage-empty") {
                     EmptyMessage(
-                        when {
-                            filter == ExtensionFilter.REMOVED && query.isEmpty() ->
-                                stringResource(R.string.ext_removed_empty)
-                            else -> stringResource(R.string.ext_user_none)
+                        if (filter == ExtensionFilter.AVAILABLE && query.isEmpty()) {
+                            stringResource(R.string.ext_available_empty)
+                        } else {
+                            stringResource(R.string.ext_user_none)
                         }
                     )
                 }
@@ -275,19 +381,19 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                                 headlineContent = { Text(ext.manifest.name) },
                                 supportingContent = {
                                     val kind = if (ext.builtIn) "built-in" else "custom"
-                                    val removedSuffix = if (ext.hidden) " · removed" else ""
-                                    Text("${extId.value} · v${ext.manifest.version} · $kind$removedSuffix")
+                                    val repoSuffix = ext.sourceRepo?.let { " · $it" }.orEmpty()
+                                    Text("${extId.value} · v${ext.manifest.version} · $kind$repoSuffix")
                                 },
                                 trailingContent =
                                     if (ext.hidden) {
                                         {
                                             IconAction(
-                                                icon = Icons.Outlined.Restore,
-                                                contentDescription = stringResource(R.string.ext_restore),
+                                                icon = Icons.Filled.Add,
+                                                contentDescription = stringResource(R.string.ext_add),
                                             ) {
                                                 scope.launch {
                                                     withContext(Dispatchers.IO) {
-                                                        ExtensionHost.restoreBuiltIn(context, ext)
+                                                        ExtensionHost.addBuiltIn(context, ext)
                                                     }
                                                     refresh++
                                                 }
@@ -300,12 +406,24 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                             ) {
                                                 IconAction(
-                                                    icon = Icons.Outlined.Delete,
-                                                    contentDescription = stringResource(R.string.stealth_uninstall),
+                                                    icon =
+                                                        if (ext.builtIn) {
+                                                            Icons.Outlined.RemoveCircleOutline
+                                                        } else {
+                                                            Icons.Outlined.Delete
+                                                        },
+                                                    contentDescription =
+                                                        stringResource(
+                                                            if (ext.builtIn) {
+                                                                R.string.ext_remove
+                                                            } else {
+                                                                R.string.stealth_uninstall
+                                                            }
+                                                        ),
                                                 ) {
                                                     scope.launch {
                                                         withContext(Dispatchers.IO) {
-                                                            ExtensionHost.uninstallExtension(context, ext)
+                                                            ExtensionHost.removeExtension(context, ext)
                                                         }
                                                         refresh++
                                                     }
@@ -393,6 +511,83 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
         }
     }
 
+    availableUpdates?.let { updates ->
+        AppAlertDialog(
+            onDismissRequest = { if (!applyingUpdate) availableUpdates = null },
+            title = { Text(stringResource(R.string.ext_updates_title)) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    updates.forEach { update ->
+                        SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
+                            item {
+                                SegmentedListItem(
+                                    headlineContent = { Text(update.extension.manifest.name) },
+                                    supportingContent = {
+                                        Text("${update.currentVersion} → ${update.latestVersion} · ${update.repoFullName}")
+                                    },
+                                    trailingContent = {
+                                        PillButton(
+                                            enabled = !applyingUpdate,
+                                            onClick = { applySingleUpdate(update) },
+                                        ) {
+                                            Text(
+                                                stringResource(
+                                                    if (applyingUpdate) {
+                                                        R.string.ext_updating
+                                                    } else {
+                                                        R.string.update
+                                                    }
+                                                )
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                            if (update.changelog.isNotBlank()) {
+                                item {
+                                    SegmentedListItem(
+                                        headlineContent = {
+                                            Text(
+                                                update.changelog.trim(),
+                                                style = MaterialTheme.typography.bodySmall,
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                PillButtonQuiet(
+                    enabled = !applyingUpdate,
+                    onClick = { availableUpdates = null },
+                ) { Text(stringResource(R.string.done)) }
+            },
+            confirmButton = {
+                if (updates.size > 1) {
+                    PillButton(
+                        enabled = !applyingUpdate,
+                        onClick = {
+                            val queue = updates.toList()
+                            fun runNext(index: Int) {
+                                if (index >= queue.size) return
+                                applySingleUpdate(queue[index]) { runNext(index + 1) }
+                            }
+                            runNext(0)
+                        },
+                    ) {
+                        Text(stringResource(R.string.ext_update_all))
+                    }
+                }
+            },
+        )
+    }
+
     pendingInstall?.let { pending ->
         CapabilityReviewDialog(
             manifest = pending.manifest,
@@ -403,7 +598,8 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                     when (
                         val result =
                             withContext(Dispatchers.IO) {
-                                ExtensionHost.store(context).installPackage(pending.bytes, pending.fileName)
+                                ExtensionHost.store(context)
+                                    .installPackage(pending.bytes, pending.fileName, pending.sourceRepo)
                             }
                     ) {
                         is InstallResult.Ok -> {

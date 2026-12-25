@@ -31,6 +31,7 @@ data class InstalledExtension(
     val source: ExtensionSource,
     val enabled: Boolean,
     val hidden: Boolean = false,
+    val sourceRepo: String? = null,
 ) {
     val builtIn: Boolean
         get() = source is ExtensionSource.BuiltIn
@@ -69,16 +70,20 @@ class ExtensionStore(
         return entries
             .filter { !it.startsWith("_") }
             .mapNotNull { id ->
+                val enabledPref = prefs.contains(enabledKey(id))
+                val hiddenPref = prefs.contains(hiddenKey(id))
                 val enabled = prefs.getBoolean(enabledKey(id), true)
                 val hidden = prefs.getBoolean(hiddenKey(id), false)
+                val repo = prefs.getString(repoKey(id), null) ?: OFFICIAL_REPO
                 // Disabled modules serve metadata from cache without touching Lua or creating a VM.
-                if (!enabled) {
+                if (enabledPref && !enabled) {
                     readCachedManifest(id)?.let { cached ->
                         return@mapNotNull InstalledExtension(
                             manifest = cached,
                             source = ExtensionSource.BuiltIn("extensions/$id"),
                             enabled = false,
-                            hidden = hidden,
+                            hidden = if (hiddenPref) hidden else !cached.defaultInstalled,
+                            sourceRepo = repo,
                         )
                     }
                 }
@@ -89,11 +94,14 @@ class ExtensionStore(
                 when (val parsed = ManifestLoader.load(manifestSrc)) {
                     is ManifestResult.Ok -> {
                         cacheManifest(parsed.manifest)
+                        val resolvedHidden = if (hiddenPref) hidden else !parsed.manifest.defaultInstalled
+                        val resolvedEnabled = if (enabledPref) enabled else parsed.manifest.defaultInstalled
                         InstalledExtension(
                             manifest = parsed.manifest,
                             source = ExtensionSource.BuiltIn(prefix),
-                            enabled = enabled,
-                            hidden = hidden,
+                            enabled = resolvedEnabled,
+                            hidden = resolvedHidden,
+                            sourceRepo = repo,
                         )
                     }
                     is ManifestResult.Err -> {
@@ -112,6 +120,7 @@ class ExtensionStore(
                 val dirId = dir.name
                 val enabled = prefs.getBoolean(enabledKey(dirId), true)
                 val hidden = prefs.getBoolean(hiddenKey(dirId), false)
+                val repo = prefs.getString(repoKey(dirId), null)
                 if (!enabled) {
                     readCachedManifest(dirId)?.let { cached ->
                         return@mapNotNull InstalledExtension(
@@ -119,6 +128,7 @@ class ExtensionStore(
                             source = ExtensionSource.User(dir),
                             enabled = false,
                             hidden = hidden,
+                            sourceRepo = repo,
                         )
                     }
                 }
@@ -134,12 +144,24 @@ class ExtensionStore(
                             source = ExtensionSource.User(dir),
                             enabled = prefs.getBoolean(enabledKey(id), true),
                             hidden = prefs.getBoolean(hiddenKey(id), false),
+                            sourceRepo = prefs.getString(repoKey(id), null) ?: repo,
                         )
                     }
                     is ManifestResult.Err -> null
                 }
             }
             .sortedBy { it.manifest.name.lowercase() }
+    }
+
+    /**
+     * Merges user-installed extensions over built-in APK assets by [ExtensionId] so downloaded updates from
+     * `kasimeka/kirizuku-extensions` override the bundled copy seamlessly.
+     */
+    fun listEffective(): List<InstalledExtension> {
+        val merged = LinkedHashMap<String, InstalledExtension>()
+        listBuiltIn().forEach { merged[it.manifest.id.value] = it }
+        listUser().forEach { merged[it.manifest.id.value] = it }
+        return merged.values.sortedBy { it.manifest.name.lowercase() }
     }
 
     fun isEnabled(id: ExtensionId): Boolean = prefs.getBoolean(enabledKey(id.value), true)
@@ -184,7 +206,7 @@ class ExtensionStore(
         return ManifestLoader.load(manifestSrc)
     }
 
-    fun installPackage(bytes: ByteArray, fileName: String): InstallResult {
+    fun installPackage(bytes: ByteArray, fileName: String, sourceRepo: String? = null): InstallResult {
         if (bytes.size > MAX_ARCHIVE_BYTES) {
             return InstallResult.Err("package exceeds ${MAX_ARCHIVE_BYTES / (1024 * 1024)} MB limit")
         }
@@ -222,7 +244,14 @@ class ExtensionStore(
                 staging.deleteRecursively()
                 return InstallResult.Err("cannot finalize extension directory")
             }
-            prefs.edit { putBoolean(enabledKey(manifest.id.value), true) }
+            prefs.edit {
+                putBoolean(enabledKey(manifest.id.value), true)
+                putBoolean(hiddenKey(manifest.id.value), false)
+                if (!sourceRepo.isNullOrBlank()) {
+                    putString(repoKey(manifest.id.value), sourceRepo)
+                }
+            }
+            cacheManifest(manifest)
             logger.log(ExtensionLogEvent.INSTALLED, manifest.id.value)
             return InstallResult.Ok(manifest)
         } catch (e: Exception) {
@@ -253,6 +282,7 @@ class ExtensionStore(
                 .put("minSdk", manifest.minSdk)
                 .put("entry", manifest.entry)
                 .put("hasUi", manifest.hasUi)
+                .put("defaultInstalled", manifest.defaultInstalled)
                 .put("capabilities", JSONArray(manifest.capabilities.map { it.id }))
                 .put(
                     "hooks",
@@ -296,6 +326,7 @@ class ExtensionStore(
                         onServerStart = hooksObj.optBoolean("onServerStart", false),
                     ),
                 hasUi = obj.optBoolean("hasUi", true),
+                defaultInstalled = obj.optBoolean("defaultInstalled", true),
             )
         }.getOrNull()
     }
@@ -308,6 +339,7 @@ class ExtensionStore(
                 remove(enabledKey(id.value))
                 remove(hiddenKey(id.value))
                 remove(metaKey(id.value))
+                remove(repoKey(id.value))
             }
             logger.log(ExtensionLogEvent.REMOVED, id.value)
         }
@@ -343,7 +375,10 @@ class ExtensionStore(
 
     private fun metaKey(id: String): String = "meta_$id"
 
+    private fun repoKey(id: String): String = "repo_$id"
+
     companion object {
+        const val OFFICIAL_REPO = "kasimeka/kirizuku-extensions"
         private const val PREFS_NAME = "lua_extensions"
         private const val EXTENSIONS_DIR = "extensions"
         const val MAX_ARCHIVE_BYTES = 8 * 1024 * 1024

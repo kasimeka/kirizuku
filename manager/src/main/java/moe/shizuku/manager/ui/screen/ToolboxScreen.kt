@@ -86,7 +86,7 @@ fun ToolboxScreen(
             scope.launch {
                 val (fileName, bytes) =
                     withContext(Dispatchers.IO) {
-                        val name = queryDisplayName(context, uri) ?: "extension.kiriext"
+                        val name = queryDisplayName(context, uri) ?: "extension.zip"
                         val data =
                             context.contentResolver.openInputStream(uri)?.use {
                                 ExtensionStore.readBounded(it, ExtensionStore.MAX_ARCHIVE_BYTES)

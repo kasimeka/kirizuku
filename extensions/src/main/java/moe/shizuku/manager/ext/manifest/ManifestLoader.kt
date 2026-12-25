@@ -90,6 +90,7 @@ object ManifestLoader {
             }
 
         val hasUi = map["has_ui"].asBoolOrNull() ?: true
+        val defaultInstalled = map["default_installed"].asBoolOrNull() ?: true
         val hooksMap = map["hooks"].asMapOrNull().orEmpty()
         val hooks =
             ExtensionHooks(
@@ -112,6 +113,7 @@ object ManifestLoader {
                 capabilities = parsedCaps,
                 hooks = hooks,
                 hasUi = hasUi,
+                defaultInstalled = defaultInstalled,
             )
         )
     }

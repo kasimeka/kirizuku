@@ -365,25 +365,28 @@ object ExtensionHost {
     }
 
     /**
-     * Uninstalls an extension: stops/unloads it, disables its gate/services, revokes runtime permissions, and clears
-     * its private prefs. Custom extensions are deleted from disk; built-in APK assets are marked removed so zero Lua
-     * loads until restored from the Removed filter in Manage extensions.
+     * Removes an extension from active use: stops/unloads it, disables its gate/services, revokes runtime permissions,
+     * and clears its private prefs. Custom extensions are removed from disk; built-in APK assets are marked hidden so
+     * zero Lua loads until re-added from the Available filter in Manage extensions.
      */
-    fun uninstallExtension(context: Context, extension: InstalledExtension) {
+    fun removeExtension(context: Context, extension: InstalledExtension) {
         val appContext = context.applicationContext
         val id = extension.manifest.id
         setExtensionEnabled(appContext, extension, false)
         permissions(appContext).revokeAll(id)
         appContext.getSharedPreferences("lua_ext_${id.value}", Context.MODE_PRIVATE).edit { clear() }
-        if (extension.builtIn) {
-            store(appContext).setHidden(id, true)
-        } else {
-            val _ = store(appContext).uninstall(id)
+        val extStore = store(appContext)
+        if (!extension.builtIn) {
+            val _ = extStore.uninstall(id)
+        }
+        // Always mark hidden if a bundled copy exists so it moves to Available instead of silently reappearing.
+        if (extStore.listBuiltIn().any { it.manifest.id == id }) {
+            extStore.setHidden(id, true)
         }
     }
 
-    /** Restores a previously removed built-in extension and re-enables it. */
-    fun restoreBuiltIn(context: Context, extension: InstalledExtension) {
+    /** Adds an optional or previously removed built-in extension back to Extensions and enables it. */
+    fun addBuiltIn(context: Context, extension: InstalledExtension) {
         val appContext = context.applicationContext
         store(appContext).setHidden(extension.manifest.id, false)
         setExtensionEnabled(appContext, extension, true)
@@ -426,23 +429,17 @@ object ExtensionHost {
     fun onServerStarted(context: Context = ShizukuApplication.appContext, uid: Int) {
         val extStore = store(context)
         val payload = serverStartPayload(uid)
-        (extStore.listBuiltIn() + extStore.listUser()).forEach { ext ->
-            if (!ext.enabled || !ext.manifest.hooks.onServerStart) return@forEach
+        extStore.listEffective().forEach { ext ->
+            if (!ext.enabled || ext.hidden || !ext.manifest.hooks.onServerStart) return@forEach
             val _ = runCatching { callHook(ext, "on_server_start", payload, context) }
         }
     }
 
-    fun listToolboxItems(context: Context = ShizukuApplication.appContext): List<ExtensionToolboxItem> {
-        val extStore = store(context)
-        val builtIn = extStore.listBuiltIn().filter { !it.hidden }
-        val user = extStore.listUser().filter { it.enabled && !it.hidden }
-        return (builtIn + user).map(::ExtensionToolboxItem)
-    }
+    fun listToolboxItems(context: Context = ShizukuApplication.appContext): List<ExtensionToolboxItem> =
+        store(context).listEffective().filter { !it.hidden }.map(::ExtensionToolboxItem)
 
-    fun listAllToolboxItems(context: Context = ShizukuApplication.appContext): List<ExtensionToolboxItem> {
-        val extStore = store(context)
-        return (extStore.listBuiltIn() + extStore.listUser()).map(::ExtensionToolboxItem)
-    }
+    fun listAllToolboxItems(context: Context = ShizukuApplication.appContext): List<ExtensionToolboxItem> =
+        store(context).listEffective().map(::ExtensionToolboxItem)
 
     fun findByRoute(route: String, context: Context = ShizukuApplication.appContext): ExtensionToolboxItem? =
         listAllToolboxItems(context).firstOrNull { it.route == route }

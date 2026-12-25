@@ -134,6 +134,7 @@ import moe.shizuku.manager.ui.screen.IntentsScreen
 import moe.shizuku.manager.ui.screen.SettingsScreen
 import moe.shizuku.manager.ui.screen.StealthScreen
 import moe.shizuku.manager.ui.screen.TerminalScreen
+import moe.shizuku.manager.ui.screen.DiscoverExtensionsScreen
 import moe.shizuku.manager.ui.screen.ManageExtensionsScreen
 import moe.shizuku.manager.ui.screen.ToolboxScreen
 import moe.shizuku.manager.ui.theme.LocalAmoledTheme
@@ -172,11 +173,14 @@ sealed interface Destination {
     data class AppDetail(val app: UserPackage) : Destination
 
     data object ManageExtensions : Destination
+
+    data object DiscoverExtensions : Destination
 }
 
 private const val EXT_KEY_PREFIX = "ext:"
 private const val APP_DETAIL_KEY_PREFIX = "appdetail:"
 private const val MANAGE_EXT_KEY = "manage_extensions"
+private const val DISCOVER_EXT_KEY = "discover_extensions"
 
 /** By name and route; a page of a slice this build lacks is dropped. */
 private val DestinationsSaver =
@@ -188,6 +192,7 @@ private val DestinationsSaver =
                     is Destination.Extension -> EXT_KEY_PREFIX + it.item.route
                     is Destination.AppDetail -> "$APP_DETAIL_KEY_PREFIX${it.app.user.value}:${it.app.packageName}"
                     Destination.ManageExtensions -> MANAGE_EXT_KEY
+                    Destination.DiscoverExtensions -> DISCOVER_EXT_KEY
                 }
             }
         },
@@ -195,6 +200,7 @@ private val DestinationsSaver =
             keys.mapNotNull { key ->
                 when {
                     key == MANAGE_EXT_KEY -> Destination.ManageExtensions
+                    key == DISCOVER_EXT_KEY -> Destination.DiscoverExtensions
                     key.startsWith(EXT_KEY_PREFIX) -> {
                         val route = key.removePrefix(EXT_KEY_PREFIX)
                         ExtensionHost.findByRoute(route)?.let(Destination::Extension)
@@ -394,7 +400,12 @@ private fun DetailScreen(
                 onBack = closeDetail,
                 onChanged = {},
             )
-        Destination.ManageExtensions -> ManageExtensionsScreen(onBack = closeDetail)
+        Destination.ManageExtensions ->
+            ManageExtensionsScreen(
+                onBack = closeDetail,
+                onDiscover = { openDetail(Destination.DiscoverExtensions) },
+            )
+        Destination.DiscoverExtensions -> DiscoverExtensionsScreen(onBack = closeDetail)
         is Destination.Core ->
             when (val detail = destination.detail) {
                 HIDE_DEVELOPER_OPTIONS,

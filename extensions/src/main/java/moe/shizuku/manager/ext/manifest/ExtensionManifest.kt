@@ -32,6 +32,7 @@ data class ExtensionManifest(
     val capabilities: Set<Capability>,
     val hooks: ExtensionHooks,
     val hasUi: Boolean = true,
+    val defaultInstalled: Boolean = true,
 ) {
     companion object {
         const val CURRENT_API_VERSION: Int = 1

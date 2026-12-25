@@ -46,6 +46,14 @@ kirizuku tells you upfront what each change will do. The debugging switches on t
 
 On the app side, unused dependencies (`material-icons-extended`, `material-icons-core`, BouncyCastle, OkHttp, unused AndroidX/RikkaX libs) are stripped out in favor of vendored vector drawables and Android's built-in crypto/HTTP APIs.
 
+## Extensions
+
+Kirizuku’s tools are sandboxed **Lua 5.4.9** modules powered by the standalone [`:extensions`](extensions/README.md) library — separate from Kirizuku itself, updated independently via GitHub Releases, and completely unloaded when disabled or removed.
+
+- **Contribute or browse official extensions:** Open a PR against **[kasimeka/kirizuku-extensions](https://github.com/kasimeka/kirizuku-extensions)** to contribute official or optional modules.
+- **Publish your own:** Tag a GitHub repository with **`kirizuku-extensions`** (with a root `manifest.lua` or multi-module `index.json` and `.zip` / `.lua` release assets) so users can discover and install it in-app from **Extensions → Manage extensions → Discover extensions**.
+- **Docs & types:** See the [Lua Extension API guide](docs/lua-extensions.md) and [LuaLS type stubs](docs/lua-api/kiri.lua).
+
 ## Building
 
 A Nix dev shell pins the toolchain:

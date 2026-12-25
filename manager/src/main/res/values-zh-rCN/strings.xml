@@ -844,10 +844,17 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="ext_manage">管理扩展</string>
     <string name="ext_guide_title">Lua 扩展</string>
     <string name="ext_guide_summary">工具箱中的工具运行在 Kirizuku 的沙盒 Lua 扩展 API 上。你可以安装或开发自己的扩展。</string>
-    <string name="ext_guide_body">每个扩展都是包含 manifest.lua 和 init.lua 的 .kiriext、.zip 或 .lua 文件。\n\nmanifest.lua 声明 id、name、version、api = 1 以及所需权限。init.lua 使用 kiri.ui.* Material 3 Expressive 组件返回 { init, update, view }。\n\n点击下方文档查看完整 API 和 LuaLS 类型定义。</string>
+    <string name="ext_guide_body">每个扩展都是包含 manifest.lua 和 init.lua 的 .zip 或 .lua 文件。\n\nmanifest.lua 声明 id、name、version、api = 1 以及所需权限。init.lua 使用 kiri.ui.* Material 3 Expressive 组件返回 { init, update, view }。\n\n给 GitHub 仓库添加 kirizuku-extensions 标签即可被发现。</string>
     <string name="ext_doc_guide">扩展 API 指南</string>
     <string name="ext_doc_types">LuaLS 类型定义</string>
     <string name="ext_doc_library">可嵌入库说明</string>
+    <string name="ext_discover_title">发现扩展</string>
+    <string name="ext_discover_note">搜索带有 %1$s 标签且根目录包含 manifest.lua 的 GitHub 仓库。</string>
+    <string name="ext_discover_error">无法加载扩展：%1$s</string>
+    <string name="ext_discover_empty">暂未找到扩展。给 GitHub 仓库添加 %1$s 标签并发布 .zip 或 .lua 资产即可。</string>
+    <string name="ext_discover_open_repo">打开仓库</string>
+    <string name="ext_discover_no_asset">最新版本中没有 .zip 或 .lua 文件。</string>
+    <string name="ext_discover_downloading">下载中…</string>
     <string name="ext_capabilities_title">审查权限</string>
     <string name="ext_capabilities_message">%1$s（%2$s）请求以下权限：</string>
     <string name="ext_capabilities_none">未请求任何特权能力。</string>
@@ -1057,8 +1064,15 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="ext_perm_timed">临时允许</string>
     <string name="ext_module_background">后台模块</string>
     <string name="ext_module_background_toast">Shizuku 启动时自动运行。</string>
-    <string name="ext_restore">恢复内置扩展</string>
-    <string name="ext_removed_empty">没有已卸载的内置扩展。</string>
+    <string name="ext_remove">从扩展页移除</string>
+    <string name="ext_add">添加到扩展页</string>
+    <string name="ext_available_empty">没有可选或已移除的扩展。</string>
+    <string name="ext_check_updates">检查扩展更新</string>
+    <string name="ext_updates_title">扩展更新</string>
+    <string name="ext_updates_none">所有扩展均已是最新版本。</string>
+    <string name="ext_update_all">全部更新</string>
+    <string name="ext_updating">更新中…</string>
+    <string name="ext_separate_note">扩展是独立于 Kirizuku 本身的 Lua 模块。你可以关闭、移除、独立更新它们，或从 GitHub 发现更多扩展。</string>
     <string name="setup_extensions_title">模块化扩展</string>
     <string name="setup_extensions_body">Kirizuku 的工具以沙盒 Lua 模块的形式位于「扩展」页中。你可以只保留需要的模块，也可以编写并安装自己的扩展。</string>
     <string name="setup_extensions_builtin_title">20 个内置模块</string>
@@ -1066,7 +1080,7 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="setup_extensions_uninstall_title">可自由卸载</string>
     <string name="setup_extensions_uninstall_body">在「管理扩展」中关闭或卸载任何模块，包括内置模块。</string>
     <string name="setup_extensions_custom_title">编写自己的扩展</string>
-    <string name="setup_extensions_custom_body">使用 Material 3 组件构建自定义界面或服务启动 Lua 模块，并安装 .kiriext 包。</string>
+    <string name="setup_extensions_custom_body">使用 Material 3 组件构建自定义界面或服务启动 Lua 模块，并安装 .zip 或 .lua 包。</string>
     <string name="setup_action_explore_extensions">探索扩展</string>
     <string name="tab_activities">Activity 启动器</string>
     <plurals name="activities_apps_count">

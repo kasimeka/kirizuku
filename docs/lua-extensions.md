@@ -1,6 +1,6 @@
 # Kirizuku Lua Extension API
 
-Kirizuku replaces legacy ADB shell modules with sandboxed **Lua 5.4.9** extensions powered by the standalone `:extensions` library module. All 20 built-in Toolbox tools run on this API, and users can install custom `.kiriext` / `.zip` / `.lua` extensions from the **Toolbox** tab.
+Kirizuku replaces legacy ADB shell modules with sandboxed **Lua 5.4.9** extensions powered by the standalone `:extensions` library module. All 20 built-in Toolbox tools run on this API, and users can install custom `.zip` / `.lua` extensions from the **Extensions** tab (or discover them from GitHub repos tagged `kirizuku-extensions`).
 
 ## Extension Layout
 
@@ -90,6 +90,30 @@ return {
   end,
 }
 ```
+
+## Publishing & Discovery
+
+Tag your GitHub repository with **`kirizuku-extensions`** (or `kiri-extensions`) so it appears automatically in **Manage extensions -> Discover extensions**.
+
+- **Single-module repo:** Place `manifest.lua` and `init.lua` at the repository root and attach a `.zip` or `.lua` release asset to the latest GitHub release.
+- **Multi-module repo:** Place each module in `extensions/<id>/` and add a root `index.json` listing all modules (see [`kasimeka/kirizuku-extensions`](https://github.com/kasimeka/kirizuku-extensions)):
+
+```json
+{
+  "modules": [
+    {
+      "id": "my_tool",
+      "name": "My Tool",
+      "version": "1.0.0",
+      "description": "Short summary shown in Discover.",
+      "asset": "my_tool.zip",
+      "default_installed": true
+    }
+  ]
+}
+```
+
+Extensions update independently of Kirizuku itself via **Manage extensions -> Check for updates**, which fetches each repository's latest GitHub release and displays its release notes as the changelog.
 
 ## Embedding `:extensions`
 
