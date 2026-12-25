@@ -12,6 +12,7 @@ import moe.shizuku.manager.ext.vm.asStrOrNull
 object UiNodeParser {
     private const val MAX_NODES = 16_384
     private const val MAX_DEPTH = 24
+    private const val MAX_SPARKLINE_POINTS = 512
 
     fun parseScreen(root: LuaValue): UiScreenNode {
         val map = root.asMapOrNull() ?: return UiScreenNode(null, null, null, null, UiNode.ErrorCard("screen must be a table"), null, null)
@@ -177,6 +178,7 @@ object UiNodeParser {
                     child = m["child"]?.let { parseNode(it, counter, depth + 1) } ?: UiNode.Empty(""),
                     selected = m["selected"].asBoolOrNull() == true,
                     dimmed = m["dimmed"].asBoolOrNull() == true,
+                    tone = CardTone.fromId(m["tone"].asStrOrNull()),
                     onClickId = m["on_click_id"].asStrOrNull(),
                     onLongClickId = m["on_long_click_id"].asStrOrNull(),
                 )
@@ -204,6 +206,7 @@ object UiNodeParser {
                     userId = m["user_id"].asIntOrNull() ?: 0,
                     label = m["label"].asStrOrNull(),
                     subtitle = m["subtitle"].asStrOrNull(),
+                    alsoInText = m["also_in_text"].asStrOrNull(),
                     system = m["system"].asBoolOrNull() == true,
                     pinned = m["pinned"].asBoolOrNull() == true,
                     showPin = m["show_pin"].asBoolOrNull() ?: true,
@@ -213,6 +216,12 @@ object UiNodeParser {
                     switchChecked = m["switch_checked"].asBoolOrNull(),
                     switchEnabled = m["switch_enabled"].asBoolOrNull() ?: true,
                     switchId = m["switch_id"].asStrOrNull(),
+                    trailingText = m["trailing_text"].asStrOrNull(),
+                    trailingIcon = m["trailing_icon"].asStrOrNull(),
+                    trailingChevron = m["trailing_chevron"].asBoolOrNull() == true,
+                    actionId = m["action_id"].asStrOrNull(),
+                    actionLabel = m["action_label"].asStrOrNull(),
+                    actionIcon = m["action_icon"].asStrOrNull(),
                     chips = m["chips"].asArrayOrNull().orEmpty().mapNotNull(::parseChip),
                     footer = m["footer"]?.let { parseNode(it, counter, depth + 1) },
                     onLongClickId = m["on_long_click_id"].asStrOrNull(),
@@ -314,7 +323,40 @@ object UiNodeParser {
                 UiNode.Progress(
                     fraction = m["fraction"].asDoubleOrNull()?.toFloat(),
                     caption = m["caption"].asStrOrNull(),
+                    tone = UiTone.fromId(m["tone"].asStrOrNull()),
+                    heightDp = m["height_dp"].asIntOrNull()?.coerceIn(2, 24),
                 )
+            "sparkline" ->
+                UiNode.Sparkline(
+                    caption = m["caption"].asStrOrNull().orEmpty(),
+                    detail = m["detail"].asStrOrNull().orEmpty(),
+                    values =
+                        m["values"].asArrayOrNull().orEmpty()
+                            .take(MAX_SPARKLINE_POINTS)
+                            .mapNotNull { it.asDoubleOrNull()?.toFloat() }
+                            .filter { it.isFinite() },
+                    tone = UiTone.fromId(m["tone"].asStrOrNull()),
+                )
+            "metric_card" -> {
+                val fraction = m["fraction"].asDoubleOrNull()?.toFloat()?.coerceIn(0f, 1f)
+                val tone = UiTone.fromId(m["tone"].asStrOrNull())
+                val valueText = m["value_text"].asStrOrNull()
+                if (valueText != null) {
+                    UiNode.MetricCard.Headline(
+                        valueText = valueText,
+                        subtitle = m["subtitle"].asStrOrNull().orEmpty(),
+                        fraction = fraction,
+                        tone = tone,
+                    )
+                } else {
+                    UiNode.MetricCard.Measure(
+                        label = m["label"].asStrOrNull().orEmpty(),
+                        detail = m["detail"].asStrOrNull().orEmpty(),
+                        fraction = fraction,
+                        tone = tone,
+                    )
+                }
+            }
             "empty" -> UiNode.Empty(m["text"].asStrOrNull().orEmpty())
             "loading" -> UiNode.Loading(m["text"].asStrOrNull())
             "error_card" ->

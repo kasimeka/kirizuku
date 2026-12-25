@@ -13,6 +13,8 @@ import moe.shizuku.manager.manage.AppFirewall
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.toolbox.BackupApps
 import moe.shizuku.manager.toolbox.BackupFile
+import moe.shizuku.manager.ext.store.ExtensionHost
+import moe.shizuku.manager.toolbox.SliceBackup
 import moe.shizuku.manager.toolbox.ToolboxSlices
 import moe.shizuku.manager.toolbox.WhenAbsent
 import moe.shizuku.manager.users.UserId
@@ -51,7 +53,16 @@ object SettingsBackup {
      * count, the last port, whether a hiding operation is in progress - and restoring an old observation would make the
      * app act on something that is no longer true.
      */
-    private val EXCLUDED_KEYS =
+    private fun backups(): List<SliceBackup> = ToolboxSlices.ALL.mapNotNull { it.backup } + ExtensionHost.backups()
+
+    private fun sliceFiles(): List<BackupFile> = backups().flatMap { it.files }
+
+    private fun sliceApps(): List<BackupApps> = backups().mapNotNull { it.apps }
+
+    private fun excludedKeys(): Set<String> =
+        STATIC_EXCLUDED_KEYS + backups().flatMap { it.excludedKeys }
+
+    private val STATIC_EXCLUDED_KEYS =
         setOf(
             "adbkey",
             // The software fallback is the other half of "adbkey": exporting it alone would put the
@@ -77,14 +88,10 @@ object SettingsBackup {
             "running_start_method",
             "server_ran_since_boot",
             "setup_done",
-        ) + ToolboxSlices.ALL.flatMap { it.backup?.excludedKeys.orEmpty() }
+        )
 
     /** The values remembered to put a hidden setting back, which are not settings themselves. */
     private val EXCLUDED_PREFIXES = listOf("hiding_originals_")
-
-    private val backups = ToolboxSlices.ALL.mapNotNull { it.backup }
-    private val sliceFiles = backups.flatMap { it.files }
-    private val sliceApps = backups.mapNotNull { it.apps }
 
     data class Backup(
         val settings: Map<String, Value>,
@@ -150,8 +157,8 @@ object SettingsBackup {
     fun export(context: Context, uri: Uri): Int? {
         return runCatching {
                 val settings = encode(ShizukuSettings.getPreferences())
-                val files = sliceFiles.associateWith { encode(preferences(context, it)) }
-                val apps = if (shellAvailable()) sliceApps.associateWith { it.read() } else emptyMap()
+                val files = sliceFiles().associateWith { encode(preferences(context, it)) }
+                val apps = if (shellAvailable()) sliceApps().associateWith { it.read() } else emptyMap()
                 val root =
                     JSONObject()
                         .put(KEY_FORMAT, FORMAT)
@@ -186,7 +193,7 @@ object SettingsBackup {
                 if (root.optInt(KEY_VERSION, -1) != VERSION) return@runCatching null
 
                 val settings = decode(root.getJSONObject(KEY_SETTINGS)) ?: return@runCatching null
-                val files = sliceFiles.associateWith { file ->
+                val files = sliceFiles().associateWith { file ->
                     when (file.whenAbsent) {
                         CLEAR -> root.optJSONObject(file.key)?.let(::decode) ?: emptyMap()
                         KEEP ->
@@ -195,7 +202,7 @@ object SettingsBackup {
                                 ?.let { decode(it.getJSONObject(file.key)) ?: return@runCatching null }
                     }
                 }
-                val apps = sliceApps.associateWith { section ->
+                val apps = sliceApps().associateWith { section ->
                     root.optJSONArray(section.key)?.let { array ->
                         decodePackages(array) ?: return@runCatching null
                     }
@@ -224,7 +231,7 @@ object SettingsBackup {
         ShizukuSettings.setWatchdog(context, ShizukuSettings.getWatchdog())
         HidingWatchService.refresh(context)
         UpdateCheckWorker.schedule(context)
-        backups.forEach { it.afterRestore(context) }
+        backups().forEach { it.afterRestore(context) }
 
         backup.apps.forEach { (section, restored) ->
             val old = oldApps[section]
@@ -269,7 +276,7 @@ object SettingsBackup {
         context.applicationContext.getSharedPreferences(file.file, Context.MODE_PRIVATE)
 
     private fun isEligible(key: String): Boolean =
-        key !in EXCLUDED_KEYS && EXCLUDED_PREFIXES.none { key.startsWith(it) }
+        key !in excludedKeys() && EXCLUDED_PREFIXES.none { key.startsWith(it) }
 
     private fun shellAvailable(): Boolean = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
 

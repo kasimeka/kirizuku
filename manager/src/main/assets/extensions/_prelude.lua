@@ -105,6 +105,12 @@ local ui = {
   progress = function(props)
     return make_node("progress", props)
   end,
+  sparkline = function(props)
+    return make_node("sparkline", props)
+  end,
+  metric_card = function(props)
+    return make_node("metric_card", props)
+  end,
   empty = function(props)
     return make_node("empty", props)
   end,

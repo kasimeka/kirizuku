@@ -1,8 +1,0 @@
-<!-- DuplicateStrings: Chinese uses one word where English has several (apply, apps and app are all 应用). -->
-<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="DuplicateStrings">
-    <string name="rotation_count" tools:ignore="PluralsCandidate">已配置 %1$d 个</string>
-    <string name="rotation_gate_off" tools:ignore="PluralsCandidate">已关闭，已配置 %1$d 个</string>
-    <string name="rotation_note">自动模式跟随系统旋转。竖屏和横屏会在应用打开期间保持显示方向，并在你离开时还原。</string>
-    <string name="rotation_empty">没有应用设置了旋转模式。</string>
-    <string name="rotation_needs_shizuku">启动 Shizuku 以更改旋转。</string>
-</resources>

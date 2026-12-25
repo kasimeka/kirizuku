@@ -3,7 +3,9 @@ package moe.shizuku.manager.receiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.BootEvent
 import moe.shizuku.manager.log.Log
@@ -84,7 +86,9 @@ class BootCompleteReceiver : BroadcastReceiver() {
         // A backstop for the unlock hook: a process woken before the unlock may have missed it.
         // Starting a watch that is already running only delivers it another start command.
         HidingWatchService.startIfArmed(context, BOOT_COMPLETED)
+        if (BuildConfig.TOOLBOX_ENABLED) ExtensionHost.initBuiltIns(context)
         ToolboxSlices.ALL.forEach { it.start(context, BOOT_COMPLETED) }
+        ExtensionHost.startAll(context, BOOT_COMPLETED)
         // Alarms do not survive a reboot, so the watchdog's backstop has to be armed again here
         // or the first process death after a restart is the one nothing comes back from. The
         // call checks the setting itself, so it is safe to make either way.

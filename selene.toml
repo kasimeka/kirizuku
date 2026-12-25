@@ -2,5 +2,7 @@ std = "kirizuku"
 
 [lints]
 global_usage = "deny"
+# Luau-only table.clone does not exist in Lua 5.4.
+manual_table_clone = "allow"
 shadowing = "allow"
 unused_variable = "warn"

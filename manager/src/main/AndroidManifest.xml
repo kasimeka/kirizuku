@@ -624,6 +624,70 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/lab_widget_info" />
         </receiver>
+
+        <service
+            android:name="moe.shizuku.manager.service.AutoStartTileService"
+            android:enabled="true"
+            android:exported="true"
+            android:label="@string/tab_autostart"
+            android:icon="@drawable/ic_tile_autostart"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name="moe.shizuku.manager.widget.AutoStartWidgetProvider"
+            android:enabled="true"
+            android:exported="false"
+            android:label="@string/tab_autostart">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="moe.shizuku.manager.action.LAB_SWITCH_CHANGED" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/lab_widget_info" />
+        </receiver>
+
+        <service
+            android:name="moe.shizuku.manager.service.ForceDarkTileService"
+            android:enabled="true"
+            android:exported="true"
+            android:label="@string/tab_force_dark"
+            android:icon="@drawable/ic_tile_force_dark"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name="moe.shizuku.manager.widget.ForceDarkWidgetProvider"
+            android:enabled="true"
+            android:exported="false"
+            android:label="@string/tab_force_dark">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="moe.shizuku.manager.action.LAB_SWITCH_CHANGED" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/lab_widget_info" />
+        </receiver>
+
+        <service
+            android:name="moe.shizuku.manager.toolbox.ringerlock.RingerLockService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Holds the ringer mode at the value it had before the device locked, and puts it back if it is changed from the lock screen. The user turns this on with a switch, and the ongoing notification is where the watch can be stopped." />
+        </service>
     </application>
 
 </manifest>

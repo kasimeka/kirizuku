@@ -79,6 +79,7 @@ class ShizukuApplication : Application() {
         HidingWatchService.startIfArmed(context, PROCESS_START)
         // The same process start, unlock and boot paths that bring the hiding watch back bring the slices' back too.
         ToolboxSlices.ALL.forEach { it.start(context, PROCESS_START) }
+        ExtensionHost.startAll(context, PROCESS_START)
     }
 
     /**

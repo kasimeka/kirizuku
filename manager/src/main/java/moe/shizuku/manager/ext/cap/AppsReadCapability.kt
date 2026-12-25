@@ -17,8 +17,23 @@ class AppsReadCapability(private val context: Context) : CapabilityProvider {
     override fun invoke(ctx: CallContext, method: String, args: LuaValue): LuaValue =
         when (method) {
             "list_installed" -> listInstalled()
+            "list_launchable" -> listLaunchable()
             else -> throw IllegalArgumentException("unknown apps.read method: $method")
         }
+
+    private fun listLaunchable(): LuaValue {
+        val pm = context.packageManager
+        val rows =
+            UserApps.launchablePerPackage(context).map { shared ->
+                val pi = shared.info
+                LuaValue.map(
+                    "package_name" to LuaValue.of(pi.packageName),
+                    "label" to LuaValue.of(appLabel(pm, pi)),
+                    "also_in" to LuaValue.Array(shared.alsoIn.map { LuaValue.of(it.value) }),
+                )
+            }
+        return LuaValue.Array(rows)
+    }
 
     private fun listInstalled(): LuaValue {
         val pm = context.packageManager

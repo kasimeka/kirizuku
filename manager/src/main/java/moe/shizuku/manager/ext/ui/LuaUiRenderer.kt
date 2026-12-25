@@ -1,6 +1,7 @@
 package moe.shizuku.manager.ext.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -11,10 +12,13 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -60,7 +64,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -530,7 +539,11 @@ private fun RenderNode(
                 if (node.selected) {
                     MaterialTheme.colorScheme.secondaryContainer
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
+                    when (node.tone) {
+                        CardTone.DEFAULT,
+                        CardTone.HIGH -> MaterialTheme.colorScheme.surfaceContainerHigh
+                        CardTone.ERROR -> MaterialTheme.colorScheme.errorContainer
+                    }
                 }
             SegmentedCard(modifier = clickable, color = color) {
                 RenderNode(node.child, onClick, onLongClick, onChange)
@@ -660,10 +673,22 @@ private fun RenderNode(
                 if (node.fraction == null) {
                     LoadingIndicator()
                 } else {
-                    LinearProgressIndicator(progress = { node.fraction.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                    val barMod =
+                        if (node.heightDp != null) {
+                            Modifier.fillMaxWidth().height(node.heightDp.dp)
+                        } else {
+                            Modifier.fillMaxWidth()
+                        }
+                    LinearProgressIndicator(
+                        progress = { node.fraction.coerceIn(0f, 1f) },
+                        modifier = barMod,
+                        color = resolveToneColor(node.tone),
+                    )
                 }
                 node.caption?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
+        is UiNode.Sparkline -> RenderSparkline(node)
+        is UiNode.MetricCard -> RenderMetricCard(node)
         is UiNode.Empty -> EmptyMessage(node.text)
         is UiNode.Loading -> LoadingMessage()
         is UiNode.ErrorCard ->
@@ -770,6 +795,13 @@ private fun RenderAppRow(
                 supportingContent = {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(row.subtitle ?: row.packageName, style = MaterialTheme.typography.bodySmall)
+                        row.alsoInText?.let { also ->
+                            Text(
+                                also,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         if (!isWatch && (row.userId != 0 || row.chips.isNotEmpty())) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 if (row.userId != 0) {
@@ -785,12 +817,43 @@ private fun RenderAppRow(
                 trailingContent = {
                     when {
                         row.selecting -> Checkbox(checked = row.selected, onCheckedChange = null)
-                        row.switchChecked != null && row.switchId != null ->
-                            ExpressiveSwitch(
-                                checked = row.switchChecked,
-                                enabled = row.switchEnabled,
-                                onCheckedChange = { onChange(row.switchId, LuaValue.Bool(it)) },
-                            )
+                        row.actionId != null || row.switchChecked != null || row.trailingText != null || row.trailingIcon != null || row.trailingChevron ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (row.actionId != null && row.actionIcon != null) {
+                                    IconAction(
+                                        icon = IconRegistry.resolve(row.actionIcon),
+                                        contentDescription = row.actionLabel ?: row.actionId,
+                                        onClick = { onClick(row.actionId) },
+                                    )
+                                }
+                                row.trailingIcon?.let { iconName ->
+                                    Icon(
+                                        IconRegistry.resolve(iconName),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                row.trailingText?.let { text ->
+                                    Text(
+                                        text,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (row.switchChecked != null && row.switchId != null) {
+                                    ExpressiveSwitch(
+                                        checked = row.switchChecked,
+                                        enabled = row.switchEnabled,
+                                        onCheckedChange = { onChange(row.switchId, LuaValue.Bool(it)) },
+                                    )
+                                }
+                                if (row.trailingChevron) {
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                                }
+                            }
                         else -> Unit
                     }
                 },
@@ -879,3 +942,109 @@ private fun mapEmphasis(emphasis: ChipEmphasis): AppChipEmphasis =
         ChipEmphasis.USER -> AppChipEmphasis.USER
         ChipEmphasis.HIDDEN -> AppChipEmphasis.HIDDEN
     }
+
+@Composable
+private fun resolveToneColor(tone: UiTone): Color =
+    when (tone) {
+        UiTone.PRIMARY -> MaterialTheme.colorScheme.primary
+        UiTone.TERTIARY -> MaterialTheme.colorScheme.tertiary
+        UiTone.ERROR -> MaterialTheme.colorScheme.error
+    }
+
+@Composable
+private fun RenderSparkline(node: UiNode.Sparkline) {
+    val colour = resolveToneColor(node.tone)
+    val values = node.values
+    SegmentedCard {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(node.caption, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    node.detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Canvas(modifier = Modifier.fillMaxWidth().height(96.dp).padding(top = 12.dp)) {
+                if (values.size < 2) return@Canvas
+                val low = values.min()
+                val high = values.max()
+                // A flat line is drawn in the middle so it reads as flat rather than a floor.
+                val span = (high - low).takeIf { it > 0.5f } ?: 1f
+                val stepX = size.width / (values.size - 1)
+                fun point(index: Int): Offset {
+                    val y = size.height - ((values[index] - low) / span) * size.height
+                    return Offset(index * stepX, y.coerceIn(0f, size.height))
+                }
+                val line =
+                    Path().apply {
+                        moveTo(point(0).x, point(0).y)
+                        for (i in 1 until values.size) lineTo(point(i).x, point(i).y)
+                    }
+                val area =
+                    Path().apply {
+                        moveTo(0f, size.height)
+                        lineTo(point(0).x, point(0).y)
+                        for (i in 1 until values.size) lineTo(point(i).x, point(i).y)
+                        lineTo(size.width, size.height)
+                        close()
+                    }
+                drawPath(area, colour.copy(alpha = 0.18f))
+                drawPath(line, colour, style = Stroke(width = 2.dp.toPx()))
+                drawCircle(colour, radius = 3.dp.toPx(), center = point(0))
+                drawCircle(colour, radius = 3.dp.toPx(), center = point(values.size - 1))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RenderMetricCard(node: UiNode.MetricCard) {
+    val barColor = resolveToneColor(node.tone)
+    SegmentedCard {
+        Column(modifier = Modifier.padding(18.dp)) {
+            when (node) {
+                is UiNode.MetricCard.Headline -> {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = node.valueText,
+                            style = MaterialTheme.typography.displaySmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = node.subtitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        )
+                    }
+                    node.fraction?.let { f ->
+                        LinearProgressIndicator(
+                            progress = { f.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(8.dp),
+                            color = barColor,
+                        )
+                    }
+                }
+                is UiNode.MetricCard.Measure -> {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(node.label, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            node.detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    node.fraction?.let { f ->
+                        LinearProgressIndicator(
+                            progress = { f.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(8.dp),
+                            color = barColor,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

@@ -10,7 +10,9 @@ import android.os.Looper
 import android.os.PersistableBundle
 import android.widget.Toast
 import moe.shizuku.manager.ext.vm.LuaValue
+import moe.shizuku.manager.ext.vm.asArrayOrNull
 import moe.shizuku.manager.ext.vm.asBoolOrNull
+import moe.shizuku.manager.ext.vm.asDoubleOrNull
 import moe.shizuku.manager.ext.vm.asLongOrNull
 import moe.shizuku.manager.ext.vm.asMapOrNull
 import moe.shizuku.manager.ext.vm.asStrOrNull
@@ -40,7 +42,20 @@ class CoreCapability(private val context: Context) : CapabilityProvider {
             }
             "i18n" -> {
                 val key = map["key"].asStrOrNull().orEmpty()
-                LuaValue.Str(key)
+                val args =
+                    map["args"].asArrayOrNull().orEmpty().mapNotNull { value ->
+                        when (value) {
+                            is LuaValue.Str -> value.value
+                            is LuaValue.IntVal -> value.value
+                            is LuaValue.DoubleVal -> value.value
+                            is LuaValue.Bool -> value.value
+                            LuaValue.Nil,
+                            is LuaValue.Bytes,
+                            is LuaValue.Array,
+                            is LuaValue.MapVal -> null
+                        }
+                    }
+                LuaValue.Str(ExtensionStrings.resolve(context, key, args))
             }
             "shizuku_status" -> {
                 ShizukuStateMachine.update()
@@ -70,8 +85,15 @@ class CoreCapability(private val context: Context) : CapabilityProvider {
             }
             "sleep" -> {
                 val ms = (map["ms"].asLongOrNull() ?: 0L).coerceIn(0L, MAX_SLEEP_MS)
-                if (ms > 0L) Thread.sleep(ms)
-                LuaValue.Nil
+                if (ms > 0L) {
+                    try {
+                        Thread.sleep(ms)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        return LuaValue.Bool(false)
+                    }
+                }
+                LuaValue.Bool(true)
             }
             "now_ms" -> LuaValue.of(System.currentTimeMillis())
             else -> throw IllegalArgumentException("unknown core method: $method")

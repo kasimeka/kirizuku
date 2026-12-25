@@ -61,6 +61,8 @@ import moe.shizuku.manager.manage.RotationLock
 import moe.shizuku.manager.manage.RotationOverride
 import moe.shizuku.manager.receiver.HidingRestoreReceiver
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
+import moe.shizuku.manager.ext.store.ExtensionHost
+import moe.shizuku.manager.toolbox.ForegroundHold
 import moe.shizuku.manager.toolbox.ToolboxSlices
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
@@ -102,7 +104,7 @@ class HidingWatchService : Service() {
             val intent = Intent(context, HidingWatchService::class.java)
             if (!isArmed()) {
                 Hiding.restoreAll(LISTS_CHANGED)
-                holds.forEach { it.restore() }
+                holds().forEach { it.restore() }
                 RotationLock.restore()
                 val _ = runCatching { context.stopService(intent) }
                 return
@@ -115,12 +117,12 @@ class HidingWatchService : Service() {
             wake()
         }
 
-        /** The Toolbox slices' rules about the app in front, held beside the hiding lists and rotation. */
-        private val holds = ToolboxSlices.ALL.mapNotNull { it.foregroundHold }
+        private fun holds(): List<ForegroundHold> =
+            ToolboxSlices.ALL.mapNotNull { it.foregroundHold } + ExtensionHost.foregroundHolds()
 
         fun isArmed(): Boolean = HidingLists.hasWorkToDo() || hasAuxWork()
 
-        internal fun hasAuxWork(): Boolean = holds.any { it.hasWork() } || RotationOverride.hasForceWork()
+        internal fun hasAuxWork(): Boolean = holds().any { it.hasWork() } || RotationOverride.hasForceWork()
 
         /** Not direct-boot aware, so before the first unlock the platform does not find it; the unlock calls again. */
         fun startIfArmed(context: Context, cause: WatchCause) {
@@ -270,7 +272,7 @@ class HidingWatchService : Service() {
         HidingActivityWatcher.detach()
         Hiding.restoreAll(DISARMED)
         showHolds(GraceState.EMPTY)
-        holds.forEach { it.restore() }
+        holds().forEach { it.restore() }
         RotationLock.restore()
         notify(notification(WatchNotice.Watching))
         stopSelf()
@@ -293,7 +295,7 @@ class HidingWatchService : Service() {
             }
             .onFailure { note(ROTATION_PASS_FAILED, it) }
 
-        holds.forEach { hold ->
+        holds().forEach { hold ->
             runCatching { if (hold.hasWork()) hold.applyFor(foreground) else hold.restore() }
                 .onFailure { note(hold.passFailed, it) }
         }
@@ -553,7 +555,8 @@ class HidingWatchService : Service() {
         val hiding = HidingLists.isActive()
         val rotating = RotationLock.applied()
         val rotationWaiting = RotationOverride.hasForceWork()
-        val held = (holds.firstOrNull { it.hasWork() } ?: holds.firstOrNull())?.notice()
+        val activeHolds = holds()
+        val held = (activeHolds.firstOrNull { it.hasWork() } ?: activeHolds.firstOrNull())?.notice()
         val title =
             when {
                 hiding -> R.string.hiding_notification_idle_title

@@ -10,7 +10,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ktx.ensureWorkManager
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.ktx.registerNotExportedReceiver
@@ -66,7 +68,8 @@ object UserUnlockedStarter {
         ShizukuSettings.startsOnBoot() ||
             ShizukuSettings.getWatchdog() ||
             HidingWatchService.isArmed() ||
-            ToolboxSlices.ALL.any { it.wantsTheUnlock() }
+            ToolboxSlices.ALL.any { it.wantsTheUnlock() } ||
+            ExtensionHost.wantsTheUnlock()
 
     @Synchronized
     internal fun finish(context: Context) {
@@ -108,7 +111,9 @@ object UserUnlockedStarter {
         HidingWatchService.startIfArmed(context, USER_UNLOCKED)
 
         // Nor can the slices' (the sound lock's has to be running before the first lock).
+        if (BuildConfig.TOOLBOX_ENABLED) ExtensionHost.initBuiltIns(context)
         ToolboxSlices.ALL.forEach { it.start(context, USER_UNLOCKED) }
+        ExtensionHost.startAll(context, USER_UNLOCKED)
     }
 
     private val watchScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

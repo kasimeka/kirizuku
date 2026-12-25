@@ -185,6 +185,14 @@ function ui.progress(props) end
 
 ---@param props table
 ---@return KiriUiNode
+function ui.sparkline(props) end
+
+---@param props table
+---@return KiriUiNode
+function ui.metric_card(props) end
+
+---@param props table
+---@return KiriUiNode
 function ui.empty(props) end
 
 ---@param props table
@@ -279,4 +287,5 @@ function kiri.device_info() end
 function kiri.clipboard_copy(text, sensitive) end
 
 ---@param ms integer
+---@return boolean
 function kiri.sleep_ms(ms) end

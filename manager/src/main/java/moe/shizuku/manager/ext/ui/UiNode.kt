@@ -88,6 +88,36 @@ data class UiTabs(
     val items: List<UiTabItem>,
 )
 
+enum class UiTone {
+    PRIMARY,
+    TERTIARY,
+    ERROR;
+
+    companion object {
+        fun fromId(raw: String?): UiTone =
+            when (raw) {
+                "tertiary" -> TERTIARY
+                "error" -> ERROR
+                else -> PRIMARY
+            }
+    }
+}
+
+enum class CardTone {
+    DEFAULT,
+    HIGH,
+    ERROR;
+
+    companion object {
+        fun fromId(raw: String?): CardTone =
+            when (raw) {
+                "high" -> HIGH
+                "error" -> ERROR
+                else -> DEFAULT
+            }
+    }
+}
+
 sealed interface UiNode {
     data class ListContainer(
         val id: String? = null,
@@ -107,6 +137,7 @@ sealed interface UiNode {
         val child: UiNode,
         val selected: Boolean = false,
         val dimmed: Boolean = false,
+        val tone: CardTone = CardTone.DEFAULT,
         val onClickId: String? = null,
         val onLongClickId: String? = null,
     ) : UiNode
@@ -135,6 +166,7 @@ sealed interface UiNode {
         val userId: Int,
         val label: String? = null,
         val subtitle: String? = null,
+        val alsoInText: String? = null,
         val system: Boolean = false,
         val pinned: Boolean = false,
         val showPin: Boolean = true,
@@ -144,6 +176,12 @@ sealed interface UiNode {
         val switchChecked: Boolean? = null,
         val switchEnabled: Boolean = true,
         val switchId: String? = null,
+        val trailingText: String? = null,
+        val trailingIcon: String? = null,
+        val trailingChevron: Boolean = false,
+        val actionId: String? = null,
+        val actionLabel: String? = null,
+        val actionIcon: String? = null,
         val chips: List<UiStatusChip> = emptyList(),
         val footer: UiNode? = null,
         val onLongClickId: String? = null,
@@ -239,7 +277,34 @@ sealed interface UiNode {
     data class Progress(
         val fraction: Float? = null,
         val caption: String? = null,
+        val tone: UiTone = UiTone.PRIMARY,
+        val heightDp: Int? = null,
     ) : UiNode
+
+    data class Sparkline(
+        val caption: String,
+        val detail: String,
+        val values: List<Float>,
+        val tone: UiTone = UiTone.PRIMARY,
+    ) : UiNode
+
+    sealed interface MetricCard : UiNode {
+        val tone: UiTone
+
+        data class Headline(
+            val valueText: String,
+            val subtitle: String,
+            val fraction: Float?,
+            override val tone: UiTone = UiTone.PRIMARY,
+        ) : MetricCard
+
+        data class Measure(
+            val label: String,
+            val detail: String,
+            val fraction: Float?,
+            override val tone: UiTone = UiTone.PRIMARY,
+        ) : MetricCard
+    }
 
     data class Empty(val text: String) : UiNode
 
