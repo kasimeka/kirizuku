@@ -111,6 +111,12 @@ local ui = {
   metric_card = function(props)
     return make_node("metric_card", props)
   end,
+  palette_grid = function(props)
+    return make_node("palette_grid", props)
+  end,
+  color_bar = function(props)
+    return make_node("color_bar", props)
+  end,
   empty = function(props)
     return make_node("empty", props)
   end,
@@ -248,6 +254,21 @@ end
 
 function kiri.sleep_ms(ms)
   return kiri.await("core", "sleep", { ms = ms })
+end
+
+function kiri.pick_open_document(mime_types)
+  return kiri.await("core", "pick_open_document", { mime_types = mime_types or { "*/*" } })
+end
+
+function kiri.pick_open_multiple(mime_types)
+  return kiri.await("core", "pick_open_multiple", { mime_types = mime_types or { "*/*" } })
+end
+
+function kiri.pick_create_document(mime_type, suggested_name)
+  return kiri.await("core", "pick_create_document", {
+    mime_type = mime_type or "application/octet-stream",
+    suggested_name = suggested_name or "",
+  })
 end
 
 function kiri._register(ext)

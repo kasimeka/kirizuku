@@ -27,13 +27,9 @@ def toolboxSlices = [
     appops: "AppOpsSlice",
     shell: "ShellSlice",
     log: "LogSlice",
-    accessibility: "AccessibilitySlice",
     activities: "ActivitiesSlice",
-    wifipasswords: "WifiPasswordsSlice",
     files: "FilesSlice",
     install: "InstallSlice",
-    mergesplits: "MergeSplitsSlice",
-    monet: "MonetSlice",
 ].collect { name, slice -> [name: name, slice: "${name}.${slice}", on: toolbox && feature(name)] }
 def builtSlices = toolboxSlices.findAll { it.on }
 

@@ -311,7 +311,32 @@ sealed interface UiNode {
     data class Loading(val text: String? = null) : UiNode
 
     data class ErrorCard(val message: String, val actionId: String? = null, val actionLabel: String? = null) : UiNode
+
+    data class PaletteGrid(
+        val id: String,
+        val columns: Int,
+        val items: List<UiPaletteCard>,
+    ) : UiNode
+
+    data class ColorBar(
+        val label: String,
+        val hex: String,
+        val argb: Int,
+    ) : UiNode
 }
+
+data class UiPaletteCard(
+    val value: String,
+    val label: String,
+    val selected: Boolean,
+    val surfaceArgb: Int,
+    val onSurfaceArgb: Int,
+    val primaryArgb: Int,
+    val onPrimaryArgb: Int,
+    val primaryContainerArgb: Int,
+    val onPrimaryContainerArgb: Int,
+    val stripArgbs: List<Int>,
+)
 
 data class UiChoiceOption(val value: String, val label: String)
 

@@ -2,6 +2,7 @@ package moe.shizuku.manager.ext.store
 
 import android.content.Context
 import moe.shizuku.manager.ShizukuApplication
+import moe.shizuku.manager.ext.cap.AccessibilityCapability
 import moe.shizuku.manager.ext.cap.AppOpsCapability
 import moe.shizuku.manager.ext.cap.AppsReadCapability
 import moe.shizuku.manager.ext.cap.CapabilityProvider
@@ -13,6 +14,8 @@ import moe.shizuku.manager.ext.cap.ExtensionStrings
 import moe.shizuku.manager.ext.cap.FirewallCapability
 import moe.shizuku.manager.ext.cap.ForceDarkCapability
 import moe.shizuku.manager.ext.cap.GatesCapability
+import moe.shizuku.manager.ext.cap.MergeSplitsCapability
+import moe.shizuku.manager.ext.cap.MonetCapability
 import moe.shizuku.manager.ext.cap.PinsCapability
 import moe.shizuku.manager.ext.cap.PowerCapability
 import moe.shizuku.manager.ext.cap.PowerThermalCapability
@@ -20,6 +23,7 @@ import moe.shizuku.manager.ext.cap.PrefsCapability
 import moe.shizuku.manager.ext.cap.QuickTilesCapability
 import moe.shizuku.manager.ext.cap.RingerLockCapability
 import moe.shizuku.manager.ext.cap.RotationCapability
+import moe.shizuku.manager.ext.cap.WifiCapability
 import moe.shizuku.manager.ext.runtime.ExtensionHeadlessRunner
 import moe.shizuku.manager.ext.runtime.ExtensionSession
 import moe.shizuku.manager.ext.vm.LuaResult
@@ -29,9 +33,13 @@ import moe.shizuku.manager.log.WatchCause
 import moe.shizuku.manager.manage.AppOps
 import moe.shizuku.manager.manage.LabSwitch
 import moe.shizuku.manager.toolbox.BackupApps
+import moe.shizuku.manager.toolbox.BackupFile
 import moe.shizuku.manager.toolbox.ForegroundHold
 import moe.shizuku.manager.toolbox.SliceBackup
 import moe.shizuku.manager.toolbox.WatchNotice
+import moe.shizuku.manager.toolbox.WhenAbsent
+import moe.shizuku.manager.toolbox.accessibility.AccessibilityKeepAlive
+import moe.shizuku.manager.toolbox.accessibility.AccessibilityKeepAliveService
 import moe.shizuku.manager.toolbox.autostart.AutoStartGate
 import moe.shizuku.manager.toolbox.forcedark.ForceDark
 import moe.shizuku.manager.toolbox.forcedark.ForceDarkHold
@@ -75,7 +83,12 @@ object ExtensionHost {
             extraProviders.add(RotationCapability(app))
             extraProviders.add(DeviceInfoCapability())
             extraProviders.add(PowerThermalCapability())
+            extraProviders.add(AccessibilityCapability(app))
+            extraProviders.add(MonetCapability(app))
+            extraProviders.add(MergeSplitsCapability(app))
+            extraProviders.add(WifiCapability(app))
             registerWave2Strings()
+            registerWave3Strings()
             registryRef = null
             runnerRef = null
             val builtIns = store(app).listBuiltIn().associateBy { it.manifest.id.value }
@@ -107,6 +120,12 @@ object ExtensionHost {
             )
             backupRegistry.add(
                 SliceBackup(excludedKeys = setOf("force_dark_applied", "force_dark_saved_night_mode"))
+            )
+            backupRegistry.add(
+                SliceBackup(
+                    files = listOf(BackupFile("accessibility", AccessibilityKeepAlive.FILE, WhenAbsent.CLEAR)),
+                    afterRestore = AccessibilityKeepAliveService::refresh,
+                )
             )
             foregroundHoldRegistry.add(
                 object : ForegroundHold {
@@ -363,6 +382,77 @@ object ExtensionHost {
                 "power_sconfig_applied" to R.string.power_sconfig_applied,
                 "power_sconfig_not_confirmed" to R.string.power_sconfig_not_confirmed,
                 "power_sconfig_failed" to R.string.power_sconfig_failed,
+            )
+        )
+    }
+
+    private fun registerWave3Strings() {
+        ExtensionStrings.registerAll(
+            mapOf(
+                "tab_accessibility" to R.string.tab_accessibility,
+                "accessibility_boot_summary" to R.string.accessibility_boot_summary,
+                "accessibility_empty" to R.string.accessibility_empty,
+                "accessibility_gate_off" to R.string.accessibility_gate_off,
+                "accessibility_count" to R.string.accessibility_count,
+                "accessibility_no_match" to R.string.accessibility_no_match,
+                "accessibility_write_failed" to R.string.accessibility_write_failed,
+                "accessibility_notification_title" to R.string.accessibility_notification_title,
+                "accessibility_notification_text" to R.string.accessibility_notification_text,
+                "monet_title" to R.string.monet_title,
+                "monet_description" to R.string.monet_description,
+                "monet_applied_now" to R.string.monet_applied_now,
+                "monet_applied_reading" to R.string.monet_applied_reading,
+                "monet_seed" to R.string.monet_seed,
+                "monet_hue" to R.string.monet_hue,
+                "monet_saturation" to R.string.monet_saturation,
+                "monet_from_wallpaper" to R.string.monet_from_wallpaper,
+                "monet_style" to R.string.monet_style,
+                "monet_use_wallpaper" to R.string.monet_use_wallpaper,
+                "monet_applied" to R.string.monet_applied,
+                "monet_not_confirmed" to R.string.monet_not_confirmed,
+                "monet_write_failed" to R.string.monet_write_failed,
+                "monet_wallpaper_system" to R.string.monet_wallpaper_system,
+                "monet_wallpaper_miui" to R.string.monet_wallpaper_miui,
+                "monet_wallpaper_none" to R.string.monet_wallpaper_none,
+                "tab_merge_splits" to R.string.tab_merge_splits,
+                "merge_splits_no_file" to R.string.merge_splits_no_file,
+                "merge_splits_choose_hint" to R.string.merge_splits_choose_hint,
+                "install_merge_title" to R.string.install_merge_title,
+                "install_merge_desc" to R.string.install_merge_desc,
+                "install_merge_mode_device" to R.string.install_merge_mode_device,
+                "install_merge_mode_universal" to R.string.install_merge_mode_universal,
+                "install_merge_advanced" to R.string.install_merge_advanced,
+                "install_merge_base" to R.string.install_merge_base,
+                "install_merge_device_match" to R.string.install_merge_device_match,
+                "install_merge_save" to R.string.install_merge_save,
+                "install_merge_done" to R.string.install_merge_done,
+                "install_merge_failed" to R.string.install_merge_failed,
+                "install_merge_merging" to R.string.install_merge_merging,
+                "tab_wifi_passwords" to R.string.tab_wifi_passwords,
+                "wifi_passwords_show" to R.string.wifi_passwords_show,
+                "wifi_passwords_hide" to R.string.wifi_passwords_hide,
+                "wifi_passwords_copy" to R.string.wifi_passwords_copy,
+                "wifi_passwords_none" to R.string.wifi_passwords_none,
+                "wifi_passwords_empty" to R.string.wifi_passwords_empty,
+                "wifi_passwords_needs_shizuku" to R.string.wifi_passwords_needs_shizuku,
+                "wifi_passwords_failed" to R.string.wifi_passwords_failed,
+                "wifi_passwords_search_hint" to R.string.wifi_passwords_search_hint,
+                "wifi_passwords_no_match" to R.string.wifi_passwords_no_match,
+                "wifi_passwords_connected" to R.string.wifi_passwords_connected,
+                "wifi_passwords_wifi_off" to R.string.wifi_passwords_wifi_off,
+                "wifi_passwords_wifi_off_hint" to R.string.wifi_passwords_wifi_off_hint,
+                "wifi_passwords_connected_toast" to R.string.wifi_passwords_connected_toast,
+                "wifi_passwords_forget" to R.string.wifi_passwords_forget,
+                "wifi_passwords_forget_message" to R.string.wifi_passwords_forget_message,
+                "wifi_passwords_forgot" to R.string.wifi_passwords_forgot,
+                "wifi_passwords_forget_all" to R.string.wifi_passwords_forget_all,
+                "wifi_passwords_forget_all_message" to R.string.wifi_passwords_forget_all_message,
+                "wifi_passwords_action_failed" to R.string.wifi_passwords_action_failed,
+                "wifi_backup_export" to R.string.wifi_backup_export,
+                "wifi_backup_import" to R.string.wifi_backup_import,
+                "wifi_backup_password" to R.string.wifi_backup_password,
+                "wifi_backup_unreadable" to R.string.wifi_backup_unreadable,
+                "wifi_backup_unwritable" to R.string.wifi_backup_unwritable,
             )
         )
     }

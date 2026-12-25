@@ -1,6 +1,7 @@
 package moe.shizuku.manager.ext.runtime
 
 import java.util.concurrent.Executors
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,6 +38,14 @@ sealed interface UiScreenState {
     data class Failed(val message: String) : UiScreenState
 }
 
+sealed interface UiPickerRequest {
+    data class OpenDocument(val mimeTypes: List<String>) : UiPickerRequest
+
+    data class OpenMultipleDocuments(val mimeTypes: List<String>) : UiPickerRequest
+
+    data class CreateDocument(val mimeType: String, val suggestedName: String) : UiPickerRequest
+}
+
 /**
  * Owns one open extension screen's Lua VM on a dedicated single-thread dispatcher.
  * Coroutine jobs yielded by `kiri.await` execute on `Dispatchers.IO` and resume cleanly on the VM thread.
@@ -48,6 +57,7 @@ class ExtensionSession(
     private val moduleLoader: (String) -> String?,
     private val capabilities: CapabilityRegistry,
     private val limits: VmLimits = VmLimits.SCREEN_UI,
+    private val pickerHandler: (suspend (UiPickerRequest) -> List<String>)? = null,
 ) : AutoCloseable {
     private val vmExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "kiri-lua-${manifest.id.value}").apply { isDaemon = true }
@@ -61,6 +71,16 @@ class ExtensionSession(
 
     private val _state = MutableStateFlow<UiScreenState>(UiScreenState.Loading)
     val state: StateFlow<UiScreenState> = _state.asStateFlow()
+
+    private val _pickerRequest = MutableStateFlow<UiPickerRequest?>(null)
+    val pickerRequest: StateFlow<UiPickerRequest?> = _pickerRequest.asStateFlow()
+    private var pendingPicker: CompletableDeferred<List<String>>? = null
+
+    fun completePicker(uris: List<String>) {
+        _pickerRequest.value = null
+        val deferred = synchronized(this) { pendingPicker.also { pendingPicker = null } }
+        deferred?.complete(uris)
+    }
 
     fun start() {
         scope.launch {
@@ -151,8 +171,12 @@ class ExtensionSession(
         val args = jobMap["args"] ?: LuaValue.Nil
         scope.launch {
             val outcome =
-                withContext(Dispatchers.IO) {
-                    runCatching { capabilities.invoke(callContext, slice, method, args) }
+                if (slice == "core" && isPickerMethod(method)) {
+                    runCatching { awaitPicker(method, args) }
+                } else {
+                    withContext(Dispatchers.IO) {
+                        runCatching { capabilities.invoke(callContext, slice, method, args) }
+                    }
                 }
             if (closed) return@launch
             val instance = vm ?: return@launch
@@ -188,9 +212,57 @@ class ExtensionSession(
         _state.value = UiScreenState.Failed(error.message)
     }
 
+    private fun isPickerMethod(method: String): Boolean =
+        method == "pick_open_document" || method == "pick_open_multiple" || method == "pick_create_document"
+
+    private suspend fun awaitPicker(method: String, args: LuaValue): LuaValue {
+        val m = args.asMapOrNull().orEmpty()
+        val req =
+            when (method) {
+                "pick_open_document" -> {
+                    val mimes = m["mime_types"].asArrayOrNull()?.mapNotNull { it.asStrOrNull() }.orEmpty()
+                    UiPickerRequest.OpenDocument(if (mimes.isEmpty()) listOf("*/*") else mimes)
+                }
+                "pick_open_multiple" -> {
+                    val mimes = m["mime_types"].asArrayOrNull()?.mapNotNull { it.asStrOrNull() }.orEmpty()
+                    UiPickerRequest.OpenMultipleDocuments(if (mimes.isEmpty()) listOf("*/*") else mimes)
+                }
+                else -> {
+                    val mime = m["mime_type"].asStrOrNull()?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
+                    val name = m["suggested_name"].asStrOrNull().orEmpty()
+                    UiPickerRequest.CreateDocument(mime, name)
+                }
+            }
+        val uris =
+            if (pickerHandler != null) {
+                pickerHandler.invoke(req)
+            } else {
+                val deferred = CompletableDeferred<List<String>>()
+                val previous =
+                    synchronized(this) {
+                        val old = pendingPicker
+                        pendingPicker = deferred
+                        old
+                    }
+                previous?.cancel()
+                _pickerRequest.value = req
+                deferred.await()
+            }
+        return when (req) {
+            is UiPickerRequest.OpenMultipleDocuments -> LuaValue.Array(uris.map(LuaValue::Str))
+            is UiPickerRequest.OpenDocument,
+            is UiPickerRequest.CreateDocument -> uris.firstOrNull()?.let(LuaValue::Str) ?: LuaValue.Nil
+        }
+    }
+
     override fun close() {
         if (closed) return
         closed = true
+        synchronized(this) {
+            pendingPicker?.cancel()
+            pendingPicker = null
+        }
+        _pickerRequest.value = null
         scope.cancel()
         vmExecutor.execute {
             val _ = runCatching { vm?.close() }

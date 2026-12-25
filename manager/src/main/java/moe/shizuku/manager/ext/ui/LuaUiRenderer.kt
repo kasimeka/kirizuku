@@ -1,8 +1,10 @@
 package moe.shizuku.manager.ext.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -50,6 +54,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.geometry.Offset
@@ -689,6 +695,8 @@ private fun RenderNode(
             }
         is UiNode.Sparkline -> RenderSparkline(node)
         is UiNode.MetricCard -> RenderMetricCard(node)
+        is UiNode.PaletteGrid -> RenderPaletteGrid(node, onChange)
+        is UiNode.ColorBar -> RenderColorBar(node)
         is UiNode.Empty -> EmptyMessage(node.text)
         is UiNode.Loading -> LoadingMessage()
         is UiNode.ErrorCard ->
@@ -1044,6 +1052,98 @@ private fun RenderMetricCard(node: UiNode.MetricCard) {
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RenderPaletteGrid(node: UiNode.PaletteGrid, onChange: (String, LuaValue) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        node.items.chunked(node.columns.coerceIn(1, 4)).forEach { row ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { card ->
+                    Surface(
+                        onClick = { onChange(node.id, LuaValue.Str(card.value)) },
+                        selected = card.selected,
+                        modifier = Modifier.weight(1f),
+                        shape = MaterialTheme.shapes.medium,
+                        color = Color(card.surfaceArgb),
+                        contentColor = Color(card.onSurfaceArgb),
+                        border =
+                            if (card.selected) {
+                                BorderStroke(2.dp, Color(card.primaryArgb))
+                            } else {
+                                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            },
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(4.dp)),
+                            ) {
+                                card.stripArgbs.forEach { argb ->
+                                    Box(modifier = Modifier.weight(1f).fillMaxHeight().background(Color(argb)))
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier =
+                                        Modifier.clip(RoundedCornerShape(6.dp))
+                                            .background(Color(card.primaryContainerArgb))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        "Aa",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(card.onPrimaryContainerArgb),
+                                    )
+                                }
+                                Text(
+                                    card.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    color = Color(card.onSurfaceArgb),
+                                )
+                            }
+                        }
+                    }
+                }
+                repeat((node.columns - row.size).coerceAtLeast(0)) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RenderColorBar(node: UiNode.ColorBar) {
+    SegmentedCard {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier =
+                    Modifier.size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(node.argb)),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(node.label, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    node.hex,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

@@ -1,14 +1,20 @@
 package moe.shizuku.manager.ext.store
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import moe.shizuku.manager.ext.runtime.ExtensionSession
+import moe.shizuku.manager.ext.runtime.UiPickerRequest
 import moe.shizuku.manager.ext.ui.IconRegistry
 import moe.shizuku.manager.ext.ui.LuaExtensionScreen
 import moe.shizuku.manager.ext.vm.LuaResult
@@ -52,6 +58,36 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
             session.dispatchResume()
         }
         val state by session.state.collectAsState()
+        val pickerRequest by session.pickerRequest.collectAsState()
+        val openDoc =
+            rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                session.completePicker(listOfNotNull(uri?.toString()))
+            }
+        val openMulti =
+            rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+                session.completePicker(uris.map { it.toString() })
+            }
+        val createDoc =
+            rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+                val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
+                session.completePicker(listOfNotNull(uri?.toString()))
+            }
+        LaunchedEffect(pickerRequest) {
+            when (val req = pickerRequest) {
+                null -> Unit
+                is UiPickerRequest.OpenDocument -> openDoc.launch(req.mimeTypes.toTypedArray())
+                is UiPickerRequest.OpenMultipleDocuments -> openMulti.launch(req.mimeTypes.toTypedArray())
+                is UiPickerRequest.CreateDocument -> {
+                    val intent =
+                        Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = req.mimeType
+                            if (req.suggestedName.isNotBlank()) putExtra(Intent.EXTRA_TITLE, req.suggestedName)
+                        }
+                    createDoc.launch(intent)
+                }
+            }
+        }
         LuaExtensionScreen(
             title = title,
             state = state,

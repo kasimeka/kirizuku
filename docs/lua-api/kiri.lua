@@ -193,6 +193,14 @@ function ui.metric_card(props) end
 
 ---@param props table
 ---@return KiriUiNode
+function ui.palette_grid(props) end
+
+---@param props table
+---@return KiriUiNode
+function ui.color_bar(props) end
+
+---@param props table
+---@return KiriUiNode
 function ui.empty(props) end
 
 ---@param props table
@@ -289,3 +297,16 @@ function kiri.clipboard_copy(text, sensitive) end
 ---@param ms integer
 ---@return boolean
 function kiri.sleep_ms(ms) end
+
+---@param mime_types string[]?
+---@return string?
+function kiri.pick_open_document(mime_types) end
+
+---@param mime_types string[]?
+---@return string[]
+function kiri.pick_open_multiple(mime_types) end
+
+---@param mime_type string?
+---@param suggested_name string?
+---@return string?
+function kiri.pick_create_document(mime_type, suggested_name) end

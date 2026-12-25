@@ -688,6 +688,25 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Holds the ringer mode at the value it had before the device locked, and puts it back if it is changed from the lock screen. The user turns this on with a switch, and the ongoing notification is where the watch can be stopped." />
         </service>
+
+        <service
+            android:name="moe.shizuku.manager.toolbox.accessibility.AccessibilityKeepAliveService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="The user can lock accessibility services so they stay enabled. Android and battery savers can switch those services off; this service quietly restores the locked ones when that happens." />
+        </service>
+
+        <receiver
+            android:name="moe.shizuku.manager.toolbox.accessibility.AccessibilityBootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

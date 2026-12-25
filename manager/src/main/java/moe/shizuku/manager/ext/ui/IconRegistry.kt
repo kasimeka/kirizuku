@@ -10,6 +10,7 @@ import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -27,6 +28,8 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.vendoredIcon
@@ -58,6 +61,7 @@ object IconRegistry {
             "outlined.android" to Icons.Outlined.Android,
             "outlined.aspect_ratio" to Icons.Outlined.AspectRatio,
             "outlined.block" to Icons.Outlined.Block,
+            "outlined.content_copy" to Icons.Outlined.ContentCopy,
             "outlined.dark_mode" to Icons.Outlined.DarkMode,
             "outlined.extension" to Icons.Outlined.Widgets,
             "outlined.folder_open" to Icons.Outlined.FolderOpen,
@@ -77,6 +81,8 @@ object IconRegistry {
             "outlined.speed" to vendoredIcon(R.drawable.ic_mi_outlined_speed, "ic_mi_outlined_speed"),
             "outlined.terminal" to Icons.Outlined.Terminal,
             "outlined.tune" to Icons.Outlined.Tune,
+            "outlined.visibility" to Icons.Outlined.Visibility,
+            "outlined.visibility_off" to Icons.Outlined.VisibilityOff,
             "outlined.widgets" to Icons.Outlined.Widgets,
             "outlined.wifi" to Icons.Outlined.Wifi,
             "filled.add" to Icons.Filled.Add,

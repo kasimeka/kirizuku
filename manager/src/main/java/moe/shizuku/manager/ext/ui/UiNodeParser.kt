@@ -13,6 +13,8 @@ object UiNodeParser {
     private const val MAX_NODES = 16_384
     private const val MAX_DEPTH = 24
     private const val MAX_SPARKLINE_POINTS = 512
+    private const val MAX_PALETTE_CARDS = 32
+    private const val MAX_STRIP_SWATCHES = 12
 
     fun parseScreen(root: LuaValue): UiScreenNode {
         val map = root.asMapOrNull() ?: return UiScreenNode(null, null, null, null, UiNode.ErrorCard("screen must be a table"), null, null)
@@ -357,6 +359,38 @@ object UiNodeParser {
                     )
                 }
             }
+            "palette_grid" -> {
+                val id = m["id"].asStrOrNull().orEmpty()
+                val columns = (m["columns"].asIntOrNull() ?: 3).coerceIn(1, 4)
+                val cards =
+                    m["items"].asArrayOrNull().orEmpty().take(MAX_PALETTE_CARDS).mapNotNull { entry ->
+                        val cm = entry.asMapOrNull() ?: return@mapNotNull null
+                        val value = cm["value"].asStrOrNull() ?: return@mapNotNull null
+                        val strip =
+                            cm["strip_argbs"].asArrayOrNull().orEmpty()
+                                .take(MAX_STRIP_SWATCHES)
+                                .mapNotNull { it.asIntOrNull() }
+                        UiPaletteCard(
+                            value = value,
+                            label = cm["label"].asStrOrNull() ?: value,
+                            selected = cm["selected"].asBoolOrNull() == true,
+                            surfaceArgb = cm["surface_argb"].asIntOrNull() ?: 0,
+                            onSurfaceArgb = cm["on_surface_argb"].asIntOrNull() ?: 0,
+                            primaryArgb = cm["primary_argb"].asIntOrNull() ?: 0,
+                            onPrimaryArgb = cm["on_primary_argb"].asIntOrNull() ?: 0,
+                            primaryContainerArgb = cm["primary_container_argb"].asIntOrNull() ?: 0,
+                            onPrimaryContainerArgb = cm["on_primary_container_argb"].asIntOrNull() ?: 0,
+                            stripArgbs = strip,
+                        )
+                    }
+                UiNode.PaletteGrid(id = id, columns = columns, items = cards)
+            }
+            "color_bar" ->
+                UiNode.ColorBar(
+                    label = m["label"].asStrOrNull().orEmpty(),
+                    hex = m["hex"].asStrOrNull().orEmpty(),
+                    argb = m["argb"].asIntOrNull() ?: 0,
+                )
             "empty" -> UiNode.Empty(m["text"].asStrOrNull().orEmpty())
             "loading" -> UiNode.Loading(m["text"].asStrOrNull())
             "error_card" ->
