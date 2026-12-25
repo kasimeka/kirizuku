@@ -220,20 +220,21 @@ internal fun ExtensionPermissionDialog(
 
 /** [LabSwitch] adapter delegating Quick Settings tile & widget calls to an extension's Lua hooks. */
 class ExtensionLabSwitch(
-    private val extension: InstalledExtension,
+    private val extensionId: moe.shizuku.manager.ext.manifest.ExtensionId,
+    iconName: String,
     override val name: String,
     override val label: Int,
 ) : LabSwitch {
-    override val image = IconRegistry.resolve(extension.manifest.icon)
+    override val image = IconRegistry.resolve(iconName)
 
     override fun isOn(): Boolean? =
-        when (val res = ExtensionHost.callHook(extension, "switch_is_on")) {
+        when (val res = ExtensionHost.callHookById(extensionId, "switch_is_on")) {
             is LuaResult.Ok -> res.value.asBoolOrNull()
             is LuaResult.Err -> null
         }
 
     override fun apply(context: Context, on: Boolean): Boolean? =
-        when (val res = ExtensionHost.callHook(extension, "switch_apply", LuaValue.Bool(on))) {
+        when (val res = ExtensionHost.callHookById(extensionId, "switch_apply", LuaValue.Bool(on), context)) {
             is LuaResult.Ok -> res.value.asBoolOrNull()
             is LuaResult.Err -> null
         }

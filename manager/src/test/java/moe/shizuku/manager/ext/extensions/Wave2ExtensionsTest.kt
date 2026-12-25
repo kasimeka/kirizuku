@@ -65,6 +65,7 @@ class Wave2ExtensionsTest {
     @Test
     fun `autostart extension loads apps toggles op and supports headless hooks`() {
         val writes = mutableListOf<String>()
+        val writeLatch = CountDownLatch(1)
         val registry =
             CapabilityRegistry(
                 listOf(
@@ -81,6 +82,7 @@ class Wave2ExtensionsTest {
                             "set_blocked" -> {
                                 val m = args.asMapOrNull().orEmpty()
                                 writes.add("${m["package_name"].asStrOrNull()}:${m["block"].asBoolOrNull()}")
+                                writeLatch.countDown()
                                 LuaValue.Bool(true)
                             }
                             else -> LuaValue.Nil
@@ -108,26 +110,30 @@ class Wave2ExtensionsTest {
 
         val loaded = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
-        ExtensionSession(manifest, prelude, entry, { null }, registry).use { session ->
-            scope.launch {
-                session.state.collect { st ->
-                    if (st is UiScreenState.Ready && (st.screen.body as? UiNode.ListContainer)?.items?.any { it is UiNode.AppRow } == true) {
-                        loaded.countDown()
+        try {
+            ExtensionSession(manifest, prelude, entry, { null }, registry).use { session ->
+                scope.launch {
+                    session.state.collect { st ->
+                        if (st is UiScreenState.Ready && (st.screen.body as? UiNode.ListContainer)?.items?.any { it is UiNode.AppRow } == true) {
+                            loaded.countDown()
+                        }
                     }
                 }
+                session.start()
+                assertTrue("expected autostart app row", loaded.await(3, TimeUnit.SECONDS))
+                session.dispatchChange("toggle:0:com.a", LuaValue.Bool(false))
+                assertTrue("expected set_blocked write in $writes", writeLatch.await(3, TimeUnit.SECONDS))
+                assertTrue("expected set_blocked write in $writes", writes.contains("com.a:false"))
             }
-            session.start()
-            assertTrue("expected autostart app row", loaded.await(3, TimeUnit.SECONDS))
-            session.dispatchChange("toggle:0:com.a", LuaValue.Bool(false))
-            Thread.sleep(200)
-            assertTrue("expected set_blocked write in $writes", writes.contains("com.a:false"))
+        } finally {
+            scope.cancel()
         }
-        scope.cancel()
     }
 
     @Test
     fun `ringerlock extension toggles enabled state and exposes headless hooks`() {
         var enabled = false
+        val enabledLatch = CountDownLatch(1)
         val registry =
             CapabilityRegistry(
                 listOf(
@@ -147,6 +153,7 @@ class Wave2ExtensionsTest {
                                 )
                             "set_enabled" -> {
                                 enabled = args.asMapOrNull()?.get("enabled").asBoolOrNull() == true
+                                enabledLatch.countDown()
                                 LuaValue.Bool(enabled)
                             }
                             else -> LuaValue.Nil
@@ -162,24 +169,28 @@ class Wave2ExtensionsTest {
 
         val ready = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
-        ExtensionSession(manifest, prelude, entry, { null }, registry).use { session ->
-            scope.launch {
-                session.state.collect { st ->
-                    if (st is UiScreenState.Ready) ready.countDown()
+        try {
+            ExtensionSession(manifest, prelude, entry, { null }, registry).use { session ->
+                scope.launch {
+                    session.state.collect { st ->
+                        if (st is UiScreenState.Ready) ready.countDown()
+                    }
                 }
+                session.start()
+                assertTrue(ready.await(3, TimeUnit.SECONDS))
+                session.dispatchChange("enabled", LuaValue.Bool(true))
+                assertTrue("expected enabled to flip true", enabledLatch.await(3, TimeUnit.SECONDS))
+                assertTrue("expected enabled to flip true", enabled)
             }
-            session.start()
-            assertTrue(ready.await(3, TimeUnit.SECONDS))
-            session.dispatchChange("enabled", LuaValue.Bool(true))
-            Thread.sleep(200)
-            assertTrue("expected enabled to flip true", enabled)
+        } finally {
+            scope.cancel()
         }
-        scope.cancel()
     }
 
     @Test
     fun `forcedark extension keeps toggled rows in place and sends restart`() {
         val calls = mutableListOf<String>()
+        val setForcedLatch = CountDownLatch(1)
         val registry =
             CapabilityRegistry(
                 listOf(
@@ -196,6 +207,7 @@ class Wave2ExtensionsTest {
                             "set_forced" -> {
                                 val m = args.asMapOrNull().orEmpty()
                                 calls.add("set:${m["package_name"].asStrOrNull()}:${m["forced"].asBoolOrNull()}")
+                                setForcedLatch.countDown()
                                 LuaValue.Bool(true)
                             }
                             else -> LuaValue.Bool(true)
@@ -212,30 +224,34 @@ class Wave2ExtensionsTest {
             )
         val loaded = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
-        ExtensionSession(loadManifest("forcedark"), prelude, loadEntry("forcedark"), { null }, registry).use { session ->
-            scope.launch {
-                session.state.collect { st ->
-                    val body = (st as? UiScreenState.Ready)?.screen?.body as? UiNode.ListContainer
-                    if (body != null && body.items.any { it is UiNode.AppRow }) {
-                        val rows = body.items.filterIsInstance<UiNode.AppRow>()
-                        assertEquals("com.a", rows.first().packageName)
-                        assertEquals("Also in user 10", rows.first().alsoInText)
-                        loaded.countDown()
+        try {
+            ExtensionSession(loadManifest("forcedark"), prelude, loadEntry("forcedark"), { null }, registry).use { session ->
+                scope.launch {
+                    session.state.collect { st ->
+                        val body = (st as? UiScreenState.Ready)?.screen?.body as? UiNode.ListContainer
+                        if (body != null && body.items.any { it is UiNode.AppRow }) {
+                            val rows = body.items.filterIsInstance<UiNode.AppRow>()
+                            assertEquals("com.a", rows.first().packageName)
+                            assertEquals("Also in user 10", rows.first().alsoInText)
+                            loaded.countDown()
+                        }
                     }
                 }
+                session.start()
+                assertTrue(loaded.await(3, TimeUnit.SECONDS))
+                session.dispatchChange("toggle:com.a", LuaValue.Bool(true))
+                assertTrue("expected set:com.a:true in $calls", setForcedLatch.await(3, TimeUnit.SECONDS))
+                assertTrue("expected set:com.a:true in $calls", calls.contains("set:com.a:true"))
             }
-            session.start()
-            assertTrue(loaded.await(3, TimeUnit.SECONDS))
-            session.dispatchChange("toggle:com.a", LuaValue.Bool(true))
-            Thread.sleep(200)
-            assertTrue("expected set:com.a:true in $calls", calls.contains("set:com.a:true"))
+        } finally {
+            scope.cancel()
         }
-        scope.cancel()
     }
 
     @Test
     fun `rotation extension opens mode dialog and writes selected mode`() {
         val writes = mutableListOf<String>()
+        val writeLatch = CountDownLatch(1)
         val registry =
             CapabilityRegistry(
                 listOf(
@@ -254,6 +270,7 @@ class Wave2ExtensionsTest {
                             "set_mode" -> {
                                 val m = args.asMapOrNull().orEmpty()
                                 writes.add("${m["package_name"].asStrOrNull()}:${m["mode"].asStrOrNull()}")
+                                writeLatch.countDown()
                                 LuaValue.Bool(true)
                             }
                             else -> LuaValue.Bool(true)
@@ -270,28 +287,31 @@ class Wave2ExtensionsTest {
         val dialogShown = CountDownLatch(1)
         val loaded = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
-        ExtensionSession(loadManifest("rotation"), prelude, loadEntry("rotation"), { null }, registry).use { session ->
-            scope.launch {
-                session.state.collect { st ->
-                    if (st is UiScreenState.Ready) {
-                        if ((st.screen.body as? UiNode.ListContainer)?.items?.any { it is UiNode.AppRow } == true) {
-                            loaded.countDown()
-                        }
-                        if (st.screen.dialog is UiDialog.Cancel) {
-                            dialogShown.countDown()
+        try {
+            ExtensionSession(loadManifest("rotation"), prelude, loadEntry("rotation"), { null }, registry).use { session ->
+                scope.launch {
+                    session.state.collect { st ->
+                        if (st is UiScreenState.Ready) {
+                            if ((st.screen.body as? UiNode.ListContainer)?.items?.any { it is UiNode.AppRow } == true) {
+                                loaded.countDown()
+                            }
+                            if (st.screen.dialog is UiDialog.Cancel) {
+                                dialogShown.countDown()
+                            }
                         }
                     }
                 }
+                session.start()
+                assertTrue(loaded.await(3, TimeUnit.SECONDS))
+                session.dispatchClick("app:com.r")
+                assertTrue("expected cancel dialog for mode selection", dialogShown.await(3, TimeUnit.SECONDS))
+                session.dispatchClick("mode:landscape")
+                assertTrue("expected com.r:landscape in $writes", writeLatch.await(3, TimeUnit.SECONDS))
+                assertTrue("expected com.r:landscape in $writes", writes.contains("com.r:landscape"))
             }
-            session.start()
-            assertTrue(loaded.await(3, TimeUnit.SECONDS))
-            session.dispatchClick("app:com.r")
-            assertTrue("expected cancel dialog for mode selection", dialogShown.await(3, TimeUnit.SECONDS))
-            session.dispatchClick("mode:landscape")
-            Thread.sleep(200)
-            assertTrue("expected com.r:landscape in $writes", writes.contains("com.r:landscape"))
+        } finally {
+            scope.cancel()
         }
-        scope.cancel()
     }
 
     @Test
@@ -357,30 +377,34 @@ class Wave2ExtensionsTest {
             )
         val rendered = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
-        ExtensionSession(loadManifest("deviceinfo"), prelude, loadEntry("deviceinfo"), { null }, registry).use { session ->
-            scope.launch {
-                session.state.collect { st ->
-                    val body = (st as? UiScreenState.Ready)?.screen?.body as? UiNode.ListContainer
-                    if (body != null) {
-                        val items = body.items
-                        if (items.any { it is UiNode.Sparkline }) {
-                            assertTrue(items.any { it is UiNode.MetricCard.Headline })
-                            assertTrue(items.any { it is UiNode.MetricCard.Measure })
-                            assertTrue(items.filterIsInstance<UiNode.Sparkline>().any { it.tone == UiTone.TERTIARY })
-                            rendered.countDown()
+        try {
+            ExtensionSession(loadManifest("deviceinfo"), prelude, loadEntry("deviceinfo"), { null }, registry).use { session ->
+                scope.launch {
+                    session.state.collect { st ->
+                        val body = (st as? UiScreenState.Ready)?.screen?.body as? UiNode.ListContainer
+                        if (body != null) {
+                            val items = body.items
+                            if (items.any { it is UiNode.Sparkline }) {
+                                assertTrue(items.any { it is UiNode.MetricCard.Headline })
+                                assertTrue(items.any { it is UiNode.MetricCard.Measure })
+                                assertTrue(items.filterIsInstance<UiNode.Sparkline>().any { it.tone == UiTone.TERTIARY })
+                                rendered.countDown()
+                            }
                         }
                     }
                 }
+                session.start()
+                assertTrue("expected deviceinfo metric cards and sparklines", rendered.await(3, TimeUnit.SECONDS))
             }
-            session.start()
-            assertTrue("expected deviceinfo metric cards and sparklines", rendered.await(3, TimeUnit.SECONDS))
+        } finally {
+            scope.cancel()
         }
-        scope.cancel()
     }
 
     @Test
     fun `powerthermal extension renders throttle verdict cluster bars and applies mode`() {
         val applied = mutableListOf<String>()
+        val appliedLatch = CountDownLatch(1)
         val telemetry =
             LuaValue.map(
                 "uid" to LuaValue.of(2000),
@@ -416,6 +440,7 @@ class Wave2ExtensionsTest {
                             "read_telemetry" -> LuaValue.map("status" to LuaValue.of("ok"), "telemetry" to telemetry)
                             "apply_mode" -> {
                                 applied.add(args.asMapOrNull()?.get("mode").asStrOrNull().orEmpty())
+                                appliedLatch.countDown()
                                 LuaValue.map("outcome" to LuaValue.of("applied"), "telemetry" to telemetry)
                             }
                             else -> LuaValue.map("outcome" to LuaValue.of("write_failed"))
@@ -425,24 +450,27 @@ class Wave2ExtensionsTest {
             )
         val rendered = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
-        ExtensionSession(loadManifest("powerthermal"), prelude, loadEntry("powerthermal"), { null }, registry).use { session ->
-            scope.launch {
-                session.state.collect { st ->
-                    val body = (st as? UiScreenState.Ready)?.screen?.body as? UiNode.ListContainer
-                    if (body != null) {
-                        val items = body.items
-                        if (items.any { it is UiNode.SegmentedCard && it.tone == CardTone.ERROR }) {
-                            rendered.countDown()
+        try {
+            ExtensionSession(loadManifest("powerthermal"), prelude, loadEntry("powerthermal"), { null }, registry).use { session ->
+                scope.launch {
+                    session.state.collect { st ->
+                        val body = (st as? UiScreenState.Ready)?.screen?.body as? UiNode.ListContainer
+                        if (body != null) {
+                            val items = body.items
+                            if (items.any { it is UiNode.SegmentedCard && it.tone == CardTone.ERROR }) {
+                                rendered.countDown()
+                            }
                         }
                     }
                 }
+                session.start()
+                assertTrue("expected mi_thermald error verdict card", rendered.await(3, TimeUnit.SECONDS))
+                session.dispatchClick("mode:performance")
+                assertTrue("expected performance mode in $applied", appliedLatch.await(3, TimeUnit.SECONDS))
+                assertTrue("expected performance mode in $applied", applied.contains("performance"))
             }
-            session.start()
-            assertTrue("expected mi_thermald error verdict card", rendered.await(3, TimeUnit.SECONDS))
-            session.dispatchClick("mode:performance")
-            Thread.sleep(200)
-            assertTrue("expected performance mode in $applied", applied.contains("performance"))
+        } finally {
+            scope.cancel()
         }
-        scope.cancel()
     }
 }

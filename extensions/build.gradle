@@ -10,12 +10,12 @@ android {
         unitTests.returnDefaultValues = true
     }
     lint {
-        lintConfig = rootProject.file("manager/lint.xml")
+        lintConfig = file("lint.xml")
     }
 }
 
 def buildHostKirilua = tasks.register("buildHostKirilua") {
-    def rustDir = rootProject.file("manager/src/main/rust")
+    def rustDir = file(project.findProperty("kirilua.rustDir") ?: rootProject.file("manager/src/main/rust"))
     def ndkDir = new File(androidComponents.sdkComponents.sdkDirectory.get().asFile, "ndk/${android.ndkVersion}").absolutePath
     def outDir = layout.buildDirectory.dir("host-native")
     def outSo = outDir.map { it.file("libkirilua.so") }

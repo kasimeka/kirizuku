@@ -121,29 +121,11 @@ class ExtensionSession(
             runCatching {
                 val instance = LuaVm(limits)
                 vm = instance
-                when (val prelude = instance.loadChunk("_prelude.lua", preludeSource)) {
-                    is LuaResult.Err -> {
-                        fail(prelude.error)
-                        return@launch
-                    }
-                    is LuaResult.Ok -> Unit
+                LuaVmBoot.boot(instance, manifest, preludeSource, entrySource, handleHostCall)?.let { error ->
+                    fail(error)
+                    return@launch
                 }
-                val wrapper = "function __kiri_boot()\n  kiri._register((function()\n$entrySource\nend)())\nend"
-                when (val entry = instance.loadChunk(manifest.entry, wrapper)) {
-                    is LuaResult.Err -> {
-                        fail(entry.error)
-                        return@launch
-                    }
-                    is LuaResult.Ok -> Unit
-                }
-                when (val booted = instance.call("__kiri_boot", hostCall = ::handleHostCall)) {
-                    is LuaResult.Err -> {
-                        fail(booted.error)
-                        return@launch
-                    }
-                    is LuaResult.Ok -> Unit
-                }
-                val mounted = instance.call("kiri._mount", hostCall = ::handleHostCall)
+                val mounted = instance.call("kiri._mount", hostCall = handleHostCall)
                 handleStepResult(mounted)
             }.onFailure { err ->
                 logger.log(ExtensionLogEvent.LOAD_FAILED, manifest.id.value)
@@ -156,7 +138,7 @@ class ExtensionSession(
         if (closed) return
         scope.launch {
             val instance = vm ?: return@launch
-            val result = instance.call("kiri._dispatch", event, ::handleHostCall)
+            val result = instance.call("kiri._dispatch", event, handleHostCall)
             handleStepResult(result)
         }
     }
@@ -173,21 +155,8 @@ class ExtensionSession(
         dispatch(LuaValue.map("type" to LuaValue.of("resume")))
     }
 
-    private fun handleHostCall(slice: String, method: String, args: LuaValue): LuaValue {
-        if (slice == "_require" && method == "load") {
-            val name = args.asStrOrNull() ?: throw IllegalArgumentException("require expects a string")
-            val source = moduleLoader(name) ?: throw IllegalArgumentException("module not found: $name")
-            return LuaValue.Str(source)
-        }
-        val provider = capabilities.providerFor(slice)
-        val required = provider?.capability
-        if (required != null && provider.requiresRuntimeGrant(method) && permissions != null) {
-            if (!permissions.check(manifest.id, required)) {
-                throw SecurityException("permission required for '${required.id}' — use kiri.await")
-            }
-        }
-        return capabilities.invoke(callContext, slice, method, args)
-    }
+    private val handleHostCall =
+        LuaVmBoot.hostCall(callContext, capabilities, permissions, moduleLoader, permissionHint = " — use kiri.await")
 
     private fun handleStepResult(result: LuaResult<LuaValue>) {
         when (result) {
@@ -243,7 +212,7 @@ class ExtensionSession(
                         )
                     },
                 )
-            handleStepResult(instance.call("kiri._resume", resumePayload, ::handleHostCall))
+            handleStepResult(instance.call("kiri._resume", resumePayload, handleHostCall))
         }
     }
 

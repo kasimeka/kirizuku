@@ -33,10 +33,8 @@ class ExtensionUnloadTest {
         val disabled =
             InstalledExtension(
                 manifest = parsed.copy(minSdk = 0),
-                builtIn = true,
+                source = ExtensionSource.BuiltIn("extensions/unload_demo"),
                 enabled = false,
-                directory = null,
-                assetPrefix = "extensions/unload_demo",
             )
         val item = ExtensionToolboxItem(disabled)
         assertFalse(item.extension.enabled)
@@ -49,10 +47,8 @@ class ExtensionUnloadTest {
         val tooNew =
             InstalledExtension(
                 manifest = parsed.copy(minSdk = 99),
-                builtIn = true,
+                source = ExtensionSource.BuiltIn("extensions/unload_demo"),
                 enabled = false,
-                directory = null,
-                assetPrefix = "extensions/unload_demo",
             )
         assertFalse(ExtensionToolboxItem(tooNew).isSupported())
     }

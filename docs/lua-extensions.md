@@ -1,6 +1,6 @@
 # Kirizuku Lua Extension API
 
-Kirizuku replaces legacy ADB shell modules with sandboxed **Lua 5.4.9** extensions. Every built-in Toolbox tool is migrating onto this API, and users can install custom `.kiriext` / `.zip` / `.lua` extensions from the **Toolbox** tab.
+Kirizuku replaces legacy ADB shell modules with sandboxed **Lua 5.4.9** extensions powered by the standalone `:extensions` library module. All 20 built-in Toolbox tools run on this API, and users can install custom `.kiriext` / `.zip` / `.lua` extensions from the **Toolbox** tab.
 
 ## Extension Layout
 
@@ -24,22 +24,34 @@ return {
   description = "Short summary shown in Toolbox and extension management.",
   icon = "outlined.extension",
   api = 1,
+  min_sdk = 24,
+  entry = "init.lua",
+  has_ui = true,
   capabilities = { "power.actions" },
+  hooks = {
+    on_server_start = false,
+  },
 }
 ```
 
-## Runtime & Sandbox
+### Headless Server-Start Modules
+
+To replace ADB module boot/server-start scripts without adding a Toolbox screen, set `has_ui = false` and `hooks = { on_server_start = true }`, then return an `on_server_start(info)` function from `init.lua`. `info` provides `{ uid, sdk }`.
+
+## Runtime, Sandbox & Permissions
 
 - **Lua 5.4.9** pure ISO C core with custom allocator memory caps (256 KB manifest, 8 MiB UI, 2 MiB headless) and instruction count hooks (`lua_sethook`).
 - Binary bytecode chunks (`\x1b...`) are rejected.
 - `io`, `os`, `package`, `debug`, `load`, `loadfile`, `dofile`, and `collectgarbage` are removed.
-- Privileged operations are strictly capability-gated: an extension may only call slices declared in `manifest.lua` and approved at install time. Raw shell access is isolated behind the high-risk `shell` capability.
+- Privileged operations are strictly capability-gated: an extension may only call slices declared in `manifest.lua`. Raw shell access is isolated behind the high-risk `shell` capability.
+- **Runtime Shizuku-style permission prompts:** Sensitive actions (`RiskLevel.ELEVATED` / `RiskLevel.HIGH`) gated by `CapabilityProvider.requiresRuntimeGrant(method)` prompt the user on first use (**Allow forever**, **Allow for 5 minutes**, **Allow once**, or **Deny**). In the extension manager, each permission toggle maps **On = Always allow** and **Off = Ask every time** (there is no permanent deny state).
+- **Complete unload on disable:** Toggling an extension off on the Toolbox page closes its active session, stops associated background services, and serves cached manifest metadata without loading any Lua code into a VM.
 
 ## UI & State Model (`init` / `update` / `view`)
 
 Extensions return pure declarative tables built with `kiri.ui.*` and mapped directly to Kirizuku's native Jetpack Compose Material 3 Expressive components (including Watch/TV adaptations, AMOLED borders, and enforced tooltips).
 
-Asynchronous host calls use `kiri.spawn` + `kiri.await(slice, method, args)` so the UI thread never blocks:
+Asynchronous host calls (and all permission-gated calls) use `kiri.spawn` + `kiri.await(slice, method, args)` so the UI thread never blocks and runtime permission prompts can suspend cleanly:
 
 ```lua
 local ui = kiri.ui
@@ -79,12 +91,16 @@ return {
 }
 ```
 
+## Embedding `:extensions`
+
+See [`extensions/README.md`](../extensions/README.md) for embedding the standalone `:extensions` Android library module in another Shizuku manager app.
+
 ## Checking Your Extension Locally
 
 Type stubs live in `docs/lua-api/kiri.lua`:
 
 ```sh
-lua-language-server --check .
-stylua --check .
-selene manager/src/main/assets/extensions
+stylua --check extensions/src/main/assets/extensions manager/src/main/assets/extensions docs/lua-api/kiri.lua
+selene extensions/src/main/assets/extensions manager/src/main/assets/extensions
+lua-language-server --check . --checklevel=Warning
 ```

@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.ktx.registerNotExportedReceiver
 import moe.shizuku.manager.log.ErrorClass
@@ -48,7 +49,7 @@ class RingerLockService : Service() {
         /** Starts the watch when the feature is on, or stops it and clears the held mode. */
         fun refresh(context: Context) {
             val intent = Intent(context, RingerLockService::class.java)
-            if (!RingerLock.hasWorkToDo()) {
+            if (!ExtensionHost.isExtensionEnabled(context, "ringerlock") || !RingerLock.hasWorkToDo()) {
                 ShizukuSettings.setRingerLockMode(RingerLock.NO_MODE)
                 val _ = runCatching { context.stopService(intent) }
                 return
@@ -66,7 +67,12 @@ class RingerLockService : Service() {
          * keyguard can be read.
          */
         fun startIfEnabled(context: Context, cause: WatchCause) {
-            if (!RingerLock.hasWorkToDo() || !context.isUserUnlockedCompat()) return
+            if (!ExtensionHost.isExtensionEnabled(context, "ringerlock") ||
+                !RingerLock.hasWorkToDo() ||
+                !context.isUserUnlockedCompat()
+            ) {
+                return
+            }
             Log.event(RingerLockEvent(STARTING, cause = cause))
             refresh(context)
         }

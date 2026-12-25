@@ -4,8 +4,8 @@ Standalone Android library module with **zero dependency on `:manager`**, Compos
 
 ## Embedding in a Host App
 
-1. Add `implementation project(":extensions")` (and ship `libkirilua.so` from the native build).
-2. Implement `CapabilityProvider` for each privileged slice you expose and register them in a `CapabilityRegistry`.
+1. Add `implementation project(":extensions")` (and ship `libkirilua.so` from the shared Rust workspace, or override its path for host JVM unit tests with `-Pkirilua.rustDir=/path/to/rust`).
+2. Implement `CapabilityProvider` for each privileged slice you expose and register them in a `CapabilityRegistry`. Custom capabilities beyond the pre-registered built-ins can be added with `Capability.register(...)`.
 3. Create an `ExtensionStore(context, logger)` to discover built-in (`assets/extensions/<id>/`) and user-installed (`<filesDir>/extensions/<id>/`) extensions. Disabled modules serve metadata from cache without loading Lua or creating a VM.
 4. Create an `ExtensionPermissions(context)` instance to persist per-module grants (`Permanent`, `Timed`, `Once`, `Denied`). Sensitive capabilities (`RiskLevel.ELEVATED` / `RiskLevel.HIGH`) are gated by `CapabilityProvider.requiresRuntimeGrant(method)`.
 5. Run interactive extensions with `ExtensionSession(...)` and collect `StateFlow<UiScreenState>` (render `UiScreenNode` with your own UI layer), `pickerRequest`, `permissionRequest`, and `navRequest`.

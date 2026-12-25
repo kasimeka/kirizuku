@@ -1,3 +1,4 @@
+-- `kiri` is injected by the C sandbox before _prelude.lua runs and also declared in docs/lua-api/kiri.lua for extension type checking.
 ---@diagnostic disable: undefined-global, duplicate-set-field
 ---@diagnostic disable-next-line: undefined-field
 local host_call = kiri._host_call

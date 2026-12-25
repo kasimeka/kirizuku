@@ -128,6 +128,8 @@ class ExtensionPermissionsTest {
         val perms = ExtensionPermissions(prefs) { 10_000L }
         val prompts = mutableListOf<UiPermissionRequest>()
         val executed = mutableListOf<String>()
+        var execLatch = CountDownLatch(1)
+        var promptLatch = CountDownLatch(1)
         val registry =
             CapabilityRegistry(
                 listOf(
@@ -139,6 +141,7 @@ class ExtensionPermissionsTest {
 
                         override fun invoke(ctx: CallContext, method: String, args: LuaValue): LuaValue {
                             executed.add(method)
+                            execLatch.countDown()
                             return LuaValue.Bool(true)
                         }
                     }
@@ -184,53 +187,62 @@ class ExtensionPermissionsTest {
         val ready = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
 
-        ExtensionSession(
-            manifest = manifest,
-            preludeSource = prelude,
-            entrySource = entry,
-            moduleLoader = { null },
-            capabilities = registry,
-            permissions = perms,
-            permissionHandler = { req ->
-                prompts.add(req)
-                nextDecision
-            },
-        ).use { session ->
-            scope.launch {
-                session.state.collect { if (it is UiScreenState.Ready) ready.countDown() }
+        try {
+            ExtensionSession(
+                manifest = manifest,
+                preludeSource = prelude,
+                entrySource = entry,
+                moduleLoader = { null },
+                capabilities = registry,
+                permissions = perms,
+                permissionHandler = { req ->
+                    prompts.add(req)
+                    promptLatch.countDown()
+                    nextDecision
+                },
+            ).use { session ->
+                scope.launch {
+                    session.state.collect { if (it is UiScreenState.Ready) ready.countDown() }
+                }
+                session.start()
+                assertTrue(ready.await(3, TimeUnit.SECONDS))
+
+                execLatch = CountDownLatch(1)
+                session.dispatchClick("read")
+                assertTrue("read did not execute", execLatch.await(3, TimeUnit.SECONDS))
+                assertEquals(listOf("read"), executed)
+                assertEquals(0, prompts.size)
+
+                nextDecision = ExtensionGrant.Denied
+                promptLatch = CountDownLatch(1)
+                session.dispatchClick("set_density")
+                assertTrue("expected prompt for set_density", promptLatch.await(3, TimeUnit.SECONDS))
+                assertEquals(1, prompts.size)
+                assertEquals(listOf("read"), executed)
+
+                nextDecision = ExtensionGrant.Once
+                execLatch = CountDownLatch(1)
+                session.dispatchClick("set_density")
+                assertTrue("set_density did not execute after Once grant", execLatch.await(3, TimeUnit.SECONDS))
+                assertEquals(2, prompts.size)
+                assertEquals(listOf("read", "set_density"), executed)
+
+                nextDecision = ExtensionGrant.Permanent
+                execLatch = CountDownLatch(1)
+                session.dispatchClick("set_size")
+                assertTrue("set_size did not execute after Permanent grant", execLatch.await(3, TimeUnit.SECONDS))
+                assertEquals(3, prompts.size)
+                assertEquals(listOf("read", "set_density", "set_size"), executed)
+
+                execLatch = CountDownLatch(1)
+                session.dispatchClick("set_size")
+                assertTrue("set_size did not execute on cached grant", execLatch.await(3, TimeUnit.SECONDS))
+                assertEquals("permanent grant should not prompt again", 3, prompts.size)
+                assertEquals(listOf("read", "set_density", "set_size", "set_size"), executed)
             }
-            session.start()
-            assertTrue(ready.await(3, TimeUnit.SECONDS))
-
-            session.dispatchClick("read")
-            Thread.sleep(150)
-            assertEquals(listOf("read"), executed)
-            assertEquals(0, prompts.size)
-
-            nextDecision = ExtensionGrant.Denied
-            session.dispatchClick("set_density")
-            Thread.sleep(150)
-            assertEquals(1, prompts.size)
-            assertEquals(listOf("read"), executed)
-
-            nextDecision = ExtensionGrant.Once
-            session.dispatchClick("set_density")
-            Thread.sleep(150)
-            assertEquals(2, prompts.size)
-            assertEquals(listOf("read", "set_density"), executed)
-
-            nextDecision = ExtensionGrant.Permanent
-            session.dispatchClick("set_size")
-            Thread.sleep(150)
-            assertEquals(3, prompts.size)
-            assertEquals(listOf("read", "set_density", "set_size"), executed)
-
-            session.dispatchClick("set_size")
-            Thread.sleep(150)
-            assertEquals("permanent grant should not prompt again", 3, prompts.size)
-            assertEquals(listOf("read", "set_density", "set_size", "set_size"), executed)
+        } finally {
+            scope.cancel()
         }
-        scope.cancel()
     }
 
     @Test

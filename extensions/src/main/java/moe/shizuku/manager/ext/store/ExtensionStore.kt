@@ -5,7 +5,9 @@ import android.content.SharedPreferences
 import android.content.res.AssetManager
 import androidx.core.content.edit
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.util.zip.ZipInputStream
 import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.manifest.ExtensionHooks
@@ -18,13 +20,20 @@ import moe.shizuku.manager.ext.runtime.ExtensionLogger
 import org.json.JSONArray
 import org.json.JSONObject
 
+sealed interface ExtensionSource {
+    data class BuiltIn(val assetPrefix: String) : ExtensionSource
+
+    data class User(val directory: File) : ExtensionSource
+}
+
 data class InstalledExtension(
     val manifest: ExtensionManifest,
-    val builtIn: Boolean,
+    val source: ExtensionSource,
     val enabled: Boolean,
-    val directory: File?,
-    val assetPrefix: String?,
-)
+) {
+    val builtIn: Boolean
+        get() = source is ExtensionSource.BuiltIn
+}
 
 sealed interface InstallResult {
     data class Ok(val manifest: ExtensionManifest) : InstallResult
@@ -65,10 +74,8 @@ class ExtensionStore(
                     readCachedManifest(id)?.let { cached ->
                         return@mapNotNull InstalledExtension(
                             manifest = cached,
-                            builtIn = true,
+                            source = ExtensionSource.BuiltIn("extensions/$id"),
                             enabled = false,
-                            directory = null,
-                            assetPrefix = "extensions/$id",
                         )
                     }
                 }
@@ -81,10 +88,8 @@ class ExtensionStore(
                         cacheManifest(parsed.manifest)
                         InstalledExtension(
                             manifest = parsed.manifest,
-                            builtIn = true,
+                            source = ExtensionSource.BuiltIn(prefix),
                             enabled = enabled,
-                            directory = null,
-                            assetPrefix = prefix,
                         )
                     }
                     is ManifestResult.Err -> {
@@ -106,10 +111,8 @@ class ExtensionStore(
                     readCachedManifest(dirId)?.let { cached ->
                         return@mapNotNull InstalledExtension(
                             manifest = cached,
-                            builtIn = false,
+                            source = ExtensionSource.User(dir),
                             enabled = false,
-                            directory = dir,
-                            assetPrefix = null,
                         )
                     }
                 }
@@ -122,10 +125,8 @@ class ExtensionStore(
                         cacheManifest(parsed.manifest)
                         InstalledExtension(
                             manifest = parsed.manifest,
-                            builtIn = false,
+                            source = ExtensionSource.User(dir),
                             enabled = prefs.getBoolean(enabledKey(id), true),
-                            directory = dir,
-                            assetPrefix = null,
                         )
                     }
                     is ManifestResult.Err -> null
@@ -138,25 +139,27 @@ class ExtensionStore(
 
     fun readEntrySource(extension: InstalledExtension): String {
         val entry = extension.manifest.entry
-        return if (extension.builtIn) {
-            assets.open("${extension.assetPrefix}/$entry").bufferedReader().use { it.readText() }
-        } else {
-            File(requireNotNull(extension.directory), entry).readText()
+        return when (val source = extension.source) {
+            is ExtensionSource.BuiltIn ->
+                assets.open("${source.assetPrefix}/$entry").bufferedReader().use { it.readText() }
+            is ExtensionSource.User -> File(source.directory, entry).readText()
         }
     }
 
     fun readModuleSource(extension: InstalledExtension, moduleName: String): String? {
         val normalized = moduleName.replace('.', '/') + ".lua"
         if (!ManifestLoader.isSafeRelativePath(normalized)) return null
-        return if (extension.builtIn) {
-            runCatching {
-                assets.open("${extension.assetPrefix}/$normalized").bufferedReader().use { it.readText() }
-            }.getOrNull()
-        } else {
-            val dir = extension.directory ?: return null
-            val target = File(dir, normalized)
-            val canonicalRoot = dir.canonicalPath + File.separator
-            if (!target.canonicalPath.startsWith(canonicalRoot) || !target.isFile) null else target.readText()
+        return when (val source = extension.source) {
+            is ExtensionSource.BuiltIn ->
+                runCatching {
+                    assets.open("${source.assetPrefix}/$normalized").bufferedReader().use { it.readText() }
+                }.getOrNull()
+            is ExtensionSource.User -> {
+                val dir = source.directory
+                val target = File(dir, normalized)
+                val canonicalRoot = dir.canonicalPath + File.separator
+                if (!target.canonicalPath.startsWith(canonicalRoot) || !target.isFile) null else target.readText()
+            }
         }
     }
 
@@ -310,9 +313,9 @@ class ExtensionStore(
                     if (entry.isDirectory) continue
                     val name = entry.name.removePrefix("./")
                     if (!ManifestLoader.isSafeRelativePath(name)) return null
-                    val data = zis.readBytes()
+                    val remaining = minOf(MAX_FILE_BYTES.toLong(), MAX_UNPACKED_BYTES - total).toInt()
+                    val data = readBounded(zis, remaining) ?: return null
                     total += data.size
-                    if (total > MAX_UNPACKED_BYTES || data.size > MAX_FILE_BYTES) return null
                     files[name] = data
                 }
             }
@@ -327,9 +330,26 @@ class ExtensionStore(
     companion object {
         private const val PREFS_NAME = "lua_extensions"
         private const val EXTENSIONS_DIR = "extensions"
-        private const val MAX_ARCHIVE_BYTES = 8 * 1024 * 1024
+        const val MAX_ARCHIVE_BYTES = 8 * 1024 * 1024
         private const val MAX_UNPACKED_BYTES = 16 * 1024 * 1024
         private const val MAX_FILE_BYTES = 1024 * 1024
         private const val MAX_ENTRIES = 256
+        private const val STREAM_BUFFER_BYTES = 8 * 1024
+
+        /** Reads up to [maxBytes] from [input], returning `null` immediately if the stream exceeds the cap. */
+        fun readBounded(input: InputStream, maxBytes: Int): ByteArray? {
+            if (maxBytes < 0) return null
+            val out = ByteArrayOutputStream(minOf(maxBytes, STREAM_BUFFER_BYTES))
+            val buffer = ByteArray(STREAM_BUFFER_BYTES)
+            var total = 0
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > maxBytes) return null
+                out.write(buffer, 0, read)
+            }
+            return out.toByteArray()
+        }
     }
 }

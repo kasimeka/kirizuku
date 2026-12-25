@@ -10,7 +10,7 @@ internal object NativeLuaVm {
 
     external fun nativeDestroy(handle: Long)
 
-    external fun nativeLoadChunk(handle: Long, name: String, src: ByteArray): String?
+    external fun nativeLoadChunk(handle: Long, name: String, src: ByteArray): ByteArray?
 
     external fun nativeCall(
         handle: Long,

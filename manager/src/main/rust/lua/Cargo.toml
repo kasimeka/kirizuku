@@ -14,12 +14,6 @@ publish.workspace = true
 crate-type = ["staticlib"]
 
 [dependencies]
-
-[target.'cfg(target_os = "android")'.dependencies]
-jni-sys.workspace = true
-libc.workspace = true
-
-[target.'cfg(not(target_os = "android"))'.dependencies]
 jni-sys.workspace = true
 libc.workspace = true
 

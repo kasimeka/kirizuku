@@ -53,6 +53,8 @@ class Wave1ExtensionsTest {
     @Test
     fun `power extension confirms reboot and triggers screen_off immediately`() {
         val calls = mutableListOf<String>()
+        val rebootCalled = CountDownLatch(1)
+        val screenOffCalled = CountDownLatch(1)
         val registry =
             CapabilityRegistry(
                 listOf(
@@ -61,42 +63,47 @@ class Wave1ExtensionsTest {
                         else LuaValue.Nil
                     },
                     fakeProvider(Capability.POWER_ACTIONS, "power.actions") { method, args ->
-                        calls.add("$method:${args.asMapOrNull()?.get("mode").asStrOrNull().orEmpty()}")
+                        val entry = "$method:${args.asMapOrNull()?.get("mode").asStrOrNull().orEmpty()}"
+                        calls.add(entry)
+                        if (entry == "reboot:recovery") rebootCalled.countDown()
+                        if (entry == "screen_off:") screenOffCalled.countDown()
                         LuaValue.Bool(true)
                     },
                 )
             )
+        val ready = CountDownLatch(1)
         val confirmShown = CountDownLatch(1)
-        val rebootCalled = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
-        ExtensionSession(loadManifest("power"), prelude, loadEntry("power"), { null }, registry).use { session ->
-            scope.launch {
-                session.state.collect { st ->
-                    if (st is UiScreenState.Ready && st.screen.dialog is UiDialog.Confirm) {
-                        confirmShown.countDown()
-                    }
-                    if (calls.contains("reboot:recovery")) {
-                        rebootCalled.countDown()
+        try {
+            ExtensionSession(loadManifest("power"), prelude, loadEntry("power"), { null }, registry).use { session ->
+                scope.launch {
+                    session.state.collect { st ->
+                        if (st is UiScreenState.Ready) {
+                            ready.countDown()
+                            if (st.screen.dialog is UiDialog.Confirm) {
+                                confirmShown.countDown()
+                            }
+                        }
                     }
                 }
+                session.start()
+                assertTrue("expected ready screen", ready.await(3, TimeUnit.SECONDS))
+                session.dispatchClick("recovery")
+                assertTrue("expected confirm dialog", confirmShown.await(3, TimeUnit.SECONDS))
+                session.dispatchClick("confirm:confirm")
+                assertTrue("expected reboot:recovery in $calls", rebootCalled.await(3, TimeUnit.SECONDS))
+                session.dispatchClick("screen_off")
+                assertTrue("expected screen_off in $calls", screenOffCalled.await(3, TimeUnit.SECONDS))
             }
-            session.start()
-            Thread.sleep(150)
-            session.dispatchClick("recovery")
-            assertTrue("expected confirm dialog", confirmShown.await(3, TimeUnit.SECONDS))
-            session.dispatchClick("confirm:confirm")
-            Thread.sleep(200)
-            assertTrue("expected reboot:recovery in $calls", calls.contains("reboot:recovery"))
-            session.dispatchClick("screen_off")
-            Thread.sleep(200)
-            assertTrue("expected screen_off in $calls", calls.contains("screen_off:"))
+        } finally {
+            scope.cancel()
         }
-        scope.cancel()
     }
 
     @Test
     fun `quicktiles extension loads tiles and toggles component state`() {
         val toggled = mutableListOf<String>()
+        val toggledLatch = CountDownLatch(1)
         val registry =
             CapabilityRegistry(
                 listOf(
@@ -112,6 +119,7 @@ class Wave1ExtensionsTest {
                             )
                         } else {
                             toggled.add(args.asMapOrNull()?.get("component").asStrOrNull().orEmpty())
+                            toggledLatch.countDown()
                             LuaValue.Bool(true)
                         }
                     }
@@ -119,26 +127,30 @@ class Wave1ExtensionsTest {
             )
         val loaded = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
-        ExtensionSession(loadManifest("quicktiles"), prelude, loadEntry("quicktiles"), { null }, registry).use { session ->
-            scope.launch {
-                session.state.collect { st ->
-                    if (st is UiScreenState.Ready && st.screen.body is UiNode.ListContainer) {
-                        loaded.countDown()
+        try {
+            ExtensionSession(loadManifest("quicktiles"), prelude, loadEntry("quicktiles"), { null }, registry).use { session ->
+                scope.launch {
+                    session.state.collect { st ->
+                        if (st is UiScreenState.Ready && st.screen.body is UiNode.ListContainer) {
+                            loaded.countDown()
+                        }
                     }
                 }
+                session.start()
+                assertTrue("expected tile list", loaded.await(3, TimeUnit.SECONDS))
+                session.dispatchChange("tile:moe.shizuku.privileged.api/.FirewallTileService", LuaValue.Bool(false))
+                assertTrue("expected tile toggle", toggledLatch.await(3, TimeUnit.SECONDS))
+                assertEquals(listOf("moe.shizuku.privileged.api/.FirewallTileService"), toggled)
             }
-            session.start()
-            assertTrue("expected tile list", loaded.await(3, TimeUnit.SECONDS))
-            session.dispatchChange("tile:moe.shizuku.privileged.api/.FirewallTileService", LuaValue.Bool(false))
-            Thread.sleep(200)
-            assertEquals(listOf("moe.shizuku.privileged.api/.FirewallTileService"), toggled)
+        } finally {
+            scope.cancel()
         }
-        scope.cancel()
     }
 
     @Test
     fun `display extension parses readings and applies valid density`() {
         val applied = mutableListOf<String>()
+        val appliedLatch = CountDownLatch(1)
         val registry =
             CapabilityRegistry(
                 listOf(
@@ -158,6 +170,7 @@ class Wave1ExtensionsTest {
                             )
                         } else {
                             applied.add("$method:${args.asMapOrNull()?.get("density")}")
+                            if (method == "set_density") appliedLatch.countDown()
                             LuaValue.Bool(true)
                         }
                     },
@@ -165,22 +178,24 @@ class Wave1ExtensionsTest {
             )
         val ready = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
-        ExtensionSession(loadManifest("display"), prelude, loadEntry("display"), { null }, registry).use { session ->
-            scope.launch {
-                session.state.collect { st ->
-                    if (st is UiScreenState.Ready && st.screen.topBar?.title == "Display") {
-                        ready.countDown()
+        try {
+            ExtensionSession(loadManifest("display"), prelude, loadEntry("display"), { null }, registry).use { session ->
+                scope.launch {
+                    session.state.collect { st ->
+                        if (st is UiScreenState.Ready && st.screen.topBar?.title == "Display") {
+                            ready.countDown()
+                        }
                     }
                 }
+                session.start()
+                assertTrue(ready.await(3, TimeUnit.SECONDS))
+                session.dispatchChange("density_field", LuaValue.of("380"))
+                session.dispatchClick("density_apply")
+                assertTrue("expected set_density in $applied", appliedLatch.await(3, TimeUnit.SECONDS))
             }
-            session.start()
-            assertTrue(ready.await(3, TimeUnit.SECONDS))
-            session.dispatchChange("density_field", LuaValue.of("380"))
-            session.dispatchClick("density_apply")
-            Thread.sleep(200)
-            assertTrue("expected set_density in $applied", applied.any { it.startsWith("set_density:") })
+        } finally {
+            scope.cancel()
         }
-        scope.cancel()
     }
 
     @Test
@@ -232,18 +247,21 @@ class Wave1ExtensionsTest {
 
         val loaded = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
-        ExtensionSession(manifest, prelude, entry, { null }, registry).use { session ->
-            scope.launch {
-                session.state.collect { st ->
-                    if (st is UiScreenState.Ready && st.screen.topBar?.displayMenu != null && st.screen.body is UiNode.ListContainer) {
-                        assertNotNull(st.screen.topBar?.filterButton)
-                        loaded.countDown()
+        try {
+            ExtensionSession(manifest, prelude, entry, { null }, registry).use { session ->
+                scope.launch {
+                    session.state.collect { st ->
+                        if (st is UiScreenState.Ready && st.screen.topBar?.displayMenu != null && st.screen.body is UiNode.ListContainer) {
+                            assertNotNull(st.screen.topBar?.filterButton)
+                            loaded.countDown()
+                        }
                     }
                 }
+                session.start()
+                assertTrue("expected firewall screen ready", loaded.await(3, TimeUnit.SECONDS))
             }
-            session.start()
-            assertTrue("expected firewall screen ready", loaded.await(3, TimeUnit.SECONDS))
+        } finally {
+            scope.cancel()
         }
-        scope.cancel()
     }
 }

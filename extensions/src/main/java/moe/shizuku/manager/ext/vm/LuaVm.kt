@@ -59,17 +59,15 @@ class LuaVm(limits: VmLimits) : AutoCloseable {
 
     fun loadChunk(name: String, source: String): LuaResult<Unit> {
         checkOpen()
-        val err = NativeLuaVm.nativeLoadChunk(handle, name, source.toByteArray(StandardCharsets.UTF_8))
-        return if (err == null) {
+        val framed = NativeLuaVm.nativeLoadChunk(handle, name, source.toByteArray(StandardCharsets.UTF_8))
+        return if (framed == null) {
             LuaResult.Ok(Unit)
+        } else if (framed.isEmpty()) {
+            LuaResult.Err(LuaError.RuntimeError("empty native response"))
         } else {
-            val error =
-                if (err.contains("bytecode")) {
-                    LuaError.BytecodeForbidden(err)
-                } else {
-                    LuaError.SyntaxError(err)
-                }
-            LuaResult.Err(error)
+            val status = framed[0].toInt() and BYTE_MASK
+            val msg = String(framed, 1, framed.size - 1, StandardCharsets.UTF_8)
+            LuaResult.Err(errorFromStatus(status, msg))
         }
     }
 

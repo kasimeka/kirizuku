@@ -19,7 +19,7 @@ pub const NATIVES: Natives<5> = Natives {
         [
             Native::new(c"nativeCreate", c"(JJ)J", create as *const c_void),
             Native::new(c"nativeDestroy", c"(J)V", destroy as *const c_void),
-            Native::new(c"nativeLoadChunk", c"(JLjava/lang/String;[B)Ljava/lang/String;", load_chunk as *const c_void),
+            Native::new(c"nativeLoadChunk", c"(JLjava/lang/String;[B)[B", load_chunk as *const c_void),
             Native::new(
                 c"nativeCall",
                 c"(JLjava/lang/String;[BLmoe/shizuku/manager/ext/vm/HostBridge;)[B",
@@ -97,21 +97,39 @@ pub extern "system" fn destroy(_env: Env, _class: jclass, handle: jlong) {
     let _vm = unsafe { Vm::from_raw_borrowed(handle as *mut lua_c::kiri_vm_t) };
 }
 
+/// Returns `null` on success or `[status_byte, ...utf8_error]` on failure.
 #[expect(unsafe_code, reason = "JNI handle borrow")]
-pub extern "system" fn load_chunk(env: Env, _class: jclass, handle: jlong, name: jstring, src: jbyteArray) -> jstring {
+pub extern "system" fn load_chunk(
+    env: Env,
+    _class: jclass,
+    handle: jlong,
+    name: jstring,
+    src: jbyteArray,
+) -> jbyteArray {
     if handle == 0 {
-        return env.new_utf8(b"VM closed");
+        return frame_error(env, lua_c::kiri_status::KIRI_ERR_RUNTIME, b"VM closed");
     }
     let mut name_buf = Buf::empty();
     let mut src_buf = Buf::empty();
     if !env.read_utf8(name, name_buf.raw_mut()) || !env.read_bytes(src, src_buf.raw_mut()) {
-        return env.new_utf8(b"input exceeds TLV limit");
+        return frame_error(env, lua_c::kiri_status::KIRI_ERR_CODEC, b"input exceeds TLV limit");
     }
+    // SAFETY: `handle` was returned by `create`, is non-zero, and is confined to one thread until `destroy`.
     let mut vm = unsafe { Vm::from_raw_borrowed(handle as *mut lua_c::kiri_vm_t) };
     let mut err = Buf::empty();
     let status = vm.load_chunk(name_buf.as_bytes(), src_buf.as_bytes(), &mut err);
     let _ = vm.into_raw();
-    if status == lua_c::kiri_status::KIRI_OK { ptr::null_mut() } else { env.new_utf8(err.as_bytes()) }
+    if status == lua_c::kiri_status::KIRI_OK { ptr::null_mut() } else { frame_error(env, status, err.as_bytes()) }
+}
+
+fn frame_error(env: Env, status: lua_c::kiri_status_t, message: &[u8]) -> jbyteArray {
+    let mut framed = Buf::empty();
+    let tag = [status as u8];
+    if !framed.push(&tag) || !framed.push(message) {
+        env.throw_state(c"response exceeds TLV limit");
+        return ptr::null_mut();
+    }
+    env.new_bytes(framed.as_bytes())
 }
 
 /// Returns `[status_byte, ...payload_or_utf8_error]`.
@@ -139,6 +157,7 @@ pub extern "system" fn call(
     let (cb, ctx_ptr): (lua_c::kiri_host_cb_t, *mut c_void) =
         ctx_storage.as_mut().map_or((None, ptr::null_mut()), |ctx| (Some(host_callback), (&raw mut *ctx).cast()));
 
+    // SAFETY: `handle` was returned by `create`, is non-zero, and is confined to one thread until `destroy`.
     let mut vm = unsafe { Vm::from_raw_borrowed(handle as *mut lua_c::kiri_vm_t) };
     let mut out_tlv = Buf::empty();
     let mut err = Buf::empty();
@@ -156,11 +175,12 @@ pub extern "system" fn call(
     env.new_bytes(framed.as_bytes())
 }
 
-#[expect(unsafe_code, reason = "JNI handle borrow and long array fill")]
+#[expect(unsafe_code, reason = "JNI handle borrow")]
 pub extern "system" fn stats(env: Env, _class: jclass, handle: jlong) -> jlongArray {
     if handle == 0 {
         return ptr::null_mut();
     }
+    // SAFETY: `handle` was returned by `create`, is non-zero, and is confined to one thread until `destroy`.
     let vm = unsafe { Vm::from_raw_borrowed(handle as *mut lua_c::kiri_vm_t) };
     let st = vm.stats();
     let _ = vm.into_raw();
@@ -170,10 +190,5 @@ pub extern "system" fn stats(env: Env, _class: jclass, handle: jlong) -> jlongAr
         i64::try_from(st.bytes_max).unwrap_or(i64::MAX),
         i64::try_from(st.instructions_used).unwrap_or(i64::MAX),
     ];
-    let arr = unsafe { ((**env.0).v1_1.NewLongArray)(env.0, 4) };
-    if arr.is_null() {
-        return ptr::null_mut();
-    }
-    unsafe { ((**env.0).v1_1.SetLongArrayRegion)(env.0, arr, 0, 4, values.as_ptr()) };
-    arr
+    env.new_longs(&values)
 }

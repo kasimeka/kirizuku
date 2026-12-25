@@ -133,13 +133,16 @@ object ExtensionHost {
             runnerRef = null
             val builtIns = store(app).listBuiltIn().associateBy { it.manifest.id.value }
             builtIns["firewall"]?.let { fw ->
-                switchRegistry["firewall"] = ExtensionLabSwitch(fw, "FIREWALL", R.string.firewall)
+                switchRegistry["firewall"] =
+                    ExtensionLabSwitch(fw.manifest.id, fw.manifest.icon, "FIREWALL", R.string.firewall)
             }
             builtIns["autostart"]?.let { ext ->
-                switchRegistry["autostart"] = ExtensionLabSwitch(ext, "AUTOSTART", R.string.tab_autostart)
+                switchRegistry["autostart"] =
+                    ExtensionLabSwitch(ext.manifest.id, ext.manifest.icon, "AUTOSTART", R.string.tab_autostart)
             }
             builtIns["forcedark"]?.let { ext ->
-                switchRegistry["forcedark"] = ExtensionLabSwitch(ext, "FORCE_DARK", R.string.tab_force_dark)
+                switchRegistry["forcedark"] =
+                    ExtensionLabSwitch(ext.manifest.id, ext.manifest.icon, "FORCE_DARK", R.string.tab_force_dark)
             }
             backupRegistry.add(
                 SliceBackup(
@@ -286,6 +289,9 @@ object ExtensionHost {
         hooks.forEach { (id, hook) -> if (extStore.isEnabled(id)) hook.start(context, cause) }
     }
 
+    fun isExtensionEnabled(context: Context, id: String): Boolean =
+        ExtensionId.parse(id)?.let { store(context).isEnabled(it) } ?: false
+
     fun setExtensionEnabled(context: Context, extension: InstalledExtension, enabled: Boolean) {
         val extStore = store(context)
         val id = extension.manifest.id
@@ -294,19 +300,12 @@ object ExtensionHost {
         if (!enabled) {
             val session = synchronized(this) { activeSessions.remove(id) }
             session?.close()
-            when (id.value) {
-                "forcedark",
-                "rotation" -> HidingWatchService.refresh(context.applicationContext)
-                "ringerlock" -> RingerLockService.refresh(context.applicationContext)
-                "accessibility" -> AccessibilityKeepAliveService.refresh(context.applicationContext)
-            }
-        } else {
-            when (id.value) {
-                "forcedark",
-                "rotation" -> HidingWatchService.refresh(context.applicationContext)
-                "ringerlock" -> RingerLockService.refresh(context.applicationContext)
-                "accessibility" -> AccessibilityKeepAliveService.refresh(context.applicationContext)
-            }
+        }
+        when (id.value) {
+            "forcedark",
+            "rotation" -> HidingWatchService.refresh(context.applicationContext)
+            "ringerlock" -> RingerLockService.refresh(context.applicationContext)
+            "accessibility" -> AccessibilityKeepAliveService.refresh(context.applicationContext)
         }
     }
 
@@ -392,6 +391,22 @@ object ExtensionHost {
         synchronized(this) {
             if (activeSessions[id] === session) activeSessions.remove(id)
         }
+    }
+
+    fun callHookById(
+        id: ExtensionId,
+        hookName: String,
+        arg: LuaValue = LuaValue.Nil,
+        context: Context = ShizukuApplication.appContext,
+    ): LuaResult<LuaValue> {
+        val extStore = store(context)
+        if (!extStore.isEnabled(id)) {
+            return LuaResult.Err(LuaError.RuntimeError("extension '${id.value}' is disabled"))
+        }
+        val extension =
+            (extStore.listBuiltIn() + extStore.listUser()).firstOrNull { it.manifest.id == id }
+                ?: return LuaResult.Err(LuaError.RuntimeError("extension '${id.value}' not found"))
+        return callHook(extension, hookName, arg, context)
     }
 
     fun callHook(

@@ -31,7 +31,17 @@ return {
     end
     if event.type == "change" and event.id == "enabled" then
       local next_enabled = event.value == true
-      state.enabled = kiri.call("ringer", "set_enabled", { enabled = next_enabled }) == true
+      kiri.spawn(function()
+        local ok, result = pcall(kiri.await, "ringer", "set_enabled", { enabled = next_enabled })
+        local next_state = kiri.state()
+        if ok then
+          next_state.enabled = result == true
+        else
+          local refreshed = read_status()
+          next_state.enabled = refreshed.enabled == true
+        end
+        kiri.commit(next_state)
+      end)
       return state
     end
     return state

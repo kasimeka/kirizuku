@@ -5,7 +5,7 @@ use core::ptr;
 
 #[cfg(not(test))]
 use jni_sys::{JNI_ERR, JNI_OK, JNI_VERSION_1_6, JNINativeMethod, JavaVM};
-use jni_sys::{JNIEnv, jbyteArray, jclass, jint, jmethodID, jobject, jstring};
+use jni_sys::{JNIEnv, jbyteArray, jclass, jint, jlongArray, jmethodID, jobject, jstring};
 
 #[repr(transparent)]
 #[derive(Clone, Copy)]
@@ -68,6 +68,23 @@ impl Env {
         if !bytes.is_empty() {
             // SAFETY: `array` has room for `len` bytes matching `bytes.len()`.
             unsafe { ((**self.0).v1_1.SetByteArrayRegion)(self.0, array, 0, len, bytes.as_ptr().cast()) };
+        }
+        array
+    }
+
+    /// Creates a new Java `long[]` from a slice.
+    pub fn new_longs(self, values: &[i64]) -> jlongArray {
+        let Ok(len) = jint::try_from(values.len()) else {
+            return ptr::null_mut();
+        };
+        // SAFETY: `self.0` is valid for this JNI call.
+        let array = unsafe { ((**self.0).v1_1.NewLongArray)(self.0, len) };
+        if array.is_null() {
+            return ptr::null_mut();
+        }
+        if !values.is_empty() {
+            // SAFETY: `array` has room for `len` longs matching `values.len()`.
+            unsafe { ((**self.0).v1_1.SetLongArrayRegion)(self.0, array, 0, len, values.as_ptr()) };
         }
         array
     }

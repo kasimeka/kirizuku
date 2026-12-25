@@ -60,6 +60,7 @@ import moe.shizuku.manager.ext.cap.RiskLevel
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import moe.shizuku.manager.ext.manifest.ManifestResult
 import moe.shizuku.manager.ext.store.ExtensionHost
+import moe.shizuku.manager.ext.store.ExtensionStore
 import moe.shizuku.manager.ext.store.ExtensionToolboxItem
 import moe.shizuku.manager.ext.store.InstallResult
 import moe.shizuku.manager.ext.store.InstalledExtension
@@ -85,18 +86,6 @@ private val ActiveDotSize = 10.dp
 
 /** Not a theme role: the palette follows the wallpaper, and this dot must mean the same on every device. */
 private val ActiveGreen = Color(0xFF34C759)
-
-private sealed interface ToolboxRow {
-    val key: String
-    val icon: ImageVector
-    val destination: Destination
-
-    data class LuaExtension(val item: ExtensionToolboxItem) : ToolboxRow {
-        override val key: String = item.route
-        override val icon: ImageVector = item.icon
-        override val destination: Destination = Destination.Extension(item)
-    }
-}
 
 private data class PendingInstall(
     val fileName: String,
@@ -133,7 +122,10 @@ fun ToolboxScreen(
                 val (fileName, bytes) =
                     withContext(Dispatchers.IO) {
                         val name = queryDisplayName(context, uri) ?: "extension.kiriext"
-                        val data = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        val data =
+                            context.contentResolver.openInputStream(uri)?.use {
+                                ExtensionStore.readBounded(it, ExtensionStore.MAX_ARCHIVE_BYTES)
+                            }
                         name to data
                     }
                 if (bytes == null) {
@@ -187,9 +179,7 @@ fun ToolboxScreen(
         activeKeys = activeSet
     }
 
-    val rows =
-        luaItems.map { ToolboxRow.LuaExtension(it) to it.title }
-            .sortedBy { (_, label) -> label.lowercase() }
+    val rows = luaItems.map { it to it.title }.sortedBy { (_, label) -> label.lowercase() }
 
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenTopBar(
@@ -226,16 +216,16 @@ fun ToolboxScreen(
                 )
             }
 
-            items(rows, key = { (row, _) -> row.key }) { (row, label) ->
-                val ext = row.item.extension
+            items(rows, key = { (item, _) -> item.route }) { (item, label) ->
+                val ext = item.extension
                 SegmentedCard {
                     SegmentedListItem(
-                        modifier = Modifier.televisionReturnFocus(row.destination),
+                        modifier = Modifier.televisionReturnFocus(Destination.Extension(item)),
                         centerSlots = true,
                         leadingContent = {
                             Box {
-                                FeaturePlateIcon(row.icon)
-                                if (ext.enabled && row.key in activeKeys) {
+                                FeaturePlateIcon(item.icon)
+                                if (ext.enabled && item.route in activeKeys) {
                                     Box(
                                         modifier =
                                             Modifier.align(Alignment.BottomEnd)
@@ -285,7 +275,7 @@ fun ToolboxScreen(
                                     )
                                     .show()
                             } else {
-                                onOpenExtension(row.item)
+                                onOpenExtension(item)
                             }
                         },
                     )

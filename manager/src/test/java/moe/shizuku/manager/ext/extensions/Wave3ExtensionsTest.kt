@@ -64,6 +64,7 @@ class Wave3ExtensionsTest {
     @Test
     fun `accessibility extension lists services toggles and supports is_active`() {
         val calls = mutableListOf<String>()
+        val writeLatch = CountDownLatch(1)
         val registry =
             CapabilityRegistry(
                 listOf(
@@ -91,6 +92,7 @@ class Wave3ExtensionsTest {
                             "set_enabled" -> {
                                 val m = args.asMapOrNull().orEmpty()
                                 calls.add("${m["id"].asStrOrNull()}:${m["enabled"].asBoolOrNull()}")
+                                writeLatch.countDown()
                                 LuaValue.Bool(true)
                             }
                             else -> LuaValue.Bool(true)
@@ -106,26 +108,30 @@ class Wave3ExtensionsTest {
         )
         val loaded = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
-        ExtensionSession(manifest, prelude, entry, { null }, registry).use { session ->
-            scope.launch {
-                session.state.collect { st ->
-                    if (st is UiScreenState.Ready && (st.screen.body as? UiNode.ListContainer)?.items?.any { it is UiNode.AppRow } == true) {
-                        loaded.countDown()
+        try {
+            ExtensionSession(manifest, prelude, entry, { null }, registry).use { session ->
+                scope.launch {
+                    session.state.collect { st ->
+                        if (st is UiScreenState.Ready && (st.screen.body as? UiNode.ListContainer)?.items?.any { it is UiNode.AppRow } == true) {
+                            loaded.countDown()
+                        }
                     }
                 }
+                session.start()
+                assertTrue(loaded.await(3, TimeUnit.SECONDS))
+                session.dispatchChange("svc:com.a/.Svc", LuaValue.Bool(true))
+                assertTrue("expected set_enabled call in $calls", writeLatch.await(3, TimeUnit.SECONDS))
+                assertTrue("expected set_enabled call in $calls", calls.contains("com.a/.Svc:true"))
             }
-            session.start()
-            assertTrue(loaded.await(3, TimeUnit.SECONDS))
-            session.dispatchChange("svc:com.a/.Svc", LuaValue.Bool(true))
-            Thread.sleep(200)
-            assertTrue("expected set_enabled call in $calls", calls.contains("com.a/.Svc:true"))
+        } finally {
+            scope.cancel()
         }
-        scope.cancel()
     }
 
     @Test
     fun `monet extension renders palette grid and applies preset`() {
         val applied = mutableListOf<String>()
+        val appliedLatch = CountDownLatch(1)
         val card =
             LuaValue.map(
                 "value" to LuaValue.of("VIBRANT"),
@@ -161,6 +167,7 @@ class Wave3ExtensionsTest {
                             "apply_preset" -> {
                                 val m = args.asMapOrNull().orEmpty()
                                 applied.add("${m["hex"].asStrOrNull()}:${m["style"].asStrOrNull()}")
+                                appliedLatch.countDown()
                                 LuaValue.map("outcome" to LuaValue.of("applied"), "applied_text" to LuaValue.of("OK"))
                             }
                             else -> LuaValue.Nil
@@ -170,27 +177,31 @@ class Wave3ExtensionsTest {
             )
         val rendered = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
-        ExtensionSession(loadManifest("monet"), prelude, loadEntry("monet"), { null }, registry).use { session ->
-            scope.launch {
-                session.state.collect { st ->
-                    if (st is UiScreenState.Ready && (st.screen.body as? UiNode.ListContainer)?.items?.any { it is UiNode.PaletteGrid && it.items.isNotEmpty() } == true) {
-                        rendered.countDown()
+        try {
+            ExtensionSession(loadManifest("monet"), prelude, loadEntry("monet"), { null }, registry).use { session ->
+                scope.launch {
+                    session.state.collect { st ->
+                        if (st is UiScreenState.Ready && (st.screen.body as? UiNode.ListContainer)?.items?.any { it is UiNode.PaletteGrid && it.items.isNotEmpty() } == true) {
+                            rendered.countDown()
+                        }
                     }
                 }
+                session.start()
+                assertTrue("expected palette grid", rendered.await(3, TimeUnit.SECONDS))
+                session.dispatchChange("style", LuaValue.of("VIBRANT"))
+                session.dispatchClick("apply")
+                assertTrue("expected 3F51B5:VIBRANT in $applied", appliedLatch.await(3, TimeUnit.SECONDS))
+                assertTrue("expected 3F51B5:VIBRANT in $applied", applied.contains("3F51B5:VIBRANT"))
             }
-            session.start()
-            assertTrue("expected palette grid", rendered.await(3, TimeUnit.SECONDS))
-            session.dispatchChange("style", LuaValue.of("VIBRANT"))
-            session.dispatchClick("apply")
-            Thread.sleep(250)
-            assertTrue("expected 3F51B5:VIBRANT in $applied", applied.contains("3F51B5:VIBRANT"))
+        } finally {
+            scope.cancel()
         }
-        scope.cancel()
     }
 
     @Test
     fun `mergesplits extension picks bundle toggles mode and merges via SAF`() {
         var merged = false
+        val mergedLatch = CountDownLatch(1)
         val registry =
             CapabilityRegistry(
                 listOf(
@@ -210,6 +221,7 @@ class Wave3ExtensionsTest {
                                 )
                             "merge" -> {
                                 merged = true
+                                mergedLatch.countDown()
                                 LuaValue.map("ok" to LuaValue.Bool(true), "size_bytes" to LuaValue.of(150))
                             }
                             else -> LuaValue.Nil
@@ -217,39 +229,46 @@ class Wave3ExtensionsTest {
                     },
                 )
             )
+        val ready = CountDownLatch(1)
         val bundleLoaded = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
-        ExtensionSession(
-            loadManifest("mergesplits"),
-            prelude,
-            loadEntry("mergesplits"),
-            { null },
-            registry,
-            pickerHandler = { req ->
-                when (req) {
-                    is UiPickerRequest.OpenDocument -> listOf("content://demo.apks")
-                    is UiPickerRequest.CreateDocument -> listOf("content://demo-merged.apk")
-                    is UiPickerRequest.OpenMultipleDocuments -> emptyList()
-                }
-            },
-        ).use { session ->
-            scope.launch {
-                session.state.collect { st ->
-                    if (st is UiScreenState.Ready && (st.screen.body as? UiNode.ListContainer)?.items?.any { it is UiNode.SegmentedChoice } == true) {
-                        bundleLoaded.countDown()
+        try {
+            ExtensionSession(
+                loadManifest("mergesplits"),
+                prelude,
+                loadEntry("mergesplits"),
+                { null },
+                registry,
+                pickerHandler = { req ->
+                    when (req) {
+                        is UiPickerRequest.OpenDocument -> listOf("content://demo.apks")
+                        is UiPickerRequest.CreateDocument -> listOf("content://demo-merged.apk")
+                        is UiPickerRequest.OpenMultipleDocuments -> emptyList()
+                    }
+                },
+            ).use { session ->
+                scope.launch {
+                    session.state.collect { st ->
+                        if (st is UiScreenState.Ready) {
+                            ready.countDown()
+                            if ((st.screen.body as? UiNode.ListContainer)?.items?.any { it is UiNode.SegmentedChoice } == true) {
+                                bundleLoaded.countDown()
+                            }
+                        }
                     }
                 }
+                session.start()
+                assertTrue("expected initial screen ready", ready.await(3, TimeUnit.SECONDS))
+                session.dispatchClick("pick_bundle")
+                assertTrue("expected split options after picking bundle", bundleLoaded.await(3, TimeUnit.SECONDS))
+                session.dispatchChange("mode", LuaValue.of("universal"))
+                session.dispatchClick("merge_save")
+                assertTrue("expected merge to execute", mergedLatch.await(3, TimeUnit.SECONDS))
+                assertTrue("expected merge to execute", merged)
             }
-            session.start()
-            Thread.sleep(150)
-            session.dispatchClick("pick_bundle")
-            assertTrue("expected split options after picking bundle", bundleLoaded.await(3, TimeUnit.SECONDS))
-            session.dispatchChange("mode", LuaValue.of("universal"))
-            session.dispatchClick("merge_save")
-            Thread.sleep(250)
-            assertTrue("expected merge to execute", merged)
+        } finally {
+            scope.cancel()
         }
-        scope.cancel()
     }
 
     @Test
@@ -282,25 +301,28 @@ class Wave3ExtensionsTest {
         val loaded = CountDownLatch(1)
         val dialogOpen = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
-        ExtensionSession(loadManifest("wifipasswords"), prelude, loadEntry("wifipasswords"), { null }, registry).use { session ->
-            scope.launch {
-                session.state.collect { st ->
-                    if (st is UiScreenState.Ready) {
-                        if ((st.screen.body as? UiNode.ListContainer)?.items?.any { it is UiNode.SegmentedCard } == true) {
-                            loaded.countDown()
-                        }
-                        if (st.screen.dialog is UiDialog.Confirm) {
-                            dialogOpen.countDown()
+        try {
+            ExtensionSession(loadManifest("wifipasswords"), prelude, loadEntry("wifipasswords"), { null }, registry).use { session ->
+                scope.launch {
+                    session.state.collect { st ->
+                        if (st is UiScreenState.Ready) {
+                            if ((st.screen.body as? UiNode.ListContainer)?.items?.any { it is UiNode.SegmentedCard } == true) {
+                                loaded.countDown()
+                            }
+                            if (st.screen.dialog is UiDialog.Confirm) {
+                                dialogOpen.countDown()
+                            }
                         }
                     }
                 }
+                session.start()
+                assertTrue(loaded.await(3, TimeUnit.SECONDS))
+                session.dispatchClick("reveal:HomeNet")
+                session.dispatchClick("forget:HomeNet")
+                assertTrue("expected forget confirm dialog", dialogOpen.await(3, TimeUnit.SECONDS))
             }
-            session.start()
-            assertTrue(loaded.await(3, TimeUnit.SECONDS))
-            session.dispatchClick("reveal:HomeNet")
-            session.dispatchClick("forget:HomeNet")
-            assertTrue("expected forget confirm dialog", dialogOpen.await(3, TimeUnit.SECONDS))
+        } finally {
+            scope.cancel()
         }
-        scope.cancel()
     }
 }

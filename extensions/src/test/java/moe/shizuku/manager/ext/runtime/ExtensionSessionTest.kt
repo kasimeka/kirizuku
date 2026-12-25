@@ -84,24 +84,27 @@ class ExtensionSessionTest {
         val asyncReady = CountDownLatch(1)
         var latestText = ""
         val observerScope = CoroutineScope(Dispatchers.Default)
-        ExtensionSession(manifest(), prelude(), entry, { null }, registry).use { session ->
-            observerScope.launch {
-                session.state.collect { st ->
-                    if (st is UiScreenState.Ready) {
-                        val txt = (st.screen.body as? UiNode.TextBlock)?.text.orEmpty()
-                        latestText = txt
-                        if (txt == "initial") initialReady.countDown()
-                        if (txt == "loaded-async") asyncReady.countDown()
+        try {
+            ExtensionSession(manifest(), prelude(), entry, { null }, registry).use { session ->
+                observerScope.launch {
+                    session.state.collect { st ->
+                        if (st is UiScreenState.Ready) {
+                            val txt = (st.screen.body as? UiNode.TextBlock)?.text.orEmpty()
+                            latestText = txt
+                            if (txt == "initial") initialReady.countDown()
+                            if (txt == "loaded-async") asyncReady.countDown()
+                        }
                     }
                 }
+                session.start()
+                assertTrue("initial view timed out", initialReady.await(5, TimeUnit.SECONDS))
+                session.dispatchClick("load")
+                assertTrue("async coroutine view timed out (last=$latestText)", asyncReady.await(5, TimeUnit.SECONDS))
+                assertEquals("loaded-async", latestText)
             }
-            session.start()
-            assertTrue("initial view timed out", initialReady.await(5, TimeUnit.SECONDS))
-            session.dispatchClick("load")
-            assertTrue("async coroutine view timed out (last=$latestText)", asyncReady.await(5, TimeUnit.SECONDS))
-            assertEquals("loaded-async", latestText)
+        } finally {
+            observerScope.cancel()
         }
-        observerScope.cancel()
     }
 
     @Test
@@ -130,19 +133,22 @@ class ExtensionSessionTest {
         val failed = CountDownLatch(1)
         var msg = ""
         val observerScope = CoroutineScope(Dispatchers.Default)
-        ExtensionSession(manifest(emptySet()), prelude(), entry, { null }, registry).use { session ->
-            observerScope.launch {
-                session.state.collect { st ->
-                    if (st is UiScreenState.Failed) {
-                        msg = st.message
-                        failed.countDown()
+        try {
+            ExtensionSession(manifest(emptySet()), prelude(), entry, { null }, registry).use { session ->
+                observerScope.launch {
+                    session.state.collect { st ->
+                        if (st is UiScreenState.Failed) {
+                            msg = st.message
+                            failed.countDown()
+                        }
                     }
                 }
+                session.start()
+                assertTrue("expected Failed state", failed.await(5, TimeUnit.SECONDS))
+                assertTrue("expected capability message, got: $msg", msg.contains("lacks capability"))
             }
-            session.start()
-            assertTrue("expected Failed state", failed.await(5, TimeUnit.SECONDS))
-            assertTrue("expected capability message, got: $msg", msg.contains("lacks capability"))
+        } finally {
+            observerScope.cancel()
         }
-        observerScope.cancel()
     }
 }
