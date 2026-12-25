@@ -3,6 +3,7 @@ package moe.shizuku.manager.ext.cap
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.core.net.toUri
 import java.io.File
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.ext.vm.asArrayOrNull
@@ -22,7 +23,7 @@ class MergeSplitsCapability(private val context: Context) : CapabilityProvider {
         return when (method) {
             "inspect_bundle" -> {
                 val uriStr = m["uri"].asStrOrNull() ?: return LuaValue.map("ok" to LuaValue.Bool(false), "error" to LuaValue.Str("missing uri"))
-                val uri = Uri.parse(uriStr)
+                val uri = uriStr.toUri()
                 val cacheFile = File(context.cacheDir, "ext-merge-input.apks")
                 val copied = copyUriToFile(uri, cacheFile)
                 if (!copied) {
@@ -71,7 +72,7 @@ class MergeSplitsCapability(private val context: Context) : CapabilityProvider {
                             workDir = workDir,
                             onStage = {},
                         )
-                        val outUri = Uri.parse(outputUriStr)
+                        val outUri = outputUriStr.toUri()
                         context.contentResolver.openOutputStream(outUri)?.use { out ->
                             outApk.inputStream().use { inp -> inp.copyTo(out) }
                         } ?: error("could not open output file")

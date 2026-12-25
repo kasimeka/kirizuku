@@ -180,7 +180,6 @@
     <string name="are_you_sure">Are you sure?</string>
     <string name="continue_label">Continue</string>
     <string name="tab_display">Display</string>
-    <string name="display_needs_shizuku">Start Shizuku to view or change these settings.</string>
     <string name="activities_launcher">Launcher</string>
     <string name="activities_exported">Exported</string>
     <string name="activities_not_exported">Not exported</string>
@@ -197,14 +196,12 @@
     <string name="scroll_to_top">Scroll to top</string>
     <string name="battery">Battery</string>
     <string name="current">Current</string>
-    <string name="device_charging">Charging</string>
     <string name="history">History</string>
     <string name="system">System</string>
     <string name="storage">Storage</string>
     <string name="shizuku">Shizuku</string>
     <string name="transport">Transport</string>
     <string name="watchdog">Watchdog</string>
-    <string name="device_cpu">CPU</string>
     <string name="clear">Clear</string>
     <string name="log_share_failed">Could not share the log</string>
     <string name="saved">Saved</string>
@@ -1050,9 +1047,7 @@
     <string name="install_merge_base">Base (required)</string>
     <string name="install_merge_device_match">Matches this device</string>
     <string name="install_merge_save">Merge &amp; save</string>
-    <string name="install_merge_extracting">Extracting splits\u2026</string>
     <string name="install_merge_merging">Merging APK\u2026</string>
-    <string name="install_merge_signing">Signing APK\u2026</string>
     <string name="install_merge_done">Merged APK saved.</string>
     <string name="install_merge_failed">Merge failed: %1$s</string>
     <string name="tab_wifi_passwords">Wi-Fi passwords</string>
@@ -1065,7 +1060,6 @@
     <string name="wifi_passwords_failed">The Wi-Fi service did not answer. The log has what it said.</string>
     <string name="wifi_passwords_search_hint">Search networks</string>
     <string name="wifi_passwords_no_match">No saved network found.</string>
-    <string name="wifi_passwords_actions">Network actions</string>
     <string name="wifi_passwords_connected">Connected</string>
     <string name="wifi_passwords_wifi_off">Wi-Fi is off. Turn it on and try again.</string>
     <string name="wifi_passwords_wifi_off_hint">Wi-Fi is off. Turn it on to connect.</string>
@@ -1075,26 +1069,10 @@
     <string name="wifi_passwords_forgot">%1$s forgotten</string>
     <string name="wifi_passwords_forget_all">Forget all networks</string>
     <string name="wifi_passwords_forget_all_message">All saved networks will be forgotten, including the current network. This cannot be undone.</string>
-    <plurals name="wifi_passwords_forgot_all">
-        <item quantity="one">%1$d network forgotten</item>
-        <item quantity="other">%1$d networks forgotten</item>
-    </plurals>
     <string name="wifi_passwords_action_failed">Action failed. Check the log for details.</string>
     <string name="wifi_backup_export">Export networks</string>
     <string name="wifi_backup_import">Import networks</string>
-    <string name="wifi_backup_export_message">Saves your networks and passwords to a file. You can protect the file with a password. Without the password, the file cannot be opened.</string>
-    <string name="wifi_backup_format_plain">Plain text</string>
-    <string name="wifi_backup_format_compressed">Compressed</string>
     <string name="wifi_backup_password">Password</string>
-    <string name="wifi_backup_password_hint">Leave empty to create an unprotected file.</string>
-    <plurals name="wifi_backup_exported">
-        <item quantity="one">%1$d network written</item>
-        <item quantity="other">%1$d networks written</item>
-    </plurals>
-    <plurals name="wifi_backup_imported">
-        <item quantity="one">%1$d of %2$d network added</item>
-        <item quantity="other">%1$d of %2$d networks added</item>
-    </plurals>
     <string name="wifi_backup_unreadable">Could not read the file, or the password is wrong. Check the log for details.</string>
     <string name="wifi_backup_unwritable">Could not write the file. Check the log for details.</string>
     <string name="ext_modules_note">Each toggled module runs in a sandboxed Lua VM. Turning a module off completely unloads it.</string>
@@ -1108,4 +1086,269 @@
     <string name="ext_perm_none_sensitive">No sensitive permissions required.</string>
     <string name="ext_module_background">Background module</string>
     <string name="ext_module_background_toast">Runs automatically when Shizuku starts.</string>
+    <string name="tab_activities">Activity launcher</string>
+    <plurals name="activities_apps_count">
+        <item quantity="one">%1$d app</item>
+        <item quantity="other">%1$d apps</item>
+    </plurals>
+    <plurals name="activities_count">
+        <item quantity="one">%1$d activity</item>
+        <item quantity="other">%1$d activities</item>
+    </plurals>
+    <string name="activities_empty">This app declares no activities.</string>
+    <string name="activities_needs_shizuku">Shizuku is not running. Only Shizuku can start an activity that the app has not exported.</string>
+    <string name="activities_refused">The activity could not be started.</string>
+    <string name="activities_long_press">Long-press a row to see the whole name.</string>
+    <string name="activities_other_user">This app belongs to %1$s. Only its exported activities can be opened there; the others can be opened only in this user.</string>
+    <string name="activities_user_paused">%1$s is paused, so its apps can’t be opened until it is turned back on.</string>
+    <string name="activities_user_stopped">%1$s is not running, so its apps can’t be opened until it is started.</string>
+    <string name="activities_detail_activity">Activity</string>
+    <string name="activities_open">Open</string>
+    <string name="activities_edit_as_intent">Edit as intent</string>
+    <string name="activities_copied">Copied</string>
+    <string name="activities_saved">Saved activities</string>
+    <string name="activities_unsave">Remove from saved</string>
+    <string name="activities_gone">This activity is no longer installed.</string>
+
+    <string name="tab_intent_builder">Intent builder</string>
+    <string name="intent_builder_note">Build and send an intent. You can set its action, data, type, component, categories, extras, and flags. You can also load an intent from a URI, such as intent:#Intent;action=android.intent.action.VIEW;data=https://example.com;end. This is the format used by Activity Launcher and most automation tools. Loading one fills in the fields so you can check and edit it before sending.</string>
+    <string name="intent_uri">Intent URI</string>
+    <string name="intent_uri_load">Load into the fields</string>
+    <string name="intent_uri_invalid">That is not a valid intent URI.</string>
+    <string name="intent_type">Type</string>
+    <string name="intent_component">Component</string>
+    <string name="intent_categories">Categories</string>
+    <string name="intent_operation_activity">Start an activity</string>
+    <string name="intent_operation_broadcast">Send a broadcast</string>
+    <string name="intent_choose_activity">Choose an activity</string>
+    <string name="intent_picking">Tap an activity to fill the component.</string>
+    <string name="intent_targets">Answered by %1$d %2$s</string>
+    <string name="intent_targets_none">Nothing on this device answers this intent.</string>
+    <string name="intent_send_broadcast">Send the broadcast</string>
+    <string name="intent_broadcast_refused">The broadcast could not be sent.</string>
+    <string name="intent_extras">Extras</string>
+    <string name="intent_extra_add">Add extra</string>
+    <string name="intent_extra_remove">Remove this extra</string>
+    <string name="intent_key">Key</string>
+    <string name="intent_value">Value</string>
+    <string name="intent_flags">Flags</string>
+    <string name="intent_nothing">Give the intent an action, some data, a package or a component.</string>
+    <string name="intent_refused">The intent could not be started.</string>
+    <string name="intent_flag_clear_top">Clear top</string>
+    <string name="intent_flag_single_top">Single top</string>
+    <string name="intent_flag_clear_task">Clear task</string>
+    <string name="intent_flag_new_document">New document</string>
+    <string name="intent_flag_no_animation">No animation</string>
+    <string name="intent_flag_exclude_recents">No recents</string>
+    <string name="intent_flag_grant_read">Grant read</string>
+    <string name="intent_flag_grant_write">Grant write</string>
+    <string name="manage_filter_empty">Nothing in this filter.</string>
+    <string name="manage_empty">No apps found.</string>
+    <string name="set_app_op">Set app op</string>
+    <string name="manage_bulk_note">Choose one app op and mode. You will review the apps before applying.</string>
+    <string name="manage_bulk_pinned_note">Pinned apps stay at the top and are skipped by Select all shown.</string>
+    <string name="manage_bulk_mode">Mode</string>
+    <string name="manage_bulk_review">Review</string>
+    <string name="manage_bulk_confirm_title">Review batch change</string>
+    <string name="manage_bulk_confirm_op">App op: %1$s</string>
+    <string name="manage_bulk_confirm_mode">Mode: %1$s</string>
+    <string name="manage_bulk_confirm_targets">Apps: %1$d</string>
+    <string name="manage_bulk_confirm_warning">These changes are applied immediately. Some apps may reject the op.</string>
+    <string name="manage_bulk_progress_title">Applying app op</string>
+    <string name="manage_bulk_result_title">Batch result</string>
+    <string name="manage_bulk_result_changed">Changed</string>
+    <string name="manage_bulk_result_failed">Failed</string>
+    <string name="manage_bulk_result_failed_hint">Failed ops may not be supported by the app or may be blocked by Android.</string>
+    <string name="manage_bulk_failures_only">Failures only</string>
+    <string name="search_ops">Search ops</string>
+    <string name="app_ops_empty">No matching ops</string>
+    <string name="manage_tab_per_app">Per-app</string>
+    <string name="manage_tab_per_permission">Per-permission</string>
+    <string name="tab_log">Log</string>
+    <string name="log_search_hint">Search the log</string>
+    <string name="log_empty">Nothing has been logged in the last 24 hours.</string>
+    <string name="log_refresh">Get the newest records from Shizuku</string>
+    <string name="log_cleared">Log cleared</string>
+    <string name="log_saved">Saved as %1$s, in the app folder on shared storage</string>
+    <string name="log_nothing_to_save">Nothing to save.</string>
+    <plurals name="log_pulled">
+        <item quantity="one">%1$d new record from Shizuku</item>
+        <item quantity="other">%1$d new records from Shizuku</item>
+    </plurals>
+    <string name="log_tab_app">This app</string>
+    <string name="log_tab_capture">Record</string>
+    <string name="log_capture_device">Entire device</string>
+    <string name="log_capture_choose">App to record</string>
+    <plurals name="log_capture_running">
+        <item quantity="one">Recording %1$s · %2$d line · %3$s</item>
+        <item quantity="other">Recording %1$s · %2$d lines · %3$s</item>
+    </plurals>
+    <string name="log_capture_idle">Nothing is being recorded.</string>
+    <string name="log_capture_empty">Nothing has been recorded yet.</string>
+    <string name="log_capture_jump">Latest crash</string>
+    <string name="log_capture_needs_shizuku">Recording the device’s log needs Shizuku: reading another app’s log is a shell privilege, and this app borrows the shell.</string>
+    <string name="log_capture_stopped_size">Recording stopped: it reached the size limit.</string>
+    <string name="log_capture_stopped_time">Recording stopped: it reached the time limit.</string>
+    <string name="log_capture_stopped_ended">Recording stopped: the log stream ended.</string>
+    <string name="log_session_share">Share</string>
+    <string name="log_session_busy">%1$s is still being recorded.</string>
+    <string name="log_session_running">recording</string>
+    <string name="tab_files">Files</string>
+    <string name="files_root_internal">Internal</string>
+    <string name="files_root_app_obb">OBB</string>
+    <string name="files_root_tmp">Tmp</string>
+    <string name="files_root_root">Root</string>
+    <string name="files_empty">Nothing in this folder.</string>
+    <string name="files_all_hidden">Everything in this folder is hidden.</string>
+    <string name="files_sort_name">Sort by name</string>
+    <string name="files_sort_size">Sort by size</string>
+    <string name="files_sort_modified">Sort by date</string>
+    <string name="files_sort_ascending">Ascending</string>
+    <string name="files_sort_descending">Descending</string>
+    <string name="files_show_hidden">Show hidden files</string>
+    <string name="files_hide_hidden">Hide hidden files</string>
+    <string name="files_failed">%1$s could not be listed. No shell access, or the folder is missing.</string>
+    <string name="files_needs_shizuku">Shizuku is not running, so files cannot be read.</string>
+    <string name="files_preview_binary">This is not a text file, so it cannot be shown.</string>
+    <string name="files_preview_failed">Could not read this file.</string>
+    <string name="files_preview_truncated">Only the start of the file is shown.</string>
+
+    <string name="files_action_cut">Cut</string>
+    <string name="files_action_paste_copy">Paste here</string>
+    <string name="files_action_paste_move">Move here</string>
+    <string name="files_action_compress">Compress or extract</string>
+    <string name="files_action_new_folder">New folder</string>
+    <string name="files_dialog_compress">Zip name</string>
+    <plurals name="files_dialog_delete_title">
+        <item quantity="one">Delete %1$d item?</item>
+        <item quantity="other">Delete %1$d items?</item>
+    </plurals>
+    <string name="files_dialog_delete_message">This removes them for good; there is no recycle bin here.</string>
+    <string name="files_working_copying">Copying</string>
+    <string name="files_working_moving">Moving</string>
+    <string name="files_working_deleting">Deleting</string>
+    <string name="files_working_compressing">Compressing</string>
+    <string name="files_working_extracting">Extracting</string>
+    <string name="tab_install">App installer</string>
+    <string name="install_no_file">No package chosen</string>
+    <string name="install_add">Add</string>
+    <string name="install_cancel">Cancel</string>
+    <string name="install_unread">Could not read: %1$s</string>
+    <string name="install_choose_hint">APK, APKS, APKM, or XAPK file</string>
+    <string name="install_running">Installing\u2026</string>
+    <string name="install_done">Installed.</string>
+    <string name="install_open">Open app</string>
+    <string name="install_open_failed">Could not open the app.</string>
+
+    <string name="install_options_heading">Install options</string>
+
+    <string name="install_instant">Install as an instant app</string>
+    <string name="install_instant_desc">Runs without installing the full app or adding it to the launcher.</string>
+
+    <string name="install_rollback">Keep a rollback</string>
+    <string name="install_rollback_desc">Keep the previous version so you can restore it later.</string>
+
+    <string name="install_ignore_dexopt">Ignore the dexopt profile</string>
+    <string name="install_ignore_dexopt_desc">Do not use the app’s profile when optimizing it.</string>
+
+    <string name="install_dexopt">Dexopt</string>
+    <string name="install_dexopt_default">Platform default</string>
+    <string name="install_dexopt_verify">verify</string>
+    <string name="install_dexopt_quicken">quicken</string>
+    <string name="install_dexopt_speed_profile">speed-profile</string>
+    <string name="install_dexopt_speed">speed</string>
+    <string name="install_dexopt_everything">everything</string>
+
+    <string name="install_referrer">Referrer</string>
+    <string name="install_referrer_desc">The URI that tells the app where the install came from.</string>
+
+    <string name="install_details_reading">Reading the package\u2026</string>
+    <string name="install_details_unreadable">This file is not a valid app package.</string>
+    <string name="install_details_permissions">Permissions (%1$d)</string>
+    <string name="install_details_not_installed">Not installed</string>
+    <string name="install_details_not_installed_note">There is no installed app to replace.</string>
+    <string name="install_details_waiting_shell">The installed version is read once Shizuku is running.</string>
+    <string name="install_details_update">Newer than the installed version.</string>
+    <string name="install_details_downgrade">Older than the installed %1$s.</string>
+    <string name="install_details_same">Same version as the installed app.</string>
+
+    <string name="install_option_unsupported">Not supported on this Android version</string>
+    <string name="install_failed">Failed: %1$s</string>
+    <string name="install_needs_shizuku">Start Shizuku to install.</string>
+
+    <string name="install_replace">Replace the installed app</string>
+    <string name="install_replace_desc">Keep its data and update it.</string>
+
+    <string name="install_grant_all">Grant every permission</string>
+    <string name="install_grant_all_desc">Grant all permissions the app requests during install.</string>
+
+    <string name="install_allow_test">Allow test packages</string>
+    <string name="install_allow_test_desc">Allow apps marked as test or debug builds.</string>
+
+    <string name="install_keep_running">Do not kill the app</string>
+    <string name="install_keep_running_desc">Keep the app running while it is replaced.</string>
+
+    <string name="install_skip_verification">Skip verification</string>
+    <string name="install_skip_verification_desc">Skip the package verification check.</string>
+
+    <string name="install_bypass_sdk">Bypass the target SDK block</string>
+    <string name="install_bypass_sdk_desc">Allow apps that target an Android version too old to install normally.</string>
+
+    <string name="install_user">Install for</string>
+    <string name="install_user_current">This user</string>
+    <string name="install_user_all">All users</string>
+
+    <string name="install_location">Where</string>
+    <string name="install_location_internal">Internal storage</string>
+    <string name="install_location_shared">Shared storage</string>
+
+    <string name="install_spoof_source">Spoof install source</string>
+    <string name="install_spoof_source_desc">The package Android is told installed this app.</string>
+    <string name="install_source_presets">Common install sources</string>
+    <string name="install_source_none">No spoofing</string>
+    <string name="install_source_play_store">Google Play Store</string>
+    <string name="install_source_google_package_installer">Google Package Installer</string>
+    <string name="install_source_aosp_package_installer">AOSP Package Installer</string>
+    <string name="shell_backend_shizuku_status">Shizuku, UID %1$d</string>
+    <string name="shell_backend_offline">No command runner is active</string>
+    <string name="shell_needs_a_backend">Start Shizuku to run commands here.</string>
+    <string name="shell_intro">Runs as the UID Shizuku runs as (2000 over ADB), so it reaches whatever that UID can, such as /sdcard and /system. It opens in /sdcard, one command at a time; with no tty behind it, programs that need a terminal (nano, an ssh prompt) will not run here.</string>
+    <string name="shell_search">Search</string>
+    <string name="shell_search_hint">Find</string>
+    <string name="shell_search_position">%1$d of %2$d</string>
+    <string name="shell_search_previous">Previous match</string>
+    <string name="shell_search_next">Next match</string>
+    <string name="shell_search_close">Close search</string>
+    <string name="shell_output_save_failed">Could not save</string>
+    <string name="shell_expand">Expand</string>
+    <string name="shell_collapse">Collapse</string>
+    <string name="shell_library">Library</string>
+    <string name="shell_library_hint">Search commands</string>
+    <string name="shell_library_empty">No matching command.</string>
+    <string name="shell_variables_title">Fill it in</string>
+    <string name="shell_variables_pick_app">Pick an app</string>
+    <string name="shell_history_empty">Nothing has been run yet. Commands appear here once they do, newest first.</string>
+    <string name="shell_history_run">Run this command</string>
+    <string name="shell_history_forget">Remove from history</string>
+    <string name="shell_bookmark_save">Save this command</string>
+    <string name="run">Run</string>
+    <string name="shell_bookmark_sort_newest">Newest</string>
+    <string name="shell_bookmark_empty">Nothing saved yet. Type a command and press the bookmark button to keep it.</string>
+    <string name="shell_quick_apps">My apps</string>
+    <string name="shell_quick_app_ops">App op</string>
+    <string name="shell_adb_prefix_dropped">Ran on the device: the adb shell prefix is what you would type on a computer.</string>
+    <string name="shell_adb_host_devices">That lists the devices attached to a computer. This is the device, so there is nothing to list: `pm list packages` is what is installed on it.</string>
+    <string name="shell_adb_host_install">Installing belongs to the computer side of that command. Here the same job is <b>pm install /path/to/app.apk</b>, run over Shizuku like any other command.</string>
+    <string name="shell_adb_host_transfer">That one needs a computer at one end. On the device, files are moved with <b>cp</b>, and the paths are the ones this shell can reach.</string>
+    <string name="shell_adb_host_generic">That is the half of ADB that runs on a computer, and it has nothing to act on from inside the device. Run the device command itself here instead: <b>adb shell ps</b> and <b>ps</b> are the same thing.</string>
+    <string name="shell_adb_host_help">This is the shell of the device itself rather than ADB on a computer: commands run as the UID Shizuku runs as, one at a time. Start with <b>pm list packages</b>, <b>dumpsys battery</b> or the Library above the input.</string>
+    <string name="shell_paste">Paste a command</string>
+    <string name="shell_paste_empty">Nothing on the clipboard to paste.</string>
+    <string name="shell_jump_to_newest">Jump to the newest output</string>
+    <string name="shell_exit_note">There is no shell to exit because each command runs separately. Your current folder and environment variables are kept.</string>
+    <string name="shell_input_hint">Command</string>
+    <string name="shell_copy_too_large">Output is too long to copy. Use Save instead.</string>
+    <string name="shell_copy_failed">Could not copy the output. Use Save instead.</string>
+    <string name="shell_history_previous">Previous command</string>
+    <string name="shell_history_next">Next command</string>
 </resources>

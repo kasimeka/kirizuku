@@ -12,7 +12,6 @@ import moe.shizuku.manager.receiver.UserUnlockedStarter
 import moe.shizuku.manager.receiver.WatchdogAlarmReceiver
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.service.WatchdogService
-import moe.shizuku.manager.toolbox.ToolboxSlices
 import moe.shizuku.manager.utils.HiddenApiExemption
 import moe.shizuku.manager.worker.UpdateCheckWorker
 
@@ -78,7 +77,6 @@ class ShizukuApplication : Application() {
         // before the first unlock cannot start it yet; UserUnlockedStarter does it at the unlock.
         HidingWatchService.startIfArmed(context, PROCESS_START)
         // The same process start, unlock and boot paths that bring the hiding watch back bring the slices' back too.
-        ToolboxSlices.ALL.forEach { it.start(context, PROCESS_START) }
         ExtensionHost.startAll(context, PROCESS_START)
     }
 

@@ -10,7 +10,7 @@ import moe.shizuku.manager.R
 
 /**
  * A whole-feature switch for tiles and widgets, delegating to its owner so it acts exactly like the in-app one. The
- * app's own are [CoreSwitch]; a Toolbox slice brings its own (ToolboxSlice.switch).
+ * app's own are [CoreSwitch]; a Lua extension brings its own (ExtensionLabSwitch).
  */
 interface LabSwitch {
     /** Carried by [ACTION_CHANGED], so it does not change. */

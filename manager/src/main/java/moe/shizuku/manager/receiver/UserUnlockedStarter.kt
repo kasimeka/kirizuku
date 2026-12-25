@@ -21,7 +21,6 @@ import moe.shizuku.manager.log.UnlockEvent
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.service.LockedBootStartService
 import moe.shizuku.manager.service.WatchdogService
-import moe.shizuku.manager.toolbox.ToolboxSlices
 import moe.shizuku.manager.utils.ShizukuStateMachine
 
 /**
@@ -68,7 +67,6 @@ object UserUnlockedStarter {
         ShizukuSettings.startsOnBoot() ||
             ShizukuSettings.getWatchdog() ||
             HidingWatchService.isArmed() ||
-            ToolboxSlices.ALL.any { it.wantsTheUnlock() } ||
             ExtensionHost.wantsTheUnlock()
 
     @Synchronized
@@ -112,7 +110,6 @@ object UserUnlockedStarter {
 
         // Nor can the slices' (the sound lock's has to be running before the first lock).
         if (BuildConfig.TOOLBOX_ENABLED) ExtensionHost.initBuiltIns(context)
-        ToolboxSlices.ALL.forEach { it.start(context, USER_UNLOCKED) }
         ExtensionHost.startAll(context, USER_UNLOCKED)
     }
 

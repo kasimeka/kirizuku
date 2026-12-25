@@ -23,6 +23,7 @@ data class UiTopBar(
     val title: String,
     val subtitle: String? = null,
     val back: Boolean = true,
+    val backId: String? = null,
     val refresh: Boolean = false,
     val refreshing: Boolean = false,
     val switchChecked: Boolean? = null,
@@ -32,6 +33,11 @@ data class UiTopBar(
     val searchHint: String? = null,
     val searchOpen: Boolean = false,
     val searchId: String? = null,
+    val searchMode: Boolean = false,
+    val searchMatchText: String? = null,
+    val searchPrevId: String? = null,
+    val searchNextId: String? = null,
+    val searchCloseId: String? = null,
     val filterButton: UiFilterButton? = null,
     val displayMenu: UiDisplayMenu? = null,
     val actions: List<UiAction> = emptyList(),
@@ -86,6 +92,7 @@ data class UiTabs(
     val id: String,
     val selectedIndex: Int,
     val items: List<UiTabItem>,
+    val swipeEnabled: Boolean = true,
 )
 
 enum class UiTone {
@@ -125,11 +132,17 @@ sealed interface UiNode {
         val spacingDp: Int = 12,
         val refreshing: Boolean = false,
         val onRefreshId: String? = null,
+        val fillHeight: Boolean = false,
     ) : UiNode
 
     data class Column(val children: List<UiNode>, val spacingDp: Int = 8) : UiNode
 
-    data class Row(val children: List<UiNode>, val spacingDp: Int = 8) : UiNode
+    data class Row(
+        val children: List<UiNode>,
+        val spacingDp: Int = 8,
+        val scrollable: Boolean = false,
+        val imePadding: Boolean = false,
+    ) : UiNode
 
     data class FlowRow(val children: List<UiNode>, val spacingDp: Int = 8) : UiNode
 
@@ -158,6 +171,14 @@ sealed interface UiNode {
         val checkboxChecked: Boolean? = null,
         val enabled: Boolean = true,
         val dimmed: Boolean = false,
+        val onLongClickId: String? = null,
+        val chip: UiStatusChip? = null,
+        val actionId: String? = null,
+        val actionIcon: String? = null,
+        val actionLabel: String? = null,
+        val action2Id: String? = null,
+        val action2Icon: String? = null,
+        val action2Label: String? = null,
     ) : UiNode
 
     data class AppRow(
@@ -201,7 +222,18 @@ sealed interface UiNode {
 
     data class Note(val text: String, val error: Boolean = false) : UiNode
 
-    data class TextBlock(val text: String, val monospace: Boolean = false) : UiNode
+    data class TextBlock(
+        val text: String,
+        val monospace: Boolean = false,
+        val scrollable: Boolean = false,
+    ) : UiNode
+
+    data class IconAction(
+        val id: String,
+        val icon: String,
+        val label: String,
+        val enabled: Boolean = true,
+    ) : UiNode
 
     data class Button(
         val id: String,
@@ -257,6 +289,8 @@ sealed interface UiNode {
         val singleLine: Boolean = true,
         val numeric: Boolean = false,
         val enabled: Boolean = true,
+        val submitId: String? = null,
+        val pill: Boolean = false,
     ) : UiNode
 
     data class SearchField(
@@ -323,7 +357,51 @@ sealed interface UiNode {
         val hex: String,
         val argb: Int,
     ) : UiNode
+
+    data class CodeLog(
+        val id: String? = null,
+        val lines: List<UiLogLine>,
+        val emptyText: String? = null,
+        val highlightQuery: String? = null,
+        val activeMatchIndex: Int = -1,
+        val scrollToIndex: Int? = null,
+        val scrollToToken: Int = 0,
+        val autoFollow: Boolean = false,
+        val selectable: Boolean = false,
+        val showJumpToBottom: Boolean = false,
+        val jumpToBottomLabel: String? = null,
+    ) : UiNode
 }
+
+enum class LogLineTone {
+    DEFAULT,
+    PRIMARY,
+    TERTIARY,
+    ERROR,
+    MUTED,
+    CRASH;
+
+    companion object {
+        fun fromId(raw: String?): LogLineTone =
+            when (raw) {
+                "primary" -> PRIMARY
+                "tertiary" -> TERTIARY
+                "error" -> ERROR
+                "muted" -> MUTED
+                "crash" -> CRASH
+                else -> DEFAULT
+            }
+    }
+}
+
+data class UiLogLine(
+    val id: String,
+    val prefix: String? = null,
+    val boldTag: String? = null,
+    val text: String,
+    val tone: LogLineTone = LogLineTone.DEFAULT,
+    val clickableId: String? = null,
+)
 
 data class UiPaletteCard(
     val value: String,
@@ -378,6 +456,7 @@ sealed interface UiDialog {
         val title: String,
         val message: String? = null,
         val confirmLabel: String,
+        val actions: List<UiAction> = emptyList(),
         val content: UiNode? = null,
     ) : UiDialog
 
@@ -394,6 +473,7 @@ sealed interface UiDialog {
         val fraction: Float? = null,
         val caption: String? = null,
         val cancellable: Boolean = false,
+        val content: UiNode? = null,
     ) : UiDialog
 
     data class Done(

@@ -117,6 +117,9 @@ local ui = {
   color_bar = function(props)
     return make_node("color_bar", props)
   end,
+  code_log = function(props)
+    return make_node("code_log", props)
+  end,
   empty = function(props)
     return make_node("empty", props)
   end,
@@ -238,6 +241,18 @@ end
 
 function kiri.i18n(key, ...)
   return kiri.call("core", "i18n", { key = key, args = { ... } })
+end
+
+function kiri.i18n_plural(key, count, ...)
+  return kiri.call("core", "i18n_plural", { key = key, count = count, args = { ... } })
+end
+
+function kiri.open_app_detail(package_name, user_id)
+  return kiri.await("core", "open_app_detail", { package_name = package_name, user_id = user_id or 0 })
+end
+
+function kiri.open_extension(id)
+  return kiri.await("core", "open_extension", { id = id })
 end
 
 function kiri.shizuku_status()

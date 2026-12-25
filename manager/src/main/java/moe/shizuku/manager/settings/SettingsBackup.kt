@@ -15,7 +15,6 @@ import moe.shizuku.manager.toolbox.BackupApps
 import moe.shizuku.manager.toolbox.BackupFile
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.toolbox.SliceBackup
-import moe.shizuku.manager.toolbox.ToolboxSlices
 import moe.shizuku.manager.toolbox.WhenAbsent
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
@@ -53,7 +52,7 @@ object SettingsBackup {
      * count, the last port, whether a hiding operation is in progress - and restoring an old observation would make the
      * app act on something that is no longer true.
      */
-    private fun backups(): List<SliceBackup> = ToolboxSlices.ALL.mapNotNull { it.backup } + ExtensionHost.backups()
+    private fun backups(): List<SliceBackup> = ExtensionHost.backups()
 
     private fun sliceFiles(): List<BackupFile> = backups().flatMap { it.files }
 

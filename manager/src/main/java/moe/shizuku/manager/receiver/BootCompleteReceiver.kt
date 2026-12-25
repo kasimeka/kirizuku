@@ -12,7 +12,6 @@ import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.service.WatchdogService
 import moe.shizuku.manager.start.reapplyAdbWithoutDeveloperOptionsIfEnabled
-import moe.shizuku.manager.toolbox.ToolboxSlices
 import moe.shizuku.manager.utils.EnvironmentUtils
 
 class BootCompleteReceiver : BroadcastReceiver() {
@@ -87,7 +86,6 @@ class BootCompleteReceiver : BroadcastReceiver() {
         // Starting a watch that is already running only delivers it another start command.
         HidingWatchService.startIfArmed(context, BOOT_COMPLETED)
         if (BuildConfig.TOOLBOX_ENABLED) ExtensionHost.initBuiltIns(context)
-        ToolboxSlices.ALL.forEach { it.start(context, BOOT_COMPLETED) }
         ExtensionHost.startAll(context, BOOT_COMPLETED)
         // Alarms do not survive a reboot, so the watchdog's backstop has to be armed again here
         // or the first process death after a restart is the one nothing comes back from. The

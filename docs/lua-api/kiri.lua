@@ -203,6 +203,10 @@ function ui.color_bar(props) end
 
 ---@param props table
 ---@return KiriUiNode
+function ui.code_log(props) end
+
+---@param props table
+---@return KiriUiNode
 function ui.empty(props) end
 
 ---@param props table
@@ -284,6 +288,21 @@ function kiri.snackbar(message) end
 ---@param ... any
 ---@return string
 function kiri.i18n(key, ...) end
+
+---@param key string
+---@param count integer
+---@param ... any
+---@return string
+function kiri.i18n_plural(key, count, ...) end
+
+---@param package_name string
+---@param user_id integer?
+---@return boolean
+function kiri.open_app_detail(package_name, user_id) end
+
+---@param id string
+---@return boolean
+function kiri.open_extension(id) end
 
 ---@return { running: boolean, uid: integer }
 function kiri.shizuku_status() end

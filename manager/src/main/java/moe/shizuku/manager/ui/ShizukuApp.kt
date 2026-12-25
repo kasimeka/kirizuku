@@ -120,11 +120,12 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ext.store.ExtensionToolboxItem
-import moe.shizuku.manager.toolbox.ToolboxSlice
-import moe.shizuku.manager.toolbox.ToolboxSlices
 import moe.shizuku.manager.ui.component.TelevisionFocusOutline
 import moe.shizuku.manager.ui.component.televisionFocusShape
+import moe.shizuku.manager.ui.screen.AppDetailScreen
 import moe.shizuku.manager.ui.screen.AppToggleScreen
+import moe.shizuku.manager.users.UserId
+import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.ui.screen.AppsScreen
 import moe.shizuku.manager.ui.screen.HealthCheckScreen
 import moe.shizuku.manager.ui.screen.HidingList
@@ -165,13 +166,13 @@ enum class Detail(
 sealed interface Destination {
     data class Core(val detail: Detail) : Destination
 
-    data class Tool(val slice: ToolboxSlice) : Destination
-
     data class Extension(val item: ExtensionToolboxItem) : Destination
+
+    data class AppDetail(val app: UserPackage) : Destination
 }
 
-private const val TOOL_KEY_PREFIX = "toolbox:"
 private const val EXT_KEY_PREFIX = "ext:"
+private const val APP_DETAIL_KEY_PREFIX = "appdetail:"
 
 /** By name and route; a page of a slice this build lacks is dropped. */
 private val DestinationsSaver =
@@ -180,21 +181,32 @@ private val DestinationsSaver =
             destinations.map {
                 when (it) {
                     is Destination.Core -> it.detail.name
-                    is Destination.Tool -> TOOL_KEY_PREFIX + it.slice.route
                     is Destination.Extension -> EXT_KEY_PREFIX + it.item.route
+                    is Destination.AppDetail -> "$APP_DETAIL_KEY_PREFIX${it.app.user.value}:${it.app.packageName}"
                 }
             }
         },
         restore = { keys ->
             keys.mapNotNull { key ->
                 when {
-                    key.startsWith(TOOL_KEY_PREFIX) -> {
-                        val route = key.removePrefix(TOOL_KEY_PREFIX)
-                        ToolboxSlices.ALL.firstOrNull { it.route == route }?.let(Destination::Tool)
-                    }
                     key.startsWith(EXT_KEY_PREFIX) -> {
                         val route = key.removePrefix(EXT_KEY_PREFIX)
                         ExtensionHost.findByRoute(route)?.let(Destination::Extension)
+                    }
+                    key.startsWith(APP_DETAIL_KEY_PREFIX) -> {
+                        val rest = key.removePrefix(APP_DETAIL_KEY_PREFIX)
+                        val sep = rest.indexOf(':')
+                        if (sep > 0) {
+                            val uid = rest.substring(0, sep).toIntOrNull()
+                            val pkg = rest.substring(sep + 1)
+                            if (uid != null && pkg.isNotBlank()) {
+                                Destination.AppDetail(UserPackage(UserId(uid), pkg))
+                            } else {
+                                null
+                            }
+                        } else {
+                            null
+                        }
                     }
                     else -> Destination.Core(Detail.valueOf(key))
                 }
@@ -290,10 +302,11 @@ fun ShizukuApp(
 
                     LaunchedEffect(openToolRoute) {
                         val route = openToolRoute ?: return@LaunchedEffect
-                        ToolboxSlices.ALL.firstOrNull { it.route == route }
-                            ?.let { slice ->
-                                details = listOf(Destination.Tool(slice))
-                            }
+                        val ext =
+                            ExtensionHost.findByRoute("ext:$route") ?: ExtensionHost.findByRoute(route)
+                        if (ext != null && ext.extension.enabled) {
+                            details = listOf(Destination.Extension(ext))
+                        }
                         onOpenToolRouteConsumed()
                     }
 
@@ -316,7 +329,7 @@ fun ShizukuApp(
                                 Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
                                     .padding(bottom = if (LocalWatch.current) 24.dp else 0.dp)
                         ) {
-                            DetailScreen(current, closeDetail)
+                            DetailScreen(current, openDetail, closeDetail)
                         }
                     } else if (LocalTelevision.current) {
                         TelevisionTabs(
@@ -353,10 +366,25 @@ fun ShizukuApp(
 }
 
 @Composable
-private fun DetailScreen(destination: Destination, closeDetail: () -> Unit) {
+private fun DetailScreen(
+    destination: Destination,
+    openDetail: (Destination) -> Unit,
+    closeDetail: () -> Unit,
+) {
     when (destination) {
-        is Destination.Tool -> destination.slice.Screen(onBack = closeDetail)
-        is Destination.Extension -> destination.item.Screen(onBack = closeDetail)
+        is Destination.Extension ->
+            destination.item.Screen(
+                onBack = closeDetail,
+                onOpenAppDetail = { openDetail(Destination.AppDetail(it)) },
+                onOpenExtension = { openDetail(Destination.Extension(it)) },
+            )
+        is Destination.AppDetail ->
+            AppDetailScreen(
+                app = destination.app,
+                bottomPadding = 0.dp,
+                onBack = closeDetail,
+                onChanged = {},
+            )
         is Destination.Core ->
             when (val detail = destination.detail) {
                 HIDE_DEVELOPER_OPTIONS,
@@ -572,7 +600,6 @@ private fun PhonePage(
             ToolboxScreen(
                 bottomPadding = bottomPadding,
                 active = active,
-                onOpenTool = { onOpenDetail(Destination.Tool(it)) },
                 onOpenExtension = { onOpenDetail(Destination.Extension(it)) },
             )
         SETTINGS ->
@@ -988,7 +1015,6 @@ private fun TelevisionPage(
         TOOLBOX ->
             ToolboxScreen(
                 bottomPadding = 0.dp,
-                onOpenTool = { onOpenDetail(Destination.Tool(it)) },
                 onOpenExtension = { onOpenDetail(Destination.Extension(it)) },
             )
         SETTINGS ->

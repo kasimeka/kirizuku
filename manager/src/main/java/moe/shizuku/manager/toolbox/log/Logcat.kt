@@ -1,0 +1,348 @@
+package moe.shizuku.manager.toolbox.log
+
+import android.content.Context
+import java.io.File
+import java.io.IOException
+import java.io.Writer
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import moe.shizuku.manager.log.CaptureEvent
+import moe.shizuku.manager.log.CaptureWhat
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.utils.newShellProcess
+
+/**
+ * The device log through the shell (`READ_LOGS` is signature|privileged since 4.1). The screen gets a bounded ring, the
+ * file gets everything. One capture at a time.
+ */
+object Logcat {
+
+    internal const val MAX_LINES = 3000
+
+    private const val PUBLISH_MILLIS = 250L
+
+    private const val MAX_MILLIS = 60 * 60 * 1000L
+    private const val MAX_BYTES = 24L * 1024 * 1024
+    private const val BYTES_PER_KB = 1024
+
+    private const val DIRECTORY = "logcat"
+
+    private const val BACKFILL = 40
+
+    /** [id] is the list key: lines identical in every field are common, and Compose rejects repeated keys. */
+    data class Line(
+        val at: Long,
+        val level: Char,
+        val pid: Int,
+        val tag: String,
+        val message: String,
+        val crash: Boolean = false,
+        val id: Long = 0,
+        /** What goes in the file: logcat's own stamp carries the date, [at] does not. */
+        val raw: String = "",
+    ) {
+        val text: String
+            get() = "${clockTime(at)} $level/$tag(${pid}): $message"
+    }
+
+    sealed interface Scope {
+        val label: String
+
+        data class App(
+            val packageName: String,
+            override val label: String,
+            val uid: Int,
+        ) : Scope
+
+        data object Device : Scope {
+            override val label = "device"
+        }
+    }
+
+    data class Session(
+        val file: File,
+        val packageName: String,
+        val startedAt: Long,
+        val bytes: Long,
+    ) {
+        val name: String
+            get() = file.name
+    }
+
+    data class State(
+        val running: Boolean = false,
+        val scopeLabel: String = "",
+        val lines: List<Line> = emptyList(),
+        val bytes: Long = 0L,
+        val file: File? = null,
+        val stoppedBy: StopReason? = null,
+    )
+
+    enum class StopReason {
+        SIZE,
+        TIME,
+        ENDED,
+    }
+
+    private val work = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var job: Job? = null
+    private var process: Process? = null
+
+    private val ids = AtomicLong()
+
+    internal fun nextId(): Long = ids.incrementAndGet()
+
+    private val ring = ArrayDeque<Line>()
+    private var startedAt = 0L
+    private var written = 0L
+    private var lastPublish = 0L
+    private var outFile: File? = null
+
+    private val _state = MutableStateFlow(State())
+    val state: StateFlow<State> = _state.asStateFlow()
+
+    fun isRunning(): Boolean = job != null
+
+    /** False when one is already running or there is no shell. */
+    fun start(context: Context, scope: Scope): Boolean {
+        if (job != null) return false
+        val process = newShellProcess(command(scope)) ?: return false
+
+        val dir = directory(context)
+        val _ = runCatching { dir.mkdirs() }
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val file = File(dir, "$stamp-${scope.label}.log")
+        val started = System.currentTimeMillis()
+
+        if (!runCatching { file.writeText(header(scope, started)) }.isSuccess) {
+            val _ = runCatching { process.destroy() }
+            return false
+        }
+
+        this.process = process
+        this.outFile = file
+        startedAt = started
+        written = 0
+        lastPublish = 0
+        ring.clear()
+        _state.value = State(running = true, scopeLabel = scope.label, file = file)
+
+        Log.event(CaptureEvent(STARTED))
+
+        job = work.launch {
+            var writer: Writer? = null
+            try {
+                writer = file.bufferedWriter()
+                process.inputStream.bufferedReader().forEachLine { raw ->
+                    val line = parse(raw, System.currentTimeMillis()).copy(id = nextId())
+                    append(line, writer)
+
+                    if (written >= MAX_BYTES) {
+                        stop(SIZE)
+                    } else if (System.currentTimeMillis() - startedAt >= MAX_MILLIS) {
+                        stop(TIME)
+                    }
+                }
+                if (job != null) stop(ENDED)
+            } catch (tr: IOException) {
+                Log.event(CaptureEvent(READ_FAILED, error = ErrorClass.of(tr)))
+                if (job != null) stop(ENDED)
+            } finally {
+                val _ = runCatching { writer?.close() }
+            }
+        }
+
+        return true
+    }
+
+    fun stop(reason: StopReason? = null) {
+        val stopped = job ?: return
+        job = null
+
+        val _ = runCatching { process?.destroy() }
+        process = null
+
+        _state.value =
+            _state.value.copy(
+                running = false,
+                bytes = written,
+                stoppedBy = reason,
+            )
+        val what =
+            when (reason) {
+                SIZE -> CaptureWhat.STOPPED_SIZE
+                TIME -> CaptureWhat.STOPPED_TIME
+                ENDED -> CaptureWhat.STOPPED_ENDED
+                null -> CaptureWhat.STOPPED
+            }
+        Log.event(CaptureEvent(what, kilobytes = written / BYTES_PER_KB))
+
+        // Also for a reader parked on a stream that never ends.
+        stopped.cancel()
+    }
+
+    fun clearStopReason() {
+        _state.value = _state.value.copy(stoppedBy = null)
+    }
+
+    // `MM-DD HH:MM:SS.mmm PID TID LEVEL TAG: message`; other lines (buffer separators, crash output) are kept unparsed.
+    private const val PID_GROUP = 3
+    private const val LEVEL_GROUP = 5
+    private const val TAG_GROUP = 6
+    private const val MESSAGE_GROUP = 7
+
+    private val LINE =
+        Regex(
+            "^(\\d{2}-\\d{2})\\s+(\\d{2}:\\d{2}:\\d{2}\\.\\d{3})\\s+(\\d+)\\s+(\\d+)\\s+" +
+                "([VDIWEFAS])\\s+(.*?):\\s?(.*)$"
+        )
+
+    fun parse(raw: String, at: Long): Line {
+        val match = LINE.matchEntire(raw) ?: return Line(at, 'I', 0, "", raw, crash = isCrash(raw), raw = raw)
+        val message = match.groupValues[MESSAGE_GROUP]
+
+        return Line(
+            at = at,
+            level = match.groupValues[LEVEL_GROUP].firstOrNull() ?: 'I',
+            pid = match.groupValues[PID_GROUP].toIntOrNull() ?: 0,
+            // logcat pads tags to a fixed width.
+            tag = match.groupValues[TAG_GROUP].trim(),
+            message = message,
+            crash = isCrash(message),
+            raw = raw,
+        )
+    }
+
+    /** The stamp has no year, so it comes from [fallback], the capture's start, which also stands in for no stamp. */
+    private fun stampOf(raw: String, fallback: Long): Long {
+        val parsed = runCatching { STAMP.parse(raw.take(18)) }.getOrNull() ?: return fallback
+        return Calendar.getInstance()
+            .apply {
+                timeInMillis = parsed.time
+                set(Calendar.YEAR, Calendar.getInstance().apply { timeInMillis = fallback }.get(Calendar.YEAR))
+            }
+            .timeInMillis
+    }
+
+    /** The line announcing a crash, so "jump to next crash" needs no stack parsing. */
+    private val CRASH_MARKERS =
+        listOf(
+            "FATAL EXCEPTION",
+            "Fatal signal",
+            "ANR in ",
+            "beginning of crash",
+            "Process: ",
+            "signal 6",
+            "signal 11",
+        )
+
+    fun isCrash(message: String): Boolean = CRASH_MARKERS.any { message.contains(it, ignoreCase = false) }
+
+    /** `--uid`, not `--pid`: an app has several processes, and its pid changes each crash. `-T` adds some context. */
+    private fun command(scope: Scope): String =
+        when (scope) {
+            is App -> "logcat -v threadtime --uid=${scope.uid} -T $BACKFILL"
+            Device -> "logcat -v threadtime -T $BACKFILL"
+        }
+
+    private fun header(scope: Scope, startedAt: Long): String {
+        val packageName = (scope as? App)?.packageName.orEmpty()
+        return "$MARK scope=${scope.label} package=$packageName started=$startedAt\n"
+    }
+
+    private const val MARK = "#shizuku-logcat"
+
+    private val STAMP = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
+
+    private fun append(line: Line, writer: Writer?) {
+        ring.addLast(line)
+        while (ring.size > MAX_LINES) ring.removeFirst()
+
+        val text = (line.raw.ifEmpty { line.text }) + "\n"
+        written += text.length
+        val _ = runCatching {
+            writer?.write(text)
+            writer?.flush()
+        }
+
+        val now = System.currentTimeMillis()
+        if (now - lastPublish >= PUBLISH_MILLIS) publish(now)
+    }
+
+    private fun publish(now: Long) {
+        lastPublish = now
+        _state.value =
+            _state.value.copy(
+                lines = ring.toList(),
+                bytes = written,
+            )
+    }
+
+    private fun directory(context: Context): File {
+        val app = context.applicationContext
+        return File(app.getExternalFilesDir(null) ?: app.filesDir, DIRECTORY)
+    }
+
+    /** Newest first. */
+    fun sessions(context: Context): List<Session> {
+        val dir = directory(context)
+        val files = runCatching { dir.listFiles() }.getOrNull() ?: return emptyList()
+
+        return files
+            .filter { it.isFile && it.name.endsWith(".log") }
+            .sortedByDescending { it.name }
+            .map { file ->
+                val head = runCatching { file.bufferedReader().use { it.readLine() } }.getOrNull()
+                val packageName = head?.substringAfter("package=", "")?.substringBefore(' ') ?: ""
+                val started =
+                    head?.substringAfter("started=", "")?.substringBefore(' ')?.toLongOrNull() ?: file.lastModified()
+                Session(
+                    file = file,
+                    packageName = packageName,
+                    startedAt = started,
+                    bytes = file.length(),
+                )
+            }
+    }
+
+    fun delete(session: Session): Boolean {
+        if (isRunning() && session.file == outFile) return false
+        return runCatching { session.file.delete() }.getOrDefault(false)
+    }
+
+    /** The last [limit] lines. */
+    fun read(session: Session, limit: Int = MAX_LINES): List<Line> {
+        val lines = mutableListOf<Line>()
+        val at = session.startedAt
+        val _ = runCatching {
+            session.file.bufferedReader().use { reader ->
+                var first = true
+                var id = 0L
+                reader.forEachLine { raw ->
+                    if (first) {
+                        first = false
+                        if (raw.startsWith(MARK)) return@forEachLine
+                    }
+                    lines.add(parse(raw, stampOf(raw, at)).copy(id = ++id))
+                    if (lines.size > limit) lines.removeAt(0)
+                }
+            }
+        }
+        return lines
+    }
+}
+
+/** A moment as the log screens show it: the time of day, to the millisecond. */
+internal fun clockTime(at: Long): String = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date(at))

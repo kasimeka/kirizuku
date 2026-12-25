@@ -1,0 +1,202 @@
+package moe.shizuku.manager.toolbox.files
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Environment
+import android.os.ParcelFileDescriptor
+import java.io.File
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+import kotlinx.coroutines.runBlocking
+import moe.shizuku.manager.files.FileOperations
+import moe.shizuku.manager.files.PrivilegedFiles
+import moe.shizuku.manager.log.FilesEvent
+import moe.shizuku.manager.log.FilesWhat
+import moe.shizuku.manager.log.Log
+
+private const val PREVIEW_LIMIT = 64 * 1024
+
+internal val FILE_ROOTS: Set<String> by lazy {
+    val sdcard = Environment.getExternalStorageDirectory().path
+    setOf(
+        sdcard,
+        "$sdcard/Android/data",
+        "$sdcard/Android/obb",
+        "/data/local/tmp",
+        "/system",
+        "/",
+    )
+}
+
+internal fun upFrom(path: String): String? = if (path in FILE_ROOTS) null else File(path).parent
+
+internal fun joinPath(parent: String, child: String): String =
+    if (parent.endsWith('/')) parent + child else "$parent/$child"
+
+internal fun defaultArchiveName(paths: List<String>): String =
+    when {
+        paths.isEmpty() -> "archive"
+        paths.size == 1 -> File(paths.single()).name.ifBlank { "archive" }
+        else -> "${paths.size} items"
+    }
+
+internal fun ensureZipSuffix(name: String): String =
+    if (name.endsWith(".zip", ignoreCase = true)) name else "$name.zip"
+
+internal fun fileKindIconName(kind: FileKind): String =
+    when (kind) {
+        FileKind.FOLDER -> "outlined.folder"
+        FileKind.IMAGE -> "outlined.image"
+        FileKind.VIDEO -> "outlined.movie"
+        FileKind.AUDIO -> "outlined.music_note"
+        FileKind.ARCHIVE -> "outlined.folder_zip"
+        FileKind.PACKAGE -> "outlined.android"
+        FileKind.DOCUMENT -> "outlined.description"
+        FileKind.CODE -> "outlined.code"
+        FileKind.FONT -> "outlined.text_fields"
+        FileKind.OTHER -> "outlined.insert_drive_file"
+    }
+
+internal fun sizeText(bytes: Long): String =
+    when {
+        bytes >= 1_000_000_000L -> String.format(Locale.US, "%.1f GB", bytes / 1_000_000_000.0)
+        bytes >= 1_000_000L -> String.format(Locale.US, "%.1f MB", bytes / 1_000_000.0)
+        bytes >= 1_000L -> String.format(Locale.US, "%.1f KB", bytes / 1_000.0)
+        else -> "$bytes B"
+    }
+
+internal fun formatFileDetail(entry: PrivilegedFiles.Entry): String =
+    if (entry.directory) {
+        ""
+    } else {
+        "${sizeText(entry.size)} · ${DateFormat.getDateInstance(DateFormat.SHORT).format(Date(entry.modified))}"
+    }
+
+internal fun openFileWith(context: Context, path: String, name: String): Boolean {
+    val uri = Uri.Builder().scheme("content").authority("${context.packageName}.files").path(path).build()
+    val intent =
+        Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, mimeOf(name))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    return runCatching {
+            context.startActivity(intent)
+            true
+        }
+        .getOrDefault(false)
+}
+
+internal sealed interface FilePreview {
+    data class Shown(val text: String, val truncated: Boolean) : FilePreview
+
+    data object Binary : FilePreview
+
+    data object Unreadable : FilePreview
+}
+
+internal fun loadPreview(path: String): FilePreview =
+    try {
+        val descriptor = PrivilegedFiles.openRead(path)
+        ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
+            val buf = ByteArray(PREVIEW_LIMIT)
+            var filled = 0
+            while (filled < buf.size) {
+                val n = input.read(buf, filled, buf.size - filled)
+                if (n <= 0) break
+                filled += n
+            }
+            if (buf.take(filled).any { it == 0.toByte() }) {
+                FilePreview.Binary
+            } else {
+                FilePreview.Shown(String(buf, 0, filled, Charsets.UTF_8), truncated = filled == buf.size)
+            }
+        }
+    } catch (_: Exception) {
+        Log.event(FilesEvent(FilesWhat.NO_PREVIEW))
+        FilePreview.Unreadable
+    }
+
+internal data class FileOpStatus(
+    val running: Boolean,
+    val stage: String,
+    val name: String,
+    val done: Int,
+    val total: Int,
+    val fraction: Float?,
+    val outcome: String?,
+    val error: String?,
+)
+
+internal object FileOpRunner {
+    private val nextId = AtomicInteger(1)
+    private val cancelling = ConcurrentHashMap<Int, AtomicBoolean>()
+    private val statuses = ConcurrentHashMap<Int, FileOpStatus>()
+
+    fun start(kind: String, paths: List<String>, target: String): Int {
+        val id = nextId.getAndIncrement()
+        val cancelFlag = AtomicBoolean(false)
+        cancelling[id] = cancelFlag
+        statuses[id] = FileOpStatus(true, kind, "", 0, paths.size, null, null, null)
+        thread(name = "kiri-fileop-$id") {
+            val onProgress: (FileOperations.Progress) -> Unit = { p ->
+                statuses[id] =
+                    FileOpStatus(
+                        running = true,
+                        stage = p.stage.name.lowercase(),
+                        name = p.name,
+                        done = p.done.toInt(),
+                        total = p.total.toInt(),
+                        fraction = p.fraction,
+                        outcome = null,
+                        error = null,
+                    )
+            }
+            val cancelled: () -> Boolean = { cancelFlag.get() }
+            val result =
+                runBlocking {
+                    when (kind) {
+                        "copy" -> FileOperations.copy(paths, target, onProgress, cancelled)
+                        "move" -> FileOperations.move(paths, target, onProgress, cancelled)
+                        "delete" -> FileOperations.remove(paths, onProgress)
+                        "compress" -> FileOperations.compress(paths, target, onProgress, cancelled)
+                        "extract" ->
+                            FileOperations.extract(paths.singleOrNull().orEmpty(), target, onProgress, cancelled)
+                        else -> FileOperations.Outcome.Failed("unknown file operation: $kind")
+                    }
+                }
+            val (outcome, error) =
+                when (result) {
+                    FileOperations.Outcome.Done -> "done" to null
+                    FileOperations.Outcome.Cancelled -> "cancelled" to null
+                    is FileOperations.Outcome.Failed -> "failed" to result.message
+                }
+            val prev = statuses[id]
+            statuses[id] =
+                FileOpStatus(
+                    running = false,
+                    stage = prev?.stage ?: kind,
+                    name = prev?.name.orEmpty(),
+                    done = prev?.done ?: 0,
+                    total = prev?.total ?: paths.size,
+                    fraction = prev?.fraction,
+                    outcome = outcome,
+                    error = error,
+                )
+            cancelling.remove(id)
+        }
+        return id
+    }
+
+    fun status(id: Int): FileOpStatus? = statuses[id]
+
+    fun cancel(id: Int): Boolean {
+        val flag = cancelling[id] ?: return false
+        flag.set(true)
+        return true
+    }
+}

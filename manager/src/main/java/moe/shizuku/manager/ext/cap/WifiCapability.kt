@@ -1,7 +1,7 @@
 package moe.shizuku.manager.ext.cap
 
 import android.content.Context
-import android.net.Uri
+import androidx.core.net.toUri
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -67,7 +67,7 @@ class WifiCapability(private val context: Context) : CapabilityProvider {
                 val bytes = WifiBackup.encode(nets, format, password)
                 val wrote =
                     runCatching {
-                        context.contentResolver.openOutputStream(Uri.parse(uriStr))?.use { it.write(bytes) } != null
+                        context.contentResolver.openOutputStream(uriStr.toUri())?.use { it.write(bytes) } != null
                     }.getOrDefault(false)
                 LuaValue.map("ok" to LuaValue.Bool(wrote), "count" to LuaValue.of(nets.size))
             }
@@ -76,7 +76,7 @@ class WifiCapability(private val context: Context) : CapabilityProvider {
                 val password = m["password"].asStrOrNull()?.ifEmpty { null }
                 val bytes =
                     runCatching {
-                        context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { it.readBytes() }
+                        context.contentResolver.openInputStream(uriStr.toUri())?.use { it.readBytes() }
                     }.getOrNull() ?: return LuaValue.map("status" to LuaValue.Str("unreadable"))
                 when (val decoded = WifiBackup.decode(bytes, password)) {
                     WifiBackup.Decoded.NeedsPassword -> LuaValue.map("status" to LuaValue.Str("needs_password"))

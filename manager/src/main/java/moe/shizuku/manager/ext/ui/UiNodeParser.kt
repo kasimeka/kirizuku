@@ -15,6 +15,7 @@ object UiNodeParser {
     private const val MAX_SPARKLINE_POINTS = 512
     private const val MAX_PALETTE_CARDS = 32
     private const val MAX_STRIP_SWATCHES = 12
+    private const val MAX_LOG_LINES = 3_000
 
     fun parseScreen(root: LuaValue): UiScreenNode {
         val map = root.asMapOrNull() ?: return UiScreenNode(null, null, null, null, UiNode.ErrorCard("screen must be a table"), null, null)
@@ -60,6 +61,7 @@ object UiNodeParser {
             title = title,
             subtitle = m["subtitle"].asStrOrNull(),
             back = m["back"].asBoolOrNull() ?: true,
+            backId = m["back_id"].asStrOrNull(),
             refresh = m["refresh"].asBoolOrNull() == true,
             refreshing = m["refreshing"].asBoolOrNull() == true,
             switchChecked = m["switch_checked"].asBoolOrNull(),
@@ -69,6 +71,11 @@ object UiNodeParser {
             searchHint = m["search_hint"].asStrOrNull(),
             searchOpen = m["search_open"].asBoolOrNull() == true,
             searchId = m["search_id"].asStrOrNull(),
+            searchMode = m["search_mode"].asBoolOrNull() == true,
+            searchMatchText = m["search_match_text"].asStrOrNull(),
+            searchPrevId = m["search_prev_id"].asStrOrNull(),
+            searchNextId = m["search_next_id"].asStrOrNull(),
+            searchCloseId = m["search_close_id"].asStrOrNull(),
             filterButton = m["filter_button"]?.let { parseFilterButton(it) },
             displayMenu = m["display_menu"]?.let { parseDisplayMenu(it) },
             actions = parseActions(m["actions"]),
@@ -148,6 +155,7 @@ object UiNodeParser {
             id = id,
             selectedIndex = (m["selected_index"].asIntOrNull() ?: 0).coerceIn(0, (items.size - 1).coerceAtLeast(0)),
             items = items,
+            swipeEnabled = m["swipe_enabled"].asBoolOrNull() ?: true,
         )
     }
 
@@ -171,9 +179,16 @@ object UiNodeParser {
                     spacingDp = m["spacing_dp"].asIntOrNull() ?: 12,
                     refreshing = m["refreshing"].asBoolOrNull() == true,
                     onRefreshId = m["on_refresh_id"].asStrOrNull(),
+                    fillHeight = m["fill_height"].asBoolOrNull() == true,
                 )
             "column" -> UiNode.Column(parseChildren(m["children"], counter, depth), m["spacing_dp"].asIntOrNull() ?: 8)
-            "row" -> UiNode.Row(parseChildren(m["children"], counter, depth), m["spacing_dp"].asIntOrNull() ?: 8)
+            "row" ->
+                UiNode.Row(
+                    children = parseChildren(m["children"], counter, depth),
+                    spacingDp = m["spacing_dp"].asIntOrNull() ?: 8,
+                    scrollable = m["scrollable"].asBoolOrNull() == true,
+                    imePadding = m["ime_padding"].asBoolOrNull() == true,
+                )
             "flow_row" -> UiNode.FlowRow(parseChildren(m["children"], counter, depth), m["spacing_dp"].asIntOrNull() ?: 8)
             "segmented_card" ->
                 UiNode.SegmentedCard(
@@ -200,6 +215,14 @@ object UiNodeParser {
                     checkboxChecked = m["checkbox_checked"].asBoolOrNull(),
                     enabled = m["enabled"].asBoolOrNull() ?: true,
                     dimmed = m["dimmed"].asBoolOrNull() == true,
+                    onLongClickId = m["on_long_click_id"].asStrOrNull(),
+                    chip = m["chip"]?.let(::parseChip),
+                    actionId = m["action_id"].asStrOrNull(),
+                    actionIcon = m["action_icon"].asStrOrNull(),
+                    actionLabel = m["action_label"].asStrOrNull(),
+                    action2Id = m["action2_id"].asStrOrNull(),
+                    action2Icon = m["action2_icon"].asStrOrNull(),
+                    action2Label = m["action2_label"].asStrOrNull(),
                 )
             "app_row" ->
                 UiNode.AppRow(
@@ -239,7 +262,19 @@ object UiNodeParser {
             "section_header" -> UiNode.SectionHeader(m["text"].asStrOrNull().orEmpty())
             "section_title" -> UiNode.SectionTitle(m["text"].asStrOrNull().orEmpty())
             "note" -> UiNode.Note(m["text"].asStrOrNull().orEmpty(), error = m["error"].asBoolOrNull() == true)
-            "text" -> UiNode.TextBlock(m["text"].asStrOrNull().orEmpty(), monospace = m["monospace"].asBoolOrNull() == true)
+            "text" ->
+                UiNode.TextBlock(
+                    text = m["text"].asStrOrNull().orEmpty(),
+                    monospace = m["monospace"].asBoolOrNull() == true,
+                    scrollable = m["scrollable"].asBoolOrNull() == true,
+                )
+            "icon_action" ->
+                UiNode.IconAction(
+                    id = m["id"].asStrOrNull().orEmpty(),
+                    icon = m["icon"].asStrOrNull() ?: "outlined.widgets",
+                    label = m["label"].asStrOrNull().orEmpty(),
+                    enabled = m["enabled"].asBoolOrNull() ?: true,
+                )
             "button" ->
                 UiNode.Button(
                     id = m["id"].asStrOrNull().orEmpty(),
@@ -305,6 +340,8 @@ object UiNodeParser {
                     singleLine = m["single_line"].asBoolOrNull() ?: true,
                     numeric = m["numeric"].asBoolOrNull() == true,
                     enabled = m["enabled"].asBoolOrNull() ?: true,
+                    submitId = m["submit_id"].asStrOrNull(),
+                    pill = m["pill"].asBoolOrNull() == true,
                 )
             "search_field" ->
                 UiNode.SearchField(
@@ -391,6 +428,33 @@ object UiNodeParser {
                     hex = m["hex"].asStrOrNull().orEmpty(),
                     argb = m["argb"].asIntOrNull() ?: 0,
                 )
+            "code_log" -> {
+                val lines =
+                    m["lines"].asArrayOrNull().orEmpty().take(MAX_LOG_LINES).mapIndexedNotNull { idx, entry ->
+                        val lm = entry.asMapOrNull() ?: return@mapIndexedNotNull null
+                        UiLogLine(
+                            id = lm["id"].asStrOrNull() ?: idx.toString(),
+                            prefix = lm["prefix"].asStrOrNull(),
+                            boldTag = lm["bold_tag"].asStrOrNull(),
+                            text = lm["text"].asStrOrNull().orEmpty(),
+                            tone = LogLineTone.fromId(lm["tone"].asStrOrNull()),
+                            clickableId = lm["clickable_id"].asStrOrNull(),
+                        )
+                    }
+                UiNode.CodeLog(
+                    id = m["id"].asStrOrNull(),
+                    lines = lines,
+                    emptyText = m["empty_text"].asStrOrNull(),
+                    highlightQuery = m["highlight_query"].asStrOrNull(),
+                    activeMatchIndex = m["active_match_index"].asIntOrNull() ?: -1,
+                    scrollToIndex = m["scroll_to_index"].asIntOrNull(),
+                    scrollToToken = m["scroll_to_token"].asIntOrNull() ?: 0,
+                    autoFollow = m["auto_follow"].asBoolOrNull() == true,
+                    selectable = m["selectable"].asBoolOrNull() == true,
+                    showJumpToBottom = m["show_jump_to_bottom"].asBoolOrNull() == true,
+                    jumpToBottomLabel = m["jump_to_bottom_label"].asStrOrNull(),
+                )
+            }
             "empty" -> UiNode.Empty(m["text"].asStrOrNull().orEmpty())
             "loading" -> UiNode.Loading(m["text"].asStrOrNull())
             "error_card" ->
@@ -423,6 +487,7 @@ object UiNodeParser {
                     title = title,
                     message = m["message"].asStrOrNull(),
                     confirmLabel = m["confirm_label"].asStrOrNull() ?: "OK",
+                    actions = parseActions(m["actions"]),
                     content = m["content"]?.let { parseNode(it, counter, depth + 1) },
                 )
             "name_dialog" ->
@@ -439,6 +504,7 @@ object UiNodeParser {
                     fraction = m["fraction"].asDoubleOrNull()?.toFloat(),
                     caption = m["caption"].asStrOrNull(),
                     cancellable = m["cancellable"].asBoolOrNull() == true,
+                    content = m["content"]?.let { parseNode(it, counter, depth + 1) },
                 )
             "done_dialog" ->
                 UiDialog.Done(

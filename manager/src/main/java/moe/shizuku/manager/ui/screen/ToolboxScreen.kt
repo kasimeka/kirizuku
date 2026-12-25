@@ -22,7 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Tune
@@ -64,8 +63,6 @@ import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ext.store.ExtensionToolboxItem
 import moe.shizuku.manager.ext.store.InstallResult
 import moe.shizuku.manager.ext.store.InstalledExtension
-import moe.shizuku.manager.toolbox.ToolboxSlice
-import moe.shizuku.manager.toolbox.ToolboxSlices
 import moe.shizuku.manager.ui.Destination
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.BarTitle
@@ -94,12 +91,6 @@ private sealed interface ToolboxRow {
     val icon: ImageVector
     val destination: Destination
 
-    data class KotlinTool(val slice: ToolboxSlice, val titleRes: Int) : ToolboxRow {
-        override val key: String = "kt:${slice.route}"
-        override val icon: ImageVector = slice.icon
-        override val destination: Destination = Destination.Tool(slice)
-    }
-
     data class LuaExtension(val item: ExtensionToolboxItem) : ToolboxRow {
         override val key: String = item.route
         override val icon: ImageVector = item.icon
@@ -119,7 +110,6 @@ private data class PendingInstall(
 fun ToolboxScreen(
     bottomPadding: Dp,
     active: Boolean = true,
-    onOpenTool: (ToolboxSlice) -> Unit,
     onOpenExtension: (ExtensionToolboxItem) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -128,7 +118,6 @@ fun ToolboxScreen(
 
     var refresh by remember { mutableIntStateOf(0) }
     var activeKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var supportedKotlin by remember { mutableStateOf(ToolboxSlices.ALL.filter { it.isSupported() }) }
     var luaItems by remember { mutableStateOf<List<ExtensionToolboxItem>>(emptyList()) }
     var userExtensions by remember { mutableStateOf<List<InstalledExtension>>(emptyList()) }
     var allExtensions by remember { mutableStateOf<List<InstalledExtension>>(emptyList()) }
@@ -172,7 +161,6 @@ fun ToolboxScreen(
     }
     LaunchedEffect(active, refresh) {
         if (!active) return@LaunchedEffect
-        val loadedKotlin = withContext(Dispatchers.IO) { ToolboxSlices.ALL.filter { it.askSupported() } }
         val loadedLua =
             withContext(Dispatchers.IO) {
                 ExtensionHost.listAllToolboxItems(context).filter { it.isSupported() }
@@ -189,11 +177,9 @@ fun ToolboxScreen(
         val activeSet =
             withContext(Dispatchers.IO) {
                 buildSet {
-                    loadedKotlin.forEach { if (it.isActive(context)) add("kt:${it.route}") }
                     loadedLua.forEach { if (it.extension.enabled && it.isActive()) add(it.route) }
                 }
             }
-        supportedKotlin = loadedKotlin
         luaItems = loadedLua
         userExtensions = loadedUser
         allExtensions = loadedAll
@@ -202,8 +188,7 @@ fun ToolboxScreen(
     }
 
     val rows =
-        (supportedKotlin.map { ToolboxRow.KotlinTool(it, it.title) to stringResource(it.title) } +
-                luaItems.map { ToolboxRow.LuaExtension(it) to it.title })
+        luaItems.map { ToolboxRow.LuaExtension(it) to it.title }
             .sortedBy { (_, label) -> label.lowercase() }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -242,7 +227,7 @@ fun ToolboxScreen(
             }
 
             items(rows, key = { (row, _) -> row.key }) { (row, label) ->
-                val isEnabled = row !is ToolboxRow.LuaExtension || row.item.extension.enabled
+                val ext = row.item.extension
                 SegmentedCard {
                     SegmentedListItem(
                         modifier = Modifier.televisionReturnFocus(row.destination),
@@ -250,7 +235,7 @@ fun ToolboxScreen(
                         leadingContent = {
                             Box {
                                 FeaturePlateIcon(row.icon)
-                                if (isEnabled && row.key in activeKeys) {
+                                if (ext.enabled && row.key in activeKeys) {
                                     Box(
                                         modifier =
                                             Modifier.align(Alignment.BottomEnd)
@@ -264,64 +249,43 @@ fun ToolboxScreen(
                         headlineContent = { Text(label) },
                         supportingContent =
                             when {
-                                row is ToolboxRow.LuaExtension && !row.item.extension.enabled -> {
+                                !ext.enabled -> {
                                     { Text(stringResource(R.string.ext_module_unloaded)) }
                                 }
-                                row is ToolboxRow.LuaExtension && !row.item.extension.manifest.hasUi -> {
+                                !ext.manifest.hasUi -> {
                                     { Text(stringResource(R.string.ext_module_background)) }
                                 }
-                                row is ToolboxRow.LuaExtension -> {
+                                else -> {
                                     { Text(stringResource(R.string.ext_module_badge)) }
                                 }
-                                else -> null
                             },
-                        switchState = if (row is ToolboxRow.LuaExtension) row.item.extension.enabled else null,
-                        onSwitchChange =
-                            if (row is ToolboxRow.LuaExtension) {
-                                { enabled ->
-                                    scope.launch {
-                                        withContext(Dispatchers.IO) {
-                                            ExtensionHost.setExtensionEnabled(context, row.item.extension, enabled)
-                                        }
-                                        refresh++
-                                    }
+                        switchState = ext.enabled,
+                        onSwitchChange = { enabled ->
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    ExtensionHost.setExtensionEnabled(context, ext, enabled)
                                 }
-                            } else {
-                                null
-                            },
-                        trailingContent =
-                            if (row is ToolboxRow.KotlinTool) {
-                                {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = null,
-                                    )
-                                }
-                            } else {
-                                null
-                            },
+                                refresh++
+                            }
+                        },
+                        trailingContent = null,
                         onClick = {
-                            when (row) {
-                                is ToolboxRow.KotlinTool -> onOpenTool(row.slice)
-                                is ToolboxRow.LuaExtension -> {
-                                    if (!row.item.extension.enabled) {
-                                        Toast.makeText(
-                                                context,
-                                                resources.getString(R.string.ext_module_disabled_toast),
-                                                Toast.LENGTH_SHORT,
-                                            )
-                                            .show()
-                                    } else if (!row.item.extension.manifest.hasUi) {
-                                        Toast.makeText(
-                                                context,
-                                                resources.getString(R.string.ext_module_background_toast),
-                                                Toast.LENGTH_SHORT,
-                                            )
-                                            .show()
-                                    } else {
-                                        onOpenExtension(row.item)
-                                    }
-                                }
+                            if (!ext.enabled) {
+                                Toast.makeText(
+                                        context,
+                                        resources.getString(R.string.ext_module_disabled_toast),
+                                        Toast.LENGTH_SHORT,
+                                    )
+                                    .show()
+                            } else if (!ext.manifest.hasUi) {
+                                Toast.makeText(
+                                        context,
+                                        resources.getString(R.string.ext_module_background_toast),
+                                        Toast.LENGTH_SHORT,
+                                    )
+                                    .show()
+                            } else {
+                                onOpenExtension(row.item)
                             }
                         },
                     )

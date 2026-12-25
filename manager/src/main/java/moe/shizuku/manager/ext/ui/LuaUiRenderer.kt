@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -19,22 +20,32 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowDown
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Checkbox
@@ -55,6 +66,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -76,11 +88,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ext.runtime.UiScreenState
@@ -207,9 +223,18 @@ private fun RenderScreen(
                 },
             )
         } else if (topBar != null) {
+            val effectiveBack: () -> Unit =
+                if (topBar.backId != null) {
+                    { onClick(topBar.backId) }
+                } else {
+                    onBack
+                }
+            if (topBar.backId != null) {
+                BackHandler(onBack = effectiveBack)
+            }
             RenderTopBar(
                 topBar = topBar,
-                onBack = onBack,
+                onBack = effectiveBack,
                 onClick = onClick,
                 onChange = onChange,
                 onOpenDisplay = { displaySheetOpen = true },
@@ -297,6 +322,41 @@ private fun RenderTopBar(
     val searchId = topBar.searchId
     val filterButton = topBar.filterButton
     val displayMenu = topBar.displayMenu
+
+    if (topBar.searchMode && searchId != null) {
+        val closeId = topBar.searchCloseId ?: "${searchId}_close"
+        BackHandler { onClick(closeId) }
+        ScreenTopBar(
+            title =
+                BarTitle.Search(
+                    query = topBar.searchQuery.orEmpty(),
+                    onQueryChange = { onChange(searchId, LuaValue.Str(it)) },
+                    hint = topBar.searchHint ?: stringResource(R.string.search_apps),
+                ),
+            navigation = BarNavigation.Close(stringResource(R.string.shell_search_close)) { onClick(closeId) },
+            actions = {
+                topBar.searchMatchText?.let { matchText ->
+                    Text(
+                        text = matchText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
+                }
+                topBar.searchPrevId?.let { prevId ->
+                    IconAction(Icons.Filled.KeyboardArrowUp, contentDescription = stringResource(R.string.shell_search_previous)) {
+                        onClick(prevId)
+                    }
+                }
+                topBar.searchNextId?.let { nextId ->
+                    IconAction(Icons.Filled.KeyboardArrowDown, contentDescription = stringResource(R.string.shell_search_next)) {
+                        onClick(nextId)
+                    }
+                }
+            },
+        )
+        return
+    }
 
     ScreenTopBar(
         title = BarTitle.Text(topBar.title, topBar.subtitle),
@@ -465,6 +525,11 @@ private fun RenderTabs(
             pagerState.animateScrollToPage(tabs.selectedIndex)
         }
     }
+    LaunchedEffect(pagerState.settledPage) {
+        if (pagerState.settledPage != tabs.selectedIndex) {
+            onChange(tabs.id, LuaValue.of(pagerState.settledPage))
+        }
+    }
     Column(modifier = modifier) {
         PrimaryTabRow(selectedTabIndex = pagerState.currentPage) {
             tabs.items.forEachIndexed { index, tab ->
@@ -478,7 +543,11 @@ private fun RenderTabs(
                 )
             }
         }
-        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth().weight(1f)) { page ->
+        HorizontalPager(
+            state = pagerState,
+            userScrollEnabled = tabs.swipeEnabled,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+        ) { page ->
             RenderNode(tabs.items[page].content, onClick, onLongClick, onChange)
         }
     }
@@ -516,16 +585,30 @@ private fun RenderNode(
         }
         is UiNode.Column ->
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(node.spacingDp.dp)) {
-                node.children.forEach { RenderNode(it, onClick, onLongClick, onChange) }
+                node.children.forEach { child ->
+                    val shouldFill =
+                        child is UiNode.CodeLog || (child is UiNode.ListContainer && child.fillHeight)
+                    if (shouldFill) {
+                        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                            RenderNode(child, onClick, onLongClick, onChange)
+                        }
+                    } else {
+                        RenderNode(child, onClick, onLongClick, onChange)
+                    }
+                }
             }
-        is UiNode.Row ->
+        is UiNode.Row -> {
+            val rowMod =
+                Modifier.fillMaxWidth()
+                    .then(if (node.imePadding) Modifier.imePadding() else Modifier)
+                    .then(if (node.scrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = rowMod,
                 horizontalArrangement = Arrangement.spacedBy(node.spacingDp.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 node.children.forEach { child ->
-                    if (child is UiNode.TextField) {
+                    if (!node.scrollable && child is UiNode.TextField) {
                         Box(modifier = Modifier.weight(1f)) {
                             RenderNode(child, onClick, onLongClick, onChange)
                         }
@@ -534,6 +617,7 @@ private fun RenderNode(
                     }
                 }
             }
+        }
         is UiNode.FlowRow ->
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -599,7 +683,7 @@ private fun RenderNode(
                     }
                 }
             }
-        is UiNode.ListItem -> RenderListItem(node, onClick, onChange)
+        is UiNode.ListItem -> RenderListItem(node, onClick, onLongClick, onChange)
         is UiNode.AppRow -> RenderAppRow(node, onClick, onLongClick, onChange)
         is UiNode.ExpressiveCard ->
             ExpressiveCard(
@@ -612,12 +696,26 @@ private fun RenderNode(
         is UiNode.SectionHeader -> SectionHeader(node.text)
         is UiNode.SectionTitle -> SectionTitle(node.text)
         is UiNode.Note -> Note(node.text, error = node.error)
-        is UiNode.TextBlock ->
+        is UiNode.TextBlock -> {
+            val textMod =
+                if (node.scrollable) {
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())
+                } else {
+                    Modifier
+                }
             Text(
                 node.text,
+                modifier = textMod,
                 fontFamily = if (node.monospace) FontFamily.Monospace else FontFamily.Default,
                 style = MaterialTheme.typography.bodyMedium,
             )
+        }
+        is UiNode.IconAction ->
+            IconAction(
+                icon = IconRegistry.resolve(node.icon),
+                contentDescription = node.label,
+                enabled = node.enabled,
+            ) { onClick(node.id) }
         is UiNode.Button ->
             if (node.quiet) {
                 PillButtonQuiet(onClick = { onClick(node.id) }, enabled = node.enabled) { Text(node.label) }
@@ -667,6 +765,7 @@ private fun RenderNode(
                 value = node.value,
                 onValueChange = { onChange(node.id, LuaValue.Str(it)) },
                 modifier = Modifier.fillMaxWidth().televisionTextInput(),
+                shape = if (node.pill) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.small,
                 label = node.label?.let { l -> { Text(l) } },
                 placeholder = node.placeholder?.let { p -> { Text(p) } },
                 supportingText = node.error?.let { e -> { Text(e) } },
@@ -680,7 +779,17 @@ private fun RenderNode(
                         MaterialTheme.typography.bodyMedium
                     },
                 keyboardOptions =
-                    if (node.numeric) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
+                    when {
+                        node.submitId != null -> KeyboardOptions(imeAction = ImeAction.Send)
+                        node.numeric -> KeyboardOptions(keyboardType = KeyboardType.Number)
+                        else -> KeyboardOptions.Default
+                    },
+                keyboardActions =
+                    if (node.submitId != null) {
+                        KeyboardActions(onSend = { onClick(node.submitId) })
+                    } else {
+                        KeyboardActions.Default
+                    },
             )
         is UiNode.SearchField ->
             ListSearch(
@@ -730,6 +839,7 @@ private fun RenderNode(
         is UiNode.MetricCard -> RenderMetricCard(node)
         is UiNode.PaletteGrid -> RenderPaletteGrid(node, onChange)
         is UiNode.ColorBar -> RenderColorBar(node)
+        is UiNode.CodeLog -> RenderCodeLog(node, onClick)
         is UiNode.Empty -> EmptyMessage(node.text)
         is UiNode.Loading -> LoadingMessage()
         is UiNode.ErrorCard ->
@@ -742,10 +852,12 @@ private fun RenderNode(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RenderListItem(
     item: UiNode.ListItem,
     onClick: (String) -> Unit,
+    onLongClick: (String) -> Unit,
     onChange: (String, LuaValue) -> Unit,
 ) {
     val drawableRes = IconRegistry.resolveDrawable(item.iconDrawable)
@@ -770,23 +882,54 @@ private fun RenderListItem(
             item.checkboxChecked != null -> {
                 { Checkbox(checked = item.checkboxChecked, onCheckedChange = null) }
             }
-            item.trailingChevron -> {
-                { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) }
-            }
-            item.trailingText != null -> {
+            item.chip != null || item.actionId != null || item.action2Id != null || item.trailingChevron || item.trailingText != null -> {
                 {
-                    Text(
-                        item.trailingText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        item.chip?.let { StatusChip(it.text, emphasis = mapEmphasis(it.emphasis)) }
+                        item.trailingText?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (item.actionId != null && item.actionIcon != null) {
+                            IconAction(
+                                icon = IconRegistry.resolve(item.actionIcon),
+                                contentDescription = item.actionLabel ?: item.actionId,
+                                onClick = { onClick(item.actionId) },
+                            )
+                        }
+                        if (item.action2Id != null && item.action2Icon != null) {
+                            IconAction(
+                                icon = IconRegistry.resolve(item.action2Icon),
+                                contentDescription = item.action2Label ?: item.action2Id,
+                                onClick = { onClick(item.action2Id) },
+                            )
+                        }
+                        if (item.trailingChevron) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                        }
+                    }
                 }
             }
             else -> null
         }
-    val mod = if (item.dimmed) Modifier.alpha(DIMMED_ALPHA) else Modifier
+    val baseMod = if (item.dimmed) Modifier.alpha(DIMMED_ALPHA) else Modifier
+    val mod =
+        if (item.onLongClickId != null) {
+            baseMod.combinedClickable(
+                onClick = { item.id?.let(onClick) },
+                onLongClick = { onLongClick(item.onLongClickId) },
+            )
+        } else {
+            baseMod
+        }
     SegmentedListItem(
         modifier = mod,
         centerSlots = true,
@@ -795,7 +938,7 @@ private fun RenderListItem(
         leadingContent = leading,
         trailingContent = trailing,
         enabled = item.enabled,
-        onClick = item.id?.let { id -> { onClick(id) } },
+        onClick = if (item.onLongClickId == null) item.id?.let { id -> { onClick(id) } } else null,
         switchState = item.switchChecked,
         switchEnabled = item.switchEnabled,
         onSwitchChange =
@@ -936,11 +1079,15 @@ private fun RenderDialog(
         is UiDialog.Confirm ->
             ConfirmDialog(
                 title = dialog.title,
-                message = dialog.message,
                 confirmLabel = dialog.confirmLabel,
                 onDismiss = { onClick("${dialog.id}:dismiss") },
                 onConfirm = { onClick("${dialog.id}:confirm") },
-            )
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(dialog.message)
+                    dialog.content?.let { RenderNode(it, onClick, onLongClick, onChange) }
+                }
+            }
         is UiDialog.Alert ->
             AppAlertDialog(
                 onDismissRequest = { onClick("${dialog.id}:dismiss") },
@@ -951,6 +1098,21 @@ private fun RenderDialog(
                         dialog.content?.let { RenderNode(it, onClick, onLongClick, onChange) }
                     }
                 },
+                dismissButton =
+                    if (dialog.actions.isNotEmpty()) {
+                        {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                dialog.actions.forEach { action ->
+                                    PillButtonQuiet(
+                                        onClick = { onClick(action.id) },
+                                        enabled = action.enabled,
+                                    ) { Text(action.label) }
+                                }
+                            }
+                        }
+                    } else {
+                        null
+                    },
                 confirmButton = {
                     PillButton(onClick = { onClick("${dialog.id}:confirm") }) { Text(dialog.confirmLabel) }
                 },
@@ -969,7 +1131,9 @@ private fun RenderDialog(
                 fraction = dialog.fraction,
                 caption = dialog.caption,
                 onCancel = if (dialog.cancellable) ({ onClick("${dialog.id}:cancel") }) else null,
-            ) {}
+            ) {
+                dialog.content?.let { RenderNode(it, onClick, onLongClick, onChange) }
+            }
         is UiDialog.Done ->
             DoneDialog(
                 title = dialog.title,
@@ -1193,6 +1357,139 @@ private fun RenderColorBar(node: UiNode.ColorBar) {
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+private const val LOG_FOLLOW_SLACK = 3
+private val LogSearchHighlight = Color(0x66FFB74D)
+
+@Composable
+private fun RenderCodeLog(node: UiNode.CodeLog, onClick: (String) -> Unit) {
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val lines = node.lines
+    val query = node.highlightQuery?.takeIf { it.isNotEmpty() }
+
+    LaunchedEffect(node.scrollToIndex, node.scrollToToken) {
+        val target = node.scrollToIndex ?: return@LaunchedEffect
+        if (target in lines.indices) {
+            listState.animateScrollToItem(target)
+        }
+    }
+
+    LaunchedEffect(lines.size, node.autoFollow) {
+        if (!node.autoFollow || lines.isEmpty()) return@LaunchedEffect
+        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        if (!listState.isScrollInProgress && lastVisible >= lines.size - 1 - LOG_FOLLOW_SLACK) {
+            listState.scrollToItem(lines.size - 1)
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (lines.isEmpty()) {
+            node.emptyText?.let { EmptyMessage(it) }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                itemsIndexed(lines, key = { _, line -> line.id }) { index, line ->
+                    val isActiveMatch = index == node.activeMatchIndex
+                    val fg =
+                        when (line.tone) {
+                            LogLineTone.DEFAULT -> MaterialTheme.colorScheme.onSurface
+                            LogLineTone.PRIMARY -> MaterialTheme.colorScheme.primary
+                            LogLineTone.TERTIARY -> MaterialTheme.colorScheme.tertiary
+                            LogLineTone.ERROR,
+                            LogLineTone.CRASH -> MaterialTheme.colorScheme.error
+                            LogLineTone.MUTED -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    val bg =
+                        if (line.tone == LogLineTone.CRASH) {
+                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
+                        } else {
+                            Color.Transparent
+                        }
+                    val matchBg =
+                        if (isActiveMatch) MaterialTheme.colorScheme.primary else LogSearchHighlight
+                    val matchFg =
+                        if (isActiveMatch) MaterialTheme.colorScheme.onPrimary else fg
+                    val annotated =
+                        buildAnnotatedString {
+                            if (!line.prefix.isNullOrEmpty()) {
+                                append(line.prefix)
+                                append("  ")
+                            }
+                            if (!line.boldTag.isNullOrEmpty()) {
+                                val start = length
+                                append(line.boldTag)
+                                addStyle(SpanStyle(fontWeight = FontWeight.SemiBold), start, length)
+                                append("  ")
+                            }
+                            val msgStart = length
+                            append(line.text)
+                            if (query != null) {
+                                val haystack = line.text.lowercase()
+                                val needle = query.lowercase()
+                                var pos = 0
+                                while (pos < haystack.length) {
+                                    val found = haystack.indexOf(needle, pos)
+                                    if (found < 0) break
+                                    addStyle(
+                                        SpanStyle(background = matchBg, color = matchFg),
+                                        msgStart + found,
+                                        msgStart + found + needle.length,
+                                    )
+                                    pos = found + needle.length
+                                }
+                            }
+                        }
+                    val rowMod =
+                        Modifier.fillMaxWidth()
+                            .background(bg)
+                            .then(
+                                if (line.clickableId != null) {
+                                    Modifier.clickable { onClick(line.clickableId) }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                    val textComposable: @Composable () -> Unit = {
+                        Text(
+                            text = annotated,
+                            modifier = rowMod,
+                            color = fg,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                        )
+                    }
+                    if (node.selectable) {
+                        SelectionContainer { textComposable() }
+                    } else {
+                        textComposable()
+                    }
+                }
+            }
+        }
+        if (node.showJumpToBottom && listState.canScrollForward && lines.isNotEmpty()) {
+            val jumpLabel = node.jumpToBottomLabel ?: stringResource(R.string.shell_jump_to_newest)
+            Box(modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)) {
+                WithTooltip(label = jumpLabel) {
+                    SmallFloatingActionButton(
+                        onClick = { scope.launch { listState.animateScrollToItem(lines.size - 1) } },
+                    ) {
+                        Icon(
+                            Icons.Rounded.KeyboardDoubleArrowDown,
+                            contentDescription = jumpLabel,
+                        )
+                    }
+                }
             }
         }
     }

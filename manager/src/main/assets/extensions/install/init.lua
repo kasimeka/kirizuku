@@ -1,0 +1,525 @@
+local ui = kiri.ui
+local t = kiri.i18n
+
+local DEXOPT_MODES = {
+  { value = "", key = "install_dexopt_default" },
+  { value = "verify", key = "install_dexopt_verify" },
+  { value = "quicken", key = "install_dexopt_quicken" },
+  { value = "speed-profile", key = "install_dexopt_speed_profile" },
+  { value = "speed", key = "install_dexopt_speed" },
+  { value = "everything", key = "install_dexopt_everything" },
+}
+
+local SOURCE_PRESETS = {
+  { value = "", key = "install_source_none" },
+  { value = "com.android.vending", key = "install_source_play_store" },
+  { value = "com.android.shell", key = "shell" },
+  { value = "com.google.android.packageinstaller", key = "install_source_google_package_installer" },
+  { value = "com.android.packageinstaller", key = "install_source_aosp_package_installer" },
+}
+
+local function save_opts(opts)
+  kiri.spawn(function()
+    kiri.await("installer", "save_options", opts)
+  end)
+end
+
+local function inspect_selected(path)
+  if not path then
+    local st = kiri.state()
+    st.inspect = nil
+    kiri.commit(st)
+    return
+  end
+  local st0 = kiri.state()
+  st0.inspect = { status = "reading" }
+  kiri.commit(st0)
+  kiri.spawn(function()
+    local status = kiri.shizuku_status()
+    local res = kiri.await("installer", "inspect", {
+      path = path,
+      check_installed = status and status.running == true,
+    })
+    local st = kiri.state()
+    st.inspect = res or { status = "unreadable" }
+    st.perms_expanded = false
+    kiri.commit(st)
+  end)
+end
+
+local function load_initial()
+  kiri.spawn(function()
+    local opts = kiri.await("installer", "load_options")
+    local users = kiri.await("installer", "list_users")
+    local pending = kiri.await("installer", "consume_pending_launch")
+    local st = kiri.state()
+    st.options = opts or st.options
+    st.users = users or {}
+    if pending then
+      local pkgs = {}
+      for i, p in ipairs(pending.paths or {}) do
+        local name = p:match("([^/]+)$") or p
+        pkgs[#pkgs + 1] = { id = "pending-" .. tostring(i), path = p, name = name }
+      end
+      if #pkgs > 0 then
+        st.packages = pkgs
+        st.selected_idx = 1
+      end
+      st.unread = pending.unread or {}
+    end
+    kiri.commit(st)
+    if st.packages[st.selected_idx] then
+      inspect_selected(st.packages[st.selected_idx].path)
+    end
+  end)
+end
+
+local function pick_packages(append)
+  kiri.spawn(function()
+    local uris = kiri.pick_open_multiple({ "*/*" })
+    if not uris or #uris == 0 then
+      return
+    end
+    local staged = kiri.await("installer", "stage_uris", { uris = uris })
+    if not staged then
+      return
+    end
+    local st = kiri.state()
+    if append then
+      for _, p in ipairs(staged.packages or {}) do
+        st.packages[#st.packages + 1] = p
+      end
+    else
+      st.packages = staged.packages or {}
+      st.selected_idx = 1
+      st.results = {}
+    end
+    st.unread = staged.unread or {}
+    kiri.commit(st)
+    if st.packages[st.selected_idx] then
+      inspect_selected(st.packages[st.selected_idx].path)
+    end
+  end)
+end
+
+local function poll_install(job_id)
+  kiri.spawn(function()
+    while true do
+      local status = kiri.await("installer", "install_status", { job_id = job_id })
+      local st = kiri.state()
+      st.running = status and status.running == true
+      st.results = status and status.results or st.results
+      kiri.commit(st)
+      if not st.running then
+        break
+      end
+      if not kiri.sleep_ms(250) then
+        break
+      end
+    end
+  end)
+end
+
+local function render_file_card(state)
+  if #state.packages == 0 then
+    return ui.segmented_card({
+      child = ui.column({
+        children = {
+          ui.text({ text = t("install_no_file") }),
+          ui.note({ text = t("install_choose_hint") }),
+          ui.button({ id = "pick_replace", label = t("choose"), enabled = not state.running }),
+        },
+      }),
+    })
+  end
+  local rows = {}
+  for i, pkg in ipairs(state.packages) do
+    rows[#rows + 1] = ui.list_item({
+      id = "select:" .. i,
+      headline = pkg.name,
+      supporting = pkg.path,
+      icon = "outlined.android",
+      action_id = "remove:" .. i,
+      action_icon = "filled.close",
+      action_label = t("intents_remove_app"),
+      enabled = not state.running,
+    })
+  end
+  rows[#rows + 1] = ui.row({
+    children = {
+      ui.button({ id = "pick_replace", label = t("choose"), quiet = true, enabled = not state.running }),
+      ui.button({ id = "pick_add", label = t("install_add"), quiet = true, enabled = not state.running }),
+    },
+  })
+  return ui.segmented_column({ items = rows })
+end
+
+local function render_details_card(state)
+  local ins = state.inspect
+  if not ins then
+    return nil
+  end
+  if ins.status == "reading" then
+    return ui.segmented_card({
+      child = ui.progress({ caption = t("install_details_reading") }),
+    })
+  elseif ins.status ~= "ready" or not ins.details then
+    return ui.segmented_card({
+      child = ui.note({ text = t("install_details_unreadable"), error = true }),
+    })
+  end
+  local d = ins.details
+  local sdk_line = d.android_name ~= "" and (tostring(d.target_sdk) .. " · Android " .. d.android_name)
+    or tostring(d.target_sdk)
+  local installed_text = t("install_details_not_installed")
+  local compare_note = t("install_details_not_installed_note")
+  if ins.installed then
+    installed_text = (ins.installed.version_name or "-") .. " (" .. tostring(ins.installed.version_code) .. ")"
+    if d.version_code > ins.installed.version_code then
+      compare_note = t("install_details_update")
+    elseif d.version_code < ins.installed.version_code then
+      compare_note = t("install_details_downgrade", installed_text)
+    else
+      compare_note = t("install_details_same")
+    end
+  end
+  local perms = d.permissions or {}
+  local children = {
+    ui.text({ text = d.title ~= "" and d.title or d.package_name }),
+    ui.note({ text = d.package_name }),
+    ui.list_item({ headline = t("version"), trailing_text = d.version_name .. " (" .. tostring(d.version_code) .. ")" }),
+    ui.list_item({ headline = t("target_sdk"), trailing_text = sdk_line }),
+    ui.list_item({ headline = t("installed"), supporting = compare_note, trailing_text = installed_text }),
+  }
+  if #perms > 0 then
+    children[#children + 1] = ui.list_item({
+      id = "toggle_perms",
+      headline = t("install_details_permissions", #perms),
+      trailing_chevron = true,
+    })
+    if state.perms_expanded then
+      children[#children + 1] = ui.text({
+        text = table.concat(perms, "\n"),
+        monospace = true,
+        scrollable = true,
+      })
+    end
+  end
+  return ui.segmented_column({ items = children })
+end
+
+local function render_options(state)
+  local opts = state.options
+  local user_opts = {}
+  for _, u in ipairs(state.users or {}) do
+    user_opts[#user_opts + 1] = { value = u.id, label = u.label }
+  end
+  if #user_opts == 0 then
+    user_opts = {
+      { value = "current", label = t("install_user_current") },
+      { value = "all", label = t("install_user_all") },
+    }
+  end
+  local dexopt_opts = {}
+  for _, d in ipairs(DEXOPT_MODES) do
+    dexopt_opts[#dexopt_opts + 1] = { value = d.value, label = t(d.key) }
+  end
+  local source_chips = {}
+  for i, preset in ipairs(SOURCE_PRESETS) do
+    source_chips[#source_chips + 1] = ui.filter_chip({
+      id = "preset:" .. i,
+      label = t(preset.key),
+      selected = opts.installer_package == preset.value,
+    })
+  end
+  return {
+    ui.segmented_column({
+      items = {
+        ui.switch({
+          id = "opt_replace",
+          label = t("install_replace"),
+          supporting = t("install_replace_desc"),
+          checked = opts.replace == true,
+        }),
+        ui.switch({
+          id = "opt_grant_all",
+          label = t("install_grant_all"),
+          supporting = t("install_grant_all_desc"),
+          checked = opts.grant_all == true,
+        }),
+        ui.switch({
+          id = "opt_allow_test",
+          label = t("install_allow_test"),
+          supporting = t("install_allow_test_desc"),
+          checked = opts.allow_test == true,
+        }),
+        ui.switch({
+          id = "opt_keep_running",
+          label = t("install_keep_running"),
+          supporting = t("install_keep_running_desc"),
+          checked = opts.keep_running == true,
+        }),
+        ui.switch({
+          id = "opt_skip_verification",
+          label = t("install_skip_verification"),
+          supporting = t("install_skip_verification_desc"),
+          checked = opts.skip_verification == true,
+        }),
+        ui.switch({
+          id = "opt_bypass_low_target_sdk",
+          label = t("install_bypass_sdk"),
+          supporting = t("install_bypass_sdk_desc"),
+          checked = opts.bypass_low_target_sdk == true,
+        }),
+        ui.switch({
+          id = "opt_instant",
+          label = t("install_instant"),
+          supporting = t("install_instant_desc"),
+          checked = opts.instant == true,
+        }),
+        ui.switch({
+          id = "opt_rollback",
+          label = t("install_rollback"),
+          supporting = t("install_rollback_desc"),
+          checked = opts.rollback == true,
+        }),
+        ui.switch({
+          id = "opt_ignore_dexopt_profile",
+          label = t("install_ignore_dexopt"),
+          supporting = t("install_ignore_dexopt_desc"),
+          checked = opts.ignore_dexopt_profile == true,
+        }),
+      },
+    }),
+    ui.segmented_card({
+      child = ui.column({
+        children = {
+          ui.section_title({ text = t("install_user") }),
+          ui.segmented_choice({ id = "opt_user", selected = opts.user or "current", options = user_opts }),
+          ui.section_title({ text = t("install_location") }),
+          ui.segmented_choice({
+            id = "opt_location",
+            selected = opts.location or "auto",
+            options = {
+              { value = "auto", label = t("automatic") },
+              { value = "internal", label = t("install_location_internal") },
+              { value = "shared", label = t("install_location_shared") },
+            },
+          }),
+          ui.section_title({ text = t("install_dexopt") }),
+          ui.segmented_choice({ id = "opt_dexopt", selected = opts.dexopt or "", options = dexopt_opts }),
+        },
+      }),
+    }),
+    ui.segmented_card({
+      child = ui.column({
+        children = {
+          ui.text_field({
+            id = "opt_installer_package",
+            value = opts.installer_package or "",
+            label = t("install_spoof_source"),
+            placeholder = t("install_spoof_source_desc"),
+          }),
+          ui.flow_row({ children = source_chips, spacing_dp = 6 }),
+          ui.text_field({
+            id = "opt_referrer",
+            value = opts.referrer or "",
+            label = t("install_referrer"),
+            placeholder = t("install_referrer_desc"),
+          }),
+        },
+      }),
+    }),
+  }
+end
+
+return {
+  init = function()
+    load_initial()
+    return {
+      packages = {},
+      selected_idx = 1,
+      unread = {},
+      inspect = nil,
+      perms_expanded = false,
+      options_open = false,
+      users = {},
+      options = {
+        replace = true,
+        grant_all = false,
+        allow_test = false,
+        keep_running = false,
+        skip_verification = false,
+        bypass_low_target_sdk = false,
+        instant = false,
+        rollback = false,
+        ignore_dexopt_profile = false,
+        user = "current",
+        location = "auto",
+        dexopt = "",
+        installer_package = "",
+        referrer = "",
+      },
+      running = false,
+      job_id = nil,
+      results = {},
+    }
+  end,
+
+  update = function(state, ev)
+    if ev.type == "change" then
+      local id = ev.id
+      if id:sub(1, 4) == "opt_" then
+        local key = id:sub(5)
+        state.options[key] = ev.value
+        save_opts(state.options)
+      end
+      return state
+    end
+
+    if ev.type == "click" then
+      local id = ev.id
+      if id == "pick_replace" then
+        pick_packages(false)
+      elseif id == "pick_add" then
+        pick_packages(true)
+      elseif id:sub(1, 7) == "select:" then
+        local idx = tonumber(id:sub(8))
+        if idx and state.packages[idx] then
+          state.selected_idx = idx
+          inspect_selected(state.packages[idx].path)
+        end
+      elseif id:sub(1, 7) == "remove:" then
+        local idx = tonumber(id:sub(8))
+        if idx and state.packages[idx] then
+          table.remove(state.packages, math.tointeger(idx))
+          if state.selected_idx > #state.packages then
+            state.selected_idx = math.max(1, #state.packages)
+          end
+          inspect_selected(state.packages[state.selected_idx] and state.packages[state.selected_idx].path or nil)
+        end
+      elseif id == "toggle_perms" then
+        state.perms_expanded = not state.perms_expanded
+      elseif id == "toggle_options" then
+        state.options_open = not state.options_open
+      elseif id:sub(1, 7) == "preset:" then
+        local idx = tonumber(id:sub(8))
+        if idx and SOURCE_PRESETS[idx] then
+          state.options.installer_package = SOURCE_PRESETS[idx].value
+          save_opts(state.options)
+        end
+      elseif id == "start_shizuku" then
+        kiri.spawn(function()
+          kiri.await("installer", "start_shizuku")
+        end)
+      elseif id == "install_go" then
+        if #state.packages > 0 and not state.running then
+          state.running = true
+          state.results = {}
+          local pkgs = state.packages
+          local opts = state.options
+          kiri.spawn(function()
+            local res = kiri.await("installer", "start_install", { packages = pkgs, options = opts })
+            if res and res.job_id then
+              local st = kiri.state()
+              st.job_id = res.job_id
+              kiri.commit(st)
+              poll_install(res.job_id)
+            else
+              local st = kiri.state()
+              st.running = false
+              kiri.commit(st)
+            end
+          end)
+        end
+      elseif id == "install_cancel" and state.job_id then
+        local jid = state.job_id
+        kiri.spawn(function()
+          kiri.await("installer", "cancel_install", { job_id = jid })
+        end)
+      elseif id:sub(1, 5) == "open:" then
+        local pkg_name = id:sub(6)
+        kiri.spawn(function()
+          local ok = kiri.await("installer", "open_app", { package_name = pkg_name })
+          if not ok then
+            kiri.toast(t("install_open_failed"))
+          end
+        end)
+      end
+    end
+
+    return state
+  end,
+
+  view = function(state)
+    local shizuku = kiri.shizuku_status()
+    local shell_ok = shizuku and shizuku.running == true
+
+    local items = { render_file_card(state) }
+    if #(state.unread or {}) > 0 then
+      items[#items + 1] = ui.note({ text = t("install_unread", table.concat(state.unread, ", ")), error = true })
+    end
+    local details = render_details_card(state)
+    if details then
+      items[#items + 1] = details
+    end
+    items[#items + 1] = ui.segmented_card({
+      child = ui.list_item({
+        id = "toggle_options",
+        headline = t("install_options_heading"),
+        trailing_chevron = true,
+      }),
+    })
+    if state.options_open then
+      for _, node in ipairs(render_options(state)) do
+        items[#items + 1] = node
+      end
+    end
+    if not shell_ok then
+      items[#items + 1] = ui.segmented_card({
+        child = ui.column({
+          children = {
+            ui.note({ text = t("install_needs_shizuku"), error = true }),
+            ui.button({ id = "start_shizuku", label = t("start") }),
+          },
+        }),
+      })
+    end
+    items[#items + 1] = ui.button({
+      id = "install_go",
+      label = t("install"),
+      enabled = #state.packages > 0 and not state.running and shell_ok,
+    })
+    if state.running then
+      items[#items + 1] = ui.segmented_card({
+        child = ui.column({
+          children = {
+            ui.progress({ caption = t("install_running") }),
+            ui.button({ id = "install_cancel", label = t("install_cancel"), quiet = true }),
+          },
+        }),
+      })
+    end
+    for _, res in ipairs(state.results or {}) do
+      local children = {
+        ui.text({ text = res.name }),
+        ui.note({
+          text = res.ok and t("install_done") or t("install_failed", res.error or "error"),
+          error = not res.ok,
+        }),
+      }
+      if res.can_open and res.package_name then
+        children[#children + 1] = ui.button({ id = "open:" .. res.package_name, label = t("install_open") })
+      end
+      if res.output and res.output ~= "" then
+        children[#children + 1] = ui.text({ text = res.output, monospace = true, scrollable = true })
+      end
+      items[#items + 1] = ui.segmented_card({ child = ui.column({ children = children }) })
+    end
+
+    return ui.screen({
+      top_bar = ui.top_bar({ title = t("tab_install"), back = true }),
+      body = ui.list({ items = items, spacing_dp = 13 }),
+    })
+  end,
+}

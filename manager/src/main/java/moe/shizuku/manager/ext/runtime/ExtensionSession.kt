@@ -6,7 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancel as cancelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,6 +57,12 @@ data class UiPermissionRequest(
     val method: String,
 )
 
+sealed interface UiNavRequest {
+    data class OpenAppDetail(val packageName: String, val userId: Int) : UiNavRequest
+
+    data class OpenExtension(val extensionId: String) : UiNavRequest
+}
+
 /**
  * Owns one open extension screen's Lua VM on a dedicated single-thread dispatcher.
  * Coroutine jobs yielded by `kiri.await` execute on `Dispatchers.IO` and resume cleanly on the VM thread.
@@ -92,6 +98,13 @@ class ExtensionSession(
     private val _permissionRequest = MutableStateFlow<UiPermissionRequest?>(null)
     val permissionRequest: StateFlow<UiPermissionRequest?> = _permissionRequest.asStateFlow()
     private var pendingPermission: CompletableDeferred<ExtensionGrant>? = null
+
+    private val _navRequest = MutableStateFlow<UiNavRequest?>(null)
+    val navRequest: StateFlow<UiNavRequest?> = _navRequest.asStateFlow()
+
+    fun consumeNavRequest() {
+        _navRequest.value = null
+    }
 
     fun completePicker(uris: List<String>) {
         _pickerRequest.value = null
@@ -203,6 +216,8 @@ class ExtensionSession(
             val outcome =
                 if (slice == "core" && isPickerMethod(method)) {
                     runCatching { awaitPicker(method, args) }
+                } else if (slice == "core" && isNavMethod(method)) {
+                    runCatching { dispatchNav(method, args) }
                 } else {
                     runCatching {
                         ensureRuntimePermission(slice, method)
@@ -247,6 +262,26 @@ class ExtensionSession(
 
     private fun isPickerMethod(method: String): Boolean =
         method == "pick_open_document" || method == "pick_open_multiple" || method == "pick_create_document"
+
+    private fun isNavMethod(method: String): Boolean =
+        method == "open_app_detail" || method == "open_extension"
+
+    private fun dispatchNav(method: String, args: LuaValue): LuaValue {
+        val m = args.asMapOrNull().orEmpty()
+        when (method) {
+            "open_app_detail" -> {
+                val pkg = m["package_name"].asStrOrNull() ?: return LuaValue.Bool(false)
+                val userId = m["user_id"].asIntOrNull() ?: 0
+                _navRequest.value = UiNavRequest.OpenAppDetail(pkg, userId)
+            }
+            "open_extension" -> {
+                val id = m["id"].asStrOrNull() ?: return LuaValue.Bool(false)
+                _navRequest.value = UiNavRequest.OpenExtension(id)
+            }
+            else -> return LuaValue.Bool(false)
+        }
+        return LuaValue.Bool(true)
+    }
 
     private suspend fun awaitPicker(method: String, args: LuaValue): LuaValue {
         val m = args.asMapOrNull().orEmpty()
@@ -330,7 +365,8 @@ class ExtensionSession(
         }
         _pickerRequest.value = null
         _permissionRequest.value = null
-        scope.cancel()
+        _navRequest.value = null
+        scope.cancelScope()
         vmExecutor.execute {
             val _ = runCatching { vm?.close() }
             vm = null

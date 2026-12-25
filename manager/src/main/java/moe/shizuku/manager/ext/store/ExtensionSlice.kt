@@ -28,8 +28,11 @@ import moe.shizuku.manager.ext.cap.ExtensionGrant
 import moe.shizuku.manager.ext.cap.ExtensionPermissions
 import moe.shizuku.manager.ext.cap.RiskLevel
 import moe.shizuku.manager.ext.runtime.ExtensionSession
+import moe.shizuku.manager.ext.runtime.UiNavRequest
 import moe.shizuku.manager.ext.runtime.UiPermissionRequest
 import moe.shizuku.manager.ext.runtime.UiPickerRequest
+import moe.shizuku.manager.users.UserId
+import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.ext.ui.IconRegistry
 import moe.shizuku.manager.ext.ui.LuaExtensionScreen
 import moe.shizuku.manager.ext.vm.LuaResult
@@ -67,7 +70,11 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
     }
 
     @Composable
-    fun Screen(onBack: () -> Unit) {
+    fun Screen(
+        onBack: () -> Unit,
+        onOpenAppDetail: (UserPackage) -> Unit = {},
+        onOpenExtension: (ExtensionToolboxItem) -> Unit = {},
+    ) {
         if (!extension.enabled) {
             LaunchedEffect(Unit) { onBack() }
             return
@@ -88,6 +95,20 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
         val state by session.state.collectAsState()
         val pickerRequest by session.pickerRequest.collectAsState()
         val permissionRequest by session.permissionRequest.collectAsState()
+        val navRequest by session.navRequest.collectAsState()
+        LaunchedEffect(navRequest) {
+            when (val req = navRequest) {
+                null -> Unit
+                is UiNavRequest.OpenAppDetail -> {
+                    onOpenAppDetail(UserPackage(UserId(req.userId), req.packageName))
+                    session.consumeNavRequest()
+                }
+                is UiNavRequest.OpenExtension -> {
+                    ExtensionHost.findByRoute("ext:${req.extensionId}")?.let(onOpenExtension)
+                    session.consumeNavRequest()
+                }
+            }
+        }
         val openDoc =
             rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 session.completePicker(listOfNotNull(uri?.toString()))
@@ -137,7 +158,7 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
 }
 
 @Composable
-private fun ExtensionPermissionDialog(
+internal fun ExtensionPermissionDialog(
     request: UiPermissionRequest,
     onDecision: (ExtensionGrant) -> Unit,
 ) {

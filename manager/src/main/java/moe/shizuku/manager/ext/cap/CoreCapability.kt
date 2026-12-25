@@ -13,6 +13,7 @@ import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.ext.vm.asArrayOrNull
 import moe.shizuku.manager.ext.vm.asBoolOrNull
 import moe.shizuku.manager.ext.vm.asDoubleOrNull
+import moe.shizuku.manager.ext.vm.asIntOrNull
 import moe.shizuku.manager.ext.vm.asLongOrNull
 import moe.shizuku.manager.ext.vm.asMapOrNull
 import moe.shizuku.manager.ext.vm.asStrOrNull
@@ -56,6 +57,24 @@ class CoreCapability(private val context: Context) : CapabilityProvider {
                         }
                     }
                 LuaValue.Str(ExtensionStrings.resolve(context, key, args))
+            }
+            "i18n_plural" -> {
+                val key = map["key"].asStrOrNull().orEmpty()
+                val count = map["count"].asIntOrNull() ?: 0
+                val args =
+                    map["args"].asArrayOrNull().orEmpty().mapNotNull { value ->
+                        when (value) {
+                            is LuaValue.Str -> value.value
+                            is LuaValue.IntVal -> value.value
+                            is LuaValue.DoubleVal -> value.value
+                            is LuaValue.Bool -> value.value
+                            LuaValue.Nil,
+                            is LuaValue.Bytes,
+                            is LuaValue.Array,
+                            is LuaValue.MapVal -> null
+                        }
+                    }
+                LuaValue.Str(ExtensionStrings.resolvePlural(context, key, count, args))
             }
             "shizuku_status" -> {
                 ShizukuStateMachine.update()

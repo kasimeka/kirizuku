@@ -63,7 +63,6 @@ import moe.shizuku.manager.receiver.HidingRestoreReceiver
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.toolbox.ForegroundHold
-import moe.shizuku.manager.toolbox.ToolboxSlices
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.users.Users
@@ -117,8 +116,8 @@ class HidingWatchService : Service() {
             wake()
         }
 
-        private fun holds(): List<ForegroundHold> =
-            ToolboxSlices.ALL.mapNotNull { it.foregroundHold } + ExtensionHost.foregroundHolds()
+        internal fun holds(): List<ForegroundHold> =
+            ExtensionHost.foregroundHolds()
 
         fun isArmed(): Boolean = HidingLists.hasWorkToDo() || hasAuxWork()
 
