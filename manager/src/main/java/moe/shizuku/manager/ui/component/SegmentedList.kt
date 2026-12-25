@@ -150,7 +150,7 @@ fun SegmentedListItem(
 
 /** Without [onCheckedChange] the switch is decoration for a row that toggles, so it is hidden from accessibility. */
 @Composable
-private fun RowSwitch(checked: Boolean, enabled: Boolean, onCheckedChange: ((Boolean) -> Unit)?) {
+internal fun RowSwitch(checked: Boolean, enabled: Boolean, onCheckedChange: ((Boolean) -> Unit)?) {
     if (onCheckedChange != null) {
         ExpressiveSwitch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
     } else {

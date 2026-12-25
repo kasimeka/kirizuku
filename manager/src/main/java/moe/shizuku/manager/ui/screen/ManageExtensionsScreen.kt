@@ -66,6 +66,7 @@ import moe.shizuku.manager.ui.component.EmptyMessage
 import moe.shizuku.manager.ui.component.FeaturePlateIcon
 import moe.shizuku.manager.ui.component.IconAction
 import moe.shizuku.manager.ui.component.PillButton
+import moe.shizuku.manager.ui.component.RowSwitch
 import moe.shizuku.manager.ui.component.ScreenTopBar
 import moe.shizuku.manager.ui.component.ScrollingList
 import moe.shizuku.manager.ui.component.SegmentedColumn
@@ -276,20 +277,6 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                                     val removedSuffix = if (ext.hidden) " · removed" else ""
                                     Text("${extId.value} · v${ext.manifest.version} · $kind$removedSuffix")
                                 },
-                                switchState = if (ext.hidden) null else ext.enabled,
-                                onSwitchChange =
-                                    if (ext.hidden) {
-                                        null
-                                    } else {
-                                        { enabled ->
-                                            scope.launch {
-                                                withContext(Dispatchers.IO) {
-                                                    ExtensionHost.setExtensionEnabled(context, ext, enabled)
-                                                }
-                                                refresh++
-                                            }
-                                        }
-                                    },
                                 trailingContent =
                                     if (ext.hidden) {
                                         {
@@ -307,16 +294,33 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                                         }
                                     } else {
                                         {
-                                            IconAction(
-                                                icon = Icons.Outlined.Delete,
-                                                contentDescription = stringResource(R.string.stealth_uninstall),
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                             ) {
-                                                scope.launch {
-                                                    withContext(Dispatchers.IO) {
-                                                        ExtensionHost.uninstallExtension(context, ext)
+                                                IconAction(
+                                                    icon = Icons.Outlined.Delete,
+                                                    contentDescription = stringResource(R.string.stealth_uninstall),
+                                                ) {
+                                                    scope.launch {
+                                                        withContext(Dispatchers.IO) {
+                                                            ExtensionHost.uninstallExtension(context, ext)
+                                                        }
+                                                        refresh++
                                                     }
-                                                    refresh++
                                                 }
+                                                RowSwitch(
+                                                    checked = ext.enabled,
+                                                    enabled = true,
+                                                    onCheckedChange = { enabled ->
+                                                        scope.launch {
+                                                            withContext(Dispatchers.IO) {
+                                                                ExtensionHost.setExtensionEnabled(context, ext, enabled)
+                                                            }
+                                                            refresh++
+                                                        }
+                                                    },
+                                                )
                                             }
                                         }
                                     },
