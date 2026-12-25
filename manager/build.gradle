@@ -26,7 +26,6 @@ def toolbox = feature("toolbox")
 def toolboxSlices = [
     appops: "AppOpsSlice",
     shell: "ShellSlice",
-    firewall: "FirewallSlice",
     autostart: "AutoStartSlice",
     log: "LogSlice",
     deviceinfo: "DeviceInfoSlice",
@@ -34,9 +33,6 @@ def toolboxSlices = [
     ringerlock: "RingerLockSlice",
     accessibility: "AccessibilitySlice",
     activities: "ActivitiesSlice",
-    quicktiles: "QuickTilesSlice",
-    power: "PowerSlice",
-    display: "DisplaySlice",
     rotation: "RotationSlice",
     wifipasswords: "WifiPasswordsSlice",
     files: "FilesSlice",

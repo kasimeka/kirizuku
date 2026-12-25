@@ -1,5 +1,0 @@
-<!-- DuplicateStrings: Chinese uses one word where English has several (apply, apps and app are all 应用). -->
-<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="DuplicateStrings">
-    <string name="labs_quick_tiles">快捷磁贴</string>
-    <string name="quick_tiles_summary">选择哪些 Shizuku 磁贴显示在快捷设置面板中。关闭某个磁贴也会将其从通知栏中移除（如果它已在那里）。</string>
-</resources>

@@ -2,6 +2,7 @@ package moe.shizuku.manager
 
 import android.app.Application
 import android.content.Context
+import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.AppEvent
 import moe.shizuku.manager.log.Crash
@@ -33,6 +34,7 @@ class ShizukuApplication : Application() {
 
     private fun init(context: Context) {
         ShizukuSettings.initialize(context)
+        if (BuildConfig.TOOLBOX_ENABLED) ExtensionHost.initBuiltIns(context)
         // The first record of the boot's timeline: its uptime and lock state say how late everything after it is.
         Log.event(AppEvent(PROCESS_STARTED))
         // A reboot starts the server's run over: with start on boot off it is down on purpose,

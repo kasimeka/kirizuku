@@ -855,8 +855,8 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="ext_install_failed">无法安装扩展：%1$s</string>
     <string name="ext_installed">已安装 %1$s</string>
     <string name="ext_user_none">尚未安装任何自定义扩展。</string>
-    <string name="ext_uninstall">移除</string>
     <string name="ext_risk_high">高风险</string>
     <string name="ext_risk_elevated">较高</string>
     <string name="ext_risk_standard">标准</string>
+    <string name="firewall">防火墙</string>
 </resources>

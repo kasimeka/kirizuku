@@ -1,4 +1,0 @@
-<resources>
-    <string name="labs_quick_tiles">Quick tiles</string>
-    <string name="quick_tiles_summary">Choose which Shizuku tiles appear in the quick settings panel. Switching one off also removes it from the shade if it is already there.</string>
-</resources>

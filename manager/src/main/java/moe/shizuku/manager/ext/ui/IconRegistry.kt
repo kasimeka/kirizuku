@@ -25,10 +25,25 @@ import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.outlined.Wifi
+import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.vector.ImageVector
+import moe.shizuku.manager.R
 
-/** Closed lookup table mapping Lua icon names to Kirizuku's vendored Material vector icons. */
+/** Closed lookup table mapping Lua icon and drawable names to Kirizuku's vendored resources. */
 object IconRegistry {
+    private val DRAWABLES: Map<String, Int> =
+        mapOf(
+            "ic_tile_developer_options" to R.drawable.ic_tile_developer_options,
+            "ic_tile_firewall" to R.drawable.ic_tile_firewall,
+            "ic_tile_hiding" to R.drawable.ic_tile_hiding,
+            "ic_tile_service" to R.drawable.ic_tile_service,
+            "ic_tile_usb_debugging" to R.drawable.ic_tile_usb_debugging,
+            "ic_tile_watchdog" to R.drawable.ic_tile_watchdog,
+            "ic_tile_wireless_debugging" to R.drawable.ic_tile_wireless_debugging,
+        )
+
+    @DrawableRes fun resolveDrawable(name: String?): Int? = name?.let { DRAWABLES[it] }
+
     private val ICONS: Map<String, ImageVector> =
         mapOf(
             "outlined.accessibility_new" to Icons.Outlined.AccessibilityNew,

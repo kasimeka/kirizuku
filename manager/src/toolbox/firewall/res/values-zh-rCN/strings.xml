@@ -1,4 +1,0 @@
-<!-- DuplicateStrings: Chinese uses one word where English has several (apply, apps and app are all 应用). -->
-<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="DuplicateStrings">
-    <string name="firewall">防火墙</string>
-</resources>

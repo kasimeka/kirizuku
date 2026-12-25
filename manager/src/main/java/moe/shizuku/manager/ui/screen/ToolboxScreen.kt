@@ -322,7 +322,7 @@ fun ToolboxScreen(
                                 trailingContent = {
                                     IconAction(
                                         Icons.Outlined.Delete,
-                                        contentDescription = stringResource(R.string.ext_uninstall),
+                                        contentDescription = stringResource(R.string.stealth_uninstall),
                                     ) {
                                         ExtensionHost.store(context).uninstall(ext.manifest.id)
                                         refresh++

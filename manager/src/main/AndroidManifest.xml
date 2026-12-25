@@ -598,6 +598,32 @@
             android:exported="true"
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+        <service
+            android:name="moe.shizuku.manager.service.FirewallTileService"
+            android:enabled="true"
+            android:exported="true"
+            android:label="@string/firewall"
+            android:icon="@drawable/ic_tile_firewall"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name="moe.shizuku.manager.widget.FirewallWidgetProvider"
+            android:enabled="true"
+            android:exported="false"
+            android:label="@string/firewall">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="moe.shizuku.manager.action.LAB_SWITCH_CHANGED" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/lab_widget_info" />
+        </receiver>
     </application>
 
 </manifest>

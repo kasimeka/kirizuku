@@ -2,6 +2,7 @@ package moe.shizuku.manager.ext.store
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.res.AssetManager
 import androidx.core.content.edit
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -29,21 +30,32 @@ sealed interface InstallResult {
 }
 
 /** Manages built-in (`assets/extensions/<id>/`) and user-installed (`<filesDir>/extensions/<id>/`) Lua extensions. */
-class ExtensionStore(private val context: Context) {
-    private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val rootDir: File = File(context.filesDir, EXTENSIONS_DIR)
+class ExtensionStore(
+    filesDir: File,
+    private val prefs: SharedPreferences,
+    private val assets: AssetManager,
+) {
+    constructor(
+        context: Context
+    ) : this(
+        filesDir = context.applicationContext.filesDir,
+        prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+        assets = context.applicationContext.assets,
+    )
+
+    private val rootDir: File = File(filesDir, EXTENSIONS_DIR)
 
     fun preludeSource(): String =
-        context.assets.open("extensions/_prelude.lua").bufferedReader().use { it.readText() }
+        assets.open("extensions/_prelude.lua").bufferedReader().use { it.readText() }
 
     fun listBuiltIn(): List<InstalledExtension> {
-        val entries = runCatching { context.assets.list("extensions") }.getOrNull() ?: return emptyList()
+        val entries = runCatching { assets.list("extensions") }.getOrNull() ?: return emptyList()
         return entries
             .filter { !it.startsWith("_") }
             .mapNotNull { id ->
                 val prefix = "extensions/$id"
                 val manifestSrc =
-                    runCatching { context.assets.open("$prefix/manifest.lua").bufferedReader().use { it.readText() } }
+                    runCatching { assets.open("$prefix/manifest.lua").bufferedReader().use { it.readText() } }
                         .getOrNull() ?: return@mapNotNull null
                 when (val parsed = ManifestLoader.load(manifestSrc)) {
                     is ManifestResult.Ok ->
@@ -90,7 +102,7 @@ class ExtensionStore(private val context: Context) {
     fun readEntrySource(extension: InstalledExtension): String {
         val entry = extension.manifest.entry
         return if (extension.builtIn) {
-            context.assets.open("${extension.assetPrefix}/$entry").bufferedReader().use { it.readText() }
+            assets.open("${extension.assetPrefix}/$entry").bufferedReader().use { it.readText() }
         } else {
             File(requireNotNull(extension.directory), entry).readText()
         }
@@ -101,7 +113,7 @@ class ExtensionStore(private val context: Context) {
         if (!ManifestLoader.isSafeRelativePath(normalized)) return null
         return if (extension.builtIn) {
             runCatching {
-                context.assets.open("${extension.assetPrefix}/$normalized").bufferedReader().use { it.readText() }
+                assets.open("${extension.assetPrefix}/$normalized").bufferedReader().use { it.readText() }
             }.getOrNull()
         } else {
             val dir = extension.directory ?: return null

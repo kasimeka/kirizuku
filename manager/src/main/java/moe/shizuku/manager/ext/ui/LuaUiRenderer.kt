@@ -682,13 +682,7 @@ private fun RenderListItem(
     onClick: (String) -> Unit,
     onChange: (String, LuaValue) -> Unit,
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val drawableRes =
-        remember(item.iconDrawable) {
-            item.iconDrawable?.let { name ->
-                context.resources.getIdentifier(name, "drawable", context.packageName).takeIf { it != 0 }
-            }
-        }
+    val drawableRes = IconRegistry.resolveDrawable(item.iconDrawable)
     val leading: (@Composable () -> Unit)? =
         when {
             drawableRes != null -> {

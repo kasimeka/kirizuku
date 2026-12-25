@@ -1,4 +1,5 @@
----@diagnostic disable: undefined-global
+---@diagnostic disable: undefined-global, duplicate-set-field
+---@diagnostic disable-next-line: undefined-field
 local host_call = kiri._host_call
 
 local next_job_id = 0
@@ -212,7 +213,7 @@ function kiri.commit(next_state)
 end
 
 function kiri.state()
-  return current_state
+  return current_state or {}
 end
 
 function kiri.toast(message)

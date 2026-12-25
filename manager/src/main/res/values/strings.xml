@@ -883,8 +883,8 @@
     <string name="ext_install_failed">Could not install extension: %1$s</string>
     <string name="ext_installed">Installed %1$s</string>
     <string name="ext_user_none">No custom extensions installed yet.</string>
-    <string name="ext_uninstall">Remove</string>
     <string name="ext_risk_high">High risk</string>
     <string name="ext_risk_elevated">Elevated</string>
     <string name="ext_risk_standard">Standard</string>
+    <string name="firewall">Firewall</string>
 </resources>
