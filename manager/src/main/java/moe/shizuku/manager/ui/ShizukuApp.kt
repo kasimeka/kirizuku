@@ -46,12 +46,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.HomeRepairService
-import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.HomeRepairService
-import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -129,7 +127,6 @@ import moe.shizuku.manager.ui.screen.HealthCheckScreen
 import moe.shizuku.manager.ui.screen.HidingList
 import moe.shizuku.manager.ui.screen.HomeScreen
 import moe.shizuku.manager.ui.screen.IntentsScreen
-import moe.shizuku.manager.ui.screen.ModulesScreen
 import moe.shizuku.manager.ui.screen.SettingsScreen
 import moe.shizuku.manager.ui.screen.StealthScreen
 import moe.shizuku.manager.ui.screen.TerminalScreen
@@ -217,7 +214,6 @@ private enum class Page(
 ) {
     HOME(R.string.tab_home, Icons.Filled.Home, Icons.Outlined.Home),
     APPS(R.string.apps, Icons.Filled.AdminPanelSettings, Icons.Outlined.AdminPanelSettings),
-    MODULES(R.string.modules, Icons.Filled.Layers, Icons.Outlined.Layers),
     TOOLBOX(R.string.tab_toolbox, Icons.Filled.HomeRepairService, Icons.Outlined.HomeRepairService),
     SETTINGS(R.string.settings, Icons.Filled.Settings, Icons.Outlined.Settings),
 }
@@ -422,9 +418,6 @@ private fun MainTabs(
     // The app lists are expensive to read, so they read themselves shortly after launch, while nothing is touched,
     // rather than during a swipe or on first visit.
     var warmUp by remember { mutableStateOf(false) }
-
-    // While a module page, console or the catalog is up, a horizontal swipe is its own and the bar hides.
-    var modulesFullscreen by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(WARM_UP_DELAY_MS)
         warmUp = true
@@ -454,7 +447,7 @@ private fun MainTabs(
         CenteredContent(
             // On a watch the viewport stops above the pill, so nothing at a page's end hides behind it.
             modifier =
-                if (LocalWatch.current && !modulesFullscreen) {
+                if (LocalWatch.current) {
                     Modifier.padding(bottom = bottomPadding)
                 } else {
                     Modifier
@@ -462,7 +455,6 @@ private fun MainTabs(
         ) {
             HorizontalPager(
                 state = pagerState,
-                userScrollEnabled = !(pagerState.currentPage == Page.MODULES.index && modulesFullscreen),
                 modifier = Modifier.fillMaxSize(),
                 // Every page stays composed, so the warm-up reaches them and a tab keeps its contents.
                 beyondViewportPageCount = Tabs.size,
@@ -473,7 +465,6 @@ private fun MainTabs(
                     warmUp = warmUp,
                     bottomPadding = bottomPadding,
                     onGrantedCount = { grantedCount = it },
-                    onModulesFullscreenChange = { modulesFullscreen = it },
                     onOpenDetail = onOpenDetail,
                     onRunSetup = onRunSetup,
                     alwaysShowNavigationBar = alwaysShowNavigationBar,
@@ -482,7 +473,7 @@ private fun MainTabs(
             }
         }
 
-        if (!modulesFullscreen && LocalWatch.current) {
+        if (LocalWatch.current) {
             WatchTabBar(
                 pagerState = pagerState,
                 grantedCount = grantedCount,
@@ -493,7 +484,7 @@ private fun MainTabs(
                 },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
-        } else if (!modulesFullscreen) {
+        } else {
             PhoneTabBar(
                 pagerState = pagerState,
                 pill = pill,
@@ -550,7 +541,6 @@ private fun PhonePage(
     warmUp: Boolean,
     bottomPadding: Dp,
     onGrantedCount: (Int) -> Unit,
-    onModulesFullscreenChange: (Boolean) -> Unit,
     onOpenDetail: (Destination) -> Unit,
     onRunSetup: () -> Unit,
     alwaysShowNavigationBar: Boolean,
@@ -564,12 +554,6 @@ private fun PhonePage(
                 active = active,
                 warmUp = warmUp,
                 onGrantedCount = onGrantedCount,
-            )
-        MODULES ->
-            ModulesScreen(
-                bottomPadding = bottomPadding,
-                active = active,
-                onFullscreenChange = onModulesFullscreenChange,
             )
         TOOLBOX ->
             ToolboxScreen(
@@ -987,8 +971,6 @@ private fun TelevisionPage(
                 warmUp = false,
                 onGrantedCount = onGrantedCount,
             )
-        // The rail stays over a module's full screen: it covers nothing of it.
-        MODULES -> ModulesScreen(bottomPadding = 0.dp, active = true, onFullscreenChange = {})
         TOOLBOX -> ToolboxScreen(bottomPadding = 0.dp, onOpenTool = { onOpenDetail(Destination.Tool(it)) })
         SETTINGS ->
             SettingsScreen(

@@ -210,17 +210,21 @@ enum class RingerLockWhat(override val text: String, override val failed: Boolea
 }
 
 @Serializable
-@SerialName("module")
-data class ModuleEvent(val what: ModuleWhat, val module: String) : Record {
+@SerialName("extension")
+data class ExtensionEvent(val what: ExtensionWhat, val extension: String) : Record {
     override val level
         get() = level(what.failed)
 
-    override fun readable() = describe(what, "module" to module)
+    override fun readable() = describe(what, "extension" to extension)
 }
 
-enum class ModuleWhat(override val text: String, override val failed: Boolean = false) : Happening {
-    SERVICE_STARTED("a module's service started"),
-    SERVICE_EXITED("a module's service exited"),
+enum class ExtensionWhat(override val text: String, override val failed: Boolean = false) : Happening {
+    LOADED("an extension loaded"),
+    LOAD_FAILED("an extension failed to load", failed = true),
+    RUNTIME_ERROR("an extension raised a runtime error", failed = true),
+    BUDGET_EXCEEDED("an extension exceeded its execution budget", failed = true),
+    INSTALLED("an extension was installed"),
+    REMOVED("an extension was removed"),
 }
 
 /** A logcat capture from the log screen. */

@@ -162,14 +162,6 @@ val Icons.Outlined.Delete: ImageVector
                 _ic_mi_outlined_delete = it
             }
 
-private var _ic_mi_outlined_delete_forever: ImageVector? = null
-val Icons.Outlined.DeleteForever: ImageVector
-    get() =
-        _ic_mi_outlined_delete_forever
-            ?: vendoredIcon(R.drawable.ic_mi_outlined_delete_forever, "ic_mi_outlined_delete_forever").also {
-                _ic_mi_outlined_delete_forever = it
-            }
-
 private var _ic_mi_outlined_delete_outline: ImageVector? = null
 val Icons.Outlined.DeleteOutline: ImageVector
     get() =
@@ -216,14 +208,6 @@ val Icons.Outlined.Dns: ImageVector
         _ic_mi_outlined_dns
             ?: vendoredIcon(R.drawable.ic_mi_outlined_dns, "ic_mi_outlined_dns").also { _ic_mi_outlined_dns = it }
 
-private var _ic_mi_outlined_download: ImageVector? = null
-val Icons.Outlined.Download: ImageVector
-    get() =
-        _ic_mi_outlined_download
-            ?: vendoredIcon(R.drawable.ic_mi_outlined_download, "ic_mi_outlined_download").also {
-                _ic_mi_outlined_download = it
-            }
-
 private var _ic_mi_outlined_drive_file_rename_outline: ImageVector? = null
 val Icons.Outlined.DriveFileRenameOutline: ImageVector
     get() =
@@ -239,14 +223,6 @@ val Icons.Outlined.Edit: ImageVector
     get() =
         _ic_mi_outlined_edit
             ?: vendoredIcon(R.drawable.ic_mi_outlined_edit, "ic_mi_outlined_edit").also { _ic_mi_outlined_edit = it }
-
-private var _ic_mi_outlined_file_open: ImageVector? = null
-val Icons.Outlined.FileOpen: ImageVector
-    get() =
-        _ic_mi_outlined_file_open
-            ?: vendoredIcon(R.drawable.ic_mi_outlined_file_open, "ic_mi_outlined_file_open").also {
-                _ic_mi_outlined_file_open = it
-            }
 
 private var _ic_mi_outlined_folder: ImageVector? = null
 val Icons.Outlined.Folder: ImageVector

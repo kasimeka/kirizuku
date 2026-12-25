@@ -11,8 +11,8 @@ import java.net.URL
 /**
  * Lightweight `HttpURLConnection` wrapper for plain GET requests.
  *
- * Replaces `com.squareup.okhttp3:okhttp` + `okio` (424 classes / 1.1 MB) whose only callers were `UpdateHelper` and
- * `ModuleCatalog`. Handles 301/302/303/307/308 redirects explicitly (including cross-host / 307 / 308 which
+ * Replaces `com.squareup.okhttp3:okhttp` + `okio` (424 classes / 1.1 MB) whose only caller is `UpdateHelper`.
+ * Handles 301/302/303/307/308 redirects explicitly (including cross-host / 307 / 308 which
  * `HttpURLConnection` does not follow automatically).
  */
 internal object SimpleHttp {

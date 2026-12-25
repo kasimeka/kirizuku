@@ -55,7 +55,7 @@ kirizuku forked from [Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next
 - **`ServerWatchdog`:** Replaced 5-second `ServiceManager` + `pingBinder` polling (96 Binder IPCs/min) and 5-second main-looper heartbeat messages with one-shot `IBinder.linkToDeath` callbacks and a 60-second on-demand hang probe, cutting idle watchdog CPU cycles by >99%.
 - **Watchdog alarms & recovery loop:** Replaced Doze-breaking `RTC_WAKEUP` alarms in `WatchdogAlarmReceiver` with non-wakeup `ELAPSED_REALTIME` alarms, and made `WatchdogService`'s recovery loop event-driven so it cancels completely while the server is running.
 - **Background services:** Replaced `RingerLockService`'s 300 ms / 1200 ms polling loop with a `BroadcastReceiver` + conflated channel, and dropped `AccessibilityKeepAliveService`'s redundant 60-second heartbeat loop.
-- **UI launch & jank:** Removed synchronous shell subprocess calls from `HomeScreen`'s main-thread first composition, coalesced duplicate launch refreshes, and gated off-screen `ToolboxScreen` and `ModulesScreen` data loads on whether their tab is actually active (halving launch CPU cycles and cutting startup subprocesses by ~80%). App labels are read once, off the main thread, and kept for the process, rather than read again every time a list changes.
+- **UI launch & jank:** Removed synchronous shell subprocess calls from `HomeScreen`'s main-thread first composition, coalesced duplicate launch refreshes, and gated off-screen `ToolboxScreen` data loads on whether their tab is actually active (halving launch CPU cycles and cutting startup subprocesses by ~80%). App labels are read once, off the main thread, and kept for the process, rather than read again every time a list changes.
 
 ## `kirizuku-api` & `kish`
 

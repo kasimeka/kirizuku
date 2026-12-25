@@ -17,7 +17,7 @@ import moe.shizuku.manager.log.ActivitiesEvent
 import moe.shizuku.manager.log.ActivitiesWhat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
-import moe.shizuku.manager.module.shellQuote
+import moe.shizuku.manager.utils.shellQuote
 import moe.shizuku.manager.users.InstalledPackages
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage

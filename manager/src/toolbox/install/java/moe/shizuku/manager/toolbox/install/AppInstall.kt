@@ -11,7 +11,7 @@ import moe.shizuku.manager.files.PrivilegedFiles
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.InstallEvent
 import moe.shizuku.manager.log.Log
-import moe.shizuku.manager.module.shellQuote
+import moe.shizuku.manager.utils.shellQuote
 
 /**
  * Installs through `pm` as the shell, for the flags a phone cannot otherwise reach. Splits run `install-create`,

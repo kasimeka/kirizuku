@@ -14,7 +14,7 @@ import moe.shizuku.manager.files.PrivilegedFiles
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.InstallEvent
 import moe.shizuku.manager.log.Log
-import moe.shizuku.manager.module.shellQuote
+import moe.shizuku.manager.utils.shellQuote
 
 /**
  * What a package says about itself, before any of it is installed.

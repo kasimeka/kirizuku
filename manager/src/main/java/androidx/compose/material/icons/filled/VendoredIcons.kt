@@ -63,20 +63,6 @@ val Icons.Filled.Close: ImageVector
         _ic_mi_filled_close
             ?: vendoredIcon(R.drawable.ic_mi_filled_close, "ic_mi_filled_close").also { _ic_mi_filled_close = it }
 
-private var _ic_mi_filled_cloud: ImageVector? = null
-val Icons.Filled.Cloud: ImageVector
-    get() =
-        _ic_mi_filled_cloud
-            ?: vendoredIcon(R.drawable.ic_mi_filled_cloud, "ic_mi_filled_cloud").also { _ic_mi_filled_cloud = it }
-
-private var _ic_mi_filled_cloud_download: ImageVector? = null
-val Icons.Filled.CloudDownload: ImageVector
-    get() =
-        _ic_mi_filled_cloud_download
-            ?: vendoredIcon(R.drawable.ic_mi_filled_cloud_download, "ic_mi_filled_cloud_download").also {
-                _ic_mi_filled_cloud_download = it
-            }
-
 private var _ic_mi_filled_content_copy: ImageVector? = null
 val Icons.Filled.ContentCopy: ImageVector
     get() =
@@ -139,12 +125,6 @@ val Icons.Filled.KeyboardArrowUp: ImageVector
                 _ic_mi_filled_keyboard_arrow_up = it
             }
 
-private var _ic_mi_filled_layers: ImageVector? = null
-val Icons.Filled.Layers: ImageVector
-    get() =
-        _ic_mi_filled_layers
-            ?: vendoredIcon(R.drawable.ic_mi_filled_layers, "ic_mi_filled_layers").also { _ic_mi_filled_layers = it }
-
 private var _ic_mi_filled_more_vert: ImageVector? = null
 val Icons.Filled.MoreVert: ImageVector
     get() =
@@ -194,12 +174,6 @@ val Icons.Filled.Settings: ImageVector
             ?: vendoredIcon(R.drawable.ic_mi_filled_settings, "ic_mi_filled_settings").also {
                 _ic_mi_filled_settings = it
             }
-
-private var _ic_mi_filled_sort: ImageVector? = null
-val Icons.Filled.Sort: ImageVector
-    get() =
-        _ic_mi_filled_sort
-            ?: vendoredIcon(R.drawable.ic_mi_filled_sort, "ic_mi_filled_sort").also { _ic_mi_filled_sort = it }
 
 private var _ic_mi_filled_star: ImageVector? = null
 val Icons.Filled.Star: ImageVector

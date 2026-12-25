@@ -65,7 +65,6 @@ Run `./scripts/check.sh` for formatting (`ktfmt`, `rustfmt`, `shfmt`, `shellhard
 - [RikkaApps/Shizuku](https://github.com/RikkaApps/Shizuku) — original Shizuku, server, and API
 - [thedjchi/Shizuku](https://github.com/thedjchi/Shizuku) — fork and wiki
 - [rushiranpise/Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next) — upstream fork base
-- [Shevery](https://github.com/HmnDev-Tech/shevery) & [Nightzuku](https://github.com/kerneldroid/Nightzuku) — ADB module API, WebUI bridge, and catalog
 - [ShizuWall](https://github.com/AhmetCanArslan/ShizuWall), [KernelSU-Next](https://github.com/KernelSU-Next/KernelSU-Next), [MMRL](https://github.com/MMRLApp/MMRL)
 
 ## License

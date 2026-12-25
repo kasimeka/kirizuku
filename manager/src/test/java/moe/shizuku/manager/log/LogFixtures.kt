@@ -258,7 +258,7 @@ internal fun samples(): List<Record> =
             current = 0,
             error = ErrorClass("x.Y"),
         ),
-        ModuleEvent(SERVICE_STARTED, "example-module"),
+        ExtensionEvent(LOADED, "example-extension"),
         CaptureEvent(STOPPED_SIZE, kilobytes = 24_576, error = ErrorClass("x.Y")),
         FilesEvent(BIND_TIMEOUT, ErrorClass("x.Y")),
         ShellEvent(COMMAND_FAILED, exitCode = 1, error = ErrorClass("x.Y")),

@@ -15,6 +15,7 @@
             "client",
             "client_wifi",
             "crash",
+            "extension",
             "files",
             "firewall",
             "hiding",
@@ -26,7 +27,6 @@
             "locked_boot",
             "locked_boot_service",
             "log_cleared",
-            "module",
             "pairing",
             "pairing_event",
             "pairing_native",
@@ -418,6 +418,24 @@
                 "required": true
             }
         },
+        "extension": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "loaded",
+                    "load_failed",
+                    "runtime_error",
+                    "budget_exceeded",
+                    "installed",
+                    "removed"
+                ],
+                "required": true
+            },
+            "extension": {
+                "type": "string",
+                "required": true
+            }
+        },
         "files": {
             "what": {
                 "type": "enum",
@@ -795,20 +813,6 @@
             }
         },
         "log_cleared": {},
-        "module": {
-            "what": {
-                "type": "enum",
-                "values": [
-                    "service_started",
-                    "service_exited"
-                ],
-                "required": true
-            },
-            "module": {
-                "type": "string",
-                "required": true
-            }
-        },
         "pairing": {
             "route": {
                 "type": "enum",

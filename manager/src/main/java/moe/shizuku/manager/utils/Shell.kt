@@ -8,3 +8,6 @@ interface Shell {
     /** Whether the command exited 0, for commands that print nothing either way. */
     fun ok(command: String): Boolean
 }
+
+/** A single quote for the shell, so a path or a value with a space in it survives intact. */
+fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
