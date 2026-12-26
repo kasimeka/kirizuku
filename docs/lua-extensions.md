@@ -93,6 +93,8 @@ return {
 
 ## Publishing & Discovery
 
+> **Built-in list search:** Do **not** add an inline `ui.search_field` inside app-list or searchable screen bodies. Pass `search_id`, `search_query`, and `search_hint` to `ui.top_bar` instead — the host renders the built-in top-bar search button and expandable search field automatically on phones and watches. Reserve `ui.search_field` for sheets or embedded pickers that do not have a `top_bar`.
+
 Tag your GitHub repository with **`kirizuku-extensions`** (or `kiri-extensions`) so it appears automatically in **Manage extensions -> Discover extensions**.
 
 - **Single-module repo:** Place `manifest.lua` and `init.lua` at the repository root and attach a `.zip` or `.lua` release asset to the latest GitHub release.

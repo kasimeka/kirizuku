@@ -105,14 +105,7 @@ end
 
 local function render_apps_tab(state)
   local q = (state.search or ""):lower()
-  local items = {
-    ui.search_field({
-      id = "search",
-      query = state.search or "",
-      hint = t("search_apps"),
-      watch_open = state.search_open,
-    }),
-  }
+  local items = {}
   if state.loading then
     items[#items + 1] = ui.loading({})
     return ui.list({ items = items })
@@ -163,13 +156,7 @@ end
 
 local function render_ops_tab(state)
   local q = (state.op_tab_search or ""):lower()
-  local items = {
-    ui.search_field({
-      id = "op_tab_search",
-      query = state.op_tab_search or "",
-      hint = t("search_ops"),
-    }),
-  }
+  local items = {}
   local count = 0
   for i, op in ipairs(state.ops or {}) do
     local hay = ((op.label or "") .. " " .. (op.note or "") .. " " .. (op.name or "")):lower()
@@ -195,13 +182,7 @@ end
 local function render_op_apps(state)
   local op = state.chosen_op
   local q = (state.op_search or ""):lower()
-  local items = {
-    ui.search_field({
-      id = "op_search",
-      query = state.op_search or "",
-      hint = t("search_apps"),
-    }),
-  }
+  local items = {}
   if state.op_loading then
     items[#items + 1] = ui.loading({})
     return ui.list({ items = items })

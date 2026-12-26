@@ -363,14 +363,7 @@ return {
     if state.loading then
       body = ui.loading({})
     else
-      local items = {
-        ui.search_field({
-          id = "search",
-          query = state.query,
-          hint = "Search apps",
-          watch_open = state.search_open,
-        }),
-      }
+      local items = {}
       if #shown == 0 then
         items[#items + 1] = ui.empty({ text = "No matching apps." })
       else

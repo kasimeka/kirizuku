@@ -330,6 +330,8 @@ function ui.assist_chip(props) end
 ---@return KiriUiNode
 function ui.text_field(props) end
 
+--- Inline search box for sheets or embedded pickers without a top_bar.
+--- For full screens and app lists, use `ui.top_bar({ search_id = ..., search_query = ..., search_hint = ... })` instead.
 ---@param props UiTextFieldProps
 ---@return KiriUiNode
 function ui.search_field(props) end

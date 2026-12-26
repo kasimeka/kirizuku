@@ -147,12 +147,6 @@ local function render_apps_tab(state)
   local items = {}
 
   if state.chosen_app == nil then
-    items[#items + 1] = ui.search_field({
-      id = "search",
-      query = state.search or "",
-      hint = t("search_apps"),
-      watch_open = state.search_open,
-    })
     if state.loading then
       items[#items + 1] = ui.loading({})
       return ui.list({ items = items })
@@ -199,12 +193,6 @@ local function render_apps_tab(state)
   end
 
   local app = state.chosen_app
-  items[#items + 1] = ui.search_field({
-    id = "search",
-    query = state.search or "",
-    hint = t("search_apps"),
-    watch_open = state.search_open,
-  })
   if state.error then
     items[#items + 1] = ui.note({ text = state.error, error = true })
   end

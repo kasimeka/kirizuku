@@ -332,6 +332,15 @@ private fun RenderTopBar(
     val displayMenu = topBar.displayMenu
     val isWatch = LocalWatch.current
     var phoneSearchOpen by remember(searchId) { mutableStateOf(false) }
+    var localSearchQuery by remember(searchId) { mutableStateOf(topBar.searchQuery.orEmpty()) }
+    var lastSentSearchQuery by remember(searchId) { mutableStateOf(topBar.searchQuery.orEmpty()) }
+    val externalSearchQuery = topBar.searchQuery.orEmpty()
+    LaunchedEffect(externalSearchQuery) {
+        if (externalSearchQuery != lastSentSearchQuery && !phoneSearchOpen && !topBar.searchMode) {
+            localSearchQuery = externalSearchQuery
+            lastSentSearchQuery = externalSearchQuery
+        }
+    }
 
     if ((topBar.searchMode || phoneSearchOpen) && searchId != null) {
         val closeId = topBar.searchCloseId ?: "${searchId}_close"
@@ -339,6 +348,8 @@ private fun RenderTopBar(
             if (topBar.searchMode) {
                 onClick(closeId)
             } else {
+                localSearchQuery = ""
+                lastSentSearchQuery = ""
                 onChange(searchId, LuaValue.Str(""))
                 phoneSearchOpen = false
             }
@@ -347,8 +358,12 @@ private fun RenderTopBar(
         ScreenTopBar(
             title =
                 BarTitle.Search(
-                    query = topBar.searchQuery.orEmpty(),
-                    onQueryChange = { onChange(searchId, LuaValue.Str(it)) },
+                    query = localSearchQuery,
+                    onQueryChange = { next ->
+                        localSearchQuery = next
+                        lastSentSearchQuery = next
+                        onChange(searchId, LuaValue.Str(next))
+                    },
                     hint = topBar.searchHint ?: stringResource(R.string.search_apps),
                 ),
             navigation = BarNavigation.Close(stringResource(R.string.shell_search_close), dismissSearch),
@@ -467,7 +482,11 @@ private fun RenderTopBar(
                 IconAction(
                     icon = Icons.Outlined.Search,
                     contentDescription = topBar.searchHint ?: stringResource(R.string.search_apps),
-                    onClick = { phoneSearchOpen = true },
+                    onClick = {
+                        localSearchQuery = externalSearchQuery
+                        lastSentSearchQuery = externalSearchQuery
+                        phoneSearchOpen = true
+                    },
                 )
             }
             topBar.actions.forEach { action ->
@@ -795,10 +814,22 @@ private fun RenderNode(
                 enabled = node.enabled,
                 label = { Text(node.label, maxLines = 1, softWrap = false) },
             )
-        is UiNode.TextField ->
+        is UiNode.TextField -> {
+            var localValue by remember(node.id) { mutableStateOf(node.value) }
+            var lastSent by remember(node.id) { mutableStateOf(node.value) }
+            LaunchedEffect(node.value) {
+                if (node.value != lastSent) {
+                    localValue = node.value
+                    lastSent = node.value
+                }
+            }
             OutlinedTextField(
-                value = node.value,
-                onValueChange = { onChange(node.id, LuaValue.Str(it)) },
+                value = localValue,
+                onValueChange = { next ->
+                    localValue = next
+                    lastSent = next
+                    onChange(node.id, LuaValue.Str(next))
+                },
                 modifier = Modifier.fillMaxWidth().televisionTextInput(),
                 shape = if (node.pill) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.small,
                 label = node.label?.let { l -> { Text(l) } },
@@ -824,13 +855,27 @@ private fun RenderNode(
                         KeyboardActions(onSend = { onClick(submitId) })
                     } ?: KeyboardActions.Default,
             )
-        is UiNode.SearchField ->
+        }
+        is UiNode.SearchField -> {
+            var localQuery by remember(node.id) { mutableStateOf(node.query) }
+            var lastSent by remember(node.id) { mutableStateOf(node.query) }
+            LaunchedEffect(node.query) {
+                if (node.query != lastSent) {
+                    localQuery = node.query
+                    lastSent = node.query
+                }
+            }
             ListSearch(
-                query = node.query,
-                onQueryChange = { onChange(node.id, LuaValue.Str(it)) },
+                query = localQuery,
+                onQueryChange = { next ->
+                    localQuery = next
+                    lastSent = next
+                    onChange(node.id, LuaValue.Str(next))
+                },
                 hint = node.hint,
                 watchOpen = node.watchOpen,
             )
+        }
         is UiNode.Slider ->
             Column(modifier = Modifier.fillMaxWidth()) {
                 node.label?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
