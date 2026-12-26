@@ -1,7 +1,7 @@
 return {
   id = "monet",
   name = "Monet",
-  version = "1.0.0",
+  version = "1.1.1",
   description = "Customize Material You seed color and platform palette style",
   icon = "outlined.palette",
   api = 1,

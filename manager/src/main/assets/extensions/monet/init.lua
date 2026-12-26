@@ -198,22 +198,12 @@ return {
       child = ui.column({
         spacing_dp = 12,
         children = {
+          ui.swatch_strip({ argbs = { state.seed_argb }, height_dp = 40, radius_dp = 12 }),
           ui.row({
-            spacing_dp = 12,
+            spacing_dp = 8,
             children = {
-              ui.surface({
-                color_argb = state.seed_argb,
-                radius_dp = 8,
-                padding_dp = 0,
-                child = ui.swatch_strip({ argbs = { state.seed_argb }, height_dp = 32, radius_dp = 8 }),
-              }),
-              ui.column({
-                spacing_dp = 2,
-                children = {
-                  ui.text({ text = kiri.i18n("monet_seed"), style = "title_small" }),
-                  ui.text({ text = "#" .. state.seed_hex, style = "body_small", monospace = true, muted = true }),
-                },
-              }),
+              ui.text({ text = kiri.i18n("monet_seed"), style = "title_small" }),
+              ui.text({ text = "#" .. state.seed_hex, style = "body_medium", monospace = true, muted = true }),
             },
           }),
           ui.text_field({

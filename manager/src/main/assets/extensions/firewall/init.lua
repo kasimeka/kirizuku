@@ -481,6 +481,7 @@ return {
         title = "Firewall",
         back = true,
         search_id = "search",
+        search_query = state.query,
         search_hint = "Search apps",
         search_open = state.search_open,
         filter_button = { id = "open_filter", active_count = active_filters },

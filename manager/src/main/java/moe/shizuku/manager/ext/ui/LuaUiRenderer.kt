@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowDown
 import androidx.compose.material3.Badge
@@ -328,10 +330,20 @@ private fun RenderTopBar(
     val searchId = topBar.searchId
     val filterButton = topBar.filterButton
     val displayMenu = topBar.displayMenu
+    val isWatch = LocalWatch.current
+    var phoneSearchOpen by remember(searchId) { mutableStateOf(false) }
 
-    if (topBar.searchMode && searchId != null) {
+    if ((topBar.searchMode || phoneSearchOpen) && searchId != null) {
         val closeId = topBar.searchCloseId ?: "${searchId}_close"
-        BackHandler { onClick(closeId) }
+        val dismissSearch = {
+            if (topBar.searchMode) {
+                onClick(closeId)
+            } else {
+                onChange(searchId, LuaValue.Str(""))
+                phoneSearchOpen = false
+            }
+        }
+        BackHandler(onBack = dismissSearch)
         ScreenTopBar(
             title =
                 BarTitle.Search(
@@ -339,7 +351,7 @@ private fun RenderTopBar(
                     onQueryChange = { onChange(searchId, LuaValue.Str(it)) },
                     hint = topBar.searchHint ?: stringResource(R.string.search_apps),
                 ),
-            navigation = BarNavigation.Close(stringResource(R.string.shell_search_close)) { onClick(closeId) },
+            navigation = BarNavigation.Close(stringResource(R.string.shell_search_close), dismissSearch),
             actions = {
                 topBar.searchMatchText?.let { matchText ->
                     Text(
@@ -451,6 +463,13 @@ private fun RenderTopBar(
                 null
             },
         actions = {
+            if (!isWatch && searchId != null) {
+                IconAction(
+                    icon = Icons.Outlined.Search,
+                    contentDescription = topBar.searchHint ?: stringResource(R.string.search_apps),
+                    onClick = { phoneSearchOpen = true },
+                )
+            }
             topBar.actions.forEach { action ->
                 IconAction(
                     icon = IconRegistry.resolve(action.icon),
@@ -698,7 +717,10 @@ private fun RenderNode(
         is UiNode.TextBlock -> {
             val textMod =
                 if (node.scrollable) {
-                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())
+                    Modifier.fillMaxWidth()
+                        .heightIn(max = TEXT_BLOCK_HEIGHT_MAX_DP.dp)
+                        .verticalScroll(rememberScrollState())
+                        .horizontalScroll(rememberScrollState())
                 } else {
                     Modifier
                 }
@@ -1417,6 +1439,7 @@ private fun RenderBadge(node: UiNode.Badge) {
 }
 
 private const val LOG_FOLLOW_SLACK = 3
+private const val TEXT_BLOCK_HEIGHT_MAX_DP = 320
 private val LogSearchHighlight = Color(0x66FFB74D)
 
 @Composable

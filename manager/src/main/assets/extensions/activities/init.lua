@@ -673,6 +673,7 @@ return {
         back = true,
         back_id = (state.picking or state.chosen_app ~= nil) and "back" or nil,
         search_id = (not is_builder) and "search" or nil,
+        search_query = state.search or "",
         search_open = state.search_open,
         search_hint = t("search_apps"),
         actions = actions,

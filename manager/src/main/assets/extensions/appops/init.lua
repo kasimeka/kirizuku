@@ -315,7 +315,7 @@ return {
   init = function()
     load_all()
     return {
-      tab = 0,
+      tab = 1,
       loading = true,
       apps = {},
       ops = {},
@@ -571,6 +571,8 @@ return {
           back = true,
           back_id = "back_op",
           search_id = "op_search",
+          search_query = state.op_search or "",
+          search_open = state.search_open,
           search_hint = t("search_apps"),
           display_menu = {
             id = "sort",
@@ -600,6 +602,7 @@ return {
         title = t("app_ops"),
         back = true,
         search_id = state.tab == 0 and "search" or "op_tab_search",
+        search_query = state.tab == 0 and (state.search or "") or (state.op_tab_search or ""),
         search_open = state.search_open,
         search_hint = state.tab == 0 and t("search_apps") or t("search_ops"),
         display_menu = state.tab == 0 and {

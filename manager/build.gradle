@@ -84,9 +84,10 @@ android {
     }
     packaging {
         dex {
-            useLegacyPackaging = true
+            useLegacyPackaging = false
         }
         jniLibs {
+            // Must stay true so PackageManager extracts libshizuku.so into nativeLibraryDir for adb shell execution.
             useLegacyPackaging = true
         }
         resources {
