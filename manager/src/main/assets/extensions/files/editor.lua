@@ -37,7 +37,6 @@ function M.render_sheet(editor)
         ui.button({
           id = "editor_save",
           label = "Save",
-          style = "filled",
           enabled = editor.dirty == true,
         }),
       },

@@ -15,19 +15,22 @@ import moe.shizuku.manager.ext.vm.asStrOrNull
 internal object ExtensionTestHarness {
     val extRoot: File = File("src/main/assets/extensions")
 
-    val prelude: String by lazy {
-        val resource = javaClass.classLoader?.getResourceAsStream("extensions/_prelude.lua")
+    val prelude: String by lazy { loadBundledAsset("_prelude.lua") }
+
+    val testLib: String by lazy { loadBundledAsset("_test.lua") }
+
+    private fun loadBundledAsset(name: String): String {
+        val resource = javaClass.classLoader?.getResourceAsStream("extensions/$name")
         if (resource != null) {
-            resource.bufferedReader().use { it.readText() }
-        } else {
-            val candidates =
-                listOf(
-                    File("../.gradle/git-deps/kirizuku-extensions-api/extensions/src/main/assets/extensions/_prelude.lua"),
-                    File("../../kirizuku-extensions-api/extensions/src/main/assets/extensions/_prelude.lua"),
-                )
-            candidates.firstOrNull { it.isFile }?.readText()
-                ?: error("Could not locate _prelude.lua")
+            return resource.bufferedReader().use { it.readText() }
         }
+        val candidates =
+            listOf(
+                File("../.gradle/git-deps/kirizuku-extensions-api/extensions/src/main/assets/extensions/$name"),
+                File("../../kirizuku-extensions-api/extensions/src/main/assets/extensions/$name"),
+            )
+        return candidates.firstOrNull { it.isFile }?.readText()
+            ?: error("Could not locate $name")
     }
 
     fun loadManifest(id: String): ExtensionManifest =

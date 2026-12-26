@@ -77,30 +77,20 @@ end
 
 function M.render_body(state, vis, sel_count)
   if not state.available then
-    return ui.empty({
-      icon = "outlined.folder_open",
-      title = "Shizuku is not running",
-      description = "Start Shizuku to browse privileged directories like Android/data and /data/local/tmp.",
-    })
+    return ui.empty({ text = "Shizuku is not running" })
   end
 
   if state.loading and not state.entries then
-    return ui.loading()
+    return ui.loading({})
   end
 
   if state.failure then
-    return ui.error_card({
-      title = path_mod.basename(state.path),
-      body = state.failure,
-    })
+    return ui.error_card({ text = state.failure })
   end
 
   if #vis == 0 then
     local empty_title = (state.search_query and state.search_query ~= "") and "No matching files" or "Empty folder"
-    return ui.empty({
-      icon = "outlined.folder_open",
-      title = empty_title,
-    })
+    return ui.empty({ text = empty_title })
   end
 
   local rows = {}
@@ -114,20 +104,23 @@ function M.render_body(state, vis, sel_count)
     local name = e.name or ""
     local selected = state.selected[name] == true
     local icon = e.icon or (e.directory and "outlined.folder" or "outlined.insert_drive_file")
-    rows[#rows + 1] = ui.row({
-      id = "item:" .. name,
-      title = name,
-      subtitle = entry_subtitle(e),
-      leading_icon = icon,
+    rows[#rows + 1] = ui.segmented_card({
       selected = selected,
-      checked = sel_count > 0 and selected or nil,
-      trailing = (e.directory and sel_count == 0) and "chevron" or nil,
-      long_clickable = true,
+      child = ui.list_item({
+        id = "item:" .. name,
+        headline = name,
+        supporting = entry_subtitle(e),
+        icon = icon,
+        checkbox_checked = sel_count > 0 and selected or nil,
+        trailing_chevron = e.directory == true and sel_count == 0,
+        on_long_click_id = "item:" .. name,
+      }),
     })
   end
 
   return ui.list({
-    children = rows,
+    items = rows,
+    spacing_dp = 8,
   })
 end
 

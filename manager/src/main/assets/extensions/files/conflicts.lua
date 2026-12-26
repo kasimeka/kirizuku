@@ -5,12 +5,12 @@ local M = {}
 
 function M.render_dialog(conflict, apply_all)
   local buttons = {
-    ui.button({ id = "conflict:skip", label = "Skip", style = "outlined" }),
-    ui.button({ id = "conflict:replace", label = "Replace", style = "filled" }),
-    ui.button({ id = "conflict:keep_both", label = "Keep both", style = "tonal" }),
+    ui.button({ id = "conflict:skip", label = "Skip", quiet = true }),
+    ui.button({ id = "conflict:replace", label = "Replace" }),
+    ui.button({ id = "conflict:keep_both", label = "Keep both", quiet = true }),
   }
   if conflict.can_merge then
-    buttons[#buttons + 1] = ui.button({ id = "conflict:merge", label = "Merge", style = "tonal" })
+    buttons[#buttons + 1] = ui.button({ id = "conflict:merge", label = "Merge", quiet = true })
   end
 
   return ui.sheet({
@@ -20,10 +20,10 @@ function M.render_dialog(conflict, apply_all)
       children = {
         ui.text({ text = "Destination: " .. conflict.dest }),
         ui.text({ text = "Source: " .. conflict.source }),
-        ui.row({
+        ui.switch({
           id = "conflict_apply_all",
-          title = "Apply to all conflicts",
-          switch = apply_all == true,
+          label = "Apply to all conflicts",
+          checked = apply_all == true,
         }),
         ui.column({ children = buttons }),
       },
