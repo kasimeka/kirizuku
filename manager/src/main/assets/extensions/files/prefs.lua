@@ -42,11 +42,11 @@ local function split_lines(raw)
 end
 
 function M.load()
-  local sort_key = kiri.await("prefs", "get_string", { key = PREF_SORT_KEY }) or "name"
-  local sort_order = kiri.await("prefs", "get_string", { key = PREF_SORT_ORDER }) or "asc"
-  local hidden = kiri.await("prefs", "get_string", { key = PREF_HIDDEN }) or "hide"
-  local bookmarks = split_lines(kiri.await("prefs", "get_string", { key = PREF_BOOKMARKS }))
-  local recents = split_lines(kiri.await("prefs", "get_string", { key = PREF_RECENTS }))
+  local sort_key = kiri.await("prefs", "get_str", { key = PREF_SORT_KEY }) or "name"
+  local sort_order = kiri.await("prefs", "get_str", { key = PREF_SORT_ORDER }) or "asc"
+  local hidden = kiri.await("prefs", "get_str", { key = PREF_HIDDEN }) or "hide"
+  local bookmarks = split_lines(kiri.await("prefs", "get_str", { key = PREF_BOOKMARKS }))
+  local recents = split_lines(kiri.await("prefs", "get_str", { key = PREF_RECENTS }))
   return {
     sort_key = (sort_key == "modified" or sort_key == "size" or sort_key == "extension") and sort_key or "name",
     sort_order = (sort_order == "desc") and "desc" or "asc",
@@ -58,21 +58,21 @@ end
 
 function M.save_sort(sort_key, sort_order)
   kiri.spawn(function()
-    kiri.await("prefs", "put_string", { key = PREF_SORT_KEY, value = sort_key })
-    kiri.await("prefs", "put_string", { key = PREF_SORT_ORDER, value = sort_order })
+    kiri.await("prefs", "put_str", { key = PREF_SORT_KEY, value = sort_key })
+    kiri.await("prefs", "put_str", { key = PREF_SORT_ORDER, value = sort_order })
   end)
 end
 
 function M.save_hidden(hidden)
   kiri.spawn(function()
-    kiri.await("prefs", "put_string", { key = PREF_HIDDEN, value = hidden })
+    kiri.await("prefs", "put_str", { key = PREF_HIDDEN, value = hidden })
   end)
 end
 
 function M.save_bookmarks(bookmarks)
   local capped = dedupe_and_cap(bookmarks, M.BOOKMARKS_MAX)
   kiri.spawn(function()
-    kiri.await("prefs", "put_string", { key = PREF_BOOKMARKS, value = table.concat(capped, "\n") })
+    kiri.await("prefs", "put_str", { key = PREF_BOOKMARKS, value = table.concat(capped, "\n") })
   end)
   return capped
 end
@@ -80,7 +80,7 @@ end
 function M.save_recents(recents)
   local capped = dedupe_and_cap(recents, M.RECENTS_MAX)
   kiri.spawn(function()
-    kiri.await("prefs", "put_string", { key = PREF_RECENTS, value = table.concat(capped, "\n") })
+    kiri.await("prefs", "put_str", { key = PREF_RECENTS, value = table.concat(capped, "\n") })
   end)
   return capped
 end

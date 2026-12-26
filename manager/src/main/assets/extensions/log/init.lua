@@ -67,13 +67,13 @@ local function sync_capture_once()
 end
 
 local function start_poll_loop()
-  local st0 = kiri.state()
-  if st0.polling then
-    return
-  end
-  st0.polling = true
-  kiri.commit(st0)
   kiri.spawn(function()
+    local st0 = kiri.state()
+    if not st0 or st0.polling then
+      return
+    end
+    st0.polling = true
+    kiri.commit(st0)
     while true do
       local running = sync_capture_once()
       if not running then
