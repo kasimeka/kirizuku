@@ -1,0 +1,58 @@
+package moe.shizuku.manager.files
+
+import java.io.ByteArrayOutputStream
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ArchiveCodecTest {
+    @Test
+    fun zipAndTarGzRoundTripPreservePathsAndPayloads() {
+        val sample = listOf("hello.txt" to "hello world".toByteArray(), "dir/data.bin" to byteArrayOf(1, 2, 3, 4))
+
+        val zipOut = ByteArrayOutputStream()
+        ArchiveCodec.writeZip(zipOut, sample)
+        val zipListed = ArchiveCodec.list(zipOut.toByteArray().inputStream(), ArchiveCodec.Format.ZIP)
+        assertEquals(2, zipListed.size)
+        assertEquals("hello.txt", zipListed[0].path)
+
+        val extracted = mutableMapOf<String, ByteArray>()
+        ArchiveCodec.extract(zipOut.toByteArray().inputStream(), ArchiveCodec.Format.ZIP) { info, stream ->
+            extracted[info.path] = stream.readBytes()
+        }
+        assertArrayEquals(sample[1].second, extracted["dir/data.bin"])
+
+        val tarGzOut = ByteArrayOutputStream()
+        ArchiveCodec.writeTarGz(tarGzOut, sample)
+        val tarListed = ArchiveCodec.list(tarGzOut.toByteArray().inputStream(), ArchiveCodec.Format.TAR_GZ)
+        assertEquals(2, tarListed.size)
+        assertEquals("dir/data.bin", tarListed[1].path)
+
+        val tarExtracted = mutableMapOf<String, ByteArray>()
+        ArchiveCodec.extract(tarGzOut.toByteArray().inputStream(), ArchiveCodec.Format.TAR_GZ) { info, stream ->
+            tarExtracted[info.path] = stream.readBytes()
+        }
+        assertArrayEquals(sample[0].second, tarExtracted["hello.txt"])
+    }
+
+    @Test
+    fun isSafeRelativePathRejectsTraversalAndAbsolutePaths() {
+        assertTrue(ArchiveCodec.isSafeRelativePath("folder/file.txt"))
+        assertFalse(ArchiveCodec.isSafeRelativePath("../evil.txt"))
+        assertFalse(ArchiveCodec.isSafeRelativePath("a/../../b"))
+        assertFalse(ArchiveCodec.isSafeRelativePath("/etc/passwd"))
+        assertFalse(ArchiveCodec.isSafeRelativePath(""))
+    }
+
+    @Test
+    fun formatFromNameMatchesAllSupportedArchives() {
+        assertEquals(ArchiveCodec.Format.TAR_GZ, ArchiveCodec.Format.fromName("backup.TAR.GZ"))
+        assertEquals(ArchiveCodec.Format.TAR_GZ, ArchiveCodec.Format.fromName("backup.tgz"))
+        assertEquals(ArchiveCodec.Format.APKS, ArchiveCodec.Format.fromName("app.apks"))
+        assertEquals(ArchiveCodec.Format.XAPK, ArchiveCodec.Format.fromName("game.xapk"))
+        assertEquals(ArchiveCodec.Format.TAR, ArchiveCodec.Format.fromName("logs.tar"))
+        assertEquals(ArchiveCodec.Format.ZIP, ArchiveCodec.Format.fromName("files.zip"))
+    }
+}

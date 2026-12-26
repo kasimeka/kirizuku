@@ -1,14 +1,16 @@
 return {
   id = "files",
   name = "Files",
-  version = "1.0.0",
-  description = "Browse, preview, archive, and manage files with Shizuku shell access",
+  version = "2.0.0",
+  description = "MaterialFiles-class file manager backed by Shizuku syscalls",
   icon = "outlined.folder_open",
   api = 1,
   min_sdk = 24,
   entry = "init.lua",
   capabilities = {
-    "files",
+    "files.read",
+    "files.write",
+    "prefs",
   },
   hooks = {
     is_supported = false,

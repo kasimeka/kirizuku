@@ -6,6 +6,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.RemoteException
+import android.util.Base64
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
@@ -34,12 +35,32 @@ object PrivilegedFiles {
 
     /** Name, kind, size and modification time. */
     private const val LISTING_FIELDS = 4
+    private const val RICH_FIELDS = 9
+    const val DIR_ENTRIES_MAX = 8_192
+    private const val TRUNCATED_MARKER = "#TRUNCATED"
 
     data class Entry(
         val name: String,
         val directory: Boolean,
         val size: Long,
         val modified: Long,
+    )
+
+    data class RichEntry(
+        val name: FsPath.RawPath,
+        val kind: ModeBits.EntryKind,
+        val mode: Int,
+        val uid: Int,
+        val gid: Int,
+        val size: Long,
+        val modified: Long,
+        val symlinkTarget: FsPath.RawPath?,
+        val selinuxContext: String?,
+    )
+
+    data class RichListing(
+        val entries: List<RichEntry>,
+        val truncated: Boolean,
     )
 
     private val args by lazy {
@@ -66,6 +87,28 @@ object PrivilegedFiles {
     fun isAvailable(): Boolean = ShizukuStateMachine.isRunning()
 
     @Throws(IOException::class) fun list(path: String): List<Entry> = call { it.list(path) }.let(::parse)
+
+    @Throws(IOException::class)
+    fun listRich(path: String, maxEntries: Int = DIR_ENTRIES_MAX): RichListing =
+        call { it.listRich(path, maxEntries.coerceIn(1, DIR_ENTRIES_MAX)) }.let(::parseRich)
+
+    @Throws(IOException::class)
+    fun statRich(path: String): RichEntry? = call { it.statRich(path) }?.let(::parseRichLine)
+
+    @Throws(IOException::class)
+    fun createFile(path: String) {
+        if (!call { it.createFile(path) }) throw IOException("cannot create file $path")
+    }
+
+    @Throws(IOException::class)
+    fun chmod(path: String, mode: Int) {
+        if (!call { it.chmod(path, mode) }) throw IOException("cannot chmod $path")
+    }
+
+    @Throws(IOException::class)
+    fun chown(path: String, uid: Int, gid: Int) {
+        if (!call { it.chown(path, uid, gid) }) throw IOException("cannot chown $path")
+    }
 
     @Throws(IOException::class) fun exec(command: String): String = call { it.exec(command) }
 
@@ -231,6 +274,57 @@ object PrivilegedFiles {
             }
             latch?.countDown()
         }
+    }
+
+    private fun parseRich(listing: String): RichListing {
+        if (listing.isEmpty()) return RichListing(emptyList(), truncated = false)
+        var truncated = false
+        val out = ArrayList<RichEntry>()
+        for (line in listing.lineSequence()) {
+            if (line == TRUNCATED_MARKER) {
+                truncated = true
+                continue
+            }
+            if (line.isNotEmpty()) {
+                parseRichLine(line)?.let { out.add(it) }
+            }
+        }
+        return RichListing(out, truncated = truncated)
+    }
+
+    private fun parseRichLine(line: String): RichEntry? {
+        val fields = line.split('\t', limit = RICH_FIELDS)
+        if (fields.size != RICH_FIELDS) return null
+        val nameBytes = runCatching { Base64.decode(fields[0], Base64.NO_WRAP) }.getOrNull() ?: return null
+        val kind = ModeBits.EntryKind.fromWire(fields[1])
+        val mode = fields[2].toIntOrNull() ?: 0
+        val uid = fields[3].toIntOrNull() ?: 0
+        val gid = fields[4].toIntOrNull() ?: 0
+        val size = fields[5].toLongOrNull() ?: 0L
+        val modified = fields[6].toLongOrNull() ?: 0L
+        val targetBytes =
+            if (fields[7].isEmpty()) {
+                null
+            } else {
+                runCatching { Base64.decode(fields[7], Base64.NO_WRAP) }.getOrNull()
+            }
+        val selinux =
+            if (fields[8].isEmpty()) {
+                null
+            } else {
+                runCatching { String(Base64.decode(fields[8], Base64.NO_WRAP), Charsets.UTF_8) }.getOrNull()
+            }
+        return RichEntry(
+            name = FsPath.fromBytes(nameBytes),
+            kind = kind,
+            mode = mode,
+            uid = uid,
+            gid = gid,
+            size = size,
+            modified = modified,
+            symlinkTarget = targetBytes?.let(FsPath::fromBytes),
+            selinuxContext = selinux?.ifEmpty { null },
+        )
     }
 
     private fun parse(listing: String): List<Entry> =

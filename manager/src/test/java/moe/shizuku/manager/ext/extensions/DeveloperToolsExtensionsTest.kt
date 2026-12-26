@@ -79,6 +79,17 @@ class DeveloperToolsExtensionsTest {
                         else -> LuaValue.map("ok" to LuaValue.Bool(true))
                     }
                 },
+                fakeProvider(Capability.FILES_READ, "files_read") { method, _ ->
+                    when (method) {
+                        "is_available" -> LuaValue.map("available" to LuaValue.Bool(true))
+                        "storages" -> LuaValue.map("storages" to LuaValue.Array(emptyList()))
+                        "list" -> LuaValue.map("ok" to LuaValue.Bool(true), "truncated" to LuaValue.Bool(false), "entries" to LuaValue.Array(emptyList()))
+                        else -> LuaValue.map("ok" to LuaValue.Bool(true))
+                    }
+                },
+                fakeProvider(Capability.FILES_WRITE, "files_write") { _, _ ->
+                    LuaValue.map("ok" to LuaValue.Bool(true))
+                },
                 fakeProvider(Capability.INSTALLER, "installer") { method, _ ->
                     when (method) {
                         "load_options" -> LuaValue.map("replace" to LuaValue.Bool(true), "sdk" to LuaValue.of(35))
@@ -110,7 +121,7 @@ class DeveloperToolsExtensionsTest {
                 "activities" to setOf(Capability.ACTIVITIES),
                 "appops" to setOf(Capability.APPS_READ, Capability.APPOPS, Capability.PINS),
                 "log" to setOf(Capability.LOGCAT),
-                "files" to setOf(Capability.FILES),
+                "files" to setOf(Capability.FILES_READ, Capability.FILES_WRITE, Capability.PREFS),
                 "install" to setOf(Capability.INSTALLER),
                 "shell" to setOf(Capability.SHELL, Capability.APPS_READ, Capability.PREFS),
             )

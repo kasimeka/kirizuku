@@ -1,6 +1,13 @@
 package moe.shizuku.manager.ext.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -53,6 +60,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -60,7 +68,10 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,6 +80,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Slider
@@ -77,6 +92,7 @@ import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -206,66 +222,148 @@ private fun RenderScreen(
 ) {
     var displaySheetOpen by remember { mutableStateOf(false) }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        val selBar = screen.selectionTopBar
-        val topBar = screen.topBar
-        if (selBar != null) {
-            BackHandler { onClick(selBar.closeId) }
-            ScreenTopBar(
-                title = BarTitle.Text(stringResource(R.string.batch_selected_count, selBar.count)),
-                navigation =
-                    BarNavigation.Close(stringResource(R.string.manage_selection_close)) { onClick(selBar.closeId) },
-                actions = {
-                    val allSelected = selBar.total > 0 && selBar.count >= selBar.total
-                    IconAction(
-                        Icons.Filled.SelectAll,
-                        contentDescription =
-                            stringResource(
-                                if (allSelected) R.string.manage_clear_selection else R.string.manage_select_all
-                            ),
-                        enabled = selBar.total > 0,
-                    ) { onClick(selBar.selectAllId) }
-                    RenderSelectionActions(selBar.actions, onClick)
-                },
-            )
-        } else if (topBar != null) {
-            val backId = topBar.backId
-            val effectiveBack: () -> Unit =
-                if (backId != null) {
-                    { onClick(backId) }
+    val screenContent: @Composable () -> Unit = {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                val selBar = screen.selectionTopBar
+                val topBar = screen.topBar
+                if (selBar != null) {
+                    BackHandler { onClick(selBar.closeId) }
+                    ScreenTopBar(
+                        title = BarTitle.Text(stringResource(R.string.batch_selected_count, selBar.count)),
+                        navigation =
+                            BarNavigation.Close(stringResource(R.string.manage_selection_close)) { onClick(selBar.closeId) },
+                        actions = {
+                            val allSelected = selBar.total > 0 && selBar.count >= selBar.total
+                            IconAction(
+                                Icons.Filled.SelectAll,
+                                contentDescription =
+                                    stringResource(
+                                        if (allSelected) R.string.manage_clear_selection else R.string.manage_select_all
+                                    ),
+                                enabled = selBar.total > 0,
+                            ) { onClick(selBar.selectAllId) }
+                            RenderSelectionActions(selBar.actions, onClick)
+                        },
+                    )
+                } else if (topBar != null) {
+                    val backId = topBar.backId
+                    val effectiveBack: () -> Unit =
+                        if (backId != null) {
+                            { onClick(backId) }
+                        } else {
+                            onBack
+                        }
+                    if (backId != null) {
+                        BackHandler(onBack = effectiveBack)
+                    }
+                    RenderTopBar(
+                        topBar = topBar,
+                        onBack = effectiveBack,
+                        onClick = onClick,
+                        onChange = onChange,
+                        onOpenDisplay = { displaySheetOpen = true },
+                    )
                 } else {
-                    onBack
+                    ScreenTopBar(BarTitle.Text(fallbackTitle), navigation = BarNavigation.Back(onBack))
                 }
-            if (backId != null) {
-                BackHandler(onBack = effectiveBack)
-            }
-            RenderTopBar(
-                topBar = topBar,
-                onBack = effectiveBack,
-                onClick = onClick,
-                onChange = onChange,
-                onOpenDisplay = { displaySheetOpen = true },
-            )
-        } else {
-            ScreenTopBar(BarTitle.Text(fallbackTitle), navigation = BarNavigation.Back(onBack))
-        }
 
-        val filterBar = screen.filterBar
-        if (filterBar != null && filterBar.pills.isNotEmpty() && !LocalWatch.current) {
-            RenderFilterPills(filterBar, onClick)
-        }
+                val breadcrumbs = screen.breadcrumbs
+                if (breadcrumbs != null && breadcrumbs.items.isNotEmpty()) {
+                    RenderBreadcrumbs(breadcrumbs, onClick)
+                }
 
-        val contentModifier =
-            Modifier.fillMaxWidth().weight(1f).then(if (screen.dimmed) Modifier.alpha(DIMMED_ALPHA) else Modifier)
-        val tabs = screen.tabs
-        val body = screen.body
-        if (tabs != null && tabs.items.isNotEmpty()) {
-            RenderTabs(tabs, contentModifier, onClick, onLongClick, onChange)
-        } else if (body != null) {
-            Box(modifier = contentModifier) {
-                RenderNode(body, onClick, onLongClick, onChange)
+                val filterBar = screen.filterBar
+                if (filterBar != null && filterBar.pills.isNotEmpty() && !LocalWatch.current) {
+                    RenderFilterPills(filterBar, onClick)
+                }
+
+                val contentModifier =
+                    Modifier.fillMaxWidth().weight(1f).then(if (screen.dimmed) Modifier.alpha(DIMMED_ALPHA) else Modifier)
+                val tabs = screen.tabs
+                val body = screen.body
+                if (tabs != null && tabs.items.isNotEmpty()) {
+                    RenderTabs(tabs, contentModifier, onClick, onLongClick, onChange)
+                } else if (body != null) {
+                    Box(modifier = contentModifier) {
+                        RenderNode(body, onClick, onLongClick, onChange)
+                    }
+                }
+            }
+
+            screen.fabMenu?.let { fabMenu ->
+                RenderFabMenu(
+                    fabMenu = fabMenu,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(SCREEN_PADDING_DP),
+                    onClick = onClick,
+                    onChange = onChange,
+                )
             }
         }
+    }
+
+    val drawer = screen.drawer
+    if (drawer != null && drawer.sections.isNotEmpty() && !LocalWatch.current) {
+        val drawerState = rememberDrawerState(if (drawer.open) DrawerValue.Open else DrawerValue.Closed)
+        LaunchedEffect(drawer.open) {
+            if (drawer.open && !drawerState.isOpen) {
+                drawerState.open()
+            } else if (!drawer.open && drawerState.isOpen) {
+                drawerState.close()
+            }
+        }
+        LaunchedEffect(drawerState.currentValue) {
+            val isOpen = drawerState.currentValue == DrawerValue.Open
+            if (isOpen != drawer.open) {
+                onChange(drawer.id, LuaValue.Bool(isOpen))
+            }
+        }
+        if (drawer.open) {
+            BackHandler { onChange(drawer.id, LuaValue.Bool(false)) }
+        }
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            drawerContent = {
+                ModalDrawerSheet {
+                    drawer.title?.let { title ->
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+                        drawer.sections.forEachIndexed { sectionIndex, section ->
+                            if (sectionIndex > 0) {
+                                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                            }
+                            section.title?.let { sectionTitle ->
+                                Text(
+                                    text = sectionTitle,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                                )
+                            }
+                            section.items.forEach { item ->
+                                NavigationDrawerItem(
+                                    label = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    selected = item.selected,
+                                    onClick = { onClick(item.id) },
+                                    icon = item.icon?.let { iconName -> { Icon(IconRegistry.resolve(iconName), contentDescription = null) } },
+                                    badge = item.badge?.let { badgeText -> { Text(badgeText, style = MaterialTheme.typography.labelSmall) } },
+                                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            content = screenContent,
+        )
+    } else {
+        screenContent()
     }
 
     screen.dialog?.let { dialog ->
@@ -314,6 +412,123 @@ private fun RenderScreen(
                     ) { Text(action.label) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RenderBreadcrumbs(
+    breadcrumbs: UiBreadcrumbs,
+    onClick: (String) -> Unit,
+) {
+    val scrollState = rememberScrollState()
+    LaunchedEffect(breadcrumbs.items.size, breadcrumbs.items.lastOrNull()?.id) {
+        scrollState.animateScrollTo(scrollState.maxValue)
+    }
+    Row(
+        modifier =
+            Modifier.fillMaxWidth()
+                .horizontalScroll(scrollState)
+                .padding(horizontal = SCREEN_PADDING_DP, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        breadcrumbs.items.forEachIndexed { index, item ->
+            val isLast = index == breadcrumbs.items.lastIndex
+            if (index > 0) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(50),
+                color =
+                    if (isLast) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { onClick(item.id) },
+            ) {
+                Text(
+                    text = item.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color =
+                        if (isLast) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    fontWeight = if (isLast) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RenderFabMenu(
+    fabMenu: UiFabMenu,
+    modifier: Modifier,
+    onClick: (String) -> Unit,
+    onChange: (String, LuaValue) -> Unit,
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        AnimatedVisibility(
+            visible = fabMenu.expanded && fabMenu.items.isNotEmpty(),
+            enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom) + scaleIn(),
+            exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom) + scaleOut(),
+        ) {
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                fabMenu.items.forEach { item ->
+                    ExtendedFloatingActionButton(
+                        onClick = {
+                            if (item.enabled) {
+                                onChange(fabMenu.id, LuaValue.Bool(false))
+                                onClick(item.id)
+                            }
+                        },
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        icon = { Icon(IconRegistry.resolve(item.icon ?: "outlined.add"), contentDescription = null) },
+                        text = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = if (item.enabled) Modifier else Modifier.alpha(DIMMED_ALPHA),
+                    )
+                }
+            }
+        }
+        FloatingActionButton(
+            onClick = { onChange(fabMenu.id, LuaValue.Bool(!fabMenu.expanded)) },
+            containerColor =
+                if (fabMenu.expanded) {
+                    MaterialTheme.colorScheme.tertiaryContainer
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer
+                },
+            contentColor =
+                if (fabMenu.expanded) {
+                    MaterialTheme.colorScheme.onTertiaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                },
+        ) {
+            Icon(
+                imageVector = if (fabMenu.expanded) Icons.Filled.Close else IconRegistry.resolve(fabMenu.icon),
+                contentDescription = fabMenu.label,
+            )
         }
     }
 }

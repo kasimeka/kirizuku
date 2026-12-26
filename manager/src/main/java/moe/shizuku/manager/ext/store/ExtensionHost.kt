@@ -18,6 +18,8 @@ import moe.shizuku.manager.ext.cap.DisplayCapability
 import moe.shizuku.manager.ext.cap.ExtensionPermissions
 import moe.shizuku.manager.ext.cap.ExtensionStrings
 import moe.shizuku.manager.ext.cap.FilesCapability
+import moe.shizuku.manager.ext.cap.FilesReadCapability
+import moe.shizuku.manager.ext.cap.FilesWriteCapability
 import moe.shizuku.manager.ext.cap.FirewallCapability
 import moe.shizuku.manager.ext.cap.ForceDarkCapability
 import moe.shizuku.manager.ext.cap.InstallerCapability
@@ -146,6 +148,8 @@ object ExtensionHost {
             extraProviders.add(ActivitiesCapability(app))
             extraProviders.add(LogcatCapability(app))
             extraProviders.add(FilesCapability(app))
+            extraProviders.add(FilesReadCapability(app))
+            extraProviders.add(FilesWriteCapability())
             extraProviders.add(InstallerCapability(app))
             extraProviders.add(ShellCapability(app))
             registerWave2Strings()

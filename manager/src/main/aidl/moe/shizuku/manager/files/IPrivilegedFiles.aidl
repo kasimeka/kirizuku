@@ -47,6 +47,26 @@ interface IPrivilegedFiles {
      */
     String list(String path);
 
+    /**
+     * Rich directory listing backed by `android.system.Os` syscalls (`lstat`, `readlink`, `getxattr`).
+     *
+     * Each record is `nameB64 \t kind \t mode \t uid \t gid \t size \t mtimeMs \t targetB64 \t selinuxB64`,
+     * capped at [maxEntries]. A trailing `#TRUNCATED` line signals more entries exist.
+     */
+    String listRich(String path, int maxEntries);
+
+    /** Single-entry `lstat` record in the same format as [listRich], or null when absent/unreadable. */
+    String statRich(String path);
+
+    /** Atomically creates an empty regular file at [path]. */
+    boolean createFile(String path);
+
+    /** Applies POSIX permission bits [mode] (0..07777) to [path]. */
+    boolean chmod(String path, int mode);
+
+    /** Applies [uid] and [gid] ownership to [path] without following symlinks (`lchown`). */
+    boolean chown(String path, int uid, int gid);
+
     /** Stops the service. Unbinding alone only drops the connection, not the process. */
     void destroy();
 }

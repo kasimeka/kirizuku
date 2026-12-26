@@ -1,7 +1,12 @@
 package moe.shizuku.manager.files
 
 import android.content.Context
+import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructStat
+import android.util.Base64
 import androidx.annotation.Keep
 import java.io.File
 
@@ -73,6 +78,105 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
         }
     }
 
+    override fun listRich(path: String, maxEntries: Int): String {
+        val dir = File(path)
+        val names = dir.list() ?: return ""
+        val cap = maxEntries.coerceIn(1, DIR_ENTRIES_MAX)
+        val truncated = names.size > cap
+        val limit = minOf(names.size, cap)
+        val base = if (path.endsWith("/")) path else "$path/"
+        val sb = StringBuilder(limit * 64)
+        for (i in 0 until limit) {
+            val name = names[i]
+            val fullPath = base + name
+            val line = formatRichEntry(name, fullPath)
+            if (sb.isNotEmpty()) sb.append('\n')
+            sb.append(line)
+        }
+        if (truncated) {
+            if (sb.isNotEmpty()) sb.append('\n')
+            sb.append(TRUNCATED_MARKER)
+        }
+        return sb.toString()
+    }
+
+    override fun statRich(path: String): String? {
+        val name = File(path).name.ifEmpty { path }
+        return runCatching {
+            val st = Os.lstat(path)
+            formatRichRecord(name, path, st)
+        }.getOrNull()
+    }
+
+    override fun createFile(path: String): Boolean {
+        val fd = Os.open(path, OsConstants.O_CREAT or OsConstants.O_EXCL or OsConstants.O_WRONLY, DEFAULT_FILE_MODE)
+        Os.close(fd)
+        return true
+    }
+
+    override fun chmod(path: String, mode: Int): Boolean {
+        Os.chmod(path, mode and MODE_BITS_MASK)
+        return true
+    }
+
+    override fun chown(path: String, uid: Int, gid: Int): Boolean {
+        Os.lchown(path, uid, gid)
+        return true
+    }
+
+    private fun formatRichEntry(name: String, fullPath: String): String {
+        val st = runCatching { Os.lstat(fullPath) }.getOrNull()
+        if (st == null) {
+            val nameB64 = b64(name.toByteArray(Charsets.UTF_8))
+            return "$nameB64\tunknown\t0\t0\t0\t0\t0\t\t"
+        }
+        return formatRichRecord(name, fullPath, st)
+    }
+
+    private fun formatRichRecord(name: String, fullPath: String, st: StructStat): String {
+        val kind = kindFromMode(st.st_mode)
+        val target =
+            if (kind == KIND_SYMLINK) {
+                runCatching { Os.readlink(fullPath) }.getOrDefault("")
+            } else {
+                ""
+            }
+        val selinux =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching {
+                    val raw = Os.getxattr(fullPath, SELINUX_XATTR)
+                    raw?.let { bytes ->
+                        val end = bytes.indexOf(0.toByte()).let { if (it >= 0) it else bytes.size }
+                        bytes.copyOf(end)
+                    }
+                }.getOrNull()
+            } else {
+                null
+            }
+        val mtimeMs =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                st.st_mtim.tv_sec * 1000L + st.st_mtim.tv_nsec / 1_000_000L
+            } else {
+                st.st_mtime * 1000L
+            }
+        val nameB64 = b64(name.toByteArray(Charsets.UTF_8))
+        val targetB64 = if (target.isEmpty()) "" else b64(target.toByteArray(Charsets.UTF_8))
+        val selinuxB64 = if (selinux == null || selinux.isEmpty()) "" else b64(selinux)
+        return "$nameB64\t$kind\t${st.st_mode}\t${st.st_uid}\t${st.st_gid}\t${st.st_size}\t$mtimeMs\t$targetB64\t$selinuxB64"
+    }
+
+    private fun kindFromMode(mode: Int): String =
+        when {
+            OsConstants.S_ISREG(mode) -> KIND_REGULAR
+            OsConstants.S_ISDIR(mode) -> KIND_DIRECTORY
+            OsConstants.S_ISLNK(mode) -> KIND_SYMLINK
+            OsConstants.S_ISSOCK(mode) -> KIND_SOCKET
+            OsConstants.S_ISFIFO(mode) -> KIND_FIFO
+            OsConstants.S_ISBLK(mode) -> KIND_BLOCK
+            OsConstants.S_ISCHR(mode) -> KIND_CHAR
+            else -> KIND_UNKNOWN
+        }
+
     override fun exists(path: String): Boolean = File(path).exists()
 
     override fun mkdir(path: String): Boolean {
@@ -110,8 +214,24 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
     private companion object {
         /** Well under the binder's reply limit, so a long error cannot fail the call itself. */
         const val MAX_MESSAGE = 16 * 1024
+        const val DIR_ENTRIES_MAX = 8_192
+        const val DEFAULT_FILE_MODE = 420 // 0644
+        const val MODE_BITS_MASK = 4095 // 07777
+        const val SELINUX_XATTR = "security.selinux"
+        const val TRUNCATED_MARKER = "#TRUNCATED"
+
+        const val KIND_REGULAR = "regular_file"
+        const val KIND_DIRECTORY = "directory"
+        const val KIND_SYMLINK = "symlink"
+        const val KIND_SOCKET = "socket"
+        const val KIND_FIFO = "fifo"
+        const val KIND_BLOCK = "block_device"
+        const val KIND_CHAR = "char_device"
+        const val KIND_UNKNOWN = "unknown"
 
         /** Backslash first, or the escapes added for tab and newline would be escaped again. */
         fun escape(name: String): String = name.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
+
+        fun b64(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)
     }
 }
