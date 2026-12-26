@@ -26,9 +26,14 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -245,11 +250,21 @@ private fun BarTitleContent(title: BarTitle) {
                     )
                 }
             }
-        is BarTitle.Search ->
+        is BarTitle.Search -> {
+            val focusRequester = remember { FocusRequester() }
+            val keyboard = LocalSoftwareKeyboardController.current
+            LaunchedEffect(Unit) {
+                focusRequester.requestFocus()
+                keyboard?.show()
+            }
             TextField(
                 value = title.query,
                 onValueChange = title.onQueryChange,
-                modifier = title.modifier.fillMaxWidth().televisionTextInput(TextFieldDefaults.shape),
+                modifier =
+                    title.modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester)
+                        .televisionTextInput(TextFieldDefaults.shape),
                 placeholder = { Text(title.hint) },
                 singleLine = true,
                 colors =
@@ -260,5 +275,6 @@ private fun BarTitleContent(title: BarTitle) {
                         unfocusedIndicatorColor = Color.Transparent,
                     ),
             )
+        }
     }
 }

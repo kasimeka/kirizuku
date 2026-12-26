@@ -1,7 +1,7 @@
 return {
   id = "install",
   name = "Install",
-  version = "1.0.0",
+  version = "1.1.1",
   description = "Inspect and install APK and split APK bundles with custom pm options",
   icon = "outlined.android",
   api = 1,

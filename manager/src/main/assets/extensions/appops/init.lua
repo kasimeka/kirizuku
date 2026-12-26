@@ -296,10 +296,10 @@ return {
   init = function()
     load_all()
     return {
-      tab = 1,
+      tab = 0,
       loading = true,
       apps = {},
-      ops = {},
+      ops = CURATED_OPS,
       pins = {},
       sort_pins = {},
       search = "",
@@ -582,11 +582,11 @@ return {
       top_bar = sel_count == 0 and ui.top_bar({
         title = t("app_ops"),
         back = true,
-        search_id = state.tab == 0 and "search" or "op_tab_search",
-        search_query = state.tab == 0 and (state.search or "") or (state.op_tab_search or ""),
+        search_id = state.tab == 1 and "search" or "op_tab_search",
+        search_query = state.tab == 1 and (state.search or "") or (state.op_tab_search or ""),
         search_open = state.search_open,
-        search_hint = state.tab == 0 and t("search_apps") or t("search_ops"),
-        display_menu = state.tab == 0 and {
+        search_hint = state.tab == 1 and t("search_apps") or t("search_ops"),
+        display_menu = state.tab == 1 and {
           id = "sort",
           selected_order = state.sort,
           orders = {
@@ -601,8 +601,8 @@ return {
         selected_index = state.tab,
         swipe_enabled = sel_count == 0,
         items = {
-          { id = "per_app", label = t("manage_tab_per_app"), content = render_apps_tab(state) },
           { id = "per_perm", label = t("manage_tab_per_permission"), content = render_ops_tab(state) },
+          { id = "per_app", label = t("manage_tab_per_app"), content = render_apps_tab(state) },
         },
       }),
       dialog = render_bulk_dialog(state),

@@ -208,7 +208,7 @@ local function render_details_card(state)
   return ui.segmented_column({ items = children })
 end
 
-local function render_options(state)
+local function render_target_card(state)
   local opts = state.options
   local user_opts = {}
   for _, u in ipairs(state.users or {}) do
@@ -224,6 +224,39 @@ local function render_options(state)
   for _, d in ipairs(DEXOPT_MODES) do
     dexopt_opts[#dexopt_opts + 1] = { value = d.value, label = t(d.key) }
   end
+  return ui.segmented_card({
+    child = ui.column({
+      spacing_dp = 12,
+      children = {
+        ui.dropdown({
+          id = "opt_user",
+          label = t("install_user"),
+          selected = opts.user or "current",
+          options = user_opts,
+        }),
+        ui.dropdown({
+          id = "opt_location",
+          label = t("install_location"),
+          selected = opts.location or "auto",
+          options = {
+            { value = "auto", label = t("automatic") },
+            { value = "internal", label = t("install_location_internal") },
+            { value = "shared", label = t("install_location_shared") },
+          },
+        }),
+        ui.dropdown({
+          id = "opt_dexopt",
+          label = t("install_dexopt"),
+          selected = opts.dexopt or "",
+          options = dexopt_opts,
+        }),
+      },
+    }),
+  })
+end
+
+local function render_options(state)
+  local opts = state.options
   local source_opts = {}
   local matched_preset = false
   for _, preset in ipairs(SOURCE_PRESETS) do
@@ -295,35 +328,6 @@ local function render_options(state)
           checked = opts.ignore_dexopt_profile == true,
         }),
       },
-    }),
-    ui.segmented_card({
-      child = ui.column({
-        spacing_dp = 12,
-        children = {
-          ui.dropdown({
-            id = "opt_user",
-            label = t("install_user"),
-            selected = opts.user or "current",
-            options = user_opts,
-          }),
-          ui.dropdown({
-            id = "opt_location",
-            label = t("install_location"),
-            selected = opts.location or "auto",
-            options = {
-              { value = "auto", label = t("automatic") },
-              { value = "internal", label = t("install_location_internal") },
-              { value = "shared", label = t("install_location_shared") },
-            },
-          }),
-          ui.dropdown({
-            id = "opt_dexopt",
-            label = t("install_dexopt"),
-            selected = opts.dexopt or "",
-            options = dexopt_opts,
-          }),
-        },
-      }),
     }),
     ui.segmented_card({
       child = ui.column({
@@ -474,7 +478,7 @@ return {
     local shizuku = kiri.shizuku_status()
     local shell_ok = shizuku and shizuku.running == true
 
-    local items = { render_file_card(state) }
+    local items = { render_file_card(state), render_target_card(state) }
     if #(state.unread or {}) > 0 then
       items[#items + 1] = ui.note({ text = t("install_unread", table.concat(state.unread, ", ")), error = true })
     end
