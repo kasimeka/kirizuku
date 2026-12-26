@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -70,6 +71,7 @@ fun ToolboxScreen(
     active: Boolean = true,
     onOpenExtension: (ExtensionToolboxItem) -> Unit = {},
     onManageExtensions: () -> Unit = {},
+    onDiscoverExtensions: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -142,6 +144,10 @@ fun ToolboxScreen(
         ScreenTopBar(
             title = BarTitle.Text(stringResource(R.string.tab_toolbox)),
             actions = {
+                IconAction(
+                    icon = Icons.Outlined.Storefront,
+                    contentDescription = stringResource(R.string.ext_discover_title),
+                ) { onDiscoverExtensions() }
                 IconAction(
                     icon = Icons.Outlined.Tune,
                     contentDescription = stringResource(R.string.ext_manage),

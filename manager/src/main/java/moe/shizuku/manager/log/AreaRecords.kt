@@ -211,18 +211,39 @@ enum class RingerLockWhat(override val text: String, override val failed: Boolea
 
 @Serializable
 @SerialName("extension")
-data class ExtensionEvent(val what: ExtensionWhat, val extension: String) : Record {
+data class ExtensionEvent(
+    val what: ExtensionWhat,
+    val extension: String,
+    val detail: String? = null,
+    val slice: String? = null,
+    val method: String? = null,
+    val hook: String? = null,
+) : Record {
     override val level
         get() = level(what.failed)
 
-    override fun readable() = describe(what, "extension" to extension)
+    override fun readable() =
+        describe(
+            what,
+            "extension" to extension,
+            "slice" to slice,
+            "method" to method,
+            "hook" to hook,
+            "detail" to detail,
+        )
 }
 
 enum class ExtensionWhat(override val text: String, override val failed: Boolean = false) : Happening {
     LOADED("an extension loaded"),
+    UNLOADED("an extension unloaded"),
     LOAD_FAILED("an extension failed to load", failed = true),
     RUNTIME_ERROR("an extension raised a runtime error", failed = true),
     BUDGET_EXCEEDED("an extension exceeded its execution budget", failed = true),
+    HOST_CALL_FAILED("an extension host call failed", failed = true),
+    PERMISSION_PROMPTED("an extension requested a permission"),
+    PERMISSION_GRANTED("an extension permission was granted"),
+    PERMISSION_DENIED("an extension permission was denied", failed = true),
+    HOOK_FAILED("an extension hook failed", failed = true),
     INSTALLED("an extension was installed"),
     REMOVED("an extension was removed"),
 }

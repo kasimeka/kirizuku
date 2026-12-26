@@ -88,16 +88,32 @@ object ExtensionHost {
     private val backupRegistry = mutableListOf<SliceBackup>()
     private val lifecycleRegistry = mutableListOf<Pair<ExtensionId, ExtensionLifecycle>>()
     private val activeSessions = mutableMapOf<ExtensionId, ExtensionSession>()
-    private val extensionLogger = ExtensionLogger { event, id ->
+    private val extensionLogger = ExtensionLogger { event, id, ctx ->
         val what =
             when (event) {
-                ExtensionLogEvent.INSTALLED -> ExtensionWhat.INSTALLED
-                ExtensionLogEvent.REMOVED -> ExtensionWhat.REMOVED
+                ExtensionLogEvent.LOADED -> ExtensionWhat.LOADED
+                ExtensionLogEvent.UNLOADED -> ExtensionWhat.UNLOADED
                 ExtensionLogEvent.LOAD_FAILED -> ExtensionWhat.LOAD_FAILED
                 ExtensionLogEvent.RUNTIME_ERROR -> ExtensionWhat.RUNTIME_ERROR
                 ExtensionLogEvent.BUDGET_EXCEEDED -> ExtensionWhat.BUDGET_EXCEEDED
+                ExtensionLogEvent.HOST_CALL_FAILED -> ExtensionWhat.HOST_CALL_FAILED
+                ExtensionLogEvent.PERMISSION_PROMPTED -> ExtensionWhat.PERMISSION_PROMPTED
+                ExtensionLogEvent.PERMISSION_GRANTED -> ExtensionWhat.PERMISSION_GRANTED
+                ExtensionLogEvent.PERMISSION_DENIED -> ExtensionWhat.PERMISSION_DENIED
+                ExtensionLogEvent.HOOK_FAILED -> ExtensionWhat.HOOK_FAILED
+                ExtensionLogEvent.INSTALLED -> ExtensionWhat.INSTALLED
+                ExtensionLogEvent.REMOVED -> ExtensionWhat.REMOVED
             }
-        Log.event(ExtensionEvent(what, id))
+        Log.event(
+            ExtensionEvent(
+                what = what,
+                extension = id,
+                detail = ctx.detail,
+                slice = ctx.slice,
+                method = ctx.method,
+                hook = ctx.hook,
+            )
+        )
     }
 
     @Volatile private var builtInsInitialized = false
@@ -417,6 +433,7 @@ object ExtensionHost {
                     preludeSource = store(context).preludeSource(),
                     capabilities = registry(context),
                     permissions = permissions(context),
+                    logger = extensionLogger,
                 ).also { runnerRef = it }
         }
 

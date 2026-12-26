@@ -400,11 +400,7 @@ private fun DetailScreen(
                 onBack = closeDetail,
                 onChanged = {},
             )
-        Destination.ManageExtensions ->
-            ManageExtensionsScreen(
-                onBack = closeDetail,
-                onDiscover = { openDetail(Destination.DiscoverExtensions) },
-            )
+        Destination.ManageExtensions -> ManageExtensionsScreen(onBack = closeDetail)
         Destination.DiscoverExtensions -> DiscoverExtensionsScreen(onBack = closeDetail)
         is Destination.Core ->
             when (val detail = destination.detail) {
@@ -623,6 +619,7 @@ private fun PhonePage(
                 active = active,
                 onOpenExtension = { onOpenDetail(Destination.Extension(it)) },
                 onManageExtensions = { onOpenDetail(Destination.ManageExtensions) },
+                onDiscoverExtensions = { onOpenDetail(Destination.DiscoverExtensions) },
             )
         SETTINGS ->
             SettingsScreen(
@@ -1039,6 +1036,7 @@ private fun TelevisionPage(
                 bottomPadding = 0.dp,
                 onOpenExtension = { onOpenDetail(Destination.Extension(it)) },
                 onManageExtensions = { onOpenDetail(Destination.ManageExtensions) },
+                onDiscoverExtensions = { onOpenDetail(Destination.DiscoverExtensions) },
             )
         SETTINGS ->
             SettingsScreen(

@@ -4,8 +4,6 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -25,7 +23,6 @@ import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -100,7 +97,6 @@ private enum class ExtensionFilter(val label: String) {
 @Composable
 fun ManageExtensionsScreen(
     onBack: () -> Unit,
-    onDiscover: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -117,43 +113,6 @@ fun ManageExtensionsScreen(
     var checkingUpdates by remember { mutableStateOf(false) }
     var applyingUpdate by remember { mutableStateOf(false) }
     var availableUpdates by remember { mutableStateOf<List<ExtensionUpdate>?>(null) }
-
-    val installPicker =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-            if (uri == null) return@rememberLauncherForActivityResult
-            scope.launch {
-                val (fileName, bytes) =
-                    withContext(Dispatchers.IO) {
-                        val name = queryDisplayName(context, uri) ?: "extension.zip"
-                        val data =
-                            context.contentResolver.openInputStream(uri)?.use {
-                                ExtensionStore.readBounded(it, ExtensionStore.MAX_ARCHIVE_BYTES)
-                            }
-                        name to data
-                    }
-                if (bytes == null) {
-                    Toast.makeText(
-                        context,
-                        resources.getString(R.string.ext_install_failed, "unreadable file"),
-                        Toast.LENGTH_LONG,
-                    ).show()
-                    return@launch
-                }
-                when (
-                    val inspected =
-                        withContext(Dispatchers.IO) { ExtensionHost.store(context).inspectPackage(bytes, fileName) }
-                ) {
-                    is ManifestResult.Ok ->
-                        pendingInstall = PendingExtensionInstall(fileName, bytes, inspected.manifest)
-                    is ManifestResult.Err ->
-                        Toast.makeText(
-                            context,
-                            resources.getString(R.string.ext_install_failed, inspected.reason),
-                            Toast.LENGTH_LONG,
-                        ).show()
-                }
-            }
-        }
 
     fun applySingleUpdate(update: ExtensionUpdate, onDone: () -> Unit = {}) {
         scope.launch {
@@ -314,17 +273,9 @@ fun ManageExtensionsScreen(
                         }
                     }
                     IconAction(
-                        icon = Icons.Outlined.Storefront,
-                        contentDescription = stringResource(R.string.ext_discover_title),
-                    ) { onDiscover() }
-                    IconAction(
                         icon = Icons.Outlined.MenuBook,
                         contentDescription = stringResource(R.string.ext_guide_title),
                     ) { guideDialogOpen = true }
-                    IconAction(
-                        icon = Icons.Filled.Add,
-                        contentDescription = stringResource(R.string.ext_install),
-                    ) { installPicker.launch(arrayOf("*/*")) }
                 }
             },
         )
@@ -628,11 +579,11 @@ fun ManageExtensionsScreen(
 }
 
 private const val EXT_DOCS_GUIDE_URL =
-    "https://github.com/kasimeka/kirizuku/blob/main/docs/lua-extensions.md"
+    "https://github.com/kasimeka/kirizuku/blob/extensions/docs/lua-extensions.md"
 private const val EXT_DOCS_TYPES_URL =
-    "https://github.com/kasimeka/kirizuku/blob/main/docs/lua-api/kiri.lua"
+    "https://github.com/kasimeka/kirizuku/blob/extensions/docs/lua-api/kiri.lua"
 private const val EXT_DOCS_LIBRARY_URL =
-    "https://github.com/kasimeka/kirizuku/blob/main/extensions/README.md"
+    "https://github.com/kasimeka/kirizuku/blob/extensions/extensions/README.md"
 
 @Composable
 internal fun ExtensionGuideDialog(onDismiss: () -> Unit) {

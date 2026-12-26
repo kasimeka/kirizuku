@@ -1,5 +1,5 @@
 {
-    "schema": 1,
+    "schema": 2,
     "event": {
         "type": "enum",
         "values": [
@@ -423,9 +423,15 @@
                 "type": "enum",
                 "values": [
                     "loaded",
+                    "unloaded",
                     "load_failed",
                     "runtime_error",
                     "budget_exceeded",
+                    "host_call_failed",
+                    "permission_prompted",
+                    "permission_granted",
+                    "permission_denied",
+                    "hook_failed",
                     "installed",
                     "removed"
                 ],
@@ -434,6 +440,22 @@
             "extension": {
                 "type": "string",
                 "required": true
+            },
+            "detail": {
+                "type": "string",
+                "required": false
+            },
+            "slice": {
+                "type": "string",
+                "required": false
+            },
+            "method": {
+                "type": "string",
+                "required": false
+            },
+            "hook": {
+                "type": "string",
+                "required": false
             }
         },
         "files": {

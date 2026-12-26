@@ -32,10 +32,10 @@ local function refresh_all()
         denied[app_key(entry.user_id, entry.package_name)] = true
       end
     end
-    local pinned_list = kiri.await("pins", "list", {}) or {}
+    local pinned_list = kiri.await("pins", "all", {}) or {}
     local pinned = {}
-    for _, key in ipairs(pinned_list) do
-      pinned[key] = true
+    for _, entry in ipairs(pinned_list) do
+      pinned[app_key(entry.user_id, entry.package_name)] = true
     end
     local gate_on = kiri.await("appops", "autostart_gate_is_on", {}) == true
     local s = kiri.state()
@@ -243,7 +243,10 @@ return {
         local next_pin = not state.pinned[key]
         state.pinned[key] = next_pin and true or nil
         kiri.spawn(function()
-          kiri.await("pins", "set", { user_id = uid, package_name = pkg, pinned = next_pin })
+          local is_pinned = kiri.await("pins", "toggle", { user_id = uid, package_name = pkg })
+          local st = kiri.state()
+          st.pinned[key] = is_pinned == true and true or nil
+          kiri.commit(st)
         end)
       elseif type(id) == "string" and string.sub(id, 1, 4) == "app:" then
         local key = string.sub(id, 5)

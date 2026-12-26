@@ -49,7 +49,7 @@ internal data class Environment(
     val buildFingerprint: String,
 )
 
-internal const val SCHEMA_VERSION = 1
+internal const val SCHEMA_VERSION = 2
 
 /** A record's moment and links, as the logger saw them when it was written. */
 internal data class Stamp(

@@ -43,6 +43,7 @@ import moe.shizuku.manager.ext.store.CatalogEntry
 import moe.shizuku.manager.ext.store.ExtensionCatalog
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ext.store.InstallResult
+import moe.shizuku.manager.ext.store.InstalledExtension
 import moe.shizuku.manager.ui.component.BarNavigation
 import moe.shizuku.manager.ui.component.BarTitle
 import moe.shizuku.manager.ui.component.EmptyMessage
@@ -67,8 +68,17 @@ fun DiscoverExtensionsScreen(onBack: () -> Unit) {
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var entries by remember { mutableStateOf<List<CatalogEntry>>(emptyList()) }
+    var installedById by remember { mutableStateOf<Map<String, InstalledExtension>>(emptyMap()) }
+    var installedRefresh by remember { mutableIntStateOf(0) }
     var downloadingKey by remember { mutableStateOf<String?>(null) }
     var pendingInstall by remember { mutableStateOf<PendingExtensionInstall?>(null) }
+
+    LaunchedEffect(installedRefresh, refresh) {
+        installedById =
+            withContext(Dispatchers.IO) {
+                ExtensionHost.store(context).listEffective().associateBy { it.manifest.id.value }
+            }
+    }
 
     LaunchedEffect(refresh) {
         loading = true
@@ -190,6 +200,14 @@ fun DiscoverExtensionsScreen(onBack: () -> Unit) {
                     items(filtered, key = { "${it.repoFullName}:${it.moduleId}" }) { entry ->
                         val itemKey = "${entry.repoFullName}:${entry.moduleId}"
                         val busy = downloadingKey == itemKey
+                        val installed = installedById[entry.moduleId]
+                        val isHiddenBuiltIn = installed != null && installed.hidden
+                        val hasUpdate =
+                            installed != null &&
+                                !installed.hidden &&
+                                entry.version.isNotBlank() &&
+                                ExtensionCatalog.isNewerVersion(entry.version, installed.manifest.version)
+                        val isUpToDate = installed != null && !installed.hidden && !hasUpdate
                         SegmentedCard {
                             Column(
                                 modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -244,68 +262,95 @@ fun DiscoverExtensionsScreen(onBack: () -> Unit) {
                                             contentDescription = stringResource(R.string.ext_discover_open_repo),
                                         ) { CustomTabsHelper.launchUrlOrCopy(context, entry.htmlUrl) }
                                     }
-                                    PillButton(
-                                        enabled = !busy,
-                                        onClick = {
-                                            downloadingKey = itemKey
-                                            scope.launch {
-                                                val release = ExtensionCatalog.latestRelease(entry.repoFullName)
-                                                val asset = release?.assetFor(entry.assetName)
-                                                if (asset == null) {
-                                                    Toast.makeText(
-                                                        context,
-                                                        resources.getString(R.string.ext_discover_no_asset),
-                                                        Toast.LENGTH_LONG,
-                                                    ).show()
-                                                    downloadingKey = null
-                                                    return@launch
-                                                }
-                                                val bytes = ExtensionCatalog.downloadAsset(asset)
-                                                downloadingKey = null
-                                                if (bytes == null) {
-                                                    Toast.makeText(
-                                                        context,
-                                                        resources.getString(
-                                                            R.string.ext_install_failed,
-                                                            "download failed",
-                                                        ),
-                                                        Toast.LENGTH_LONG,
-                                                    ).show()
-                                                    return@launch
-                                                }
-                                                when (
-                                                    val inspected =
-                                                        withContext(Dispatchers.IO) {
-                                                            ExtensionHost.store(context)
-                                                                .inspectPackage(bytes, asset.name)
-                                                        }
-                                                ) {
-                                                    is ManifestResult.Ok ->
-                                                        pendingInstall =
-                                                            PendingExtensionInstall(
-                                                                fileName = asset.name,
-                                                                bytes = bytes,
-                                                                manifest = inspected.manifest,
-                                                                sourceRepo = entry.repoFullName,
-                                                            )
-                                                    is ManifestResult.Err ->
-                                                        Toast.makeText(
-                                                            context,
-                                                            resources.getString(
-                                                                R.string.ext_install_failed,
-                                                                inspected.reason,
-                                                            ),
-                                                            Toast.LENGTH_LONG,
-                                                        ).show()
-                                                }
+                                    when {
+                                        isUpToDate -> {
+                                            PillButtonQuiet(enabled = false, onClick = {}) {
+                                                Text(stringResource(R.string.installed))
                                             }
-                                        },
-                                    ) {
-                                        Text(
-                                            stringResource(
-                                                if (busy) R.string.ext_discover_downloading else R.string.install
-                                            )
-                                        )
+                                        }
+                                        isHiddenBuiltIn -> {
+                                            PillButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        withContext(Dispatchers.IO) {
+                                                            ExtensionHost.addBuiltIn(context, installed)
+                                                        }
+                                                        installedRefresh++
+                                                    }
+                                                }
+                                            ) {
+                                                Text(stringResource(R.string.ext_add))
+                                            }
+                                        }
+                                        else -> {
+                                            PillButton(
+                                                enabled = !busy,
+                                                onClick = {
+                                                    downloadingKey = itemKey
+                                                    scope.launch {
+                                                        val release = ExtensionCatalog.latestRelease(entry.repoFullName)
+                                                        val asset = release?.assetFor(entry.assetName)
+                                                        if (asset == null) {
+                                                            Toast.makeText(
+                                                                context,
+                                                                resources.getString(R.string.ext_discover_no_asset),
+                                                                Toast.LENGTH_LONG,
+                                                            ).show()
+                                                            downloadingKey = null
+                                                            return@launch
+                                                        }
+                                                        val bytes = ExtensionCatalog.downloadAsset(asset)
+                                                        downloadingKey = null
+                                                        if (bytes == null) {
+                                                            Toast.makeText(
+                                                                context,
+                                                                resources.getString(
+                                                                    R.string.ext_install_failed,
+                                                                    "download failed",
+                                                                ),
+                                                                Toast.LENGTH_LONG,
+                                                            ).show()
+                                                            return@launch
+                                                        }
+                                                        when (
+                                                            val inspected =
+                                                                withContext(Dispatchers.IO) {
+                                                                    ExtensionHost.store(context)
+                                                                        .inspectPackage(bytes, asset.name)
+                                                                }
+                                                        ) {
+                                                            is ManifestResult.Ok ->
+                                                                pendingInstall =
+                                                                    PendingExtensionInstall(
+                                                                        fileName = asset.name,
+                                                                        bytes = bytes,
+                                                                        manifest = inspected.manifest,
+                                                                        sourceRepo = entry.repoFullName,
+                                                                    )
+                                                            is ManifestResult.Err ->
+                                                                Toast.makeText(
+                                                                    context,
+                                                                    resources.getString(
+                                                                        R.string.ext_install_failed,
+                                                                        inspected.reason,
+                                                                    ),
+                                                                    Toast.LENGTH_LONG,
+                                                                ).show()
+                                                        }
+                                                    }
+                                                },
+                                            ) {
+                                                Text(
+                                                    stringResource(
+                                                        when {
+                                                            busy -> R.string.ext_discover_downloading
+                                                            hasUpdate -> R.string.update
+                                                            else -> R.string.install
+                                                        }
+                                                    )
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -330,12 +375,14 @@ fun DiscoverExtensionsScreen(onBack: () -> Unit) {
                                     .installPackage(pending.bytes, pending.fileName, pending.sourceRepo)
                             }
                     ) {
-                        is InstallResult.Ok ->
+                        is InstallResult.Ok -> {
                             Toast.makeText(
                                 context,
                                 resources.getString(R.string.ext_installed, result.manifest.name),
                                 Toast.LENGTH_SHORT,
                             ).show()
+                            installedRefresh++
+                        }
                         is InstallResult.Err ->
                             Toast.makeText(
                                 context,

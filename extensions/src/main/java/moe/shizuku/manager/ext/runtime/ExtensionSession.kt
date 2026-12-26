@@ -126,9 +126,16 @@ class ExtensionSession(
                     return@launch
                 }
                 val mounted = instance.call("kiri._mount", hostCall = handleHostCall)
+                if (mounted is LuaResult.Ok) {
+                    logger.log(ExtensionLogEvent.LOADED, manifest.id.value)
+                }
                 handleStepResult(mounted)
             }.onFailure { err ->
-                logger.log(ExtensionLogEvent.LOAD_FAILED, manifest.id.value)
+                logger.log(
+                    ExtensionLogEvent.LOAD_FAILED,
+                    manifest.id.value,
+                    ExtensionLogContext(detail = err.message ?: err.javaClass.simpleName),
+                )
                 _state.value = UiScreenState.Failed(err.message ?: "failed to start extension")
             }
         }
@@ -205,6 +212,15 @@ class ExtensionSession(
                         )
                     },
                     onFailure = { error ->
+                        logger.log(
+                            ExtensionLogEvent.HOST_CALL_FAILED,
+                            manifest.id.value,
+                            ExtensionLogContext(
+                                detail = error.message ?: error.javaClass.simpleName,
+                                slice = slice,
+                                method = method,
+                            ),
+                        )
                         LuaValue.map(
                             "id" to LuaValue.of(jobId),
                             "ok" to LuaValue.Bool(false),
@@ -223,7 +239,7 @@ class ExtensionSession(
             } else {
                 ExtensionLogEvent.RUNTIME_ERROR
             }
-        logger.log(event, manifest.id.value)
+        logger.log(event, manifest.id.value, ExtensionLogContext(detail = error.message))
         _state.value = UiScreenState.Failed(error.message)
     }
 
@@ -300,6 +316,11 @@ class ExtensionSession(
         if (!provider.requiresRuntimeGrant(method)) return
         if (permissions?.check(manifest.id, required) == true) return
         val req = UiPermissionRequest(manifest.id, manifest.name, required, method)
+        logger.log(
+            ExtensionLogEvent.PERMISSION_PROMPTED,
+            manifest.id.value,
+            ExtensionLogContext(slice = required.id, method = method),
+        )
         val grant =
             if (permissionHandler != null) {
                 permissionHandler.invoke(req)
@@ -317,8 +338,18 @@ class ExtensionSession(
             }
         permissions?.record(manifest.id, required, grant)
         if (grant == ExtensionGrant.Denied) {
+            logger.log(
+                ExtensionLogEvent.PERMISSION_DENIED,
+                manifest.id.value,
+                ExtensionLogContext(slice = required.id, method = method),
+            )
             throw SecurityException("permission denied: ${required.label}")
         }
+        logger.log(
+            ExtensionLogEvent.PERMISSION_GRANTED,
+            manifest.id.value,
+            ExtensionLogContext(slice = required.id, method = method, detail = grant.javaClass.simpleName),
+        )
     }
 
     override fun close() {
@@ -334,6 +365,7 @@ class ExtensionSession(
         _permissionRequest.value = null
         _navRequest.value = null
         scope.cancelScope()
+        logger.log(ExtensionLogEvent.UNLOADED, manifest.id.value)
         vmExecutor.execute {
             val _ = runCatching { vm?.close() }
             vm = null
