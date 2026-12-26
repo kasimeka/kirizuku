@@ -123,7 +123,7 @@ object Logcat {
         val dir = directory(context)
         val _ = runCatching { dir.mkdirs() }
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        val file = File(dir, "$stamp-${scope.label}.log")
+        val file = File(dir, "$stamp-${scope.label.replace('/', '_')}.log")
         val started = System.currentTimeMillis()
 
         if (!runCatching { file.writeText(header(scope, started)) }.isSuccess) {

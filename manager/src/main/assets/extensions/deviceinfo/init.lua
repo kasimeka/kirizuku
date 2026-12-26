@@ -1,16 +1,25 @@
 local ui = kiri.ui
+local t = require("strings")
 local shared_ui = require("lib.ui")
+local text = require("text")
 
 local facts_card = shared_ui.facts_card
 local metric_headline = shared_ui.metric_headline
 local metric_measure = shared_ui.metric_measure
 
+-- Rows a card shows of drains, zones and processes.
+local ROWS_MAX = 8
+
 local function refresh_snapshot()
   kiri.spawn(function()
-    local snap = kiri.await("device.info", "snapshot", {})
+    local result = kiri.device.snapshot()
     local s = kiri.state()
     s.loading = false
-    s.snapshot = snap
+    if result.ok then
+      s.snapshot = result.value
+    else
+      kiri.toast(result.error.message)
+    end
     kiri.commit(s)
   end)
 end
@@ -41,163 +50,170 @@ return {
       items[#items + 1] = ui.loading({})
     else
       local bat = snap.battery
-      items[#items + 1] = ui.section_title({ text = "Battery" })
-      local subtitle = (bat.charging and bat.level == 100) and kiri.i18n("device_charged")
-        or (bat.charging and "Charging" or bat.status_text)
+      items[#items + 1] = ui.section_title({ text = t("battery") })
+      local subtitle = (bat.charging and bat.level == 100) and t("device_charged")
+        or (bat.charging and t("battery_charging") or text.status(bat.status))
       items[#items + 1] = metric_headline(
-        bat.level ~= nil and (tostring(bat.level) .. "%") or "—",
+        text.with_unit(bat.level, "%"),
         subtitle,
         bat.level ~= nil and (bat.level / 100.0) or nil,
         bat.charging and "tertiary" or "primary"
       )
       local bat_rows = {
-        { kiri.i18n("device_status"), bat.status_text .. " · " .. bat.plug_text },
-        { kiri.i18n("temperature"), bat.temp_text },
-        { kiri.i18n("device_voltage"), bat.voltage_text },
-        { "Current", bat.current_text },
-        { kiri.i18n("device_current_average"), bat.current_avg_text },
-        { kiri.i18n("device_charge_counter"), bat.charge_counter_text },
-        { kiri.i18n("device_technology"), bat.technology },
-        { kiri.i18n("health"), bat.health_text },
+        { t("device_status"), text.status(bat.status) .. " · " .. text.plug(bat.plug) },
+        { t("temperature"), text.celsius(bat.temperature_c) },
+        { t("device_voltage"), text.volts(bat.voltage_mv) },
+        { t("device_current"), text.milliamps(bat.current_ua) },
+        { t("device_current_average"), text.milliamps(bat.current_average_ua) },
+        { t("device_charge_counter"), text.with_unit(bat.charge_uah and bat.charge_uah // 1000, " mAh") },
+        { t("device_technology"), bat.technology or text.MISSING },
+        { t("health"), text.health(bat.health) },
       }
-      if bat.max_charging_current_text ~= nil then
-        bat_rows[#bat_rows + 1] = { kiri.i18n("device_max_charging_current"), bat.max_charging_current_text }
+      if bat.charging_current_max_ma then
+        bat_rows[#bat_rows + 1] = { t("device_max_charging_current"), bat.charging_current_max_ma .. " mA" }
       end
-      if bat.max_charging_voltage_text ~= nil then
-        bat_rows[#bat_rows + 1] = { kiri.i18n("device_max_charging_voltage"), bat.max_charging_voltage_text }
+      if bat.charging_voltage_max_mv then
+        bat_rows[#bat_rows + 1] = { t("device_max_charging_voltage"), bat.charging_voltage_max_mv .. " mV" }
       end
       items[#items + 1] = facts_card(bat_rows)
 
       local sam = snap.samsung
-      if sam and sam.present then
-        items[#items + 1] = ui.section_title({ text = kiri.i18n("health") })
+      if sam then
+        items[#items + 1] = ui.section_title({ text = t("health") })
         items[#items + 1] = facts_card({
-          { kiri.i18n("device_bsoh"), sam.bsoh_text },
-          { kiri.i18n("device_cycles"), sam.cycles_text },
-          { kiri.i18n("device_asoc"), sam.asoc_text },
-          { kiri.i18n("device_first_use"), sam.first_use },
-          { kiri.i18n("device_max_temp"), sam.max_temp_text },
-          { kiri.i18n("device_max_current"), sam.max_current_text },
+          { t("device_bsoh"), text.with_unit(sam.bsoh_percent, "%") },
+          { t("device_cycles"), text.number("%.0f", sam.cycles) },
+          { t("device_asoc"), text.with_unit(sam.asoc_percent, "%") },
+          { t("device_first_use"), sam.first_use or text.MISSING },
+          { t("device_max_temp"), text.celsius(sam.temperature_max_c) },
+          { t("device_max_current"), text.with_unit(sam.current_max_ma, " mA") },
         })
-        items[#items + 1] = ui.note({ text = kiri.i18n("device_health_source") })
+        items[#items + 1] = ui.note({ text = t("device_health_source") })
       end
 
       local use = snap.usage
-      if use and use.present then
-        items[#items + 1] = ui.section_title({ text = kiri.i18n("device_usage") })
+      if use then
+        items[#items + 1] = ui.section_title({ text = t("device_usage") })
         items[#items + 1] = facts_card({
-          { kiri.i18n("device_screen_on"), use.screen_on },
-          { kiri.i18n("device_time_on_battery"), use.on_battery },
-          { kiri.i18n("device_screen_off"), use.screen_off },
-          { kiri.i18n("device_doze"), use.doze },
+          { t("device_screen_on"), use.screen_on or text.MISSING },
+          { t("device_time_on_battery"), use.on_battery or text.MISSING },
+          { t("device_screen_off"), use.screen_off or text.MISSING },
+          { t("device_doze"), use.doze or text.MISSING },
         })
-        items[#items + 1] = ui.note({ text = kiri.i18n("device_usage_note") })
+        items[#items + 1] = ui.note({ text = t("device_usage_note") })
       end
 
-      if snap.drain and #snap.drain > 0 then
+      if #snap.drain > 0 then
         local rows = {}
-        for _, entry in ipairs(snap.drain) do
-          rows[#rows + 1] = { entry.label, entry.value }
+        for _, entry in ipairs(text.first(snap.drain, ROWS_MAX)) do
+          rows[#rows + 1] = { text.drain_label(entry.component), text.number("%.1f mAh", entry.mah) }
         end
-        items[#items + 1] = ui.section_title({ text = kiri.i18n("device_drain") })
+        items[#items + 1] = ui.section_title({ text = t("device_drain") })
         items[#items + 1] = facts_card(rows)
-        items[#items + 1] = ui.note({ text = kiri.i18n("device_drain_note") })
+        items[#items + 1] = ui.note({ text = t("device_drain_note") })
       end
 
       local cap = snap.capacity
-      if cap and cap.present then
-        items[#items + 1] = ui.section_title({ text = kiri.i18n("device_capacity") })
+      if cap then
+        items[#items + 1] = ui.section_title({ text = t("device_capacity") })
         items[#items + 1] = facts_card({
-          { kiri.i18n("device_capacity_estimated"), cap.estimated_text },
-          { kiri.i18n("device_capacity_learned"), cap.learned_text },
-          { kiri.i18n("device_capacity_rated"), cap.rated_text },
-          { kiri.i18n("device_capacity_typical"), cap.typical_text },
-          { kiri.i18n("device_capacity_range"), cap.range_text },
+          { t("device_capacity_estimated"), text.with_unit(cap.estimated_mah, " mAh") },
+          { t("device_capacity_learned"), text.with_unit(cap.learned_mah, " mAh") },
+          { t("device_capacity_rated"), text.with_unit(cap.rated_mah, " mAh") },
+          { t("device_capacity_typical"), text.with_unit(cap.typical_mah, " mAh") },
+          { t("device_capacity_range"), text.capacity_range(cap.learned_min_mah, cap.learned_max_mah) },
         })
-        items[#items + 1] = ui.note({ text = kiri.i18n("device_capacity_note") })
+        items[#items + 1] = ui.note({ text = t("device_capacity_note") })
       end
 
-      local hist = snap.history
-      if hist then
-        if hist.levels and #hist.levels > 1 then
-          items[#items + 1] = ui.section_title({ text = "History" })
-          items[#items + 1] = ui.sparkline({
-            caption = kiri.i18n("device_history_level"),
-            detail = hist.levels_detail,
-            values = hist.levels,
-            tone = "primary",
-          })
-        end
-        if hist.temps and #hist.temps > 1 then
-          items[#items + 1] = ui.sparkline({
-            caption = kiri.i18n("temperature"),
-            detail = hist.temps_detail,
-            values = hist.temps,
-            tone = "tertiary",
-          })
-        end
+      local levels, temperatures = text.series(snap.history)
+      if #levels > 1 then
+        items[#items + 1] = ui.section_title({ text = t("history") })
+        items[#items + 1] = ui.sparkline({
+          caption = t("device_history_level"),
+          detail = levels[1] .. "% → " .. levels[#levels] .. "%",
+          values = levels,
+          tone = "primary",
+        })
+      end
+      if #temperatures > 1 then
+        items[#items + 1] = ui.sparkline({
+          caption = t("temperature"),
+          detail = string.format(
+            "%.0f–%.0f °C",
+            math.min(table.unpack(temperatures)),
+            math.max(table.unpack(temperatures))
+          ),
+          values = temperatures,
+          tone = "tertiary",
+        })
       end
 
       local sys = snap.system
-      items[#items + 1] = ui.section_title({ text = "System" })
+      local storage_used_mb = sys.storage_total_mb
+        and sys.storage_free_mb
+        and sys.storage_total_mb - sys.storage_free_mb
+      items[#items + 1] = ui.section_title({ text = t("system") })
       items[#items + 1] = facts_card({
-        { kiri.i18n("device_model"), sys.model },
-        { "Android", sys.android },
-        { kiri.i18n("device_kernel"), sys.kernel },
-        { kiri.i18n("device_abi"), sys.abi },
-        { kiri.i18n("device_cores"), sys.cores },
-        { kiri.i18n("device_uptime"), sys.uptime },
+        { t("device_model"), sys.model },
+        { "Android", sys.android .. " (SDK " .. sys.sdk .. ")" },
+        { t("device_kernel"), sys.kernel },
+        { t("device_abi"), sys.abi },
+        { t("device_cores"), tostring(sys.cpu_cores) },
+        { t("device_uptime"), text.uptime(sys.uptime_ms) },
       })
       items[#items + 1] = metric_measure(
-        kiri.i18n("device_memory"),
-        sys.memory_detail,
-        sys.memory_percent ~= nil and (sys.memory_percent / 100.0) or nil,
+        t("device_memory"),
+        text.gigabytes(sys.memory_used_mb) .. " / " .. text.gigabytes(sys.memory_total_mb),
+        text.share(sys.memory_used_mb, sys.memory_total_mb),
         "primary"
       )
       items[#items + 1] = metric_measure(
-        "Storage",
-        sys.storage_detail,
-        sys.storage_percent ~= nil and (sys.storage_percent / 100.0) or nil,
+        t("storage"),
+        t("device_storage_free", text.gigabytes(sys.storage_free_mb), text.gigabytes(sys.storage_total_mb)),
+        text.share(storage_used_mb, sys.storage_total_mb),
         "primary"
       )
 
-      local therm = snap.thermal
-      if therm and therm.present then
+      if #snap.thermal > 0 then
         local rows = {}
-        for _, zone in ipairs(therm.zones or {}) do
-          rows[#rows + 1] = { zone.label, zone.value }
+        for _, zone in ipairs(text.first(snap.thermal, ROWS_MAX)) do
+          rows[#rows + 1] = { zone.name:upper(), text.celsius(zone.temperature_c) }
         end
-        items[#items + 1] = ui.section_title({ text = kiri.i18n("device_thermal") })
+        items[#items + 1] = ui.section_title({ text = t("device_thermal") })
         items[#items + 1] = facts_card(rows)
-        items[#items + 1] = ui.note({ text = kiri.i18n("device_thermal_note", therm.total) })
+        items[#items + 1] = ui.note({ text = t("device_thermal_note", snap.thermal_total) })
       end
 
       local cpu = snap.cpu
-      if cpu and cpu.present then
-        local rows = { { kiri.i18n("device_load_average"), cpu.load_text } }
-        for _, proc in ipairs(cpu.processes or {}) do
-          rows[#rows + 1] = { proc.name, proc.value }
+      if #cpu.load > 0 or #cpu.processes > 0 then
+        local rows = { { t("device_load_average"), text.load_average(cpu.load) } }
+        for _, proc in ipairs(text.first(cpu.processes, ROWS_MAX)) do
+          rows[#rows + 1] = { proc.name, text.number("%.1f%%", proc.percent) }
         end
         items[#items + 1] = ui.section_title({ text = "CPU" })
         items[#items + 1] = facts_card(rows)
-        items[#items + 1] = ui.note({ text = kiri.i18n("device_cpu_note") })
+        items[#items + 1] = ui.note({ text = t("device_cpu_note") })
       end
 
       local shk = snap.shizuku
       items[#items + 1] = ui.section_title({ text = "Shizuku" })
       items[#items + 1] = facts_card({
-        { kiri.i18n("device_server"), shk.server_text },
-        { kiri.i18n("device_start_method"), shk.start_method },
-        { "Transport", shk.transport },
-        { "Watchdog", shk.watchdog },
-        { kiri.i18n("device_app_in_front"), shk.app_in_front },
-        { kiri.i18n("device_hiding_held"), shk.hiding_held },
+        { t("device_server"), text.server(shk.running, shk.uid) },
+        { t("device_start_method"), shk.start_method },
+        { t("transport"), shk.transport },
+        { t("watchdog"), shk.watchdog and t("on") or t("off") },
+        { t("device_app_in_front"), shk.app_in_front or text.MISSING },
+        {
+          t("device_hiding_held"),
+          #shk.hiding_held > 0 and table.concat(shk.hiding_held, ", ") or t("device_hiding_none"),
+        },
       })
     end
 
     return ui.screen({
       top_bar = ui.top_bar({
-        title = kiri.i18n("tab_device_info"),
+        title = t("tab_device_info"),
         back = true,
         refresh = true,
         refreshing = state.loading,

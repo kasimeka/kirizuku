@@ -1,46 +1,44 @@
 local ui = kiri.ui
+local t = require("strings")
 local color = require("lib.color")
 
 local function format_applied(res)
-  if res == nil or res.source == "unavailable" then
-    return "Unavailable"
+  if res.source == "unavailable" then
+    return t("monet_unavailable")
   elseif res.source == "absent" then
-    return "Not set"
+    return t("monet_not_set")
   elseif res.source == "preset" then
-    if res.style ~= nil and res.style ~= "" then
-      return "#" .. (res.seed_hex or "") .. " · " .. res.style
-    end
-    return "#" .. (res.seed_hex or "")
+    return "#" .. res.hex .. (res.style and (" · " .. res.style) or "")
   elseif res.source == "wallpaper" then
-    if res.style ~= nil and res.style ~= "" then
-      return "Home wallpaper · " .. res.style
-    end
-    return "Home wallpaper"
-  elseif res.source == "unreadable" then
-    return "Unreadable: " .. tostring(res.raw or "")
+    return t("monet_home_wallpaper") .. (res.style and (" · " .. res.style) or "")
   end
-  return ""
+  return t("monet_unreadable", res.raw)
+end
+
+local function apply_notice(result)
+  if not result.ok then
+    return { text = t("monet_write_failed"), error = true }
+  elseif result.value.confirmed then
+    return { text = t("monet_applied"), error = false }
+  end
+  return { text = t("monet_not_confirmed"), error = true }
 end
 
 local function refresh_previews(state)
-  local cards = kiri.call("monet", "preview_styles", {
-    seed_argb = state.seed_argb,
-    dark = state.dark,
-    selected = state.style,
-  })
-  state.style_cards = cards or {}
+  local styles = kiri.monet.styles({ hex = state.seed_hex, dark = state.dark })
+  state.style_cards = kiri.value(styles, {})
 end
 
 local function load_state()
   kiri.spawn(function()
-    local res = kiri.await("monet", "read_setting", {}) or {}
+    local res = kiri.value(kiri.monet.theme(), { source = "unavailable", dark = false })
     local s = kiri.state()
     s.loading = false
-    s.running = res.running == true
-    s.dark = res.dark == true
+    s.running = res.source ~= "unavailable"
+    s.dark = res.dark
     s.applied_text = format_applied(res)
-    local hex = res.seed_hex or "3F51B5"
-    local parsed = color.parse_hex(hex) or color.parse_hex("3F51B5")
+    local hex = res.hex or "3F51B5"
+    local parsed = assert(color.parse_hex(hex) or color.parse_hex("3F51B5"))
     s.seed_hex = parsed.hex
     s.hex_field = parsed.hex
     s.seed_argb = parsed.argb
@@ -119,11 +117,11 @@ return {
       if id == "from_wallpaper" and not state.busy then
         state.busy = true
         kiri.spawn(function()
-          local res = kiri.await("monet", "wallpaper_seed", {}) or { found = false }
+          local found = kiri.value(kiri.monet.wallpaper_seed())
           local s = kiri.state()
           s.busy = false
-          if res.found then
-            local parsed = color.parse_hex(res.hex)
+          if found then
+            local parsed = color.parse_hex(found.hex)
             if parsed ~= nil then
               s.seed_hex = parsed.hex
               s.hex_field = parsed.hex
@@ -133,10 +131,10 @@ return {
               s.value = parsed.value
             end
             refresh_previews(s)
-            local key = res.source == "system" and "monet_wallpaper_system" or "monet_wallpaper_miui"
-            s.notice = { text = kiri.i18n(key), error = false }
+            local key = found.source == "system" and "monet_wallpaper_system" or "monet_wallpaper_miui"
+            s.notice = { text = t(key), error = false }
           else
-            s.notice = { text = kiri.i18n("monet_wallpaper_none"), error = true }
+            s.notice = { text = t("monet_wallpaper_none"), error = true }
           end
           kiri.commit(s)
         end)
@@ -145,32 +143,24 @@ return {
         local hex = state.seed_hex
         local style = state.style
         kiri.spawn(function()
-          local res = kiri.await("monet", "apply_preset", { hex = hex, style = style }) or { outcome = "write_failed" }
+          local result = kiri.monet.apply_preset({ hex = hex, style = style })
           local s = kiri.state()
           s.busy = false
-          if res.outcome == "applied" then
-            s.applied_text = format_applied({ source = "preset", seed_hex = hex, style = style })
-            s.notice = { text = kiri.i18n("monet_applied"), error = false }
-          elseif res.outcome == "not_confirmed" then
-            s.notice = { text = kiri.i18n("monet_not_confirmed"), error = true }
-          else
-            s.notice = { text = kiri.i18n("monet_write_failed"), error = true }
+          s.notice = apply_notice(result)
+          if not s.notice.error then
+            s.applied_text = format_applied({ source = "preset", hex = hex, style = style })
           end
           kiri.commit(s)
         end)
       elseif id == "use_wallpaper" and not state.busy then
         state.busy = true
         kiri.spawn(function()
-          local res = kiri.await("monet", "apply_wallpaper", {}) or { outcome = "write_failed" }
+          local result = kiri.monet.apply_wallpaper()
           local s = kiri.state()
           s.busy = false
-          if res.outcome == "applied" then
+          s.notice = apply_notice(result)
+          if not s.notice.error then
             s.applied_text = format_applied({ source = "wallpaper" })
-            s.notice = { text = kiri.i18n("monet_applied"), error = false }
-          elseif res.outcome == "not_confirmed" then
-            s.notice = { text = kiri.i18n("monet_not_confirmed"), error = true }
-          else
-            s.notice = { text = kiri.i18n("monet_write_failed"), error = true }
           end
           kiri.commit(s)
         end)
@@ -181,19 +171,19 @@ return {
 
   view = function(state)
     local items = {
-      ui.note({ text = kiri.i18n("monet_description") }),
+      ui.note({ text = t("monet_description") }),
     }
     if not state.running and not state.loading then
-      items[#items + 1] = ui.note({ text = "Start Shizuku to apply palette settings.", error = true })
+      items[#items + 1] = ui.note({ text = t("monet_needs_shizuku"), error = true })
     end
     items[#items + 1] = ui.segmented_card({
       child = ui.list_item({
-        headline = kiri.i18n("monet_applied_now"),
-        supporting = state.loading and kiri.i18n("monet_applied_reading") or state.applied_text,
+        headline = t("monet_applied_now"),
+        supporting = state.loading and t("monet_applied_reading") or state.applied_text,
       }),
     })
 
-    items[#items + 1] = ui.section_title({ text = kiri.i18n("monet_seed") })
+    items[#items + 1] = ui.section_title({ text = t("monet_seed") })
     items[#items + 1] = ui.segmented_card({
       child = ui.column({
         spacing_dp = 12,
@@ -202,34 +192,34 @@ return {
           ui.row({
             spacing_dp = 8,
             children = {
-              ui.text({ text = kiri.i18n("monet_seed"), style = "title_small" }),
+              ui.text({ text = t("monet_seed"), style = "title_small" }),
               ui.text({ text = "#" .. state.seed_hex, style = "body_medium", monospace = true, muted = true }),
             },
           }),
           ui.text_field({
             id = "hex_field",
             value = state.hex_field,
-            label = "Hex (RRGGBB)",
+            label = t("monet_hex"),
             monospace = true,
             single_line = true,
           }),
           ui.slider({
             id = "hue",
-            label = kiri.i18n("monet_hue"),
+            label = t("monet_hue"),
             value = state.hue,
             min = 0,
             max = 359,
           }),
           ui.slider({
             id = "saturation",
-            label = kiri.i18n("monet_saturation"),
+            label = t("monet_saturation"),
             value = state.saturation,
             min = 0,
             max = 1,
           }),
           ui.button({
             id = "from_wallpaper",
-            label = kiri.i18n("monet_from_wallpaper"),
+            label = t("monet_from_wallpaper"),
             quiet = true,
             enabled = state.running and not state.busy,
           }),
@@ -241,10 +231,11 @@ return {
     local palette_order = { "primary", "secondary", "tertiary", "neutral", "neutral_variant" }
     local cards = {}
     for _, style in ipairs(state.style_cards or {}) do
-      local roles = style.roles or {}
-      local palettes = style.palettes or {}
+      local roles = style.roles
+      local palettes = style.palettes
+      local selected = style.style == state.style
       local card_children = {
-        ui.text({ text = style.label or style.value, style = "label_medium" }),
+        ui.text({ text = style.label, style = "label_medium" }),
       }
       for _, pname in ipairs(palette_order) do
         local pal = palettes[pname]
@@ -273,12 +264,12 @@ return {
       })
       cards[#cards + 1] = ui.surface({
         id = "style",
-        value = style.value,
-        selected = style.selected == true,
+        value = style.style,
+        selected = selected,
         color_argb = roles.surface_container,
         content_color_argb = roles.on_surface,
-        border_color_argb = style.selected == true and roles.primary or nil,
-        border_width_dp = style.selected == true and 2 or 0,
+        border_color_argb = selected and roles.primary or nil,
+        border_width_dp = selected and 2 or 0,
         radius_dp = 12,
         padding_dp = 8,
         child = ui.column({
@@ -287,7 +278,7 @@ return {
         }),
       })
     end
-    items[#items + 1] = ui.section_title({ text = kiri.i18n("monet_style") })
+    items[#items + 1] = ui.section_title({ text = t("monet_style") })
     items[#items + 1] = ui.grid({
       columns = 3,
       spacing_dp = 8,
@@ -303,12 +294,12 @@ return {
       children = {
         ui.button({
           id = "apply",
-          label = "Apply",
+          label = t("apply"),
           enabled = state.running and not state.busy,
         }),
         ui.button({
           id = "use_wallpaper",
-          label = kiri.i18n("monet_use_wallpaper"),
+          label = t("monet_use_wallpaper"),
           quiet = true,
           enabled = state.running and not state.busy,
         }),
@@ -316,7 +307,7 @@ return {
     })
 
     return ui.screen({
-      top_bar = ui.top_bar({ title = kiri.i18n("monet_title"), back = true }),
+      top_bar = ui.top_bar({ title = t("monet_title"), back = true }),
       body = ui.list({ spacing_dp = 12, items = items }),
     })
   end,

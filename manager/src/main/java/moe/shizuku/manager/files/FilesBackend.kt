@@ -2,12 +2,15 @@ package moe.shizuku.manager.files
 
 import android.os.ParcelFileDescriptor
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 
 /**
- * Unified filesystem facade: uses [PrivilegedFiles] (Shizuku shell syscalls) when Shizuku is
- * running, and falls back transparently to [LocalFilesBackend] (normal app access) otherwise.
+ * Unified filesystem facade: uses [PrivilegedFiles] (Shizuku shell syscalls) when Shizuku is running, and falls back
+ * transparently to [LocalFilesBackend] (normal app access) otherwise. It keeps out of this app's own data, see
+ * [PrivatePaths].
  */
-object FilesBackend {
+object FilesBackend : FileStore {
     enum class Mode(val wire: String) {
         PRIVILEGED("privileged"),
         LOCAL("local"),
@@ -16,21 +19,35 @@ object FilesBackend {
     fun mode(): Mode = if (PrivilegedFiles.isAvailable()) Mode.PRIVILEGED else Mode.LOCAL
 
     @Throws(IOException::class)
-    fun listRich(path: String, maxEntries: Int = PrivilegedFiles.DIR_ENTRIES_MAX): PrivilegedFiles.RichListing =
-        if (PrivilegedFiles.isAvailable()) {
+    override fun listRich(path: String, maxEntries: Int): PrivilegedFiles.RichListing {
+        PrivatePaths.requireOutside(path)
+        return if (PrivilegedFiles.isAvailable()) {
             PrivilegedFiles.listRich(path, maxEntries)
         } else {
             LocalFilesBackend.listRich(path, maxEntries)
         }
+    }
 
-    fun statRich(path: String): PrivilegedFiles.RichEntry? =
-        if (PrivilegedFiles.isAvailable()) {
+    override fun statRich(path: String): PrivilegedFiles.RichEntry? =
+        if (runCatching { PrivatePaths.requireOutside(path) }.isFailure) {
+            null
+        } else if (PrivilegedFiles.isAvailable()) {
             runCatching { PrivilegedFiles.statRich(path) }.getOrNull()
         } else {
             LocalFilesBackend.statRich(path)
         }
 
-    fun exists(path: String): Boolean =
+    @Throws(IOException::class)
+    override fun search(query: FileQuery, isWanted: () -> Boolean, onFound: (FoundFile) -> Unit): TreeSearch.End {
+        PrivatePaths.requireOutside(query.root)
+        return if (PrivilegedFiles.isAvailable()) {
+            PrivilegedFiles.search(query, isWanted, onFound)
+        } else {
+            LocalFilesBackend.search(query, isWanted, onFound)
+        }
+    }
+
+    override fun exists(path: String): Boolean =
         if (PrivilegedFiles.isAvailable()) {
             PrivilegedFiles.exists(path)
         } else {
@@ -38,21 +55,31 @@ object FilesBackend {
         }
 
     @Throws(IOException::class)
-    fun mkdir(path: String) {
+    override fun mkdir(path: String) {
+        PrivatePaths.requireOutside(path)
         if (PrivilegedFiles.isAvailable()) PrivilegedFiles.mkdir(path) else LocalFilesBackend.mkdir(path)
     }
 
     @Throws(IOException::class)
-    fun createFile(path: String) {
+    override fun createFile(path: String) {
+        PrivatePaths.requireOutside(path)
         if (PrivilegedFiles.isAvailable()) PrivilegedFiles.createFile(path) else LocalFilesBackend.createFile(path)
     }
 
     @Throws(IOException::class)
-    fun rename(from: String, to: String): Boolean =
-        if (PrivilegedFiles.isAvailable()) PrivilegedFiles.rename(from, to) else LocalFilesBackend.rename(from, to)
+    override fun rename(from: String, to: String): Boolean {
+        PrivatePaths.requireApart(from)
+        PrivatePaths.requireOutside(to)
+        return if (PrivilegedFiles.isAvailable()) {
+            PrivilegedFiles.rename(from, to)
+        } else {
+            LocalFilesBackend.rename(from, to)
+        }
+    }
 
     @Throws(IOException::class)
-    fun delete(path: String, recursive: Boolean = true) {
+    override fun delete(path: String, recursive: Boolean) {
+        PrivatePaths.requireApart(path)
         if (PrivilegedFiles.isAvailable()) {
             PrivilegedFiles.delete(path, recursive)
         } else {
@@ -61,12 +88,14 @@ object FilesBackend {
     }
 
     @Throws(IOException::class)
-    fun chmod(path: String, mode: Int) {
+    override fun chmod(path: String, mode: Int) {
+        PrivatePaths.requireOutside(path)
         if (PrivilegedFiles.isAvailable()) PrivilegedFiles.chmod(path, mode) else LocalFilesBackend.chmod(path, mode)
     }
 
     @Throws(IOException::class)
-    fun chown(path: String, uid: Int, gid: Int) {
+    override fun chown(path: String, uid: Int, gid: Int) {
+        PrivatePaths.requireOutside(path)
         if (PrivilegedFiles.isAvailable()) {
             PrivilegedFiles.chown(path, uid, gid)
         } else {
@@ -74,11 +103,19 @@ object FilesBackend {
         }
     }
 
-    @Throws(IOException::class)
-    fun openRead(path: String): ParcelFileDescriptor =
-        if (PrivilegedFiles.isAvailable()) PrivilegedFiles.openRead(path) else LocalFilesBackend.openRead(path)
+    override fun read(path: String): InputStream = ParcelFileDescriptor.AutoCloseInputStream(openRead(path))
+
+    override fun write(path: String): OutputStream = ParcelFileDescriptor.AutoCloseOutputStream(openWrite(path))
 
     @Throws(IOException::class)
-    fun openWrite(path: String): ParcelFileDescriptor =
-        if (PrivilegedFiles.isAvailable()) PrivilegedFiles.openWrite(path) else LocalFilesBackend.openWrite(path)
+    fun openRead(path: String): ParcelFileDescriptor {
+        PrivatePaths.requireOutside(path)
+        return if (PrivilegedFiles.isAvailable()) PrivilegedFiles.openRead(path) else LocalFilesBackend.openRead(path)
+    }
+
+    @Throws(IOException::class)
+    fun openWrite(path: String): ParcelFileDescriptor {
+        PrivatePaths.requireOutside(path)
+        return if (PrivilegedFiles.isAvailable()) PrivilegedFiles.openWrite(path) else LocalFilesBackend.openWrite(path)
+    }
 }

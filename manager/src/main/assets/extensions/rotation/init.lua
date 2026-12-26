@@ -1,10 +1,11 @@
 local ui = kiri.ui
+local t = require("strings")
 
-local MODE_LABEL = {
-  off = "Off",
-  auto = "Auto",
-  portrait = "Portrait",
-  landscape = "Landscape",
+local MODE_LABEL_KEY = {
+  off = "off",
+  auto = "rotation_mode_auto",
+  portrait = "rotation_mode_portrait",
+  landscape = "rotation_mode_landscape",
 }
 
 local MODE_ICON = {
@@ -32,18 +33,27 @@ local function count_configured(modes)
   return n
 end
 
+local function read_status()
+  return kiri.value(kiri.rotation.status(), {
+    supported = false,
+    enabled = true,
+    has_work = false,
+    shizuku_running = false,
+    modes = {},
+  })
+end
+
 local function refresh_all()
   kiri.spawn(function()
-    local apps = kiri.await("apps.read", "list_launchable", {}) or {}
-    local status = kiri.await("rotation", "status", {})
-      or { supported = false, enabled = true, running = false, modes = {} }
-    local modes = status.modes or {}
+    local apps = kiri.value(kiri.collect(kiri.apps.launchable), {})
+    local status = read_status()
+    local modes = status.modes
     local s = kiri.state()
     s.loading = false
     s.apps = apps
-    s.supported = status.supported == true
-    s.gate_on = status.enabled == true
-    s.running = status.running == true
+    s.supported = status.supported
+    s.gate_on = status.enabled
+    s.running = status.shizuku_running
     s.modes = modes
     s.loaded_modes = copy_map(modes)
     kiri.commit(s)
@@ -81,11 +91,11 @@ end
 
 return {
   is_supported = function()
-    return kiri.call("rotation", "is_supported", {}) == true
+    return read_status().supported
   end,
 
   is_active = function()
-    return kiri.call("rotation", "is_active", {}) == true
+    return read_status().has_work
   end,
 
   init = function()
@@ -146,7 +156,11 @@ return {
         if pkg ~= nil then
           state.modes[pkg] = (mode == "off") and nil or mode
           kiri.spawn(function()
-            kiri.await("rotation", "set_mode", { package_name = pkg, mode = mode })
+            local result = kiri.rotation.set_mode({ package_name = pkg, mode = mode })
+            if not result.ok then
+              kiri.toast(result.error.message)
+              refresh_all()
+            end
           end)
         end
       end
@@ -160,34 +174,42 @@ return {
     local items = {}
 
     if not state.running then
-      items[#items + 1] = ui.note({ text = kiri.i18n("rotation_needs_shizuku"), error = true })
+      items[#items + 1] = ui.note({ text = t("rotation_needs_shizuku"), error = true })
     elseif configured > 0 then
-      items[#items + 1] = ui.note({ text = kiri.i18n("rotation_count", configured) })
+      items[#items + 1] = ui.note({ text = t("rotation_count", configured) })
     end
-    items[#items + 1] = ui.note({ text = kiri.i18n("rotation_note") })
+    items[#items + 1] = ui.note({ text = t("rotation_note") })
 
     items[#items + 1] = ui.flow_row({
       spacing_dp = 8,
       children = {
-        ui.filter_chip({ id = "filter:all", label = "All", selected = state.filter == "all" }),
-        ui.filter_chip({ id = "filter:auto", label = "Auto", selected = state.filter == "auto" }),
-        ui.filter_chip({ id = "filter:portrait", label = "Portrait", selected = state.filter == "portrait" }),
-        ui.filter_chip({ id = "filter:landscape", label = "Landscape", selected = state.filter == "landscape" }),
-        ui.filter_chip({ id = "filter:off", label = "Off", selected = state.filter == "off" }),
+        ui.filter_chip({ id = "filter:all", label = t("filter_all"), selected = state.filter == "all" }),
+        ui.filter_chip({ id = "filter:auto", label = t("rotation_mode_auto"), selected = state.filter == "auto" }),
+        ui.filter_chip({
+          id = "filter:portrait",
+          label = t("rotation_mode_portrait"),
+          selected = state.filter == "portrait",
+        }),
+        ui.filter_chip({
+          id = "filter:landscape",
+          label = t("rotation_mode_landscape"),
+          selected = state.filter == "landscape",
+        }),
+        ui.filter_chip({ id = "filter:off", label = t("off"), selected = state.filter == "off" }),
       },
     })
 
     if state.loading then
       items[#items + 1] = ui.loading({})
     elseif #shown == 0 then
-      items[#items + 1] = ui.empty({ text = kiri.i18n("rotation_empty") })
+      items[#items + 1] = ui.empty({ text = t("rotation_empty") })
     else
       for _, app in ipairs(shown) do
         local pkg = app.package_name
         local mode = state.modes[pkg] or "off"
         local also_in = nil
         if app.also_in and #app.also_in > 0 then
-          also_in = "Also in user " .. table.concat(app.also_in, ", ")
+          also_in = t("also_in_user", table.concat(app.also_in, ", "))
         end
         items[#items + 1] = ui.app_row({
           id = "app:" .. pkg,
@@ -198,7 +220,7 @@ return {
           also_in_text = also_in,
           show_pin = false,
           trailing_icon = MODE_ICON[mode],
-          trailing_text = MODE_LABEL[mode],
+          trailing_text = t(MODE_LABEL_KEY[mode]),
           trailing_chevron = true,
         })
       end
@@ -212,10 +234,18 @@ return {
         title = state.editing,
         content = ui.segmented_column({
           items = {
-            ui.choice_row({ id = "mode:off", label = "Off", selected = current == "off" }),
-            ui.choice_row({ id = "mode:auto", label = "Auto", selected = current == "auto" }),
-            ui.choice_row({ id = "mode:portrait", label = "Portrait", selected = current == "portrait" }),
-            ui.choice_row({ id = "mode:landscape", label = "Landscape", selected = current == "landscape" }),
+            ui.choice_row({ id = "mode:off", label = t("off"), selected = current == "off" }),
+            ui.choice_row({ id = "mode:auto", label = t("rotation_mode_auto"), selected = current == "auto" }),
+            ui.choice_row({
+              id = "mode:portrait",
+              label = t("rotation_mode_portrait"),
+              selected = current == "portrait",
+            }),
+            ui.choice_row({
+              id = "mode:landscape",
+              label = t("rotation_mode_landscape"),
+              selected = current == "landscape",
+            }),
           },
         }),
       })
@@ -223,22 +253,22 @@ return {
 
     return ui.screen({
       top_bar = ui.top_bar({
-        title = "Rotation",
+        title = t("rotation"),
         back = true,
         refresh = true,
         search_id = "search",
         search_query = state.query,
         search_open = state.search_open,
-        search_hint = "Search apps",
+        search_hint = t("search_apps"),
         display_menu = ui.display_menu({
           id = "sort",
           selected_order = state.sort_order,
           orders = {
-            { value = "name", label = "Name" },
-            { value = "package", label = "Package" },
+            { value = "name", label = t("name") },
+            { value = "package", label = t("package_label") },
           },
           switches = {
-            { id = "keep_in_place", label = "Keep rows in place", checked = state.keep_in_place },
+            { id = "keep_in_place", label = t("keep_in_place"), checked = state.keep_in_place },
           },
         }),
       }),

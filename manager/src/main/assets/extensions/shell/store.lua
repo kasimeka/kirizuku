@@ -6,7 +6,7 @@ local MAX_HISTORY = 100
 local next_id_counter = 0
 
 local function load_list(key)
-  local raw = kiri.await("prefs", "get_json", { key = key })
+  local raw = kiri.value(kiri.prefs.get({ key = key }))
   if type(raw) == "table" then
     return raw
   end
@@ -14,7 +14,7 @@ local function load_list(key)
 end
 
 local function save_list(key, list)
-  kiri.await("prefs", "put_json", { key = key, value = list })
+  kiri.prefs.set({ key = key, value = list })
 end
 
 function M.history_list()
@@ -60,7 +60,7 @@ function M.bookmarks_add(name, cmd)
   next_id_counter = next_id_counter + 1
   local max_seen = next_id_counter
   for _, b in ipairs(list) do
-    local n = tonumber((b.id or ""):match("(%d+)$")) or 0
+    local n = math.tointeger(tonumber((b.id or ""):match("(%d+)$")) or 0) or 0
     if n >= max_seen then
       max_seen = n + 1
     end

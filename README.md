@@ -26,7 +26,7 @@ Requires Android 11+. Grab an APK from [Releases](https://github.com/kasimeka/ki
 Kirizuku’s tools are sandboxed **Lua 5.4.9** modules powered by the standalone [kirizuku-extensions-api](https://github.com/kasimeka/kirizuku-extensions-api) library — separate from Kirizuku itself, updated independently via GitHub Releases, and completely unloaded when disabled or removed.
 
 - **Contribute or browse official extensions:** Open a PR against **[kasimeka/kirizuku-extensions](https://github.com/kasimeka/kirizuku-extensions)** to contribute official or optional modules.
-- **Publish your own:** Tag a GitHub repository with **`kirizuku-extensions`** (with a root `manifest.lua` or multi-module `index.json` and `.zip` / `.lua` release assets) so users can discover and install it in-app from **Extensions → Manage extensions → Discover extensions**.
+- **Publish your own:** Tag a GitHub repository with **`kirizuku-extensions`** (with a root `manifest.lua` or multi-module `index.v3.json`, and `.kiri`, `.zip` or `.lua` release assets) so users can discover and install it in-app from **Extensions → Manage extensions → Discover extensions**.
 - **Docs & types:** See the [Lua Extension API guide](docs/lua-extensions.md) and [LuaLS type stubs](docs/lua-api/kiri.lua).
 
 ## Loopback & hiding

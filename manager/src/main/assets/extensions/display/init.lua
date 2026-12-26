@@ -1,46 +1,50 @@
 local ui = kiri.ui
+local t = require("strings")
 
 local SIZE_MIN, SIZE_MAX = 320, 5000
 local DENSITY_MIN, DENSITY_MAX = 100, 1000
 local REFRESH_MIN, REFRESH_MAX = 24, 240
 
+local function number_text(number)
+  return number and string.format("%g", number) or nil
+end
+
 local function refresh_readings()
   kiri.spawn(function()
-    local read = kiri.await("display", "read", {})
+    local read = kiri.value(kiri.display.status())
     local s = kiri.state()
-    s.running = read.running == true
-    if s.running then
-      s.size = read.size
-      s.density = read.density
-      s.min_hz = read.min_hz
-      s.max_hz = read.max_hz
-      s.modes = read.modes or {}
+    s.running = read ~= nil
+    if read then
+      s.size = read.size and (read.size.width .. "x" .. read.size.height) or nil
+      s.density = number_text(read.density)
+      s.min_hz = number_text(read.min_refresh_hz)
+      s.max_hz = number_text(read.max_refresh_hz)
+      s.modes = read.refresh_rates
       if s.size_field == "" then
-        s.size_field = read.size or ""
+        s.size_field = s.size or ""
       end
       if s.density_field == "" then
-        s.density_field = read.density or ""
+        s.density_field = s.density or ""
       end
       if s.min_field == "" then
-        s.min_field = read.min_hz or ""
+        s.min_field = s.min_hz or ""
       end
       if s.max_field == "" then
-        s.max_field = read.max_hz or ""
+        s.max_field = s.max_hz or ""
       end
     end
     kiri.commit(s)
   end)
 end
 
-local function send_display(label, method, args)
+local function send_display(label, set, args)
   local status = kiri.shizuku_status()
   if not status.running then
-    kiri.toast("Start Shizuku to view or change display settings.")
+    kiri.toast(t("display_needs_shizuku"))
     return
   end
   kiri.spawn(function()
-    local ok = kiri.await("display", method, args or {})
-    kiri.toast(ok and (label .. " applied") or (label .. " failed"))
+    kiri.toast(set(args).ok and t("display_applied", label) or t("display_failed", label))
     refresh_readings()
   end)
 end
@@ -64,7 +68,7 @@ local function text_card(title, summary, current, field_id, value, apply_id, res
       children = {
         ui.section_title({ text = title }),
         ui.note({ text = summary }),
-        ui.text({ text = "Current: " .. (current or "default"), monospace = true }),
+        ui.text({ text = t("display_current", current or t("display_default")), monospace = true }),
         ui.text_field({
           id = field_id,
           value = value,
@@ -76,8 +80,8 @@ local function text_card(title, summary, current, field_id, value, apply_id, res
         ui.row({
           spacing_dp = 8,
           children = {
-            ui.button({ id = apply_id, label = "Apply", enabled = enabled }),
-            ui.button({ id = reset_id, label = "Reset", quiet = true, enabled = enabled }),
+            ui.button({ id = apply_id, label = t("apply"), enabled = enabled }),
+            ui.button({ id = reset_id, label = t("reset"), quiet = true, enabled = enabled }),
           },
         }),
       },
@@ -89,12 +93,12 @@ local function refresh_card(title, summary, current, modes, field_id, value, chi
   local children = {
     ui.section_title({ text = title }),
     ui.note({ text = summary }),
-    ui.text({ text = "Current: " .. (current or "default"), monospace = true }),
+    ui.text({ text = t("display_current", current or t("display_default")), monospace = true }),
   }
   local current_num = current ~= nil and math.floor((tonumber(current) or 0) + 0.5) or nil
   if #modes == 0 then
     children[#children + 1] = ui.note({
-      text = "Could not detect refresh modes; enter Hz manually.",
+      text = t("display_no_modes"),
       error = true,
     })
     children[#children + 1] = ui.text_field({
@@ -120,9 +124,9 @@ local function refresh_card(title, summary, current, modes, field_id, value, chi
 
   local buttons = {}
   if #modes == 0 then
-    buttons[#buttons + 1] = ui.button({ id = apply_id, label = "Apply", enabled = enabled })
+    buttons[#buttons + 1] = ui.button({ id = apply_id, label = t("apply"), enabled = enabled })
   end
-  buttons[#buttons + 1] = ui.button({ id = reset_id, label = "Reset", quiet = true, enabled = enabled })
+  buttons[#buttons + 1] = ui.button({ id = reset_id, label = t("reset"), quiet = true, enabled = enabled })
   children[#children + 1] = ui.row({ spacing_dp = 8, children = buttons })
 
   return ui.segmented_card({
@@ -174,48 +178,48 @@ return {
         local w = parse_number(w_str, SIZE_MIN, SIZE_MAX)
         local h = parse_number(h_str, SIZE_MIN, SIZE_MAX)
         if w == nil or h == nil then
-          kiri.toast("Enter a valid value.")
+          kiri.toast(t("display_invalid"))
         else
-          send_display("Resolution", "set_size", { width = w, height = h })
+          send_display(t("display_resolution"), kiri.display.set_size, { width = w, height = h })
         end
       elseif id == "size_reset" then
-        send_display("Resolution", "reset_size", {})
+        send_display(t("display_resolution"), kiri.display.reset, { override = "size" })
       elseif id == "density_apply" then
         local d = parse_number(state.density_field, DENSITY_MIN, DENSITY_MAX)
         if d == nil then
-          kiri.toast("Enter a valid value.")
+          kiri.toast(t("display_invalid"))
         else
-          send_display("Density", "set_density", { density = d })
+          send_display(t("display_density"), kiri.display.set_density, { density = d })
         end
       elseif id == "density_reset" then
-        send_display("Density", "reset_density", {})
+        send_display(t("display_density"), kiri.display.reset, { override = "density" })
       elseif id == "min_apply" then
         local hz = parse_number(state.min_field, REFRESH_MIN, REFRESH_MAX)
         if hz == nil then
-          kiri.toast("Enter a valid value.")
+          kiri.toast(t("display_invalid"))
         else
-          send_display("Minimum refresh rate", "set_min_refresh", { hz = hz })
+          send_display(t("display_min_refresh"), kiri.display.set_min_refresh, { hz = hz })
         end
       elseif id == "min_reset" then
-        send_display("Minimum refresh rate", "reset_min_refresh", {})
+        send_display(t("display_min_refresh"), kiri.display.reset, { override = "min_refresh" })
       elseif id == "max_apply" then
         local hz = parse_number(state.max_field, REFRESH_MIN, REFRESH_MAX)
         if hz == nil then
-          kiri.toast("Enter a valid value.")
+          kiri.toast(t("display_invalid"))
         else
-          send_display("Maximum refresh rate", "set_max_refresh", { hz = hz })
+          send_display(t("display_max_refresh"), kiri.display.set_max_refresh, { hz = hz })
         end
       elseif id == "max_reset" then
-        send_display("Maximum refresh rate", "reset_max_refresh", {})
+        send_display(t("display_max_refresh"), kiri.display.reset, { override = "max_refresh" })
       elseif type(id) == "string" and string.sub(id, 1, 4) == "min:" then
         local hz = parse_number(string.sub(id, 5), REFRESH_MIN, REFRESH_MAX)
         if hz ~= nil then
-          send_display("Minimum refresh rate", "set_min_refresh", { hz = hz })
+          send_display(t("display_min_refresh"), kiri.display.set_min_refresh, { hz = hz })
         end
       elseif type(id) == "string" and string.sub(id, 1, 4) == "max:" then
         local hz = parse_number(string.sub(id, 5), REFRESH_MIN, REFRESH_MAX)
         if hz ~= nil then
-          send_display("Maximum refresh rate", "set_max_refresh", { hz = hz })
+          send_display(t("display_max_refresh"), kiri.display.set_max_refresh, { hz = hz })
         end
       end
     end
@@ -224,18 +228,17 @@ return {
 
   view = function(state)
     return ui.screen({
-      top_bar = ui.top_bar({ title = "Display", back = true }),
+      top_bar = ui.top_bar({ title = t("display_title"), back = true }),
       body = ui.list({
         spacing_dp = 12,
         items = {
           ui.note({
-            text = state.running and "Overrides are read back after applying. Use Reset to restore defaults."
-              or "Start Shizuku to view or change display settings.",
+            text = state.running and t("display_note") or t("display_needs_shizuku"),
             error = not state.running,
           }),
           text_card(
-            "Resolution",
-            "Width x height in pixels (320–5000).",
+            t("display_resolution"),
+            t("display_resolution_summary"),
             state.size,
             "size_field",
             state.size_field,
@@ -245,8 +248,8 @@ return {
             state.running
           ),
           text_card(
-            "Density",
-            "Display DPI (100–1000).",
+            t("display_density"),
+            t("display_density_summary"),
             state.density,
             "density_field",
             state.density_field,
@@ -256,8 +259,8 @@ return {
             state.running
           ),
           refresh_card(
-            "Minimum refresh rate",
-            "Lower refresh rate bound in Hz.",
+            t("display_min_refresh"),
+            t("display_min_refresh_summary"),
             state.min_hz,
             state.modes,
             "min_field",
@@ -268,8 +271,8 @@ return {
             state.running
           ),
           refresh_card(
-            "Maximum refresh rate",
-            "Peak refresh rate bound in Hz.",
+            t("display_max_refresh"),
+            t("display_max_refresh_summary"),
             state.max_hz,
             state.modes,
             "max_field",

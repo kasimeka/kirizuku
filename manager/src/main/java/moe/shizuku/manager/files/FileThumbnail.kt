@@ -7,6 +7,8 @@ data class FileThumbnail(val source: Source, val modified: Long, val size: Long,
         VIDEO("video"),
         /** What an audio file has embedded. */
         COVER("cover"),
+        /** The icon of the app in an APK. */
+        APP("app"),
     }
 
     fun encode(): String = "${source.wire}:$modified:$size:$path"

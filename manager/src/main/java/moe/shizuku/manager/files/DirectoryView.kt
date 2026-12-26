@@ -5,7 +5,6 @@ data class DirectoryView(
     val sort: Sort = NAME,
     val descending: Boolean = false,
     val showHidden: Boolean = false,
-    val search: String = "",
 ) {
     enum class Sort(val wire: String) {
         NAME("name"),
@@ -33,10 +32,7 @@ data class DirectoryView(
         return entries.filter(::shows).map(::Row).sortedWith(order).map(Row::entry)
     }
 
-    private fun shows(entry: PrivilegedFiles.RichEntry): Boolean {
-        val name = entry.name.display
-        return (showHidden || !name.startsWith('.')) && name.contains(search, ignoreCase = true)
-    }
+    private fun shows(entry: PrivilegedFiles.RichEntry): Boolean = showHidden || !entry.name.display.startsWith('.')
 
     /** What is compared, worked out once per entry rather than once per comparison. */
     private class Row(val entry: PrivilegedFiles.RichEntry) {
@@ -54,8 +50,8 @@ data class DirectoryPage(
 )
 
 /**
- * The folders last read, so that a page, a new order or a search costs no second reading of a folder that may hold tens
- * of thousands of files. A page asked for without a reading of its folder reads it.
+ * The folders last read, so that a page or a new order costs no second reading of a folder that may hold tens of
+ * thousands of files. A page asked for without a reading of its folder reads it.
  */
 class DirectoryPages(private val read: (String) -> PrivilegedFiles.RichListing) {
     private class Reading(val listing: PrivilegedFiles.RichListing) {

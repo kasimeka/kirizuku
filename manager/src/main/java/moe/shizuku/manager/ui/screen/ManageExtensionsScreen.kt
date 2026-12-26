@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Close
@@ -48,16 +46,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
+import moe.shizuku.manager.ext.app.AppChange
+import moe.shizuku.manager.ext.app.ExtensionAppState
+import moe.shizuku.manager.ext.app.ExtensionApps
 import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.cap.ExtensionGrant
 import moe.shizuku.manager.ext.cap.RiskLevel
+import moe.shizuku.manager.ext.cap.shownLabel
+import moe.shizuku.manager.ext.cap.shownSummary
+import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
-import moe.shizuku.manager.ext.manifest.ManifestResult
 import moe.shizuku.manager.ext.store.ExtensionCatalog
 import moe.shizuku.manager.ext.store.ExtensionHost
-import moe.shizuku.manager.ext.store.ExtensionStore
-import moe.shizuku.manager.ext.store.ExtensionUpdate
-import moe.shizuku.manager.ext.store.InstallResult
 import moe.shizuku.manager.ext.store.InstalledExtension
 import moe.shizuku.manager.ext.ui.IconRegistry
 import moe.shizuku.manager.ui.component.AppAlertDialog
@@ -69,7 +69,6 @@ import moe.shizuku.manager.ui.component.EmptyMessage
 import moe.shizuku.manager.ui.component.FeaturePlateIcon
 import moe.shizuku.manager.ui.component.IconAction
 import moe.shizuku.manager.ui.component.PillButton
-import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.ui.component.RowSwitch
 import moe.shizuku.manager.ui.component.ScreenTopBar
 import moe.shizuku.manager.ui.component.ScrollingList
@@ -95,9 +94,7 @@ private enum class ExtensionFilter(val label: String) {
 /** Full-screen Material 3 Expressive manager for built-in, optional, and custom Lua extensions. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ManageExtensionsScreen(
-    onBack: () -> Unit,
-) {
+fun ManageExtensionsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -108,20 +105,29 @@ fun ManageExtensionsScreen(
     var filter by remember { mutableStateOf(ExtensionFilter.INSTALLED) }
     var allExtensions by remember { mutableStateOf<List<InstalledExtension>>(emptyList()) }
     var extensionGrants by remember { mutableStateOf<Map<String, Map<Capability, ExtensionGrant>>>(emptyMap()) }
+    var installedApps by remember { mutableStateOf<Set<ExtensionId>>(emptySet()) }
     var guideDialogOpen by remember { mutableStateOf(false) }
     var checkingUpdates by remember { mutableStateOf(false) }
     val updates = remember { ExtensionUpdatesState() }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
     LaunchedEffect(refresh) {
-        val (loaded, grants) =
+        val (loaded, grants, apps) =
             withContext(Dispatchers.IO) {
                 val items = ExtensionHost.store(context).listEffective()
                 val perms = ExtensionHost.permissions(context)
-                items to items.associate { ext -> ext.manifest.id.value to perms.listGrants(ext.manifest.id) }
+                Triple(
+                    items,
+                    items.associate { ext -> ext.manifest.id.value to perms.listGrants(ext.manifest.id) },
+                    items
+                        .map { it.manifest }
+                        .filter { ExtensionApps.state(context, it) != ExtensionAppState.ABSENT }
+                        .mapTo(HashSet()) { it.id },
+                )
             }
         allExtensions = loaded
         extensionGrants = grants
+        installedApps = apps
     }
 
     val query = searchQuery.trim().lowercase()
@@ -180,7 +186,9 @@ fun ManageExtensionsScreen(
                     IconAction(
                         icon = Icons.Outlined.Search,
                         contentDescription = stringResource(R.string.shell_search),
-                    ) { searchOpen = true }
+                    ) {
+                        searchOpen = true
+                    }
                     IconAction(
                         icon = Icons.Outlined.SystemUpdate,
                         contentDescription = stringResource(R.string.ext_check_updates),
@@ -192,12 +200,14 @@ fun ManageExtensionsScreen(
                             checkingUpdates = false
                             if (check.updates.isEmpty()) {
                                 Toast.makeText(
-                                    context,
-                                    resources.getString(
-                                        if (check.unanswered > 0) R.string.update_check_failed else R.string.ext_updates_none
-                                    ),
-                                    Toast.LENGTH_SHORT,
-                                ).show()
+                                        context,
+                                        resources.getString(
+                                            if (check.unanswered > 0) R.string.update_check_failed
+                                            else R.string.ext_updates_none
+                                        ),
+                                        Toast.LENGTH_SHORT,
+                                    )
+                                    .show()
                             } else {
                                 updates.offer(check.updates)
                             }
@@ -206,7 +216,9 @@ fun ManageExtensionsScreen(
                     IconAction(
                         icon = Icons.Outlined.MenuBook,
                         contentDescription = stringResource(R.string.ext_guide_title),
-                    ) { guideDialogOpen = true }
+                    ) {
+                        guideDialogOpen = true
+                    }
                 }
             },
         )
@@ -328,6 +340,35 @@ fun ManageExtensionsScreen(
                             )
                         }
 
+                        val app = ext.manifest.app
+                        if (app != null && !ext.hidden) {
+                            item {
+                                SegmentedListItem(
+                                    centerSlots = true,
+                                    leadingContent = {
+                                        Icon(IconRegistry.resolve(app.icon), contentDescription = null)
+                                    },
+                                    headlineContent = { Text(app.name) },
+                                    supportingContent = { Text(stringResource(R.string.ext_app_desc)) },
+                                    switchState = extId in installedApps,
+                                    onSwitchChange = { wanted ->
+                                        scope.launch {
+                                            val change =
+                                                if (wanted) {
+                                                    ExtensionApps.add(context, ext.manifest)
+                                                } else {
+                                                    ExtensionApps.remove(context, extId)
+                                                }
+                                            if (change is AppChange.Failed) {
+                                                Toast.makeText(context, change.reason, Toast.LENGTH_LONG).show()
+                                            }
+                                            refresh++
+                                        }
+                                    },
+                                )
+                            }
+                        }
+
                         if (!ext.hidden) {
                             sensitiveCaps.forEach { cap ->
                                 item {
@@ -337,8 +378,7 @@ fun ManageExtensionsScreen(
                                         when (grant) {
                                             ExtensionGrant.Permanent ->
                                                 stringResource(R.string.grant_dialog_button_allow_always)
-                                            is ExtensionGrant.Timed ->
-                                                stringResource(R.string.ext_perm_timed)
+                                            is ExtensionGrant.Timed -> stringResource(R.string.ext_perm_timed)
                                             ExtensionGrant.Once,
                                             ExtensionGrant.Denied,
                                             null -> stringResource(R.string.ext_perm_ask_every_time)
@@ -368,7 +408,7 @@ fun ManageExtensionsScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                Text(cap.label, style = MaterialTheme.typography.bodyMedium)
+                                                Text(cap.shownLabel(), style = MaterialTheme.typography.bodyMedium)
                                                 StatusChip(riskLabel, emphasis = emphasis)
                                             }
                                         },
@@ -400,12 +440,9 @@ fun ManageExtensionsScreen(
     }
 }
 
-private const val EXT_DOCS_GUIDE_URL =
-    "https://github.com/kasimeka/kirizuku/blob/extensions/docs/lua-extensions.md"
-private const val EXT_DOCS_TYPES_URL =
-    "https://github.com/kasimeka/kirizuku/blob/extensions/docs/lua-api/kiri.lua"
-private const val EXT_DOCS_LIBRARY_URL =
-    "https://github.com/kasimeka/kirizuku/blob/extensions/extensions/README.md"
+private const val EXT_DOCS_GUIDE_URL = "https://github.com/kasimeka/kirizuku/blob/extensions/docs/lua-extensions.md"
+private const val EXT_DOCS_TYPES_URL = "https://github.com/kasimeka/kirizuku/blob/extensions/docs/lua-api/kiri.lua"
+private const val EXT_DOCS_LIBRARY_URL = "https://github.com/kasimeka/kirizuku/blob/extensions/extensions/README.md"
 
 @Composable
 internal fun ExtensionGuideDialog(onDismiss: () -> Unit) {
@@ -501,8 +538,8 @@ internal fun CapabilityReviewDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(cap.label, style = MaterialTheme.typography.bodyMedium)
-                            Text(cap.summary, style = MaterialTheme.typography.bodySmall)
+                            Text(cap.shownLabel(), style = MaterialTheme.typography.bodyMedium)
+                            Text(cap.shownSummary(), style = MaterialTheme.typography.bodySmall)
                         }
                         StatusChip(riskLabel, emphasis = emphasis)
                     }

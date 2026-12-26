@@ -1,6 +1,5 @@
 local ui = kiri.ui
-local t = kiri.i18n
-local tp = kiri.i18n_plural
+local t = require("strings")
 
 local function make_intent_draft()
   return {
@@ -14,7 +13,6 @@ local function make_intent_draft()
     categories = "",
     extras = {},
     flags = {},
-    next_extra_id = 1,
     targets = {},
     message = nil,
   }
@@ -49,6 +47,29 @@ local function is_sendable(d)
   return (d.action or "") ~= "" or (d.data or "") ~= "" or (d.component or "") ~= "" or (d.package_name or "") ~= ""
 end
 
+local function present(text)
+  return text ~= "" and text or nil
+end
+
+local function intent_of(d)
+  local extras = {}
+  for _, extra in ipairs(d.extras) do
+    if extra.key ~= "" then
+      extras[#extras + 1] = { key = extra.key, type = extra.type, value = extra.value }
+    end
+  end
+  return {
+    action = present(d.action),
+    data = present(d.data),
+    type = present(d.type),
+    component = present(d.component),
+    package_name = present(d.package_name),
+    categories = present(d.categories),
+    extras = extras,
+    flags = d.flags,
+  }
+end
+
 local function query_targets_async(d)
   if not is_sendable(d) then
     local st = kiri.state()
@@ -56,52 +77,39 @@ local function query_targets_async(d)
     kiri.commit(st)
     return
   end
-  local payload = {
-    broadcast = d.operation == "broadcast",
-    action = d.action,
-    data = d.data,
-    type = d.type,
-    component = d.component,
-    package_name = d.package_name,
-    categories = d.categories,
-    extras = d.extras,
-    flags = d.flags,
-  }
   kiri.spawn(function()
-    local ok, targets = pcall(kiri.await, "activities", "query_targets", payload)
+    local targets = kiri.value(kiri.activities.targets({ intent = intent_of(d), kind = d.operation }), {})
     local st = kiri.state()
-    if ok and type(targets) == "table" then
-      st.draft.targets = targets
-    else
-      st.draft.targets = {}
-    end
+    st.draft.targets = targets
     kiri.commit(st)
   end)
 end
 
+local function load_favorites()
+  return kiri.value(kiri.collect(kiri.activities.favorites), {})
+end
+
 local function load_initial()
   kiri.spawn(function()
-    local apps = kiri.await("activities", "list_apps")
-    local saved = kiri.await("activities", "saved_list")
-    local flags = kiri.await("activities", "list_flags")
+    local apps = kiri.value(kiri.collect(kiri.activities.apps), {})
+    local saved = load_favorites()
+    local flags = kiri.value(kiri.activities.flags(), {})
     local st = kiri.state()
     st.loading = false
-    st.apps = apps or {}
-    st.saved = saved or {}
-    st.all_flags = flags or {}
+    st.apps = apps
+    st.saved = saved
+    st.all_flags = flags
     kiri.commit(st)
   end)
 end
 
 local function load_activities(app)
   kiri.spawn(function()
-    local list = kiri.await("activities", "list_activities", {
-      package_name = app.package_name,
-      user_id = app.user_id,
-    })
+    local request = { package_name = app.package_name, user_id = app.user_id }
+    local list = kiri.value(kiri.collect(kiri.activities.list, request), {})
     local st = kiri.state()
     st.chosen_app = app
-    st.activities = list or {}
+    st.activities = list
     st.search = ""
     st.search_open = false
     st.error = nil
@@ -109,30 +117,34 @@ local function load_activities(app)
   end)
 end
 
-local function outcome_message(res, is_broadcast)
-  local o = res and res.outcome or "refused"
-  if o == "opened" then
+-- What to say about a start or a broadcast, or nil when it worked.
+local function failure_text(result, refused_key)
+  if result.ok then
     return nil
-  elseif o == "no_shell" then
+  elseif result.error.code == "unavailable" then
     return t("activities_needs_shizuku")
-  elseif o == "nothing" then
-    return t("intent_nothing")
-  elseif o == "gone" then
+  elseif result.error.code == "not_found" then
     return t("activities_gone")
-  elseif is_broadcast then
-    return t("intent_broadcast_refused")
-  else
-    return t("activities_refused")
   end
+  return t(refused_key)
 end
 
-local function is_saved_key(saved, key)
+local function is_saved(saved, activity)
   for _, s in ipairs(saved) do
-    if s.key == key then
+    if s.package_name == activity.package_name and s.name == activity.name then
       return true
     end
   end
   return false
+end
+
+local function launch(activity, user_id)
+  local result = kiri.activities.launch({
+    package_name = activity.package_name,
+    name = activity.name,
+    user_id = user_id,
+  })
+  return failure_text(result, "activities_refused")
 end
 
 local function filter_text(s, q)
@@ -198,11 +210,11 @@ local function render_apps_tab(state)
   end
   if not app.own_user then
     if app.user_state == "paused" then
-      items[#items + 1] = ui.note({ text = t("activities_user_paused"), error = true })
+      items[#items + 1] = ui.note({ text = t("activities_user_paused", app.user_name), error = true })
     elseif app.user_state == "stopped" then
-      items[#items + 1] = ui.note({ text = t("activities_user_stopped"), error = true })
+      items[#items + 1] = ui.note({ text = t("activities_user_stopped", app.user_name), error = true })
     end
-    items[#items + 1] = ui.note({ text = t("activities_other_user") })
+    items[#items + 1] = ui.note({ text = t("activities_other_user", app.user_name) })
   end
   items[#items + 1] = ui.note({ text = state.picking and t("intent_picking") or t("activities_long_press") })
 
@@ -213,7 +225,7 @@ local function render_apps_tab(state)
       local chip_text = act.launcher and t("activities_launcher")
         or (act.exported and t("activities_exported") or t("activities_not_exported"))
       local chip_emp = (act.launcher or not act.exported) and "soft" or "none"
-      local saved_now = is_saved_key(state.saved or {}, act.key)
+      local saved_now = is_saved(state.saved, act)
       local can_start = act.exported or act.launcher or app.own_user
       items[#items + 1] = ui.segmented_card({
         dimmed = not can_start,
@@ -434,11 +446,7 @@ return {
         local s = idx and state.saved[idx]
         if s then
           kiri.spawn(function()
-            local res = kiri.await("activities", "launch_saved", {
-              package_name = s.package_name,
-              name = s.name,
-            })
-            local msg = outcome_message(res, false)
+            local msg = launch(s)
             if msg then
               kiri.toast(msg)
             end
@@ -449,12 +457,10 @@ return {
         local s = idx and state.saved[idx]
         if s then
           kiri.spawn(function()
-            local saved = kiri.await("activities", "saved_remove", {
-              package_name = s.package_name,
-              name = s.name,
-            })
+            kiri.activities.remove_favorite({ package_name = s.package_name, name = s.name })
+            local saved = load_favorites()
             local st = kiri.state()
-            st.saved = saved or {}
+            st.saved = saved
             kiri.commit(st)
           end)
         end
@@ -473,15 +479,7 @@ return {
             query_targets_async(state.draft)
           else
             kiri.spawn(function()
-              local res = kiri.await("activities", "launch_activity", {
-                package_name = act.package_name,
-                name = act.name,
-                label = act.label,
-                user_id = app.user_id,
-                exported = act.exported,
-                launcher = act.launcher,
-              })
-              local msg = outcome_message(res, false)
+              local msg = launch(act, app.user_id)
               local st = kiri.state()
               st.error = msg
               kiri.commit(st)
@@ -493,13 +491,14 @@ return {
         local act = idx and state.activities[idx]
         if act then
           kiri.spawn(function()
-            local saved = kiri.await("activities", "saved_toggle", {
+            kiri.activities.toggle_favorite({
               package_name = act.package_name,
               name = act.name,
-              title = act.title,
+              title = present(act.title),
             })
+            local saved = load_favorites()
             local st = kiri.state()
-            st.saved = saved or {}
+            st.saved = saved
             kiri.commit(st)
           end)
         end
@@ -511,15 +510,7 @@ return {
         state.detail = nil
         if act and app then
           kiri.spawn(function()
-            local res = kiri.await("activities", "launch_activity", {
-              package_name = act.package_name,
-              name = act.name,
-              label = act.label,
-              user_id = app.user_id,
-              exported = act.exported,
-              launcher = act.launcher,
-            })
-            local msg = outcome_message(res, false)
+            local msg = launch(act, app.user_id)
             if msg then
               kiri.toast(msg)
             end
@@ -545,9 +536,9 @@ return {
       elseif id == "uri_load" then
         local raw = state.draft.uri
         kiri.spawn(function()
-          local parsed = kiri.await("activities", "parse_uri", { uri = raw })
+          local parsed = kiri.value(kiri.activities.parse_uri({ uri = raw }))
           local st = kiri.state()
-          if not parsed or not parsed.ok then
+          if not parsed then
             st.draft.message = t("intent_uri_invalid")
           else
             st.draft.action = parsed.action or ""
@@ -556,8 +547,8 @@ return {
             st.draft.package_name = parsed.package_name or ""
             st.draft.component = parsed.component or ""
             st.draft.categories = parsed.categories or ""
-            st.draft.flags = parsed.flags or {}
-            st.draft.extras = parsed.extras or {}
+            st.draft.flags = parsed.flags
+            st.draft.extras = parsed.extras
             st.draft.message = nil
             query_targets_async(st.draft)
           end
@@ -568,9 +559,7 @@ return {
         state.chosen_app = nil
         state.tab = 0
       elseif id == "extra_add" then
-        local eid = state.draft.next_extra_id
-        state.draft.next_extra_id = eid + 1
-        state.draft.extras[#state.draft.extras + 1] = { id = eid, key = "", type = "string", value = "" }
+        state.draft.extras[#state.draft.extras + 1] = { key = "", type = "string", value = "" }
       elseif id:sub(1, 10) == "extra_del:" then
         local idx = tonumber(id:sub(11))
         if idx then
@@ -585,21 +574,15 @@ return {
         end
       elseif id == "send_intent" then
         local d = state.draft
+        if not is_sendable(d) then
+          d.message = t("intent_nothing")
+          return state
+        end
         local is_bc = d.operation == "broadcast"
-        local method = is_bc and "send_broadcast" or "launch_intent"
-        local payload = {
-          action = d.action,
-          data = d.data,
-          type = d.type,
-          component = d.component,
-          package_name = d.package_name,
-          categories = d.categories,
-          extras = d.extras,
-          flags = d.flags,
-        }
+        local send = is_bc and kiri.activities.broadcast or kiri.activities.start
+        local payload = { intent = intent_of(d) }
         kiri.spawn(function()
-          local res = kiri.await("activities", method, payload)
-          local msg = outcome_message(res, is_bc)
+          local msg = failure_text(send(payload), is_bc and "intent_broadcast_refused" or "activities_refused")
           local st = kiri.state()
           st.draft.message = msg
           kiri.commit(st)
@@ -619,9 +602,9 @@ return {
     local subtitle = nil
     if not is_builder then
       if state.chosen_app then
-        subtitle = tp("activities_count", #(state.activities or {}), #(state.activities or {}))
+        subtitle = t("activities_count", #(state.activities or {}))
       else
-        subtitle = tp("activities_apps_count", #(state.apps or {}), #(state.apps or {}))
+        subtitle = t("activities_apps_count", #(state.apps or {}))
       end
     end
     local actions = {}

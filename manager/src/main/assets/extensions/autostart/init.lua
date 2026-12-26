@@ -1,8 +1,14 @@
 local ui = kiri.ui
+local t = require("strings")
 local apps_lib = require("lib.apps")
 local shared_ui = require("lib.ui")
 
 local OP = "RUN_ANY_IN_BACKGROUND"
+
+local function gate_is_on()
+  local status = kiri.value(kiri.autostart.status())
+  return status ~= nil and status.gate_on
+end
 
 local app_key = apps_lib.app_key
 local split_key = apps_lib.split_key
@@ -11,20 +17,15 @@ local copy_set = apps_lib.copy_set
 local function refresh_all()
   kiri.spawn(function()
     local status = kiri.shizuku_status()
-    local apps = kiri.await("apps.read", "list_installed", {}) or {}
+    local apps = kiri.value(kiri.collect(kiri.apps.installed), {})
     local denied = {}
     if status.running then
-      local list = kiri.await("appops", "read_denied", { op = OP }) or {}
-      for _, entry in ipairs(list) do
+      for _, entry in ipairs(kiri.value(kiri.collect(kiri.appops.denied, { op = OP }), {})) do
         denied[app_key(entry.user_id, entry.package_name)] = true
       end
     end
-    local pinned_list = kiri.await("pins", "all", {}) or {}
-    local pinned = {}
-    for _, entry in ipairs(pinned_list) do
-      pinned[app_key(entry.user_id, entry.package_name)] = true
-    end
-    local gate_on = kiri.await("appops", "autostart_gate_is_on", {}) == true
+    local pinned = apps_lib.pins_to_set(kiri.value(kiri.collect(kiri.pins.list), {}))
+    local gate_on = gate_is_on()
     local s = kiri.state()
     s.loading = false
     s.running = status.running == true
@@ -108,13 +109,13 @@ local function apply_bulk(block)
   kiri.spawn(function()
     for _, key in ipairs(targets) do
       local uid, pkg = split_key(key)
-      local ok = kiri.await("appops", "set_blocked", {
+      local result = kiri.appops.set_blocked({
         op = OP,
         user_id = uid,
         package_name = pkg,
-        block = block,
+        blocked = block,
       })
-      if ok then
+      if result.ok then
         local st = kiri.state()
         st.blocked[key] = block and true or nil
         kiri.commit(st)
@@ -125,15 +126,15 @@ end
 
 return {
   is_active = function()
-    return kiri.call("appops", "autostart_is_active", {}) == true
+    local status = kiri.value(kiri.autostart.status())
+    return status ~= nil and (status.blocked_count or 0) > 0
   end,
 
-  switch_is_on = function()
-    return kiri.call("appops", "autostart_gate_is_on", {}) == true
-  end,
+  switch_is_on = gate_is_on,
 
   switch_apply = function(on)
-    return kiri.call("appops", "autostart_gate_set", { on = on == true }) == true
+    kiri.autostart.set_gate({ enabled = on == true })
+    return gate_is_on()
   end,
 
   init = function()
@@ -142,7 +143,7 @@ return {
     return {
       loading = true,
       running = status.running == true,
-      gate_on = kiri.call("appops", "autostart_gate_is_on", {}) == true,
+      gate_on = gate_is_on(),
       apps = {},
       blocked = {},
       loaded_blocked = {},
@@ -180,17 +181,17 @@ return {
         local block = event.value == true
         state.blocked[key] = block and true or nil
         kiri.spawn(function()
-          local ok = kiri.await("appops", "set_blocked", {
+          local result = kiri.appops.set_blocked({
             op = OP,
             user_id = uid,
             package_name = pkg,
-            block = block,
+            blocked = block,
           })
-          if not ok then
+          if not result.ok then
             local st = kiri.state()
             st.blocked[key] = (not block) and true or nil
             kiri.commit(st)
-            kiri.toast("Failed to update autostart op.")
+            kiri.toast(t("autostart_failed"))
           end
         end)
       end
@@ -233,9 +234,9 @@ return {
         local next_pin = not state.pinned[key]
         state.pinned[key] = next_pin and true or nil
         kiri.spawn(function()
-          local is_pinned = kiri.await("pins", "toggle", { user_id = uid, package_name = pkg })
+          local is_pinned = kiri.value(kiri.pins.toggle({ user_id = uid, package_name = pkg }))
           local st = kiri.state()
-          st.pinned[key] = is_pinned == true and true or nil
+          st.pinned[key] = is_pinned and true or nil
           kiri.commit(st)
         end)
       elseif type(id) == "string" and string.sub(id, 1, 4) == "app:" then
@@ -254,29 +255,29 @@ return {
     local items = {}
 
     if not state.running then
-      items[#items + 1] = ui.note({ text = "Start Shizuku to change autostart rules.", error = true })
+      items[#items + 1] = ui.note({ text = t("autostart_needs_shizuku"), error = true })
     end
 
     items[#items + 1] = shared_ui.filter_bar({
-      ui.filter_chip({ id = "filter:all", label = "All", selected = state.filter == "all" }),
-      ui.filter_chip({ id = "filter:blocked", label = "Blocked", selected = state.filter == "blocked" }),
-      ui.filter_chip({ id = "filter:allowed", label = "Allowed", selected = state.filter == "allowed" }),
+      ui.filter_chip({ id = "filter:all", label = t("filter_all"), selected = state.filter == "all" }),
+      ui.filter_chip({ id = "filter:blocked", label = t("blocked"), selected = state.filter == "blocked" }),
+      ui.filter_chip({ id = "filter:allowed", label = t("allowed"), selected = state.filter == "allowed" }),
     })
 
     if state.loading then
       items[#items + 1] = ui.loading({})
     elseif #shown == 0 then
-      items[#items + 1] = ui.empty({ text = "No matching apps." })
+      items[#items + 1] = ui.empty({ text = t("apps_no_match") })
     else
       for _, app in ipairs(shown) do
         local key = app_key(app.user_id, app.package_name)
         local is_blocked = state.blocked[key] == true
         local chips = {}
         if app.system then
-          chips[#chips + 1] = { text = "System", emphasis = "system" }
+          chips[#chips + 1] = { text = t("system"), emphasis = "system" }
         end
         if is_blocked then
-          chips[#chips + 1] = { text = "Blocked", emphasis = "warn" }
+          chips[#chips + 1] = { text = t("blocked"), emphasis = "warn" }
         end
         items[#items + 1] = ui.app_row({
           id = "app:" .. key,
@@ -305,29 +306,29 @@ return {
         count = sel_count,
         total = #shown,
         actions = {
-          { id = "bulk_block", label = "Block" },
-          { id = "bulk_allow", label = "Allow" },
+          { id = "bulk_block", label = t("block") },
+          { id = "bulk_allow", label = t("allow") },
         },
       })
     else
       top_bar = ui.top_bar({
-        title = kiri.i18n("tab_autostart"),
+        title = t("tab_autostart"),
         back = true,
         refresh = true,
         search_id = "search",
         search_query = state.query,
         search_open = state.search_open,
-        search_hint = "Search apps",
+        search_hint = t("search_apps"),
         display_menu = ui.display_menu({
           id = "sort",
           selected_order = state.sort_order,
           orders = {
-            { value = "name", label = "Name" },
-            { value = "package", label = "Package" },
+            { value = "name", label = t("name") },
+            { value = "package", label = t("package_label") },
           },
           switches = {
-            { id = "show_system", label = "Show system apps", checked = state.show_system },
-            { id = "keep_in_place", label = "Keep rows in place", checked = state.keep_in_place },
+            { id = "show_system", label = t("show_system"), checked = state.show_system },
+            { id = "keep_in_place", label = t("keep_in_place"), checked = state.keep_in_place },
           },
         }),
       })

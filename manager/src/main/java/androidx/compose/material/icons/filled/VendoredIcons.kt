@@ -186,3 +186,15 @@ val Icons.Filled.Stop: ImageVector
     get() =
         _ic_mi_filled_stop
             ?: vendoredIcon(R.drawable.ic_mi_filled_stop, "ic_mi_filled_stop").also { _ic_mi_filled_stop = it }
+
+private var _ic_mi_filled_menu: ImageVector? = null
+val Icons.Filled.Menu: ImageVector
+    get() =
+        _ic_mi_filled_menu
+            ?: vendoredIcon(R.drawable.ic_mi_filled_menu, "ic_mi_filled_menu").also { _ic_mi_filled_menu = it }
+
+private var _ic_mi_filled_folder: ImageVector? = null
+val Icons.Filled.Folder: ImageVector
+    get() =
+        _ic_mi_filled_folder
+            ?: vendoredIcon(R.drawable.ic_mi_filled_folder, "ic_mi_filled_folder").also { _ic_mi_filled_folder = it }

@@ -1,5 +1,5 @@
 local ui = kiri.ui
-local t = kiri.i18n
+local t = require("strings")
 local apps_lib = require("lib.apps")
 local CURATED_OPS = require("ops")
 
@@ -37,14 +37,14 @@ end
 
 local function load_all()
   kiri.spawn(function()
-    local apps = kiri.await("apps.read", "list_installed_copies")
-    local pins = kiri.await("pins", "all")
+    local apps = kiri.value(kiri.collect(kiri.apps.copies), {})
+    local pins = kiri.value(kiri.collect(kiri.pins.list), {})
     local st = kiri.state()
     st.loading = false
-    st.apps = apps or {}
+    st.apps = apps
     st.ops = CURATED_OPS
-    st.pins = pins or {}
-    st.sort_pins = pins or {}
+    st.pins = pins
+    st.sort_pins = pins
     kiri.commit(st)
   end)
 end
@@ -66,8 +66,7 @@ local function open_op_apps(op)
     local status = kiri.shizuku_status()
     local modes = {}
     if status and status.running then
-      local raw = kiri.await("appops", "read_op_modes", { op = op.name, apps = req_apps })
-      for _, entry in ipairs(raw or {}) do
+      for _, entry in ipairs(kiri.value(kiri.appops.modes({ op = op.name, apps = req_apps }), {})) do
         modes[app_key(entry.user_id, entry.package_name)] = entry.mode
       end
     end
@@ -129,10 +128,10 @@ local function render_apps_tab(state)
       chips[#chips + 1] = { text = t("system"), emphasis = "system" }
     end
     if app.disabled then
-      chips[#chips + 1] = { text = "Disabled", emphasis = "warn" }
+      chips[#chips + 1] = { text = t("disabled"), emphasis = "warn" }
     end
     if app.suspended then
-      chips[#chips + 1] = { text = "Suspended", emphasis = "warn" }
+      chips[#chips + 1] = { text = t("suspended"), emphasis = "warn" }
     end
     items[#items + 1] = ui.app_row({
       id = "app:" .. k,
@@ -159,15 +158,16 @@ local function render_ops_tab(state)
   local items = {}
   local count = 0
   for i, op in ipairs(state.ops or {}) do
-    local hay = ((op.label or "") .. " " .. (op.note or "") .. " " .. (op.name or "")):lower()
+    local label, note = t(op.label_key), t(op.note_key)
+    local hay = (label .. " " .. note .. " " .. op.name):lower()
     if q == "" or hay:find(q, 1, true) ~= nil then
       count = count + 1
       items[#items + 1] = ui.segmented_card({
         child = ui.list_item({
           id = "open_op:" .. i,
           icon = op.icon,
-          headline = op.label,
-          supporting = (op.note ~= "" and (op.note .. "\n") or "") .. op.name,
+          headline = label,
+          supporting = note .. "\n" .. op.name,
           trailing_chevron = true,
         }),
       })
@@ -228,7 +228,7 @@ local function render_bulk_dialog(state)
     for i, op in ipairs(state.ops or {}) do
       children[#children + 1] = ui.choice_row({
         id = "bulk_op:" .. i,
-        label = op.label,
+        label = t(op.label_key),
         supporting = op.name,
         selected = b.op == op.name,
       })
@@ -250,9 +250,9 @@ local function render_bulk_dialog(state)
       confirm_label = t("apply"),
       content = ui.column({
         children = {
-          ui.text({ text = t("manage_bulk_confirm_op") .. ": " .. (b.op or "") }),
-          ui.text({ text = t("manage_bulk_confirm_mode") .. ": " .. (b.mode or "") }),
-          ui.text({ text = t("manage_bulk_confirm_targets") .. ": " .. tostring(#b.targets) }),
+          ui.text({ text = t("manage_bulk_confirm_op", b.op or "") }),
+          ui.text({ text = t("manage_bulk_confirm_mode", b.mode or "") }),
+          ui.text({ text = t("manage_bulk_confirm_targets", #b.targets) }),
         },
       }),
     })
@@ -284,13 +284,7 @@ local function render_bulk_dialog(state)
   return nil
 end
 
-local function split_key(k)
-  local sep = k:find(":", 1, true)
-  if not sep then
-    return 0, k
-  end
-  return tonumber(k:sub(1, sep - 1)) or 0, k:sub(sep + 1)
-end
+local split_key = apps_lib.split_key
 
 return {
   init = function()
@@ -347,13 +341,13 @@ return {
           local prev = state.op_modes[k]
           state.op_modes[k] = mode
           kiri.spawn(function()
-            local ok = kiri.await("appops", "set_op", {
+            local result = kiri.appops.set_mode({
               user_id = uid,
               package_name = pkg,
               op = op_name,
               mode = mode,
             })
-            if not ok then
+            if not result.ok then
               local st = kiri.state()
               st.op_modes[k] = prev
               kiri.commit(st)
@@ -430,8 +424,8 @@ return {
         end
       elseif id == "bulk_confirm:confirm" then
         if state.bulk and state.bulk.op and state.bulk.mode then
-          local op = state.bulk.op
-          local mode = state.bulk.mode
+          local op = state.bulk.op --[[@as string]]
+          local mode = state.bulk.mode --[[@as KiriAppOpMode]]
           local targets = state.bulk.targets
           state.bulk.stage = "progress"
           state.bulk.done = 0
@@ -441,18 +435,18 @@ return {
             local results = {}
             for _, k in ipairs(targets) do
               local uid, pkg = split_key(k)
-              local ok = kiri.await("appops", "set_op", {
+              local ok = kiri.appops.set_mode({
                 user_id = uid,
                 package_name = pkg,
                 op = op,
                 mode = mode,
-              })
+              }).ok
               if ok then
                 changed = changed + 1
               else
                 failed = failed + 1
               end
-              results[#results + 1] = { key = k, ok = ok == true }
+              results[#results + 1] = { key = k, ok = ok }
               local st = kiri.state()
               if st.bulk then
                 st.bulk.done = #results
@@ -486,10 +480,10 @@ return {
         end
         state.pins = next_pins
         kiri.spawn(function()
-          kiri.await("pins", "toggle", { user_id = uid, package_name = pkg })
-          local pins = kiri.await("pins", "all")
+          kiri.pins.toggle({ user_id = uid, package_name = pkg })
+          local pins = kiri.value(kiri.collect(kiri.pins.list), {})
           local st = kiri.state()
-          st.pins = pins or {}
+          st.pins = pins
           kiri.commit(st)
         end)
       elseif id:sub(1, 4) == "app:" then
@@ -522,13 +516,13 @@ return {
           local prev = state.op_modes[k]
           state.op_modes[k] = mode
           kiri.spawn(function()
-            local ok = kiri.await("appops", "set_op", {
+            local result = kiri.appops.set_mode({
               user_id = uid,
               package_name = pkg,
               op = op_name,
               mode = mode,
             })
-            if not ok then
+            if not result.ok then
               local st = kiri.state()
               st.op_modes[k] = prev
               kiri.commit(st)
@@ -547,7 +541,7 @@ return {
     if state.chosen_op then
       return ui.screen({
         top_bar = ui.top_bar({
-          title = state.chosen_op.label,
+          title = t(state.chosen_op.label_key),
           subtitle = state.chosen_op.name,
           back = true,
           back_id = "back_op",

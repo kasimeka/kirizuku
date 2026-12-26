@@ -1,0 +1,431 @@
+package moe.shizuku.manager.ext.api
+
+import android.os.Environment
+import java.io.IOException
+import java.io.InputStream
+import moe.shizuku.manager.ext.vm.LuaValue
+import moe.shizuku.manager.ext.vm.asMapOrNull
+import moe.shizuku.manager.files.ArchiveCodec
+import moe.shizuku.manager.files.ConflictPlan
+import moe.shizuku.manager.files.DirectoryPages
+import moe.shizuku.manager.files.DirectoryView
+import moe.shizuku.manager.files.FileJobRunner
+import moe.shizuku.manager.files.FileQuery
+import moe.shizuku.manager.files.FileSearches
+import moe.shizuku.manager.files.FileStore
+import moe.shizuku.manager.files.FileThumbnail
+import moe.shizuku.manager.files.FilesBackend
+import moe.shizuku.manager.files.FoundFile
+import moe.shizuku.manager.files.FsPath
+import moe.shizuku.manager.files.ModeBits
+import moe.shizuku.manager.files.PrivatePaths
+import moe.shizuku.manager.files.PrivilegedFiles
+import moe.shizuku.manager.toolbox.files.FileKind
+import moe.shizuku.manager.toolbox.files.editableText
+import moe.shizuku.manager.toolbox.files.fileKindIconName
+import moe.shizuku.manager.toolbox.files.formatFileDetail
+import moe.shizuku.manager.toolbox.files.kindOf
+import moe.shizuku.manager.toolbox.files.mimeOf
+import moe.shizuku.manager.toolbox.install.InstallInbox
+import moe.shizuku.manager.toolbox.install.isInstallerPackage
+
+private const val NAMES_MAX = 16_384
+private const val PREVIEW_BYTES_MAX = 64 * 1024
+private const val INSTALL_PATHS_MAX = 256
+/** The text crosses into the extension's VM, capped at 8 MiB, several times over; a longer file is previewed. */
+private const val READ_TEXT_BYTES_MAX = 256 * 1024
+private const val WRITE_TEXT_BYTES_MAX = 2 * 1024 * 1024
+private const val MODE_MAX = 0xFFF
+private val HEX = HexFormat { upperCase = false }
+
+/** What the rest of the app does with a file. */
+internal interface FileHandover {
+    fun access(): FilesBackend.Mode
+
+    /** False when no app takes it. */
+    fun openWith(path: String, name: String, chooser: Boolean): Boolean
+
+    fun hasInstaller(): Boolean
+}
+
+internal fun filesApi(
+    files: FileStore,
+    jobs: FileJobRunner,
+    searches: FileSearches,
+    handover: FileHandover,
+): ApiNamespace =
+    apiNamespace("files") {
+        on("status") { record("access" to handover.access().wire.lua()) }
+        on("storages") { storages() }
+        folders(files)
+        search(searches)
+        contents(files)
+        otherApps(files, handover)
+        changes(files)
+        fileJobs(files, jobs)
+    }
+
+private fun ApiNamespaceBuilder.folders(files: FileStore) {
+    val pages = DirectoryPages { path -> files.listRich(path) }
+    on("list") {
+        val path = args.path("path").value
+        val page = pages.read(path, args, LIST_ROWS_MAX, refresh = args.flagOrNull("refresh") == true)
+        record(
+            "items" to page.entries.lua { entryRecord(it, path) },
+            "offset" to page.offset.lua(),
+            "total" to page.total.lua(),
+            "truncated" to page.truncated.lua(),
+        )
+    }
+    on("names") {
+        val page = pages.read(args.path("path").value, args, NAMES_MAX, refresh = false)
+        record(
+            "items" to page.entries.lua { it.name.display.lua() },
+            "offset" to page.offset.lua(),
+            "total" to page.total.lua(),
+        )
+    }
+    on("stat") {
+        val path = args.path("path")
+        entryRecord(files.existing(path.value), path.parent)
+    }
+}
+
+private fun ApiNamespaceBuilder.search(searches: FileSearches) {
+    on("search") {
+        val text = args.text("query").trim()
+        if (text.isEmpty()) refuse(ApiErrorCode.INVALID, "'query' is empty")
+        val query = FileQuery(args.path("path").value, text, showHidden = args.flagOrNull("show_hidden") == true)
+        record("search" to searches.start(owner, query).lua())
+    }
+    on("found") {
+        val request = args.page(LIST_ROWS_MAX)
+        searches.read(owner, args.searchId()) { it.lua(request) { file -> foundRecord(file) } } ?: noSuchSearch()
+    }
+    on("found_paths") {
+        val request = args.page(NAMES_MAX)
+        searches.read(owner, args.searchId()) { snapshot ->
+            snapshot.lua(request) { FsPath.join(it.folder, it.entry.name.display).lua() }
+        } ?: noSuchSearch()
+    }
+    on("stop_search") {
+        if (!searches.stop(owner, args.searchId())) noSuchSearch()
+        LuaValue.Nil
+    }
+}
+
+private fun ApiArgs.searchId(): Int = int("search", 1..Int.MAX_VALUE)
+
+private fun noSuchSearch(): Nothing = refuse(ApiErrorCode.NOT_FOUND, "no such search, or a later one took its place")
+
+private fun FileSearches.Snapshot.lua(request: PageRequest, encode: (FoundFile) -> LuaValue): LuaValue {
+    val page = found.pageOf(request, encode).asMapOrNull().orEmpty()
+    val ending =
+        when (val how = state) {
+            FileSearches.State.Running -> mapOf("state" to "running".lua())
+            is FileSearches.State.Done -> mapOf("state" to "done".lua(), "truncated" to how.truncated.lua())
+            is FileSearches.State.Failed -> mapOf("state" to "failed".lua(), "message" to how.message.lua())
+        }
+    return record(*(page + ending).toList().toTypedArray())
+}
+
+private fun ApiNamespaceBuilder.contents(files: FileStore) {
+    on("preview") {
+        val bytes = files.head(args.path("path").value, PREVIEW_BYTES_MAX)
+        if (0.toByte() in bytes) {
+            record("kind" to "binary".lua())
+        } else {
+            record(
+                "kind" to "text".lua(),
+                "text" to bytes.toString(Charsets.UTF_8).lua(),
+                "truncated" to (bytes.size == PREVIEW_BYTES_MAX).lua(),
+            )
+        }
+    }
+    on("read_text") {
+        val path = args.path("path")
+        val bytes = files.head(path.value, READ_TEXT_BYTES_MAX + 1)
+        if (bytes.size > READ_TEXT_BYTES_MAX) {
+            refuse(ApiErrorCode.TOO_LARGE, "${path.name} is over ${READ_TEXT_BYTES_MAX / BYTES_PER_KIB} KiB")
+        }
+        // Shown as text it is not, a file would be saved as that text too.
+        editableText(bytes)?.lua() ?: refuse(ApiErrorCode.UNSUPPORTED, "${path.name} is not a text file")
+    }
+    on("archive_entries") {
+        val path = args.path("path")
+        val request = args.page(LIST_ROWS_MAX)
+        val format = path.archiveFormat()
+        files.read(files.existing(path.value).let { path.value }).use { input ->
+            ArchiveCodec.list(input, format).pageOf(request) { entry ->
+                record(
+                    "path" to entry.path.lua(),
+                    "directory" to entry.directory.lua(),
+                    "size" to entry.size.lua(),
+                    "modified" to entry.modifiedMs.lua(),
+                )
+            }
+        }
+    }
+}
+
+private fun ApiNamespaceBuilder.otherApps(files: FileStore, handover: FileHandover) {
+    on("open_with") {
+        val path = args.path("path")
+        val _ = files.existing(path.value)
+        val opened =
+            handover.openWith(path.value, args.textOrNull("name") ?: path.name, args.flagOrNull("chooser") == true)
+        if (opened) LuaValue.Nil else refuse(ApiErrorCode.UNSUPPORTED, "no app opens ${path.name}")
+    }
+    on("can_install") { (handover.hasInstaller() && isInstallerPackage(args.text("name"))).lua() }
+    on("install") {
+        val paths = args.paths("paths", INSTALL_PATHS_MAX)
+        if (!handover.hasInstaller()) refuse(ApiErrorCode.UNSUPPORTED, "the installer is switched off")
+        paths
+            .firstOrNull { !isInstallerPackage(it.name) }
+            ?.let { refuse(ApiErrorCode.INVALID, "${it.name} is not a package") }
+        paths.forEach { PrivatePaths.requireOutside(it.value) }
+        InstallInbox.put(paths.map { it.value }, emptyList())
+        LuaValue.Nil
+    }
+}
+
+private fun ApiNamespaceBuilder.changes(files: FileStore) {
+    on("mkdir") {
+        val path = files.free(args.path("path"))
+        files.mkdir(path)
+        LuaValue.Nil
+    }
+    on("create_file") {
+        val path = files.free(args.path("path"))
+        files.createFile(path)
+        LuaValue.Nil
+    }
+    on("rename") {
+        val from = args.path("from")
+        val to = args.path("to")
+        val _ = files.existing(from.value)
+        // The system call replaces what has the new name. Only the case may differ, on storage that ignores it.
+        if (!from.value.equals(to.value, ignoreCase = true)) files.free(to)
+        changed(files.rename(from.value, to.value), "could not rename ${from.name}")
+    }
+    on("chmod") {
+        val path = args.path("path").value
+        val mode = args.int("mode", 0..MODE_MAX)
+        val _ = files.existing(path)
+        files.chmod(path, mode)
+        LuaValue.Nil
+    }
+    on("chown") {
+        val path = args.path("path").value
+        val uid = args.int("uid", 0..Int.MAX_VALUE)
+        val gid = args.int("gid", 0..Int.MAX_VALUE)
+        val _ = files.existing(path)
+        files.chown(path, uid, gid)
+        LuaValue.Nil
+    }
+    on("write_text") {
+        val path = args.path("path")
+        val bytes = args.text("text", WRITE_TEXT_BYTES_MAX).toByteArray()
+        if (bytes.size > WRITE_TEXT_BYTES_MAX) {
+            refuse(ApiErrorCode.TOO_LARGE, "a text of over ${WRITE_TEXT_BYTES_MAX / BYTES_PER_KIB} KiB")
+        }
+        files.write(path.value).use { it.write(bytes) }
+        LuaValue.Nil
+    }
+}
+
+private fun ApiNamespaceBuilder.fileJobs(files: FileStore, jobs: FileJobRunner) {
+    on("start") {
+        val id =
+            jobs.start(owner, args.jobRequest(files))
+                ?: refuse(ApiErrorCode.BUSY, "${FileJobRunner.JOBS_MAX} file jobs run already")
+        record("job" to id.lua())
+    }
+    on("job") {
+        when (val state = jobs.status(owner, args.jobId())) {
+            is FileJobRunner.JobState.Known -> state.lua()
+            FileJobRunner.JobState.Unknown -> refuse(ApiErrorCode.NOT_FOUND, "no such job")
+        }
+    }
+    on("resolve") {
+        val decision =
+            ConflictPlan.Decision(
+                action = args.choice("action", ConflictPlan.Action.entries) { it.wire },
+                scope =
+                    args.choiceOrNull("scope", ConflictPlan.Scope.entries) { it.wire } ?: ConflictPlan.Scope.THIS_ITEM,
+            )
+        if (!jobs.resolveConflict(owner, args.jobId(), decision)) {
+            refuse(ApiErrorCode.NOT_FOUND, "no such job waits for an answer")
+        }
+        LuaValue.Nil
+    }
+    on("cancel") {
+        if (!jobs.cancel(owner, args.jobId())) refuse(ApiErrorCode.NOT_FOUND, "no such job is running")
+        LuaValue.Nil
+    }
+}
+
+internal fun ApiArgs.jobId(): Int = int("job", 1..Int.MAX_VALUE)
+
+private fun storages(): LuaValue {
+    // Null in a test on the JVM.
+    @Suppress("SdCardPath") val internal = Environment.getExternalStorageDirectory()?.path ?: "/sdcard"
+    return listOf(
+            Triple(internal, "Internal storage", "internal"),
+            Triple("$internal/Android/data", "Android/data", "app_data"),
+            Triple("$internal/Android/obb", "Android/obb", "app_obb"),
+            Triple("/data/local/tmp", "Temp (/data/local/tmp)", "tmp"),
+            Triple("/system", "System", "system"),
+            Triple("/", "Root (/)", "root"),
+        )
+        .lua { (path, label, kind) -> record("path" to path.lua(), "label" to label.lua(), "kind" to kind.lua()) }
+}
+
+private enum class Order {
+    ASCENDING,
+    DESCENDING,
+}
+
+private fun DirectoryPages.read(path: String, args: ApiArgs, rowsMax: Int, refresh: Boolean) =
+    args.page(rowsMax).let { request ->
+        page(
+            path = path,
+            view =
+                DirectoryView(
+                    sort = args.choiceOrNull("sort", DirectoryView.Sort.entries) { it.wire } ?: DirectoryView.Sort.NAME,
+                    descending = args.choiceOrNull("order", Order.entries) { it.name.lowercase() } == Order.DESCENDING,
+                    showHidden = args.flagOrNull("show_hidden") == true,
+                ),
+            offset = request.offset,
+            limit = request.limit,
+            refresh = refresh,
+        )
+    }
+
+private fun FileStore.existing(path: String): PrivilegedFiles.RichEntry =
+    statRich(path) ?: refuse(ApiErrorCode.NOT_FOUND, "$path is not there, or may not be read")
+
+private fun FileStore.free(path: AbsolutePath): String =
+    if (exists(path.value)) refuse(ApiErrorCode.EXISTS, "${path.name} already exists") else path.value
+
+/** Up to [bytesMax] bytes from the start of a file. InputStream.readNBytes is only in Android 13 and later. */
+@Throws(IOException::class)
+private fun FileStore.head(path: String, bytesMax: Int): ByteArray {
+    val _ = existing(path)
+    return read(path).use { it.readUpTo(bytesMax) }
+}
+
+private fun InputStream.readUpTo(bytesMax: Int): ByteArray {
+    val buffer = ByteArray(bytesMax)
+    var filled = 0
+    while (filled < bytesMax) {
+        val read = read(buffer, filled, bytesMax - filled)
+        if (read < 0) break
+        filled += read
+    }
+    return buffer.copyOf(filled)
+}
+
+private fun AbsolutePath.archiveFormat(): ArchiveCodec.Format =
+    ArchiveCodec.Format.fromName(name) ?: refuse(ApiErrorCode.UNSUPPORTED, "$name is not an archive this app reads")
+
+private fun entryRecord(entry: PrivilegedFiles.RichEntry, folder: String): LuaValue =
+    record(*entryFields(entry, folder))
+
+private fun foundRecord(file: FoundFile): LuaValue =
+    record("folder" to file.folder.lua(), *entryFields(file.entry, file.folder))
+
+private fun entryFields(entry: PrivilegedFiles.RichEntry, folder: String): Array<Pair<String, LuaValue?>> {
+    val name = entry.name.display
+    val directory = entry.opensAsDirectory
+    val kind = kindOf(name, directory)
+    return arrayOf(
+        "name" to name.lua(),
+        "raw_hex" to entry.name.raw.toHexString(HEX).lua(),
+        "ext" to FsPath.extensionOf(name).lua(),
+        "directory" to directory.lua(),
+        "entry_kind" to entry.kind.wire.lua(),
+        "mode" to entry.mode.lua(),
+        "mode_octal" to ModeBits.toOctalString(entry.mode).lua(),
+        "mode_symbolic" to ModeBits.toSymbolic(entry.mode).lua(),
+        "uid" to entry.uid.lua(),
+        "gid" to entry.gid.lua(),
+        "size" to entry.size.lua(),
+        "modified" to entry.modified.lua(),
+        "symlink_target" to entry.symlinkTarget?.display?.lua(),
+        "selinux" to entry.selinuxContext?.lua(),
+        "is_archive" to (!directory && FsPath.isArchiveName(name)).lua(),
+        "mime" to mimeOf(name).lua(),
+        "kind" to kind.name.lowercase().lua(),
+        "icon" to fileKindIconName(kind).lua(),
+        "thumbnail" to thumbnailOf(entry, kind, folder)?.encode()?.lua(),
+        "detail" to formatFileDetail(PrivilegedFiles.Entry(name, directory, entry.size, entry.modified)).lua(),
+    )
+}
+
+internal fun thumbnailOf(entry: PrivilegedFiles.RichEntry, kind: FileKind, folder: String): FileThumbnail? {
+    val source =
+        when (kind) {
+            FileKind.IMAGE -> FileThumbnail.Source.IMAGE
+            FileKind.VIDEO -> FileThumbnail.Source.VIDEO
+            FileKind.AUDIO -> FileThumbnail.Source.COVER
+            FileKind.PACKAGE -> FileThumbnail.Source.APP
+            FileKind.FOLDER,
+            FileKind.ARCHIVE,
+            FileKind.DOCUMENT,
+            FileKind.CODE,
+            FileKind.FONT,
+            FileKind.OTHER -> return null
+        }
+    return FileThumbnail(source, entry.modified, entry.size, FsPath.join(folder, entry.name.display))
+}
+
+private fun ApiArgs.jobRequest(files: FileStore): FileJobRunner.Request {
+    fun sources() = paths("paths").map { it.value }
+    return when (choice("op", FileJobRunner.Op.entries) { it.wire }) {
+        FileJobRunner.Op.COPY -> FileJobRunner.Request.Copy(sources(), path("target").value)
+        FileJobRunner.Op.MOVE -> FileJobRunner.Request.Move(sources(), path("target").value)
+        FileJobRunner.Op.DELETE -> FileJobRunner.Request.Delete(sources())
+        FileJobRunner.Op.ARCHIVE ->
+            FileJobRunner.Request.Archive(
+                sources(),
+                files.free(path("target")),
+                choice("format", listOf(ArchiveCodec.Format.ZIP, ArchiveCodec.Format.TAR, ArchiveCodec.Format.TAR_GZ)) {
+                    it.wire
+                },
+            )
+        FileJobRunner.Op.EXTRACT -> {
+            val archive = path("path")
+            val _ = files.existing(archive.value)
+            FileJobRunner.Request.Extract(archive.value, path("target").value, archive.archiveFormat())
+        }
+    }
+}
+
+private fun FileJobRunner.JobState.Known.lua(): LuaValue {
+    fun state(name: String, vararg fields: Pair<String, LuaValue>) =
+        record("state" to name.lua(), "op" to op.wire.lua(), *fields)
+    return when (this) {
+        is FileJobRunner.JobState.Running ->
+            state(
+                "running",
+                "done_count" to doneCount.lua(),
+                "total_count" to totalCount.lua(),
+                "bytes_done" to bytesDone.lua(),
+                "current_name" to currentName.lua(),
+            )
+        is FileJobRunner.JobState.Conflict ->
+            state(
+                "conflict",
+                "source" to source.lua(),
+                "target" to dest.lua(),
+                "kind" to kind.wire.lua(),
+                "can_merge" to kind.canMerge.lua(),
+            )
+        is FileJobRunner.JobState.Done ->
+            state("done", "changed_count" to changedCount.lua(), "skipped_count" to skippedCount.lua())
+        is FileJobRunner.JobState.Cancelled ->
+            state("cancelled", "changed_count" to changedCount.lua(), "skipped_count" to skippedCount.lua())
+        is FileJobRunner.JobState.Failed -> state("failed", "message" to message.lua())
+    }
+}

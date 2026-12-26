@@ -1,0 +1,51 @@
+package moe.shizuku.manager.ext.cap
+
+import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import moe.shizuku.manager.R
+
+internal data class CapabilityText(@param:StringRes val label: Int, @param:StringRes val summary: Int)
+
+internal val CAPABILITY_TEXTS: Map<Capability, CapabilityText> =
+    mapOf(
+        Capability.APPS_READ to CapabilityText(R.string.capability_apps_read, R.string.capability_apps_read_summary),
+        Capability.APPOPS to CapabilityText(R.string.capability_appops, R.string.capability_appops_summary),
+        Capability.FIREWALL to CapabilityText(R.string.capability_firewall, R.string.capability_firewall_summary),
+        Capability.DISPLAY to CapabilityText(R.string.capability_display, R.string.capability_display_summary),
+        Capability.ROTATION to CapabilityText(R.string.capability_rotation, R.string.capability_rotation_summary),
+        Capability.FORCEDARK to CapabilityText(R.string.capability_forcedark, R.string.capability_forcedark_summary),
+        Capability.RINGER to CapabilityText(R.string.capability_ringer, R.string.capability_ringer_summary),
+        Capability.POWER_ACTIONS to
+            CapabilityText(R.string.capability_power_actions, R.string.capability_power_actions_summary),
+        Capability.POWER_THERMAL to
+            CapabilityText(R.string.capability_power_thermal, R.string.capability_power_thermal_summary),
+        Capability.DEVICE_INFO to
+            CapabilityText(R.string.capability_device_info, R.string.capability_device_info_summary),
+        Capability.MONET to CapabilityText(R.string.capability_monet, R.string.capability_monet_summary),
+        Capability.ACCESSIBILITY to
+            CapabilityText(R.string.capability_accessibility, R.string.capability_accessibility_summary),
+        Capability.ACTIVITIES to CapabilityText(R.string.capability_activities, R.string.capability_activities_summary),
+        Capability.FILES to CapabilityText(R.string.capability_files, R.string.capability_files_summary),
+        Capability.FILES_READ to CapabilityText(R.string.capability_files_read, R.string.capability_files_read_summary),
+        Capability.FILES_WRITE to
+            CapabilityText(R.string.capability_files_write, R.string.capability_files_write_summary),
+        Capability.INSTALLER to CapabilityText(R.string.capability_installer, R.string.capability_installer_summary),
+        Capability.MERGESPLITS to
+            CapabilityText(R.string.capability_mergesplits, R.string.capability_mergesplits_summary),
+        Capability.WIFI to CapabilityText(R.string.capability_wifi, R.string.capability_wifi_summary),
+        Capability.LOGCAT to CapabilityText(R.string.capability_logcat, R.string.capability_logcat_summary),
+        Capability.QUICKTILES to CapabilityText(R.string.capability_quicktiles, R.string.capability_quicktiles_summary),
+        Capability.SHELL to CapabilityText(R.string.capability_shell, R.string.capability_shell_summary),
+        Capability.PREFS to CapabilityText(R.string.capability_prefs, R.string.capability_prefs_summary),
+        Capability.PINS to CapabilityText(R.string.capability_pins, R.string.capability_pins_summary),
+        Capability.APP to CapabilityText(R.string.capability_app, R.string.capability_app_summary),
+        Capability.SWITCH to CapabilityText(R.string.capability_switch, R.string.capability_switch_summary),
+    )
+
+/** A capability that another app registered has only the text it was registered with. */
+@Composable
+internal fun Capability.shownLabel(): String = CAPABILITY_TEXTS[this]?.let { stringResource(it.label) } ?: label
+
+@Composable
+internal fun Capability.shownSummary(): String = CAPABILITY_TEXTS[this]?.let { stringResource(it.summary) } ?: summary

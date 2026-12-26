@@ -253,13 +253,43 @@ def serverHashAsset = tasks.register("serverHashAsset", WriteServerHash) {
     outputDir = layout.buildDirectory.dir("generated/serverHashAsset")
 }
 
+abstract class BundleExtension extends DefaultTask {
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getSourceDir()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @Inject
+    abstract FileSystemOperations getFileSystem()
+
+    @TaskAction
+    void bundle() {
+        fileSystem.sync {
+            from(sourceDir) {
+                exclude "**/test.lua", "**/*_test.lua"
+                into "extensions"
+            }
+            into outputDir
+        }
+    }
+}
+
+def filesExtensionAsset = tasks.register("filesExtensionAsset", BundleExtension) {
+    sourceDir = new File(rootProject.ext.kiriFilesDir, "extensions")
+    outputDir = layout.buildDirectory.dir("generated/filesExtensionAsset")
+}
+
 // StubApkTest builds a stub APK around the real stub dex.
 tasks.withType(Test).configureEach {
     def hostNativeDir = new File(rootProject.ext.kirizukuExtensionsApiDir, "extensions/build/host-native")
     def kishRecordsFile = new File(rootProject.ext.kirizukuApiDir, "kish/src/main/rust/kish-records.jsonl")
     dependsOn gradle.includedBuild("kirizuku-extensions-api").task(":extensions:buildHostKirilua")
+    def filesExtensionDir = new File(rootProject.ext.kiriFilesDir, "extensions/files")
     def stubDexDir = stubDex.flatMap { it.outputDir }
     inputs.dir(stubDexDir)
+    inputs.dir(filesExtensionDir)
     // SchemaTest compares it with the record types; KishRecordsTest, PairingNativeRecordsTest and StarterSpoolTest
     // read the natives' sample records against it.
     inputs.files(
@@ -270,6 +300,7 @@ tasks.withType(Test).configureEach {
     )
     doFirst {
         systemProperty "kirizuku.stubDex", new File(stubDexDir.get().asFile, "stub_shizuku.dex").path
+        systemProperty "kirizuku.filesExtension", filesExtensionDir.path
         systemProperty "kirizuku.kishRecords", kishRecordsFile.path
         systemProperty "java.library.path", hostNativeDir.path
     }
@@ -285,6 +316,7 @@ androidComponents {
         variant.sources.assets?.addGeneratedSourceDirectory(stubDex) { it.outputDir }
         variant.sources.assets?.addGeneratedSourceDirectory(kishDex) { it.outputDir }
         variant.sources.assets?.addGeneratedSourceDirectory(serverHashAsset) { it.outputDir }
+        variant.sources.assets?.addGeneratedSourceDirectory(filesExtensionAsset) { it.outputDir }
     }
     onVariants(selector().withBuildType("release")) { variant ->
         def name = variant.name.capitalize()

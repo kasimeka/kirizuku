@@ -1,19 +1,25 @@
 package moe.shizuku.manager.ext.extensions
 
 import java.io.File
-import moe.shizuku.manager.ext.cap.CallContext
-import moe.shizuku.manager.ext.cap.Capability
-import moe.shizuku.manager.ext.cap.CapabilityProvider
+import moe.shizuku.manager.ext.api.ApiArgs
+import moe.shizuku.manager.ext.api.ApiContract
+import moe.shizuku.manager.ext.api.ApiNamespace
+import moe.shizuku.manager.ext.api.apiNamespace
+import moe.shizuku.manager.ext.cap.CoreFunctions
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import moe.shizuku.manager.ext.manifest.ManifestLoader
 import moe.shizuku.manager.ext.manifest.ManifestResult
 import moe.shizuku.manager.ext.vm.LuaValue
+import moe.shizuku.manager.ext.vm.asIntOrNull
 import moe.shizuku.manager.ext.vm.asMapOrNull
-import moe.shizuku.manager.ext.vm.asStrOrNull
 
 /** Shared hermetic loader and capability stubs for Lua extension tests. */
 internal object ExtensionTestHarness {
-    val extRoot: File = File("src/main/assets/extensions")
+    val filesExtension: File = File(checkNotNull(System.getProperty("kirizuku.filesExtension")))
+
+    /** The source of the built-in extension [id]. */
+    fun extensionDir(id: String): File =
+        if (id == filesExtension.name) filesExtension else File("src/main/assets/extensions/$id")
 
     val prelude: String by lazy { loadBundledAsset("_prelude.lua") }
 
@@ -26,45 +32,41 @@ internal object ExtensionTestHarness {
         }
         val candidates =
             listOf(
-                File("../.gradle/git-deps/kirizuku-extensions-api/extensions/src/main/assets/extensions/$name"),
                 File("../../kirizuku-extensions-api/extensions/src/main/assets/extensions/$name"),
+                File("../.gradle/git-deps/kirizuku-extensions-api/extensions/src/main/assets/extensions/$name"),
             )
-        return candidates.firstOrNull { it.isFile }?.readText()
-            ?: error("Could not locate $name")
+        return candidates.firstOrNull { it.isFile }?.readText() ?: error("Could not locate $name")
     }
 
     fun loadManifest(id: String): ExtensionManifest =
-        (ManifestLoader.load(File(extRoot, "$id/manifest.lua").readText()) as ManifestResult.Ok).manifest
+        (ManifestLoader.load(File(extensionDir(id), "manifest.lua").readText()) as ManifestResult.Ok).manifest
 
-    fun loadEntry(id: String): String = File(extRoot, "$id/init.lua").readText()
+    fun loadEntry(id: String): String = File(extensionDir(id), "init.lua").readText()
 
     fun moduleLoader(id: String): (String) -> String? = { mod ->
-        val file = File(extRoot, "$id/${mod.replace('.', '/')}.lua")
+        val file = File(extensionDir(id), "${mod.replace('.', '/')}.lua")
         if (file.isFile) file.readText() else null
     }
 
-    fun fakeProvider(
-        cap: Capability?,
-        slice: String,
-        handler: (String, LuaValue) -> LuaValue,
-    ): CapabilityProvider =
-        object : CapabilityProvider {
-            override val capability: Capability? = cap
-            override val sliceName: String = slice
-
-            override fun invoke(ctx: CallContext, method: String, args: LuaValue): LuaValue = handler(method, args)
+    /** Every function of `kiri.<name>`, answered by [handler] with its value. */
+    fun fakeApi(name: String, handler: (String, ApiArgs) -> LuaValue): ApiNamespace =
+        apiNamespace(name) {
+            ApiContract.methods.values
+                .filter { it.namespace == name }
+                .forEach { method -> on(method.name) { handler(method.name, args) } }
         }
 
-    fun coreProvider(running: Boolean = true): CapabilityProvider =
-        fakeProvider(null, "core") { method, args ->
-            when (method) {
-                "shizuku_status" -> LuaValue.map("running" to LuaValue.Bool(running), "uid" to LuaValue.of(2000))
-                "i18n",
-                "i18n_plural" -> LuaValue.Str(args.asMapOrNull()?.get("key").asStrOrNull().orEmpty())
-                "clipboard_copy" -> LuaValue.Bool(true)
-                "clipboard_read" -> LuaValue.Nil
-                "sleep" -> LuaValue.Bool(false)
-                else -> LuaValue.Nil
-            }
+    fun page(vararg items: LuaValue): LuaValue =
+        LuaValue.map("items" to LuaValue.array(*items), "offset" to LuaValue.of(0), "total" to LuaValue.of(items.size))
+
+    fun coreFunctions(running: Boolean = true) = CoreFunctions { _, method, args ->
+        when (method) {
+            "shizuku_status" -> LuaValue.map("running" to LuaValue.Bool(running), "uid" to LuaValue.of(2000))
+            "languages" -> LuaValue.array(LuaValue.of("en"))
+            "plural_form" -> LuaValue.of(if (args.asMapOrNull()?.get("count").asIntOrNull() == 1) "one" else "other")
+            "clipboard_copy" -> LuaValue.Bool(true)
+            "sleep" -> LuaValue.Bool(false)
+            else -> LuaValue.Nil
         }
+    }
 }

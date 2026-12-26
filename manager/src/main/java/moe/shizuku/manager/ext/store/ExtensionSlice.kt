@@ -27,15 +27,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import moe.shizuku.manager.R
+import moe.shizuku.manager.ext.api.ApiContract
 import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.cap.ExtensionGrant
 import moe.shizuku.manager.ext.cap.ExtensionPermissions
 import moe.shizuku.manager.ext.cap.RiskLevel
+import moe.shizuku.manager.ext.cap.shownLabel
+import moe.shizuku.manager.ext.cap.shownSummary
 import moe.shizuku.manager.ext.runtime.UiNavRequest
 import moe.shizuku.manager.ext.runtime.UiPermissionRequest
 import moe.shizuku.manager.ext.runtime.UiPickerRequest
-import moe.shizuku.manager.users.UserId
-import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.ext.ui.IconRegistry
 import moe.shizuku.manager.ext.ui.LuaExtensionScreen
 import moe.shizuku.manager.ext.vm.LuaResult
@@ -47,6 +48,8 @@ import moe.shizuku.manager.ui.component.ChipEmphasis
 import moe.shizuku.manager.ui.component.PillButton
 import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.ui.component.StatusChip
+import moe.shizuku.manager.users.UserId
+import moe.shizuku.manager.users.UserPackage
 
 /** Host-side metadata for one installed Lua extension shown in Toolbox. */
 class ExtensionToolboxItem(val extension: InstalledExtension) {
@@ -184,12 +187,12 @@ internal fun ExtensionPermissionDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(request.capability.label, style = MaterialTheme.typography.titleSmall)
+                    Text(request.capability.shownLabel(), style = MaterialTheme.typography.titleSmall)
                     StatusChip(riskLabel, emphasis = emphasis)
                 }
-                Text(request.capability.summary, style = MaterialTheme.typography.bodyMedium)
+                Text(request.capability.shownSummary(), style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    stringResource(R.string.ext_perm_action, "${request.capability.id}.${request.method}"),
+                    stringResource(R.string.ext_perm_action, requestedCall(request)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -200,12 +203,16 @@ internal fun ExtensionPermissionDialog(
                 PillButton(
                     onClick = { onDecision(ExtensionGrant.Permanent) },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(stringResource(R.string.grant_dialog_button_allow_always)) }
+                ) {
+                    Text(stringResource(R.string.grant_dialog_button_allow_always))
+                }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PillButtonQuiet(
                         onClick = { onDecision(ExtensionGrant.Once) },
                         modifier = Modifier.weight(1f),
-                    ) { Text(stringResource(R.string.grant_dialog_button_allow_once)) }
+                    ) {
+                        Text(stringResource(R.string.grant_dialog_button_allow_once))
+                    }
                     PillButtonQuiet(
                         onClick = {
                             onDecision(
@@ -213,12 +220,16 @@ internal fun ExtensionPermissionDialog(
                             )
                         },
                         modifier = Modifier.weight(1f),
-                    ) { Text(stringResource(R.string.grant_dialog_button_allow_5m)) }
+                    ) {
+                        Text(stringResource(R.string.grant_dialog_button_allow_5m))
+                    }
                 }
                 PillButtonQuiet(
                     onClick = { onDecision(ExtensionGrant.Denied) },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(stringResource(R.string.deny)) }
+                ) {
+                    Text(stringResource(R.string.deny))
+                }
             }
         },
     )
@@ -245,3 +256,7 @@ class ExtensionLabSwitch(
             is LuaResult.Err -> null
         }
 }
+
+/** A call of the public API is named whole already, as in `files.list`; an older one needs its capability. */
+private fun requestedCall(request: UiPermissionRequest): String =
+    if (request.method in ApiContract.methods) request.method else "${request.capability.id}.${request.method}"

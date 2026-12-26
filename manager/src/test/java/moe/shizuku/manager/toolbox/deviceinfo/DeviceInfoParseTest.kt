@@ -109,4 +109,20 @@ class DeviceInfoParseTest {
         assertTrue(thermal.zones.isEmpty())
         assertTrue(!thermal.present)
     }
+
+    @Test
+    fun `the charger's limits are in milliamps and millivolts`() {
+        val battery =
+            DeviceInfo.parseBattery(
+                """
+                Current Battery Service state:
+                  Max charging current: 1500000
+                  Max charging voltage: 9000000
+                """
+                    .trimIndent(),
+                currentAverageUa = null,
+            )
+        assertEquals(1500, battery.maxChargingCurrentMa)
+        assertEquals(9000, battery.maxChargingVoltageMv)
+    }
 }

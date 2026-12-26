@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -137,6 +138,9 @@ internal fun IconAction(
 internal sealed interface BarNavigation {
     class Back(val onClick: () -> Unit) : BarNavigation
 
+    /** Opens the drawer of places to go to. */
+    class Drawer(val onClick: () -> Unit) : BarNavigation
+
     /** Ends a mode that took the bar over, such as selecting or searching. */
     class Close(val contentDescription: String, val onClick: () -> Unit) : BarNavigation
 }
@@ -195,6 +199,12 @@ internal fun ScreenTopBar(
         navigationIcon = {
             when (navigation) {
                 is BarNavigation.Back -> BackButton(onClick = navigation.onClick)
+                is BarNavigation.Drawer ->
+                    IconAction(
+                        Icons.Filled.Menu,
+                        stringResource(R.string.navigation_drawer_open),
+                        onClick = navigation.onClick,
+                    )
                 is BarNavigation.Close ->
                     IconAction(Icons.Filled.Close, navigation.contentDescription, onClick = navigation.onClick)
                 null -> Unit

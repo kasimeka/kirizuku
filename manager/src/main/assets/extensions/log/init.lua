@@ -1,6 +1,5 @@
 local ui = kiri.ui
-local t = kiri.i18n
-local tp = kiri.i18n_plural
+local t = require("strings")
 
 local function size_text(bytes)
   if bytes >= 1000000 then
@@ -14,7 +13,7 @@ end
 local function tone_for_level(level, crash)
   if crash then
     return "crash"
-  elseif level == "E" or level == "F" or level == "ERROR" then
+  elseif level == "E" or level == "F" or level == "error" then
     return "error"
   elseif level == "W" then
     return "tertiary"
@@ -24,34 +23,39 @@ local function tone_for_level(level, crash)
   return "default"
 end
 
+local function read_app_entries()
+  return kiri.value(kiri.collect(kiri.app_log.entries), {})
+end
+
 local function load_app_entries()
   kiri.spawn(function()
-    local entries = kiri.await("logcat", "app_entries")
+    local entries = read_app_entries()
     local st = kiri.state()
-    st.app_entries = entries or {}
+    st.app_entries = entries
     kiri.commit(st)
   end)
 end
 
 local function load_sessions()
   kiri.spawn(function()
-    local sessions = kiri.await("logcat", "sessions")
+    local sessions = kiri.value(kiri.collect(kiri.logcat.sessions), {})
     local st = kiri.state()
-    st.sessions = sessions or {}
+    st.sessions = sessions
     kiri.commit(st)
   end)
 end
 
 local function sync_capture_once()
-  local snap = kiri.await("logcat", "capture_state", { since_id = -1 })
+  local snap = kiri.value(kiri.logcat.status())
   if not snap then
     return false
   end
+  local lines = kiri.value(kiri.logcat.lines(), {})
   local st = kiri.state()
-  st.capture_running = snap.running == true
-  st.capture_scope_label = snap.scope_label or ""
-  st.capture_bytes = snap.bytes or 0
-  st.capture_lines = snap.lines or {}
+  st.capture_running = snap.running
+  st.capture_scope_label = snap.scope
+  st.capture_bytes = snap.bytes
+  st.capture_lines = lines
   if snap.stopped_by then
     if snap.stopped_by == "size" then
       kiri.toast(t("log_capture_stopped_size"))
@@ -60,7 +64,7 @@ local function sync_capture_once()
     else
       kiri.toast(t("log_capture_stopped_ended"))
     end
-    kiri.await("logcat", "clear_stop_reason")
+    kiri.logcat.dismiss_stop()
   end
   kiri.commit(st)
   return st.capture_running
@@ -102,7 +106,7 @@ local function map_capture_lines(raw_lines, query)
       end
       out[#out + 1] = {
         id = tostring(line.id),
-        prefix = line.time_str,
+        prefix = line.time,
         bold_tag = line.tag,
         text = line.message,
         tone = tone_for_level(line.level, line.crash),
@@ -121,7 +125,7 @@ local function render_app_tab(state)
     if q == "" or (e.line or ""):lower():find(q, 1, true) ~= nil then
       lines[#lines + 1] = {
         id = "app:" .. tostring(i),
-        prefix = e.time_str,
+        prefix = e.time,
         bold_tag = e.event,
         text = e.line,
         tone = tone_for_level(e.level, false),
@@ -153,11 +157,10 @@ local function render_capture_tab(state)
   local lines, last_crash = map_capture_lines(state.capture_lines, state.capture_search)
   local scope_label = state.chosen_app and state.chosen_app.label or t("log_capture_device")
   local status_text = state.capture_running
-      and tp(
+      and t(
         "log_capture_running",
         #(state.capture_lines or {}),
-        state.capture_scope_label ~= "" and state.capture_scope_label or scope_label,
-        #(state.capture_lines or {}),
+        state.capture_scope_label or scope_label,
         size_text(state.capture_bytes or 0)
       )
     or t("log_capture_idle")
@@ -206,7 +209,7 @@ local function render_saved_tab(state)
       children = {
         ui.row({
           children = {
-            ui.icon_action({ id = "session_close", icon = "filled.arrow_back", label = "Back" }),
+            ui.icon_action({ id = "session_close", icon = "filled.arrow_back", label = t("navigate_up") }),
             ui.text({ text = state.open_session.name, monospace = true }),
             ui.icon_action({ id = "session_share_open", icon = "outlined.share", label = t("log_session_share") }),
           },
@@ -217,7 +220,7 @@ local function render_saved_tab(state)
   end
   local items = {}
   for i, s in ipairs(state.sessions or {}) do
-    local scope = s.package_name ~= "" and s.package_name or t("log_capture_device")
+    local scope = s.package_name or t("log_capture_device")
     local supporting = scope
       .. " · "
       .. size_text(s.bytes or 0)
@@ -253,7 +256,7 @@ return {
       app_search = "",
       selected_record = nil,
       capture_running = false,
-      capture_scope_label = "",
+      capture_scope_label = nil,
       capture_bytes = 0,
       capture_lines = {},
       capture_search = "",
@@ -298,30 +301,29 @@ return {
       local id = ev.id
       if id == "app_refresh" then
         kiri.spawn(function()
-          local added = kiri.await("logcat", "app_pull_spool")
-          local entries = kiri.await("logcat", "app_entries")
+          local added = kiri.value(kiri.app_log.collect(), 0)
+          local entries = read_app_entries()
           local st = kiri.state()
-          st.app_entries = entries or {}
+          st.app_entries = entries
           kiri.commit(st)
-          if (added or 0) > 0 then
-            kiri.toast(tp("log_pulled", added, added))
+          if added > 0 then
+            kiri.toast(t("log_pulled", added))
           end
         end)
       elseif id == "app_save" then
         kiri.spawn(function()
-          local res = kiri.await("logcat", "app_export")
-          kiri.toast(res and res.ok and t("log_saved") or t("log_nothing_to_save"))
+          local saved = kiri.app_log.export()
+          kiri.toast(saved.ok and t("log_saved", saved.value.file_name) or t("log_nothing_to_save"))
         end)
       elseif id == "app_share" then
         kiri.spawn(function()
-          local ok = kiri.await("logcat", "app_share")
-          if not ok then
+          if not kiri.app_log.share().ok then
             kiri.toast(t("log_share_failed"))
           end
         end)
       elseif id == "app_clear" then
         kiri.spawn(function()
-          kiri.await("logcat", "app_clear")
+          kiri.app_log.clear()
           local st = kiri.state()
           st.app_entries = {}
           kiri.commit(st)
@@ -339,26 +341,25 @@ return {
         else
           local app = state.chosen_app
           kiri.spawn(function()
-            kiri.await(
-              "logcat",
-              "capture_start",
-              app and { package_name = app.package_name, label = app.label, uid = app.uid } or {}
-            )
+            local result = kiri.logcat.start({ package_name = app and app.package_name })
+            if not result.ok then
+              kiri.toast(result.error.message)
+            end
             start_poll_loop()
           end)
         end
       elseif id == "cap_stop" then
         kiri.spawn(function()
-          kiri.await("logcat", "capture_stop")
+          kiri.logcat.stop()
           sync_capture_once()
         end)
       elseif id == "cap_scope" then
         state.picker_open = true
         state.picker_query = ""
         kiri.spawn(function()
-          local apps = kiri.await("logcat", "list_capture_apps")
+          local apps = kiri.value(kiri.collect(kiri.logcat.apps), {})
           local st = kiri.state()
-          st.picker_apps = apps or {}
+          st.picker_apps = apps
           kiri.commit(st)
         end)
       elseif id == "picker_dlg:dismiss" then
@@ -385,7 +386,7 @@ return {
         if state.open_session then
           local name = state.open_session.name
           kiri.spawn(function()
-            if not kiri.await("logcat", "session_share", { name = name }) then
+            if not kiri.logcat.share({ name = name }).ok then
               kiri.toast(t("log_share_failed"))
             end
           end)
@@ -395,10 +396,10 @@ return {
         local s = idx and state.sessions[idx]
         if s then
           kiri.spawn(function()
-            local lines = kiri.await("logcat", "session_read", { name = s.name })
+            local lines = kiri.value(kiri.collect(kiri.logcat.read, { name = s.name }), {})
             local st = kiri.state()
             st.open_session = s
-            st.open_session_lines = lines or {}
+            st.open_session_lines = lines
             kiri.commit(st)
           end)
         end
@@ -407,7 +408,7 @@ return {
         local s = idx and state.sessions[idx]
         if s then
           kiri.spawn(function()
-            if not kiri.await("logcat", "session_share", { name = s.name }) then
+            if not kiri.logcat.share({ name = s.name }).ok then
               kiri.toast(t("log_share_failed"))
             end
           end)
@@ -417,8 +418,10 @@ return {
         local s = idx and state.sessions[idx]
         if s then
           kiri.spawn(function()
-            local ok = kiri.await("logcat", "session_delete", { name = s.name })
-            kiri.toast(ok and t("log_session_deleted") or t("log_session_busy"))
+            kiri.toast(
+              kiri.logcat.delete({ name = s.name }).ok and t("log_session_deleted", s.name)
+                or t("log_session_busy", s.name)
+            )
             load_sessions()
           end)
         end
@@ -436,7 +439,7 @@ return {
         id = "record_dlg",
         title = state.selected_record.event,
         content = ui.text({
-          text = state.selected_record.pretty_json or state.selected_record.line,
+          text = state.selected_record.json,
           monospace = true,
           scrollable = true,
         }),

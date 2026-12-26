@@ -15,20 +15,21 @@ class ExtensionUnloadTest {
     fun `disabled extension metadata round trips through manifest model`() {
         val parsed =
             (ManifestLoader.load(
-                """
-                return {
-                  id = "unload_demo",
-                  name = "Unload Demo",
-                  version = "1.2.3",
-                  description = "desc",
-                  icon = "outlined.widgets",
-                  api = 1,
-                  min_sdk = 1,
-                  capabilities = { "prefs" },
-                  hooks = { is_active = true },
-                }
-                """.trimIndent()
-            ) as ManifestResult.Ok)
+                    """
+                    return {
+                      id = "unload_demo",
+                      name = "Unload Demo",
+                      version = "1.2.3",
+                      description = "desc",
+                      icon = "outlined.widgets",
+                      api = 3,
+                      min_sdk = 1,
+                      capabilities = { "prefs" },
+                      hooks = { is_active = true },
+                    }
+                    """
+                        .trimIndent()
+                ) as ManifestResult.Ok)
                 .manifest
         val disabled =
             InstalledExtension(

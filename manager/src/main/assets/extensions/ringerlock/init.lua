@@ -1,24 +1,23 @@
 local ui = kiri.ui
+local t = require("strings")
 
 local function read_status()
-  return kiri.call("ringer", "status", {})
-    or {
-      supported = false,
-      enabled = false,
-      locked = false,
-      current_mode = "UNKNOWN",
-      held_mode = "NONE",
-      shizuku_running = false,
-    }
+  return kiri.value(kiri.ringer.status(), {
+    supported = false,
+    enabled = false,
+    locked = false,
+    has_work = false,
+    shizuku_running = false,
+  })
 end
 
 return {
   is_supported = function()
-    return kiri.call("ringer", "is_supported", {}) == true
+    return read_status().supported
   end,
 
   is_active = function()
-    return kiri.call("ringer", "is_active", {}) == true
+    return read_status().has_work
   end,
 
   init = function()
@@ -33,20 +32,20 @@ return {
   end,
 
   view = function(state)
-    local summary = state.supported and kiri.i18n("ringer_lock_on_summary") or kiri.i18n("ringer_lock_off_summary")
+    local summary = state.supported and t("ringer_lock_on_summary") or t("ringer_lock_off_summary")
     return ui.screen({
-      top_bar = ui.top_bar({ title = kiri.i18n("sound_lock"), back = true }),
+      top_bar = ui.top_bar({ title = t("sound_lock"), back = true }),
       body = ui.list({
         spacing_dp = 13,
         items = {
-          ui.note({ text = kiri.i18n("ringer_lock_summary") }),
+          ui.note({ text = t("ringer_lock_summary") }),
           ui.segmented_card({
             child = ui.list_item({
-              headline = kiri.i18n("ringer_lock_switch"),
+              headline = t("ringer_lock_switch"),
               supporting = summary,
             }),
           }),
-          ui.note({ text = kiri.i18n("ringer_lock_requirements") }),
+          ui.note({ text = t("ringer_lock_requirements") }),
         },
       }),
     })

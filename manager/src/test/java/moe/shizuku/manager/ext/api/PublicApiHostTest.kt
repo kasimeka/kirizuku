@@ -1,0 +1,75 @@
+package moe.shizuku.manager.ext.api
+
+import android.content.Context
+import android.content.ContextWrapper
+import moe.shizuku.manager.ext.cap.CallContext
+import moe.shizuku.manager.ext.cap.CapabilityRegistry
+import moe.shizuku.manager.ext.extensions.ExtensionTestHarness
+import moe.shizuku.manager.ext.manifest.ExtensionId
+import moe.shizuku.manager.ext.vm.LuaResult
+import moe.shizuku.manager.ext.vm.LuaValue
+import moe.shizuku.manager.ext.vm.LuaVm
+import moe.shizuku.manager.ext.vm.VmLimits
+import moe.shizuku.manager.ext.vm.asArrayOrNull
+import moe.shizuku.manager.ext.vm.asMapOrNull
+import moe.shizuku.manager.ext.vm.asStrOrNull
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class PublicApiHostTest {
+    private val app =
+        object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+
+            override fun getPackageName(): String = "moe.shizuku.manager"
+        }
+
+    private val registry = CapabilityRegistry({ _, _, _ -> LuaValue.Nil }, publicApi(app))
+
+    @Test
+    fun `this app answers every function of the contract`() {
+        assertEquals(ApiContract.methods.keys, registry.apiPaths)
+    }
+
+    private fun luaValues(enum: String): List<String> =
+        LuaVm(VmLimits.SCREEN_UI).use { vm ->
+            val chunks =
+                listOf(
+                    ExtensionTestHarness.prelude,
+                    ApiContract.luaInstall(),
+                    "function read() return kiri.$enum.values() end",
+                )
+            for (chunk in chunks) check(vm.loadChunk("test", chunk) is LuaResult.Ok)
+            (vm.call("read") as LuaResult.Ok).value.asArrayOrNull().orEmpty().map { it.asStrOrNull().orEmpty() }
+        }
+
+    /** The host names what it takes when it gets something else. */
+    private fun checkEnum(enum: String, path: String, field: String, vararg rest: Pair<String, LuaValue>) {
+        val everything =
+            CallContext(
+                requireNotNull(ExtensionId.parse("demo")),
+                ApiContract.methods.values.map { it.capability }.toSet(),
+            )
+        val answer = registry.invokeApi(everything, path, LuaValue.map(*rest, field to "no such value".lua()))
+        val message = answer.asMapOrNull()?.get("error").asMapOrNull()?.get("message").asStrOrNull()
+        assertEquals("'$field' must be one of ${luaValues(enum).joinToString()}", message)
+    }
+
+    @Test
+    fun `an enum in Lua has the values that the host takes`() {
+        val app = "package_name" to "a.b".lua()
+        checkEnum("activities.target_kind", "activities.targets", "kind", "action" to "a".lua())
+        checkEnum("appops.mode", "appops.set_mode", "mode", app, "op" to "CAMERA".lua())
+        checkEnum("display.override", "display.reset", "override")
+        checkEnum("files.sort", "files.list", "sort", "path" to "/".lua())
+        checkEnum("files.order", "files.list", "order", "path" to "/".lua())
+        checkEnum("files.conflict_action", "files.resolve", "action")
+        checkEnum("files.conflict_scope", "files.resolve", "scope", "action" to "skip".lua())
+        checkEnum("files.operation", "files.start", "op")
+        checkEnum("monet.style", "monet.apply_preset", "style", "hex" to "3F51B5".lua())
+        checkEnum("power.reboot_mode", "power.reboot", "mode")
+        checkEnum("rotation.mode", "rotation.set_mode", "mode", app)
+        checkEnum("thermal.mode", "thermal.set_mode", "mode")
+        checkEnum("wifi.security", "wifi.connect", "security", "ssid" to "home".lua())
+    }
+}

@@ -70,13 +70,12 @@ class DirectoryViewTest {
     }
 
     @Test
-    fun `hidden files and a search narrow what is shown`() {
+    fun `hidden files are shown on request`() {
         val entries = listOf(entry(".nomedia"), entry("Notes.txt"), entry("photo.png"))
         assertEquals(listOf("Notes.txt", "photo.png"), names(DirectoryView().rowsOf(entries)))
-        assertEquals(listOf("Notes.txt"), names(DirectoryView(search = "note").rowsOf(entries)))
         assertEquals(
-            listOf(".nomedia", "Notes.txt"),
-            names(DirectoryView(showHidden = true, search = "no").rowsOf(entries)),
+            listOf(".nomedia", "Notes.txt", "photo.png"),
+            names(DirectoryView(showHidden = true).rowsOf(entries)),
         )
     }
 

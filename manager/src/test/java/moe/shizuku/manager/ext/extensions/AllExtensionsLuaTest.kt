@@ -1,21 +1,16 @@
 package moe.shizuku.manager.ext.extensions
 
-import org.junit.Assert.assertTrue
+import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /** Runs each extension's `test.lua` suite inside `kirizuku-extensions-api`'s real Lua VM. */
 class AllExtensionsLuaTest {
     @Test
-    fun `files extension lua unit and lifecycle tests pass`() {
-        assertTrue("expected extensions/files/test.lua", LuaExtensionTestRunner.hasTestFile("files"))
-        LuaExtensionTestRunner.assertSuitePasses("files")
-    }
+    fun `every extension has a lua suite that passes`() {
+        val extensions = LuaExtensionTestRunner.listExtensions()
 
-    @Test
-    fun `all other extension lua suites pass`() {
-        val ids = LuaExtensionTestRunner.listExtensionIds().filter { it != "files" && LuaExtensionTestRunner.hasTestFile(it) }
-        for (id in ids) {
-            LuaExtensionTestRunner.assertSuitePasses(id)
-        }
+        assertEquals(emptyList<File>(), extensions.filterNot { File(it, "test.lua").isFile })
+        extensions.forEach(LuaExtensionTestRunner::assertSuitePasses)
     }
 }

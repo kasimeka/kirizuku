@@ -6,7 +6,7 @@ end
 
 function M.split_key(key)
   local uid, pkg = string.match(key, "^(%d+):(.+)$")
-  return tonumber(uid) or 0, pkg or key
+  return math.tointeger(tonumber(uid) or 0) or 0, pkg or key
 end
 
 function M.copy_set(src)

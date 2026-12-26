@@ -20,8 +20,12 @@ import moe.shizuku.manager.utils.shellQuote
 object AppInstall {
 
     private const val ShellWorkspace = SHELL_WORKSPACE
+    private const val STAGED_MINUTES_MAX = 24 * 60
 
     private const val CODE = "code="
+
+    /** What a shell takes as it is written. */
+    private val PLAIN = Regex("[A-Za-z0-9_.:/=-]+")
 
     /** Zip entries read before an unnamed file is treated as a plain apk. */
     private const val MAX_PROBE_ENTRIES = 256
@@ -220,14 +224,18 @@ object AppInstall {
         flags.filter { it.first }.map { it.second }
 
     private fun valued(flag: String, value: String?): List<String> =
-        value?.takeIf { it.isNotEmpty() }?.let { listOf(flag, it) }.orEmpty()
+        value?.takeIf { it.isNotEmpty() }?.let { listOf(flag, if (PLAIN.matches(it)) it else shellQuote(it)) }.orEmpty()
 
-    /** Written through [PrivilegedFiles], so it has the shell's permissions; the caller removes it. */
+    /** Written through [PrivilegedFiles], so it has the shell's permissions. The next one after a day removes it. */
     suspend fun stage(source: InputStream, name: String): String? =
         withContext(Dispatchers.IO) {
             runCatching {
                     val safe = name.substringAfterLast('/').ifBlank { "package.apk" }
                     val target = "$ShellWorkspace/stage-${System.nanoTime()}-$safe"
+                    val _ =
+                        PrivilegedFiles.exec(
+                            "find $ShellWorkspace -maxdepth 1 -name 'stage-*' -mmin +$STAGED_MINUTES_MAX -delete; exit 0"
+                        )
 
                     ParcelFileDescriptor.AutoCloseOutputStream(PrivilegedFiles.openWrite(target)).use { sink ->
                         source.copyTo(sink)
@@ -237,6 +245,10 @@ object AppInstall {
                 }
                 .getOrNull()
         }
+
+    fun unstage(path: String) {
+        val _ = runCatching { PrivilegedFiles.exec("rm -f ${shellQuote(path)}; exit 0") }
+    }
 
     /** APKS, APKM and XAPK are all zips of apks, which `pm` cannot read. */
     private fun isContainer(target: String): Boolean {

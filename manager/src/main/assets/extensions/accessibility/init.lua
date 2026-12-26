@@ -1,14 +1,16 @@
 local ui = kiri.ui
+local t = require("strings")
 
 local function refresh()
   kiri.spawn(function()
-    local res = kiri.await("accessibility", "list_services", {}) or {}
+    local status = kiri.value(kiri.accessibility.status())
+    local services = kiri.value(kiri.collect(kiri.accessibility.services), {})
     local s = kiri.state()
     s.loading = false
-    s.keep_alive = res.keep_alive == true
-    s.auto_boot = res.auto_boot == true
-    s.running = res.running == true
-    s.services = res.services or {}
+    if status then
+      s.auto_boot = status.auto_boot
+    end
+    s.services = services
     kiri.commit(s)
   end)
 end
@@ -40,16 +42,15 @@ end
 
 return {
   is_active = function()
-    return kiri.call("accessibility", "is_active", {}) == true
+    local status = kiri.value(kiri.accessibility.status())
+    return status ~= nil and status.keep_alive and status.pinned_count > 0
   end,
 
   init = function()
     refresh()
     return {
       loading = true,
-      keep_alive = false,
       auto_boot = true,
-      running = false,
       services = {},
       query = "",
       search_open = false,
@@ -68,7 +69,7 @@ return {
         local wanted = event.value == true
         state.auto_boot = wanted
         kiri.spawn(function()
-          kiri.await("accessibility", "set_auto_boot", { enabled = wanted })
+          kiri.accessibility.set_auto_boot({ enabled = wanted })
         end)
       elseif id == "search" then
         state.query = tostring(event.value or "")
@@ -81,9 +82,8 @@ return {
           end
         end
         kiri.spawn(function()
-          local ok = kiri.await("accessibility", "set_enabled", { id = comp, enabled = wanted })
-          if not ok then
-            kiri.toast(kiri.i18n("accessibility_write_failed"))
+          if not kiri.accessibility.set_enabled({ id = comp, enabled = wanted }).ok then
+            kiri.toast(t("accessibility_write_failed"))
             refresh()
           end
         end)
@@ -106,14 +106,14 @@ return {
     local items = {}
 
     if count > 0 then
-      items[#items + 1] = ui.note({ text = kiri.i18n("accessibility_count", count) })
+      items[#items + 1] = ui.note({ text = t("accessibility_count", count) })
     end
 
     items[#items + 1] = ui.segmented_card({
       child = ui.switch({
         id = "auto_boot",
-        label = "Start on boot",
-        supporting = kiri.i18n("accessibility_boot_summary"),
+        label = t("start_on_boot"),
+        supporting = t("accessibility_boot_summary"),
         checked = state.auto_boot,
       }),
     })
@@ -121,9 +121,9 @@ return {
     if state.loading then
       items[#items + 1] = ui.loading({})
     elseif #(state.services or {}) == 0 then
-      items[#items + 1] = ui.empty({ text = kiri.i18n("accessibility_empty") })
+      items[#items + 1] = ui.empty({ text = t("accessibility_empty") })
     elseif #shown == 0 then
-      items[#items + 1] = ui.empty({ text = kiri.i18n("accessibility_no_match") })
+      items[#items + 1] = ui.empty({ text = t("accessibility_no_match") })
     else
       for _, svc in ipairs(shown) do
         items[#items + 1] = ui.app_row({
@@ -141,13 +141,13 @@ return {
 
     return ui.screen({
       top_bar = ui.top_bar({
-        title = kiri.i18n("tab_accessibility"),
+        title = t("tab_accessibility"),
         back = true,
         refresh = true,
         search_id = "search",
         search_query = state.query,
         search_open = state.search_open,
-        search_hint = "Search services",
+        search_hint = t("accessibility_search_hint"),
       }),
       body = ui.list({ spacing_dp = 10, items = items }),
     })

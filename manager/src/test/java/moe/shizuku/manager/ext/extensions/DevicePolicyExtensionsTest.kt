@@ -1,18 +1,13 @@
 package moe.shizuku.manager.ext.extensions
 
-import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import moe.shizuku.manager.ext.cap.CallContext
-import moe.shizuku.manager.ext.cap.Capability
-import moe.shizuku.manager.ext.cap.CapabilityProvider
+import moe.shizuku.manager.ext.api.ApiArgs
 import moe.shizuku.manager.ext.cap.CapabilityRegistry
-import moe.shizuku.manager.ext.manifest.ManifestLoader
-import moe.shizuku.manager.ext.manifest.ManifestResult
 import moe.shizuku.manager.ext.runtime.ExtensionHeadlessRunner
 import moe.shizuku.manager.ext.runtime.ExtensionSession
 import moe.shizuku.manager.ext.runtime.UiScreenState
@@ -22,17 +17,18 @@ import moe.shizuku.manager.ext.ui.UiNode
 import moe.shizuku.manager.ext.ui.UiTone
 import moe.shizuku.manager.ext.vm.LuaResult
 import moe.shizuku.manager.ext.vm.LuaValue
-import moe.shizuku.manager.ext.vm.asBoolOrNull
-import moe.shizuku.manager.ext.vm.asMapOrNull
-import moe.shizuku.manager.ext.vm.asStrOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Hermetic end-to-end tests running device-policy Lua extensions (`autostart`, `ringerlock`, `forcedark`, `rotation`, `deviceinfo`, `powerthermal`). */
+/**
+ * Hermetic end-to-end tests running device-policy Lua extensions (`autostart`, `ringerlock`, `forcedark`, `rotation`,
+ * `deviceinfo`, `powerthermal`).
+ */
 class DevicePolicyExtensionsTest {
 
-    private val prelude get() = ExtensionTestHarness.prelude
+    private val prelude
+        get() = ExtensionTestHarness.prelude
 
     private fun loadManifest(id: String) = ExtensionTestHarness.loadManifest(id)
 
@@ -40,10 +36,12 @@ class DevicePolicyExtensionsTest {
 
     private fun moduleLoader(id: String) = ExtensionTestHarness.moduleLoader(id)
 
-    private fun fakeProvider(cap: Capability?, slice: String, handler: (String, LuaValue) -> LuaValue) =
-        ExtensionTestHarness.fakeProvider(cap, slice, handler)
+    private fun fakeApi(name: String, handler: (String, ApiArgs) -> LuaValue) =
+        ExtensionTestHarness.fakeApi(name, handler)
 
-    private fun coreProvider(running: Boolean = true) = ExtensionTestHarness.coreProvider(running)
+    private fun page(vararg items: LuaValue) = ExtensionTestHarness.page(*items)
+
+    private fun coreFunctions() = ExtensionTestHarness.coreFunctions()
 
     @Test
     fun `autostart extension loads apps toggles op and supports headless hooks`() {
@@ -51,28 +49,25 @@ class DevicePolicyExtensionsTest {
         val writeLatch = CountDownLatch(1)
         val registry =
             CapabilityRegistry(
+                coreFunctions(),
                 listOf(
-                    coreProvider(),
-                    fakeProvider(Capability.APPOPS, "appops") { method, args ->
+                    fakeApi("autostart") { _, _ ->
+                        LuaValue.map("gate_on" to LuaValue.Bool(true), "blocked_count" to LuaValue.of(1))
+                    },
+                    fakeApi("appops") { method, args ->
                         when (method) {
-                            "autostart_is_active" -> LuaValue.Bool(true)
-                            "autostart_gate_is_on" -> LuaValue.Bool(true)
-                            "autostart_gate_set" -> LuaValue.Bool(args.asMapOrNull()?.get("on").asBoolOrNull() == true)
-                            "read_denied" ->
-                                LuaValue.array(
-                                    LuaValue.map("user_id" to LuaValue.of(0), "package_name" to LuaValue.of("com.a"))
-                                )
+                            "denied" ->
+                                page(LuaValue.map("user_id" to LuaValue.of(0), "package_name" to LuaValue.of("com.a")))
                             "set_blocked" -> {
-                                val m = args.asMapOrNull().orEmpty()
-                                writes.add("${m["package_name"].asStrOrNull()}:${m["block"].asBoolOrNull()}")
+                                writes.add("${args.text("package_name")}:${args.flag("blocked")}")
                                 writeLatch.countDown()
-                                LuaValue.Bool(true)
+                                LuaValue.Nil
                             }
                             else -> LuaValue.Nil
                         }
                     },
-                    fakeProvider(Capability.APPS_READ, "apps.read") { _, _ ->
-                        LuaValue.array(
+                    fakeApi("apps") { _, _ ->
+                        page(
                             LuaValue.map(
                                 "package_name" to LuaValue.of("com.a"),
                                 "user_id" to LuaValue.of(0),
@@ -81,15 +76,20 @@ class DevicePolicyExtensionsTest {
                             )
                         )
                     },
-                    fakeProvider(Capability.PINS, "pins") { _, _ -> LuaValue.array() },
-                    fakeProvider(Capability.PREFS, "prefs") { _, _ -> LuaValue.Bool(true) },
-                )
+                    fakeApi("pins") { _, _ -> page() },
+                ),
             )
         val manifest = loadManifest("autostart")
         val entry = loadEntry("autostart")
         val runner = ExtensionHeadlessRunner(prelude, registry)
-        assertEquals(LuaResult.Ok(LuaValue.Bool(true)), runner.callHook(manifest, entry, "is_active", moduleLoader = moduleLoader("autostart")))
-        assertEquals(LuaResult.Ok(LuaValue.Bool(true)), runner.callHook(manifest, entry, "switch_is_on", moduleLoader = moduleLoader("autostart")))
+        assertEquals(
+            LuaResult.Ok(LuaValue.Bool(true)),
+            runner.callHook(manifest, entry, "is_active", moduleLoader = moduleLoader("autostart")),
+        )
+        assertEquals(
+            LuaResult.Ok(LuaValue.Bool(true)),
+            runner.callHook(manifest, entry, "switch_is_on", moduleLoader = moduleLoader("autostart")),
+        )
 
         val loaded = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
@@ -97,7 +97,10 @@ class DevicePolicyExtensionsTest {
             ExtensionSession(manifest, prelude, entry, moduleLoader("autostart"), registry).use { session ->
                 scope.launch {
                     session.state.collect { st ->
-                        if (st is UiScreenState.Ready && (st.screen.body as? UiNode.ListContainer)?.items?.any { it is UiNode.AppRow } == true) {
+                        if (
+                            st is UiScreenState.Ready &&
+                                (st.screen.body as? UiNode.ListContainer)?.items?.any { it is UiNode.AppRow } == true
+                        ) {
                             loaded.countDown()
                         }
                     }
@@ -114,44 +117,42 @@ class DevicePolicyExtensionsTest {
     }
 
     @Test
-    fun `ringerlock extension toggles enabled state and exposes headless hooks`() {
-        var enabled = false
+    fun `ringerlock extension shows its state and exposes headless hooks`() {
         val registry =
             CapabilityRegistry(
+                coreFunctions(),
                 listOf(
-                    coreProvider(),
-                    fakeProvider(Capability.RINGER, "ringer") { method, args ->
+                    fakeApi("ringer") { method, args ->
                         when (method) {
-                            "is_supported" -> LuaValue.Bool(true)
-                            "is_active" -> LuaValue.Bool(enabled)
                             "status" ->
                                 LuaValue.map(
                                     "supported" to LuaValue.Bool(true),
-                                    "enabled" to LuaValue.Bool(enabled),
+                                    "enabled" to LuaValue.Bool(false),
                                     "locked" to LuaValue.Bool(false),
-                                    "current_mode" to LuaValue.Str("NORMAL"),
-                                    "held_mode" to LuaValue.Str("NONE"),
+                                    "has_work" to LuaValue.Bool(false),
                                     "shizuku_running" to LuaValue.Bool(true),
                                 )
-                            "set_enabled" -> {
-                                enabled = args.asMapOrNull()?.get("enabled").asBoolOrNull() == true
-                                LuaValue.Bool(enabled)
-                            }
                             else -> LuaValue.Nil
                         }
-                    },
-                )
+                    }
+                ),
             )
         val manifest = loadManifest("ringerlock")
         val entry = loadEntry("ringerlock")
         val runner = ExtensionHeadlessRunner(prelude, registry)
-        assertEquals(LuaResult.Ok(LuaValue.Bool(true)), runner.callHook(manifest, entry, "is_supported"))
-        assertEquals(LuaResult.Ok(LuaValue.Bool(false)), runner.callHook(manifest, entry, "is_active"))
+        assertEquals(
+            LuaResult.Ok(LuaValue.Bool(true)),
+            runner.callHook(manifest, entry, "is_supported", moduleLoader = moduleLoader("ringerlock")),
+        )
+        assertEquals(
+            LuaResult.Ok(LuaValue.Bool(false)),
+            runner.callHook(manifest, entry, "is_active", moduleLoader = moduleLoader("ringerlock")),
+        )
 
         val ready = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
         try {
-            ExtensionSession(manifest, prelude, entry, moduleLoader("autostart"), registry).use { session ->
+            ExtensionSession(manifest, prelude, entry, moduleLoader("ringerlock"), registry).use { session ->
                 scope.launch {
                     session.state.collect { st ->
                         if (st is UiScreenState.Ready) {
@@ -176,56 +177,68 @@ class DevicePolicyExtensionsTest {
         val setForcedLatch = CountDownLatch(1)
         val registry =
             CapabilityRegistry(
+                coreFunctions(),
                 listOf(
-                    coreProvider(),
-                    fakeProvider(Capability.FORCEDARK, "forcedark") { method, args ->
+                    fakeApi("force_dark") { method, args ->
                         when (method) {
-                            "is_active" -> LuaValue.Bool(true)
                             "status" ->
                                 LuaValue.map(
                                     "enabled" to LuaValue.Bool(true),
-                                    "running" to LuaValue.Bool(true),
+                                    "shizuku_running" to LuaValue.Bool(true),
                                     "apps" to LuaValue.array(LuaValue.of("com.b")),
                                 )
                             "set_forced" -> {
-                                val m = args.asMapOrNull().orEmpty()
-                                calls.add("set:${m["package_name"].asStrOrNull()}:${m["forced"].asBoolOrNull()}")
+                                calls.add("set:${args.text("package_name")}:${args.flag("forced")}")
                                 setForcedLatch.countDown()
-                                LuaValue.Bool(true)
+                                LuaValue.Nil
                             }
-                            else -> LuaValue.Bool(true)
+                            else -> LuaValue.Nil
                         }
                     },
-                    fakeProvider(Capability.APPS_READ, "apps.read") { _, _ ->
-                        LuaValue.array(
-                            LuaValue.map("package_name" to LuaValue.of("com.a"), "label" to LuaValue.of("Alpha"), "also_in" to LuaValue.array(LuaValue.of(10))),
-                            LuaValue.map("package_name" to LuaValue.of("com.b"), "label" to LuaValue.of("Beta"), "also_in" to LuaValue.array()),
+                    fakeApi("apps") { _, _ ->
+                        page(
+                            LuaValue.map(
+                                "package_name" to LuaValue.of("com.a"),
+                                "label" to LuaValue.of("Alpha"),
+                                "also_in" to LuaValue.array(LuaValue.of(10)),
+                            ),
+                            LuaValue.map(
+                                "package_name" to LuaValue.of("com.b"),
+                                "label" to LuaValue.of("Beta"),
+                                "also_in" to LuaValue.array(),
+                            ),
                         )
                     },
-                    fakeProvider(Capability.PREFS, "prefs") { _, _ -> LuaValue.Bool(true) },
-                )
+                ),
             )
         val loaded = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
         try {
-            ExtensionSession(loadManifest("forcedark"), prelude, loadEntry("forcedark"), { null }, registry).use { session ->
-                scope.launch {
-                    session.state.collect { st ->
-                        val body = (st as? UiScreenState.Ready)?.screen?.body as? UiNode.ListContainer
-                        if (body != null && body.items.any { it is UiNode.AppRow }) {
-                            val rows = body.items.filterIsInstance<UiNode.AppRow>()
-                            assertEquals("com.a", rows.first().packageName)
-                            assertEquals("Also in user 10", rows.first().alsoInText)
-                            loaded.countDown()
+            ExtensionSession(
+                    loadManifest("forcedark"),
+                    prelude,
+                    loadEntry("forcedark"),
+                    moduleLoader("forcedark"),
+                    registry,
+                )
+                .use { session ->
+                    scope.launch {
+                        session.state.collect { st ->
+                            val body = (st as? UiScreenState.Ready)?.screen?.body as? UiNode.ListContainer
+                            if (body != null && body.items.any { it is UiNode.AppRow }) {
+                                val rows = body.items.filterIsInstance<UiNode.AppRow>()
+                                assertEquals("com.a", rows.first().packageName)
+                                assertEquals("Also in user 10", rows.first().alsoInText)
+                                loaded.countDown()
+                            }
                         }
                     }
+                    session.start()
+                    assertTrue(loaded.await(3, TimeUnit.SECONDS))
+                    session.dispatchChange("toggle:com.a", LuaValue.Bool(true))
+                    assertTrue("expected set:com.a:true in $calls", setForcedLatch.await(3, TimeUnit.SECONDS))
+                    assertTrue("expected set:com.a:true in $calls", calls.contains("set:com.a:true"))
                 }
-                session.start()
-                assertTrue(loaded.await(3, TimeUnit.SECONDS))
-                session.dispatchChange("toggle:com.a", LuaValue.Bool(true))
-                assertTrue("expected set:com.a:true in $calls", setForcedLatch.await(3, TimeUnit.SECONDS))
-                assertTrue("expected set:com.a:true in $calls", calls.contains("set:com.a:true"))
-            }
         } finally {
             scope.cancel()
         }
@@ -237,61 +250,71 @@ class DevicePolicyExtensionsTest {
         val writeLatch = CountDownLatch(1)
         val registry =
             CapabilityRegistry(
+                coreFunctions(),
                 listOf(
-                    coreProvider(),
-                    fakeProvider(Capability.ROTATION, "rotation") { method, args ->
+                    fakeApi("rotation") { method, args ->
                         when (method) {
-                            "is_supported" -> LuaValue.Bool(true)
-                            "is_active" -> LuaValue.Bool(true)
                             "status" ->
                                 LuaValue.map(
                                     "supported" to LuaValue.Bool(true),
                                     "enabled" to LuaValue.Bool(true),
-                                    "running" to LuaValue.Bool(true),
+                                    "shizuku_running" to LuaValue.Bool(true),
                                     "modes" to LuaValue.map("com.r" to LuaValue.of("portrait")),
                                 )
                             "set_mode" -> {
-                                val m = args.asMapOrNull().orEmpty()
-                                writes.add("${m["package_name"].asStrOrNull()}:${m["mode"].asStrOrNull()}")
+                                writes.add("${args.text("package_name")}:${args.text("mode")}")
                                 writeLatch.countDown()
-                                LuaValue.Bool(true)
+                                LuaValue.Nil
                             }
-                            else -> LuaValue.Bool(true)
+                            else -> LuaValue.Nil
                         }
                     },
-                    fakeProvider(Capability.APPS_READ, "apps.read") { _, _ ->
-                        LuaValue.array(
-                            LuaValue.map("package_name" to LuaValue.of("com.r"), "label" to LuaValue.of("Reader"), "also_in" to LuaValue.array())
+                    fakeApi("apps") { _, _ ->
+                        page(
+                            LuaValue.map(
+                                "package_name" to LuaValue.of("com.r"),
+                                "label" to LuaValue.of("Reader"),
+                                "also_in" to LuaValue.array(),
+                            )
                         )
                     },
-                    fakeProvider(Capability.PREFS, "prefs") { _, _ -> LuaValue.Bool(true) },
-                )
+                ),
             )
         val dialogShown = CountDownLatch(1)
         val loaded = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
         try {
-            ExtensionSession(loadManifest("rotation"), prelude, loadEntry("rotation"), { null }, registry).use { session ->
-                scope.launch {
-                    session.state.collect { st ->
-                        if (st is UiScreenState.Ready) {
-                            if ((st.screen.body as? UiNode.ListContainer)?.items?.any { it is UiNode.AppRow } == true) {
-                                loaded.countDown()
-                            }
-                            if (st.screen.dialog is UiDialog.Cancel) {
-                                dialogShown.countDown()
+            ExtensionSession(
+                    loadManifest("rotation"),
+                    prelude,
+                    loadEntry("rotation"),
+                    moduleLoader("rotation"),
+                    registry,
+                )
+                .use { session ->
+                    scope.launch {
+                        session.state.collect { st ->
+                            if (st is UiScreenState.Ready) {
+                                if (
+                                    (st.screen.body as? UiNode.ListContainer)?.items?.any { it is UiNode.AppRow } ==
+                                        true
+                                ) {
+                                    loaded.countDown()
+                                }
+                                if (st.screen.dialog is UiDialog.Cancel) {
+                                    dialogShown.countDown()
+                                }
                             }
                         }
                     }
+                    session.start()
+                    assertTrue(loaded.await(3, TimeUnit.SECONDS))
+                    session.dispatchClick("app:com.r")
+                    assertTrue("expected cancel dialog for mode selection", dialogShown.await(3, TimeUnit.SECONDS))
+                    session.dispatchClick("mode:landscape")
+                    assertTrue("expected com.r:landscape in $writes", writeLatch.await(3, TimeUnit.SECONDS))
+                    assertTrue("expected com.r:landscape in $writes", writes.contains("com.r:landscape"))
                 }
-                session.start()
-                assertTrue(loaded.await(3, TimeUnit.SECONDS))
-                session.dispatchClick("app:com.r")
-                assertTrue("expected cancel dialog for mode selection", dialogShown.await(3, TimeUnit.SECONDS))
-                session.dispatchClick("mode:landscape")
-                assertTrue("expected com.r:landscape in $writes", writeLatch.await(3, TimeUnit.SECONDS))
-                assertTrue("expected com.r:landscape in $writes", writes.contains("com.r:landscape"))
-            }
         } finally {
             scope.cancel()
         }
@@ -301,83 +324,79 @@ class DevicePolicyExtensionsTest {
     fun `deviceinfo extension renders metric cards and sparklines`() {
         val registry =
             CapabilityRegistry(
+                coreFunctions(),
                 listOf(
-                    coreProvider(),
-                    fakeProvider(Capability.DEVICE_INFO, "device.info") { _, _ ->
+                    fakeApi("device") { _, _ ->
                         LuaValue.map(
                             "battery" to
                                 LuaValue.map(
                                     "level" to LuaValue.of(82),
                                     "charging" to LuaValue.Bool(true),
-                                    "status_text" to LuaValue.of("Charging"),
-                                    "plug_text" to LuaValue.of("USB"),
-                                    "temp_text" to LuaValue.of("31.0 °C"),
-                                    "voltage_text" to LuaValue.of("4.100 V"),
-                                    "current_text" to LuaValue.of("500.0 mA"),
-                                    "current_avg_text" to LuaValue.of("450.0 mA"),
-                                    "charge_counter_text" to LuaValue.of("4000 mAh"),
-                                    "technology" to LuaValue.of("Li-ion"),
-                                    "health_text" to LuaValue.of("Good"),
+                                    "status" to LuaValue.of("charging"),
+                                    "plug" to LuaValue.of("usb"),
+                                    "temperature_c" to LuaValue.of(31.0),
                                 ),
-                            "samsung" to LuaValue.map("present" to LuaValue.Bool(false)),
-                            "usage" to LuaValue.map("present" to LuaValue.Bool(false)),
                             "drain" to LuaValue.array(),
-                            "capacity" to LuaValue.map("present" to LuaValue.Bool(false)),
                             "history" to
-                                LuaValue.map(
-                                    "levels" to LuaValue.array(LuaValue.of(80.0), LuaValue.of(82.0)),
-                                    "levels_detail" to LuaValue.of("80% → 82%"),
-                                    "temps" to LuaValue.array(LuaValue.of(30.0), LuaValue.of(31.0)),
-                                    "temps_detail" to LuaValue.of("30–31 °C"),
+                                LuaValue.array(
+                                    LuaValue.map("level" to LuaValue.of(80), "temperature_c" to LuaValue.of(30.0)),
+                                    LuaValue.map("level" to LuaValue.of(82), "temperature_c" to LuaValue.of(31.0)),
                                 ),
                             "system" to
                                 LuaValue.map(
                                     "model" to LuaValue.of("Pixel"),
-                                    "android" to LuaValue.of("16 (SDK 36)"),
+                                    "android" to LuaValue.of("16"),
+                                    "sdk" to LuaValue.of(36),
                                     "kernel" to LuaValue.of("6.1"),
                                     "abi" to LuaValue.of("arm64-v8a"),
-                                    "cores" to LuaValue.of("8"),
-                                    "uptime" to LuaValue.of("1 h 2 m"),
-                                    "memory_percent" to LuaValue.of(50),
-                                    "memory_detail" to LuaValue.of("4.0 GB / 8.0 GB"),
-                                    "storage_percent" to LuaValue.of(25),
-                                    "storage_detail" to LuaValue.of("75.0 GB free of 100.0 GB"),
+                                    "cpu_cores" to LuaValue.of(8),
+                                    "uptime_ms" to LuaValue.of(3_720_000),
                                 ),
-                            "thermal" to LuaValue.map("present" to LuaValue.Bool(false), "total" to LuaValue.of(0), "zones" to LuaValue.array()),
-                            "cpu" to LuaValue.map("present" to LuaValue.Bool(false), "load_text" to LuaValue.of("—"), "processes" to LuaValue.array()),
+                            "thermal" to LuaValue.array(),
+                            "thermal_total" to LuaValue.of(0),
+                            "cpu" to LuaValue.map("load" to LuaValue.array(), "processes" to LuaValue.array()),
                             "shizuku" to
                                 LuaValue.map(
-                                    "server_text" to LuaValue.of("Running as uid 2000"),
+                                    "running" to LuaValue.Bool(true),
+                                    "uid" to LuaValue.of(2000),
                                     "start_method" to LuaValue.of("Wireless"),
                                     "transport" to LuaValue.of("TCP"),
-                                    "watchdog" to LuaValue.of("Off"),
-                                    "app_in_front" to LuaValue.of("—"),
-                                    "hiding_held" to LuaValue.of("Nothing"),
+                                    "watchdog" to LuaValue.Bool(false),
+                                    "hiding_held" to LuaValue.array(),
                                 ),
                         )
-                    },
-                )
+                    }
+                ),
             )
         val rendered = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
         try {
-            ExtensionSession(loadManifest("deviceinfo"), prelude, loadEntry("deviceinfo"), moduleLoader("deviceinfo"), registry).use { session ->
-                scope.launch {
-                    session.state.collect { st ->
-                        val body = (st as? UiScreenState.Ready)?.screen?.body as? UiNode.ListContainer
-                        if (body != null) {
-                            val items = body.items
-                            if (items.any { it is UiNode.Sparkline }) {
-                                assertTrue(items.any { it is UiNode.SegmentedCard })
-                                assertTrue(items.filterIsInstance<UiNode.Sparkline>().any { it.tone == UiTone.TERTIARY })
-                                rendered.countDown()
+            ExtensionSession(
+                    loadManifest("deviceinfo"),
+                    prelude,
+                    loadEntry("deviceinfo"),
+                    moduleLoader("deviceinfo"),
+                    registry,
+                )
+                .use { session ->
+                    scope.launch {
+                        session.state.collect { st ->
+                            val body = (st as? UiScreenState.Ready)?.screen?.body as? UiNode.ListContainer
+                            if (body != null) {
+                                val items = body.items
+                                if (items.any { it is UiNode.Sparkline }) {
+                                    assertTrue(items.any { it is UiNode.SegmentedCard })
+                                    assertTrue(
+                                        items.filterIsInstance<UiNode.Sparkline>().any { it.tone == UiTone.TERTIARY }
+                                    )
+                                    rendered.countDown()
+                                }
                             }
                         }
                     }
+                    session.start()
+                    assertTrue("expected deviceinfo metric cards and sparklines", rendered.await(3, TimeUnit.SECONDS))
                 }
-                session.start()
-                assertTrue("expected deviceinfo metric cards and sparklines", rendered.await(3, TimeUnit.SECONDS))
-            }
         } finally {
             scope.cancel()
         }
@@ -390,25 +409,26 @@ class DevicePolicyExtensionsTest {
         val telemetry =
             LuaValue.map(
                 "uid" to LuaValue.of(2000),
-                "can_write_sysfs" to LuaValue.Bool(false),
-                "active_mode" to LuaValue.of("balanced"),
-                "board_temp_c" to LuaValue.of(41.2),
-                "battery_temp_c" to LuaValue.of(36.0),
+                "can_set_profile" to LuaValue.Bool(false),
+                "mode" to LuaValue.of("balanced"),
+                "board_temperature_c" to LuaValue.of(41.2),
+                "battery_temperature_c" to LuaValue.of(36.0),
                 "battery_level" to LuaValue.of(75),
                 "charging" to LuaValue.Bool(false),
                 "thermal_status" to LuaValue.of(0),
-                "sconfig" to LuaValue.of(10),
-                "throttle" to LuaValue.map("kind" to LuaValue.of("mi_thermald"), "worst_cap" to LuaValue.of(72)),
+                "profile" to LuaValue.of(10),
+                "throttle" to
+                    LuaValue.map("kind" to LuaValue.of("mi_thermald"), "worst_cap_percent" to LuaValue.of(72)),
                 "clusters" to
                     LuaValue.array(
                         LuaValue.map(
-                            "label_kind" to LuaValue.of("big"),
+                            "label" to LuaValue.map("kind" to LuaValue.of("big")),
                             "first_core" to LuaValue.of(4),
                             "last_core" to LuaValue.of(7),
                             "governor" to LuaValue.of("walt"),
                             "max_khz" to LuaValue.of(2_000_000),
-                            "hw_max_khz" to LuaValue.of(2_800_000),
-                            "cur_khz" to LuaValue.of(1_500_000),
+                            "hardware_max_khz" to LuaValue.of(2_800_000),
+                            "now_khz" to LuaValue.of(1_500_000),
                             "cap_percent" to LuaValue.of(72),
                             "capped" to LuaValue.Bool(true),
                         )
@@ -416,42 +436,49 @@ class DevicePolicyExtensionsTest {
             )
         val registry =
             CapabilityRegistry(
+                coreFunctions(),
                 listOf(
-                    coreProvider(),
-                    fakeProvider(Capability.POWER_THERMAL, "power.thermal") { method, args ->
+                    fakeApi("thermal") { method, args ->
                         when (method) {
-                            "read_telemetry" -> LuaValue.map("status" to LuaValue.of("ok"), "telemetry" to telemetry)
-                            "apply_mode" -> {
-                                applied.add(args.asMapOrNull()?.get("mode").asStrOrNull().orEmpty())
+                            "telemetry" -> telemetry
+                            "set_mode" -> {
+                                applied.add(args.text("mode"))
                                 appliedLatch.countDown()
-                                LuaValue.map("outcome" to LuaValue.of("applied"), "telemetry" to telemetry)
+                                LuaValue.map("confirmed" to LuaValue.Bool(true), "telemetry" to telemetry)
                             }
-                            else -> LuaValue.map("outcome" to LuaValue.of("write_failed"))
+                            else -> LuaValue.Nil
                         }
-                    },
-                )
+                    }
+                ),
             )
         val rendered = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Default)
         try {
-            ExtensionSession(loadManifest("powerthermal"), prelude, loadEntry("powerthermal"), { null }, registry).use { session ->
-                scope.launch {
-                    session.state.collect { st ->
-                        val body = (st as? UiScreenState.Ready)?.screen?.body as? UiNode.ListContainer
-                        if (body != null) {
-                            val items = body.items
-                            if (items.any { it is UiNode.SegmentedCard && it.tone == CardTone.ERROR }) {
-                                rendered.countDown()
+            ExtensionSession(
+                    loadManifest("powerthermal"),
+                    prelude,
+                    loadEntry("powerthermal"),
+                    moduleLoader("powerthermal"),
+                    registry,
+                )
+                .use { session ->
+                    scope.launch {
+                        session.state.collect { st ->
+                            val body = (st as? UiScreenState.Ready)?.screen?.body as? UiNode.ListContainer
+                            if (body != null) {
+                                val items = body.items
+                                if (items.any { it is UiNode.SegmentedCard && it.tone == CardTone.ERROR }) {
+                                    rendered.countDown()
+                                }
                             }
                         }
                     }
+                    session.start()
+                    assertTrue("expected mi_thermald error verdict card", rendered.await(3, TimeUnit.SECONDS))
+                    session.dispatchClick("mode:performance")
+                    assertTrue("expected performance mode in $applied", appliedLatch.await(3, TimeUnit.SECONDS))
+                    assertTrue("expected performance mode in $applied", applied.contains("performance"))
                 }
-                session.start()
-                assertTrue("expected mi_thermald error verdict card", rendered.await(3, TimeUnit.SECONDS))
-                session.dispatchClick("mode:performance")
-                assertTrue("expected performance mode in $applied", appliedLatch.await(3, TimeUnit.SECONDS))
-                assertTrue("expected performance mode in $applied", applied.contains("performance"))
-            }
         } finally {
             scope.cancel()
         }

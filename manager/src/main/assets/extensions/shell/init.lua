@@ -1,12 +1,13 @@
 local ui = kiri.ui
-local t = kiri.i18n
+local t = require("strings")
 local store = require("store")
 
 local MAX_COPY_BYTES = 256 * 1024
+local LINES_MAX = 2000
 
 local function list_packages(query)
   local q = (query or ""):match("^%s*(.-)%s*$"):lower()
-  local installed = kiri.await("apps.read", "list_installed", {}) or {}
+  local installed = kiri.value(kiri.collect(kiri.apps.installed), {})
   local filtered = {}
   for _, app in ipairs(installed) do
     local label = app.label or app.package_name or ""
@@ -29,13 +30,15 @@ local function list_packages(query)
 end
 
 local function fill_template(template, values)
-  return (template:gsub("<([%w_%-]+)>", function(key)
-    local v = values and values[key]
-    if v ~= nil and v:match("%S") ~= nil then
-      return v
-    end
-    return "<" .. key .. ">"
-  end))
+  return (
+    template:gsub("<([%w_%-]+)>", function(key)
+      local v = values and values[key]
+      if v ~= nil and v:match("%S") ~= nil then
+        return v
+      end
+      return "<" .. key .. ">"
+    end)
+  )
 end
 
 local QUICK = {
@@ -74,23 +77,33 @@ local function find_matches(lines, query)
   return out
 end
 
+local function apply_reading(st, reading)
+  st.uid = reading.uid
+  st.running = reading.running
+  st.shizuku_running = reading.shizuku_running
+  st.cwd = reading.cwd
+  st.cursor = reading.next
+end
+
 local function poll_once()
-  local st0 = kiri.state()
-  local snap = kiri.await("shell", "poll", { cursor = st0.cursor or 0 })
-  if not snap then
+  local reading = kiri.value(kiri.shell.poll({ next = kiri.state().cursor }))
+  if not reading then
     return false
   end
   local st = kiri.state()
-  st.uid = snap.uid or -1
-  st.running = snap.running == true
-  st.shizuku_running = snap.shizuku_running == true
-  st.cwd = snap.cwd or st.cwd
-  st.cursor = snap.cursor or st.cursor
-  for _, line in ipairs(snap.lines or {}) do
-    st.lines[#st.lines + 1] = line
+  -- Two readings can overlap, and the one that asked first may answer last.
+  if reading.next < st.cursor then
+    return st.running
   end
-  while #st.lines > 2000 do
-    table.remove(st.lines, 1)
+  for _, line in ipairs(reading.lines) do
+    if line.id >= st.cursor then
+      st.lines[#st.lines + 1] = line
+    end
+  end
+  apply_reading(st, reading)
+  local excess = #st.lines - LINES_MAX
+  if excess > 0 then
+    st.lines = table.move(st.lines, excess + 1, #st.lines, 1, {})
   end
   kiri.commit(st)
   return st.running
@@ -125,7 +138,11 @@ local function submit_command(cmd)
     return
   end
   kiri.spawn(function()
-    local res = kiri.await("shell", "submit", { command = text })
+    local result = kiri.shell.run({ command = text })
+    if not result.ok then
+      kiri.toast(result.error.message)
+      return
+    end
     if text ~= "clear" then
       store.history_record(text)
     end
@@ -133,12 +150,8 @@ local function submit_command(cmd)
     st.field = ""
     st.suggestions = {}
     st.history_idx = nil
-    if res and res.cleared then
+    if result.value.cleared then
       st.lines = {}
-      st.cursor = 0
-    end
-    if res and res.cwd then
-      st.cwd = res.cwd
     end
     kiri.commit(st)
     poll_once()
@@ -154,10 +167,21 @@ local function update_suggestions(input)
     return
   end
   kiri.spawn(function()
-    local list = kiri.await("shell", "suggestions", { input = input })
+    local list = kiri.value(kiri.shell.suggestions({ input = input }), {})
     local st = kiri.state()
     if st.field == input then
-      st.suggestions = list or {}
+      st.suggestions = list
+      kiri.commit(st)
+    end
+  end)
+end
+
+local function load_library(query)
+  kiri.spawn(function()
+    local list = kiri.value(kiri.collect(kiri.shell.library, { query = query }), {})
+    local st = kiri.state()
+    if st.library_query == query then
+      st.library = list
       kiri.commit(st)
     end
   end)
@@ -165,18 +189,14 @@ end
 
 local function init_shell()
   kiri.spawn(function()
-    local snap = kiri.await("shell", "init_session")
+    local reading = kiri.value(kiri.shell.open())
     local hist = store.history_list()
     local st = kiri.state()
-    if snap then
-      st.uid = snap.uid or -1
-      st.running = snap.running == true
-      st.shizuku_running = snap.shizuku_running == true
-      st.cwd = snap.cwd or "/"
-      st.cursor = snap.cursor or 0
-      st.lines = snap.lines or {}
+    if reading then
+      st.lines = reading.lines
+      apply_reading(st, reading)
     end
-    st.history = hist or {}
+    st.history = hist
     kiri.commit(st)
     if st.running then
       start_poll()
@@ -195,7 +215,7 @@ return {
   init = function()
     init_shell()
     return {
-      uid = -1,
+      uid = nil,
       running = false,
       shizuku_running = false,
       cwd = "/",
@@ -248,13 +268,7 @@ return {
         end
       elseif ev.id == "library_query" then
         state.library_query = ev.value or ""
-        local q = state.library_query
-        kiri.spawn(function()
-          local list = kiri.await("shell", "library_search", { query = q })
-          local st = kiri.state()
-          st.library = list or {}
-          kiri.commit(st)
-        end)
+        load_library(state.library_query)
       elseif ev.id == "pkg_query" then
         state.pkg_query = ev.value or ""
         local q = state.pkg_query
@@ -300,7 +314,7 @@ return {
         submit_command(state.field)
       elseif id == "stop_cmd" then
         kiri.spawn(function()
-          kiri.await("shell", "stop")
+          kiri.shell.stop()
           poll_once()
         end)
       elseif id == "paste" then
@@ -377,10 +391,9 @@ return {
         state.expanded = not state.expanded
       elseif id == "clear_output" then
         kiri.spawn(function()
-          kiri.await("shell", "clear_output")
+          kiri.shell.clear()
           local st = kiri.state()
           st.lines = {}
-          st.cursor = 0
           kiri.commit(st)
         end)
       elseif id == "hist_prev" or id == "hist_next" then
@@ -421,12 +434,7 @@ return {
       elseif id == "open_library" then
         state.sheet = "library"
         state.library_query = ""
-        kiri.spawn(function()
-          local list = kiri.await("shell", "library_search", { query = "" })
-          local st = kiri.state()
-          st.library = list or {}
-          kiri.commit(st)
-        end)
+        load_library("")
       elseif id == "sheet:dismiss" then
         state.sheet = nil
       elseif id == "hist_clear" then
@@ -573,9 +581,9 @@ return {
         if s then
           local cur = state.field
           kiri.spawn(function()
-            local updated = kiri.await("shell", "insert_suggestion", { input = cur, insert = s.insert })
+            local updated = kiri.value(kiri.shell.complete({ input = cur, insert = s.insert }), cur)
             local st = kiri.state()
-            st.field = updated or cur
+            st.field = updated
             kiri.commit(st)
             update_suggestions(st.field)
           end)
@@ -587,8 +595,7 @@ return {
   end,
 
   view = function(state)
-    local subtitle = state.shizuku_running and t("shell_backend_shizuku_status", state.uid)
-      or t("shell_backend_offline")
+    local subtitle = state.uid and t("shell_backend_shizuku_status", state.uid) or t("shell_backend_offline")
     local matches = find_matches(state.lines, state.search_query)
     local active_match = #matches > 0 and matches[(state.match_at % #matches) + 1] or -1
 
@@ -709,7 +716,7 @@ return {
       if state.undo_bookmark then
         rows[#rows + 1] = ui.row({
           children = {
-            ui.note({ text = t("log_session_deleted") }),
+            ui.note({ text = t("log_session_deleted", state.undo_bookmark.name) }),
             ui.button({ id = "bm_undo", label = t("action_undo"), quiet = true }),
           },
         })

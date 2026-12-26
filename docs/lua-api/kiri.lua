@@ -14,7 +14,6 @@
 ---| "monet"
 ---| "accessibility"
 ---| "activities"
----| "files"
 ---| "files.read"
 ---| "files.write"
 ---| "installer"
@@ -26,6 +25,7 @@
 ---| "prefs"
 ---| "pins"
 ---| "switch"
+---| "app"
 
 ---@alias UiTone "primary" | "tertiary" | "error"
 ---@alias CardTone "default" | "high" | "error"
@@ -38,14 +38,35 @@
 ---@field name string
 ---@field version string
 ---@field description string?
+---@field translations table<string, KiriManifestText>? By language tag, such as `zh-Hans`. The name and description above count as English.
 ---@field icon string?
----@field api integer
+---@field api 3
 ---@field min_sdk integer?
 ---@field entry string?
 ---@field has_ui boolean?
 ---@field default_installed boolean?
 ---@field capabilities KiriCapability[]?
 ---@field hooks table<string, boolean>?
+---@field app KiriManifestApp? Needs the capability `app`.
+
+---@class KiriManifestText
+---@field name string?
+---@field description string?
+
+--- What the extension is outside kirizuku: a small app with this name and icon, once the user agrees to `kiri.app.add`.
+--- Every name here is shown with "kiri " before it: "Files" is "kiri Files". None can be kirizuku's own.
+---@class KiriManifestApp
+---@field name string At most 30 characters.
+---@field icon string? A Material icon, drawn on the user's system colour. The manifest's own by default.
+---@field launcher boolean? Whether it is among the user's apps. True by default; `opens` works either way.
+---@field opens KiriFileHandler[]?
+
+--- One entry in Android's "open with" list.
+---@class KiriFileHandler
+---@field label string At most 30 characters.
+---@field mime_types string[] Such as `image/*`.
+---@field extensions string[]? File endings such as `apk`. They decide for `*/*` and `application/octet-stream`, which say nothing about the file.
+---@field actions KiriOpenAction[]? `{ "view" }` by default.
 
 ---@class KiriClickEvent
 ---@field type "click"
@@ -84,6 +105,10 @@
 ---@class KiriBackEvent
 ---@field type "back"
 
+--- The screen came back to the front.
+---@class KiriResumeEvent
+---@field type "resume"
+
 --- Rows `offset` until `offset + limit` of a `ui.paged_list` came near the screen: answer with a `paged_list` whose
 --- `items` are those rows, all `limit` of them unless the list ends before.
 ---@class KiriWindowEvent
@@ -103,6 +128,7 @@
 ---| KiriTabEvent
 ---| KiriBackEvent
 ---| KiriWindowEvent
+---| KiriResumeEvent
 
 ---@class KiriChoiceOption
 ---@field value string
@@ -115,7 +141,7 @@
 ---@field is fun(value: any): boolean
 ---@field values fun(): T[]
 
----@class KiriMachineSpec<S: KiriUnionInstance>
+---@class KiriMachineSpec<S>
 ---@field states table
 ---@field initial fun(): S
 ---@field transition fun(state: S, event: KiriEvent): S?
@@ -155,6 +181,7 @@
 ---@field title string
 ---@field label string
 ---@field initial string?
+---@field confirm_label string?
 
 ---@class UiProgressDialogProps
 ---@field id string
@@ -225,6 +252,12 @@
 ---@field single_line boolean?
 ---@field pill boolean?
 
+---@class UiSearchFieldProps
+---@field id string
+---@field query string?
+---@field hint string?
+---@field watch_open boolean? Whether opening and closing it sends events.
+
 ---@class UiProgressProps
 ---@field fraction number?
 ---@field caption string?
@@ -284,6 +317,8 @@ local ui = {}
 ---@return KiriUiNode
 function ui.screen(props) end
 
+--- `navigation` is the button before the title: `"back"` by default, `"drawer"` to open the screen's drawer, or
+--- `"none"`.
 ---@param props table
 ---@return KiriUiNode
 function ui.top_bar(props) end
@@ -388,7 +423,7 @@ function ui.text_field(props) end
 
 --- Inline search box for sheets or embedded pickers without a top_bar.
 --- For full screens and app lists, use `ui.top_bar({ search_id = ..., search_query = ..., search_hint = ... })` instead.
----@param props UiTextFieldProps
+---@param props UiSearchFieldProps
 ---@return KiriUiNode
 function ui.search_field(props) end
 
@@ -476,13 +511,1755 @@ function ui.breadcrumbs(props) end
 ---@return KiriUiNode
 function ui.fab_menu(props) end
 
----@param props { id: string, open?: boolean, title?: string, sections: { title?: string, items: { id: string, label: string, icon?: string, selected?: boolean, badge?: string }[] }[] }
+---@param props { id: string, open?: boolean, title?: string, sections: { title?: string, items: { id: string, label: string, icon?: string, selected?: boolean, badge?: string, action?: { id: string, label: string, icon: string, enabled?: boolean } }[] }[] }
 ---@return KiriUiNode
 function ui.drawer(props) end
 
+---@alias KiriIntentExtraType "string" | "int" | "long" | "float" | "double" | "boolean"
+---@alias KiriOpenAction "view" | "share" | "install"
+---@alias KiriExtensionAppState "absent" | "outdated" | "installed"
+---@alias KiriIntentTargetKind "activity" | "broadcast"
+---@alias KiriAppOpMode "default" | "allow" | "ignore" | "deny"
+---@alias KiriDisplayOverride "size" | "density" | "min_refresh" | "max_refresh"
+---@alias KiriArchiveFormat "zip" | "tar" | "tar_gz"
+---@alias KiriConflictAction "skip" | "replace" | "keep_both" | "merge"
+---@alias KiriConflictScope "this_item" | "apply_all"
+---@alias KiriFileOperation "copy" | "move" | "delete" | "archive" | "extract"
+---@alias KiriSortOrder "ascending" | "descending"
+---@alias KiriFileSort "name" | "modified" | "size" | "extension"
+---@alias KiriInstallLocation "auto" | "internal" | "shared"
+---@alias KiriMonetStyle "TONAL_SPOT" | "VIBRANT" | "EXPRESSIVE" | "SPRITZ" | "RAINBOW" | "FRUIT_SALAD" | "CONTENT" | "MONOCHROMATIC" | "FIDELITY"
+---@alias KiriRebootMode "normal" | "recovery" | "bootloader"
+---@alias KiriRotationMode "off" | "auto" | "portrait" | "landscape"
+---@alias KiriPowerMode "saver" | "balanced" | "performance" | "fixed"
+---@alias KiriWifiSecurity "open" | "owe" | "wep" | "wpa2" | "wpa3"
+
+---@alias KiriErrorCode
+---| "denied" The user said no, or the value is not this extension's to use.
+---| "unavailable" Something it needs is not there, mostly a running Shizuku.
+---| "unsupported" This device, this app or this file cannot do it.
+---| "invalid" An argument is missing or wrong.
+---| "not_found"
+---| "exists"
+---| "too_large"
+---| "busy" The limit of what runs at once is reached, or the thing is in use.
+---| "failed" It was tried and did not work.
+
+---@class KiriError
+---@field code KiriErrorCode
+---@field message string In English, for people.
+
+---@class KiriErr
+---@field ok false
+---@field error KiriError
+
+---@class KiriOk<T>
+---@field ok true
+---@field value T
+
+--- Rows `offset` until `offset + #items` of a list of `total`.
+---@class KiriPage<T>
+---@field items T[]
+---@field offset integer
+---@field total integer
+
+---@class KiriPageArgs
+---@field offset integer? How many rows to skip.
+---@field limit integer? At most 1024, which is also the default.
+
+---@class KiriApp
+---@field package_name string
+---@field user_id integer
+
+---@class KiriAppArgs
+---@field package_name string
+---@field user_id integer? The user of this app when left out.
+
+---@class KiriPackageArgs
+---@field package_name string
+
+---@class KiriEnabledArgs
+---@field enabled boolean
+
+---@class KiriJobStarted
+---@field job integer
+
+---@class KiriJobArgs
+---@field job integer
+
+---@class KiriJobCancelled
+---@field state "cancelled"
+
+---@class KiriJobFailed
+---@field state "failed"
+---@field message string
+
+---@class KiriAccessibilityStatus
+---@field keep_alive boolean Pinned services are switched on again when Android stops them.
+---@field auto_boot boolean
+---@field pinned_count integer
+---@field shizuku_running boolean
+
+---@class KiriAccessibilityService
+---@field id string
+---@field label string
+---@field app_label string
+---@field package_name string
+---@field enabled boolean
+---@field pinned boolean Kept alive.
+
+---@class KiriAccessibilitySetEnabledArgs
+---@field id string
+---@field enabled boolean
+
+---@class KiriActivitiesApp : KiriApp
+---@field own_user boolean
+---@field user_name string
+---@field user_state "running" | "paused" | "stopped"
+---@field label string
+---@field activity_count integer
+
+---@class KiriActivity
+---@field package_name string
+---@field name string
+---@field label string?
+---@field title string
+---@field short_name string
+---@field exported boolean
+---@field launcher boolean
+
+---@class KiriActivityListArgs : KiriPageArgs
+---@field package_name string
+---@field user_id integer? The user of this app when left out.
+
+---@class KiriFavoriteActivity
+---@field package_name string
+---@field name string
+---@field title string
+
+---@class KiriToggleFavoriteArgs
+---@field package_name string
+---@field name string
+---@field title string?
+
+---@class KiriRemoveFavoriteArgs
+---@field package_name string
+---@field name string
+
+---@class KiriIntentFlag
+---@field value integer
+---@field label string
+
+---@class KiriIntentExtra
+---@field key string
+---@field type KiriIntentExtraType
+---@field value string As text, whatever the type.
+
+--- At least one of `action`, `data`, `component` and `package_name` is needed.
+---@class KiriIntent
+---@field action string?
+---@field data string?
+---@field type string? The MIME type.
+---@field package_name string?
+---@field component string?
+---@field categories string?
+---@field flags integer[]?
+---@field extras KiriIntentExtra[]?
+
+---@class KiriParseUriArgs
+---@field uri string An `intent:` URI.
+
+---@class KiriIntentArgs
+---@field intent KiriIntent
+
+---@class KiriIntentTargetsArgs
+---@field intent KiriIntent
+---@field kind KiriIntentTargetKind
+
+---@class KiriIntentTarget
+---@field label string
+---@field package_name string
+
+---@class KiriActivityLaunchArgs : KiriAppArgs
+---@field name string
+
+---@class KiriApkSplit
+---@field name string
+---@field size integer
+---@field base boolean
+---@field matches_device boolean
+
+---@class KiriApkBundle
+---@field bundle string Names the open bundle in `merge`; the newest four stay open.
+---@field file_name string
+---@field suggested_output string
+---@field device_defaults string[] The splits this device needs.
+---@field splits KiriApkSplit[]
+
+---@class KiriApkOpenArgs
+---@field uri string From `kiri.pick_open_document`.
+
+---@class KiriApkMergeArgs
+---@field bundle string
+---@field entries string[] Names of splits.
+---@field target_uri string From `kiri.pick_create_document`.
+
+---@class KiriApkMergeRunning
+---@field state "running"
+---@field stage "extracting" | "merging" | "signing"
+
+---@class KiriApkMergeDone
+---@field state "done"
+---@field size integer
+
+---@alias KiriApkMergeJob KiriApkMergeRunning | KiriApkMergeDone | KiriJobFailed | KiriJobCancelled
+
+---@class KiriAppLogEntry
+---@field id integer
+---@field at integer Milliseconds since 1970.
+---@field time string
+---@field level "error" | "info"
+---@field event string
+---@field line string
+---@field json string
+
+---@class KiriAppLogExport
+---@field file_name string
+
+---@class KiriAppOpModesArgs
+---@field op string The name of an app op, such as `CAMERA`.
+---@field apps KiriAppArgs[] At most 4096.
+
+---@class KiriAppOpApp : KiriApp
+---@field mode KiriAppOpMode
+
+---@class KiriAppOpDeniedArgs : KiriPageArgs
+---@field op string
+
+---@class KiriAppOpSetModeArgs : KiriAppArgs
+---@field op string
+---@field mode KiriAppOpMode
+
+---@class KiriAppOpSetBlockedArgs : KiriAppArgs
+---@field op string
+---@field blocked boolean
+
+---@class KiriInstalledApp : KiriApp
+---@field own_user boolean
+---@field label string
+---@field system boolean
+---@field disabled boolean
+---@field has_launcher boolean
+
+---@class KiriAppCopy : KiriInstalledApp
+---@field user_name string
+---@field suspended boolean
+---@field removed boolean Uninstalled with its data kept.
+---@field first_install_time integer
+---@field last_update_time integer
+
+---@class KiriLaunchableApp
+---@field package_name string
+---@field label string
+---@field also_in integer[] Ids of the other users that have it.
+
+---@class KiriAutostartStatus
+---@field op string The app op that `kiri.appops` sets to block one app.
+---@field gate_on boolean
+---@field blocked_count integer? Absent without Shizuku.
+
+---@class KiriBattery
+---@field level integer?
+---@field charging boolean
+---@field status ("charging" | "discharging" | "full" | "not_charging")?
+---@field health ("good" | "overheat" | "dead" | "over_voltage" | "cold" | "failure")?
+---@field plug ("ac" | "usb" | "wireless")?
+---@field temperature_c number?
+---@field voltage_mv integer?
+---@field current_ua integer?
+---@field current_average_ua integer?
+---@field charge_uah integer?
+---@field technology string?
+---@field charging_current_max_ma integer?
+---@field charging_voltage_max_mv integer?
+
+---@class KiriSamsungBattery
+---@field bsoh_percent integer?
+---@field asoc_percent integer?
+---@field cycles number?
+---@field first_use string?
+---@field temperature_max_c number?
+---@field current_max_ma integer?
+
+---@class KiriBatteryUsage
+---@field screen_on string?
+---@field on_battery string?
+---@field screen_off string?
+---@field doze string?
+
+---@class KiriDrain
+---@field component string
+---@field mah number
+
+---@class KiriBatteryCapacity
+---@field estimated_mah integer?
+---@field learned_mah integer?
+---@field learned_min_mah integer?
+---@field learned_max_mah integer?
+---@field rated_mah integer?
+---@field typical_mah integer?
+
+---@class KiriBatterySample
+---@field level integer?
+---@field temperature_c number?
+
+---@class KiriSystemInfo
+---@field model string
+---@field android string
+---@field sdk integer
+---@field kernel string
+---@field abi string
+---@field cpu_cores integer
+---@field uptime_ms integer
+---@field memory_used_mb integer?
+---@field memory_total_mb integer?
+---@field storage_free_mb integer?
+---@field storage_total_mb integer?
+
+---@class KiriThermalZone
+---@field name string
+---@field temperature_c number
+
+---@class KiriProcess
+---@field name string
+---@field percent number
+
+---@class KiriCpu
+---@field load number[]
+---@field processes KiriProcess[]
+
+---@class KiriShizukuInfo
+---@field running boolean
+---@field uid integer?
+---@field start_method string
+---@field transport string
+---@field watchdog boolean
+---@field app_in_front string? The app that signals are hidden from right now.
+---@field hiding_held string[]
+
+---@class KiriDeviceSnapshot
+---@field battery KiriBattery
+---@field samsung KiriSamsungBattery?
+---@field usage KiriBatteryUsage?
+---@field drain KiriDrain[]
+---@field capacity KiriBatteryCapacity?
+---@field history KiriBatterySample[] Oldest first.
+---@field system KiriSystemInfo
+---@field thermal KiriThermalZone[]
+---@field thermal_total integer
+---@field cpu KiriCpu
+---@field shizuku KiriShizukuInfo
+
+---@class KiriDisplaySize
+---@field width integer
+---@field height integer
+
+---@class KiriDisplayStatus
+---@field size KiriDisplaySize?
+---@field density integer?
+---@field min_refresh_hz number?
+---@field max_refresh_hz number?
+---@field refresh_rates number[]
+
+---@class KiriDensityArgs
+---@field density integer
+
+---@class KiriRefreshArgs
+---@field hz integer
+
+---@class KiriDisplayResetArgs
+---@field override KiriDisplayOverride
+
+---@class KiriFilesStatus
+---@field access "privileged" | "local" `privileged` reads what Shizuku can, `local` only what the app itself can.
+
+---@class KiriStorage
+---@field path string
+---@field label string
+---@field kind "internal" | "app_data" | "app_obb" | "tmp" | "system" | "root"
+
+---@class KiriFolderArgs
+---@field path string
+---@field sort KiriFileSort?
+---@field order KiriSortOrder?
+---@field show_hidden boolean?
+---@field offset integer?
+---@field limit integer?
+
+---@class KiriFileListArgs : KiriFolderArgs
+---@field refresh boolean? Read the folder again instead of the listing kept from the last page.
+
+---@class KiriFileEntry
+---@field name string
+---@field raw_hex string The bytes of the name, for one that is not UTF-8.
+---@field ext string
+---@field directory boolean
+---@field entry_kind "regular_file" | "directory" | "symlink" | "socket" | "fifo" | "block_device" | "char_device" | "unknown"
+---@field mode integer
+---@field mode_octal string
+---@field mode_symbolic string
+---@field uid integer
+---@field gid integer
+---@field size integer
+---@field modified integer Milliseconds since 1970.
+---@field symlink_target string?
+---@field selinux string?
+---@field is_archive boolean
+---@field mime string
+---@field kind "folder" | "image" | "video" | "audio" | "archive" | "package" | "document" | "code" | "font" | "other"
+---@field icon string
+---@field thumbnail string? For `ui.list_item`.
+---@field detail string Size and date, for people.
+
+---@class KiriFilePage : KiriPage<KiriFileEntry>
+---@field truncated boolean The folder has more entries than the app reads.
+
+---@class KiriSearchArgs
+---@field path string The folder to search, with every folder in it.
+---@field query string Part of the name to find; upper and lower case are the same.
+---@field show_hidden boolean?
+
+---@class KiriSearchStarted
+---@field search integer For `kiri.files.found`. The extension's next search ends this one.
+
+---@class KiriSearchIdArgs
+---@field search integer
+
+---@class KiriFoundArgs : KiriPageArgs
+---@field search integer
+
+---@class KiriFoundFile : KiriFileEntry
+---@field folder string The folder it lies in.
+
+---@class KiriFoundPage<T> : KiriPage<T>
+---@field state "running" | "done" | "failed" While it is `running`, `total` grows and what was found keeps its place.
+---@field truncated boolean? Once `done`: there is more than the 10000 files that a search gives.
+---@field message string? Once `failed`: why.
+
+---@class KiriPathArgs
+---@field path string
+
+---@class KiriTextPreview
+---@field kind "text"
+---@field text string
+---@field truncated boolean
+
+---@class KiriBinaryPreview
+---@field kind "binary"
+
+---@class KiriArchiveEntriesArgs : KiriPageArgs
+---@field path string
+
+---@class KiriArchiveEntry
+---@field path string
+---@field directory boolean
+---@field size integer
+---@field modified integer
+
+---@class KiriOpenWithArgs
+---@field path string
+---@field name string?
+---@field chooser boolean? Let the user pick the app.
+
+---@class KiriCanInstallArgs
+---@field name string
+
+---@class KiriInstallFilesArgs
+---@field paths string[]
+
+---@class KiriRenameArgs
+---@field from string
+---@field to string
+
+---@class KiriChmodArgs
+---@field path string
+---@field mode integer
+
+---@class KiriChownArgs
+---@field path string
+---@field uid integer
+---@field gid integer
+
+---@class KiriWriteTextArgs
+---@field path string
+---@field text string At most 2 MiB.
+
+---@class KiriTransferRequest
+---@field op "copy" | "move"
+---@field paths string[]
+---@field target string The folder to put them in.
+
+---@class KiriDeleteRequest
+---@field op "delete"
+---@field paths string[]
+
+---@class KiriArchiveRequest
+---@field op "archive"
+---@field paths string[]
+---@field target string The archive to make.
+---@field format KiriArchiveFormat
+
+---@class KiriExtractRequest
+---@field op "extract"
+---@field path string
+---@field target string The folder to put its files in.
+
+---@alias KiriFileJobRequest KiriTransferRequest | KiriDeleteRequest | KiriArchiveRequest | KiriExtractRequest
+
+---@class KiriFileJobRunning
+---@field state "running"
+---@field op KiriFileOperation
+---@field done_count integer
+---@field total_count integer
+---@field bytes_done integer
+---@field current_name string
+
+--- The job waits for `kiri.files.resolve`.
+---@class KiriFileJobConflict
+---@field state "conflict"
+---@field op KiriFileOperation
+---@field source string
+---@field target string
+---@field kind "file_on_file" | "dir_on_dir" | "file_on_dir" | "dir_on_file"
+---@field can_merge boolean
+
+---@class KiriFileJobDone
+---@field state "done"
+---@field op KiriFileOperation
+---@field changed_count integer
+---@field skipped_count integer
+
+---@class KiriFileJobCancelled
+---@field state "cancelled"
+---@field op KiriFileOperation
+---@field changed_count integer
+---@field skipped_count integer
+
+---@class KiriFileJobFailed
+---@field state "failed"
+---@field op KiriFileOperation
+---@field message string
+
+---@alias KiriFileJob KiriFileJobRunning | KiriFileJobConflict | KiriFileJobDone | KiriFileJobCancelled | KiriFileJobFailed
+
+---@class KiriResolveArgs
+---@field job integer
+---@field action KiriConflictAction
+---@field scope KiriConflictScope? `this_item` when left out.
+
+---@class KiriFirewallStatus
+---@field supported boolean
+---@field mobile_only_supported boolean
+---@field gate_on boolean Whether the rules are put back after a restart.
+---@field chain_on boolean? Whether Android enforces them right now; absent when unknown.
+---@field blocked_count integer
+
+---@class KiriFirewallRule : KiriApp
+---@field blocked boolean
+---@field mobile_only boolean Blocked on mobile data only.
+
+---@class KiriFirewallSetBlockedArgs : KiriAppArgs
+---@field blocked boolean
+
+---@class KiriFirewallSetMobileOnlyArgs : KiriAppArgs
+---@field mobile_only boolean
+
+---@class KiriForceDarkStatus
+---@field enabled boolean
+---@field applied boolean
+---@field has_work boolean
+---@field shizuku_running boolean
+---@field apps string[] Packages that are forced dark.
+
+---@class KiriSetForcedArgs
+---@field package_name string
+---@field forced boolean
+---@field restart boolean? Restart the app so that it shows.
+
+---@class KiriInstallUserCurrent
+---@field kind "current"
+
+---@class KiriInstallUserAll
+---@field kind "all"
+
+---@class KiriInstallUserOne
+---@field kind "one"
+---@field id integer
+
+---@alias KiriInstallUser KiriInstallUserCurrent | KiriInstallUserAll | KiriInstallUserOne
+
+---@class KiriInstallOptions
+---@field replace boolean?
+---@field grant_all boolean?
+---@field allow_test boolean?
+---@field keep_running boolean?
+---@field skip_verification boolean?
+---@field bypass_low_target_sdk boolean?
+---@field instant boolean?
+---@field rollback boolean?
+---@field ignore_dexopt_profile boolean?
+---@field user KiriInstallUser?
+---@field location KiriInstallLocation?
+---@field dexopt_filter string?
+---@field installer_package string?
+---@field referrer string? Not saved.
+
+---@class KiriSavedInstallOptions : KiriInstallOptions
+---@field sdk integer The Android version of this device.
+
+---@class KiriInstallUserChoice
+---@field user KiriInstallUser
+---@field name string?
+
+---@class KiriPackageFile
+---@field path string
+---@field name string
+
+---@class KiriPackageFiles
+---@field packages KiriPackageFile[]
+---@field unread string[] Names of files that could not be read.
+
+---@class KiriStageArgs
+---@field uris string[] From `kiri.pick_open_multiple`.
+
+---@class KiriInstalledVersion
+---@field version_name string?
+---@field version_code integer?
+
+---@class KiriPackageDetails
+---@field title string
+---@field label string?
+---@field package_name string
+---@field version_name string?
+---@field version_code integer
+---@field target_sdk integer
+---@field android_name string?
+---@field permissions string[]
+---@field installed KiriInstalledVersion?
+
+---@class KiriInstallArgs
+---@field packages KiriPackageFile[] At most 256.
+---@field options KiriInstallOptions? The saved ones when left out.
+
+---@class KiriInstallSucceeded
+---@field state "installed"
+---@field can_open boolean
+---@field path string
+---@field name string
+---@field package_name string?
+---@field flags string[]
+---@field output string
+
+---@class KiriInstallFailed
+---@field state "failed"
+---@field message string
+---@field path string
+---@field name string
+---@field package_name string?
+---@field flags string[]
+---@field output string
+
+---@class KiriInstallJob
+---@field state "running" | "done" | "cancelled"
+---@field results (KiriInstallSucceeded | KiriInstallFailed)[] In order, as far as it got.
+
+---@class KiriLogcatStatus
+---@field running boolean
+---@field scope string? The app whose lines are captured; absent for all.
+---@field bytes integer
+---@field file_name string?
+---@field stopped_by ("size" | "time" | "ended")? Why the capture ended by itself.
+---@field line_count integer
+
+---@class KiriLogcatLine
+---@field id integer
+---@field at integer Milliseconds since 1970.
+---@field time string
+---@field level string One letter, as logcat has it.
+---@field pid integer
+---@field tag string
+---@field message string
+---@field crash boolean
+
+---@class KiriLogcatLinesArgs
+---@field after integer? The id of the last line you have.
+---@field limit integer?
+
+---@class KiriLogcatStartArgs
+---@field package_name string? All of the device when left out.
+
+---@class KiriLogcatApp
+---@field package_name string
+---@field label string
+
+---@class KiriLogcatSession
+---@field name string
+---@field package_name string?
+---@field started_at integer
+---@field bytes integer
+---@field running boolean
+
+---@class KiriLogcatSessionArgs
+---@field name string
+
+---@class KiriLogcatReadArgs : KiriPageArgs
+---@field name string
+
+---@class KiriMonetTheme
+---@field dark boolean
+---@field source "unavailable" | "absent" | "preset" | "wallpaper" | "unreadable"
+---@field hex string? With `preset`.
+---@field style KiriMonetStyle? With `preset` and `wallpaper`.
+---@field raw string? With `unreadable`.
+
+---@class KiriMonetStylesArgs
+---@field hex string RRGGBB.
+---@field dark boolean?
+
+---@class KiriMonetStylePreview
+---@field style KiriMonetStyle
+---@field label string
+---@field roles table<string, integer> ARGB by role, such as `on_primary`.
+---@field palettes table<string, table<string, integer>> ARGB by tone, such as `palettes.primary["90"]`.
+
+---@class KiriWallpaperSeed
+---@field hex string
+---@field argb integer
+---@field source "system" | "miui"
+
+---@class KiriMonetPresetArgs
+---@field hex string RRGGBB.
+---@field style KiriMonetStyle
+
+---@class KiriMonetApplied
+---@field confirmed boolean Whether Android took it over.
+
+---@class KiriRebootArgs
+---@field mode KiriRebootMode? `normal` when left out.
+
+---@class KiriPrefsGetArgs
+---@field key string At most 256 characters.
+---@field default any
+
+---@class KiriPrefsSetArgs
+---@field key string
+---@field value any Text, a number, a boolean or a table of them.
+
+---@class KiriPrefsDeleteArgs
+---@field key string
+
+---@class KiriQuickTile
+---@field component string
+---@field label string
+---@field icon_drawable string?
+---@field enabled boolean
+
+---@class KiriQuickTileSetEnabledArgs
+---@field component string
+---@field enabled boolean
+
+---@class KiriRingerStatus
+---@field supported boolean
+---@field enabled boolean
+---@field locked boolean
+---@field has_work boolean
+---@field current_mode string?
+---@field held_mode string?
+---@field shizuku_running boolean
+
+---@class KiriRotationStatus
+---@field supported boolean
+---@field enabled boolean
+---@field has_work boolean
+---@field shizuku_running boolean
+---@field modes table<string, KiriRotationMode> By package.
+
+---@class KiriRotationSetModeArgs
+---@field package_name string
+---@field mode KiriRotationMode
+
+---@class KiriShellLine
+---@field id integer
+---@field text string
+---@field kind string
+
+---@class KiriShellReading
+---@field uid integer? Absent without Shizuku.
+---@field running boolean
+---@field shizuku_running boolean
+---@field cwd string
+---@field next integer Pass it to `poll` for the lines after these.
+---@field lines KiriShellLine[]
+
+---@class KiriShellPollArgs
+---@field next integer
+
+---@class KiriShellRunArgs
+---@field command string
+
+---@class KiriShellRun
+---@field cleared boolean The command was `clear`, which empties the transcript.
+
+---@class KiriShellSuggestionsArgs
+---@field input string
+
+---@class KiriShellSuggestion
+---@field label string
+---@field detail string
+---@field insert string
+---@field kind string
+
+---@class KiriShellCompleteArgs
+---@field input string
+---@field insert string
+
+---@class KiriShellLibraryArgs : KiriPageArgs
+---@field query string?
+
+---@class KiriShellVariable
+---@field name string
+---@field is_package boolean
+
+---@class KiriShellCommand
+---@field command string
+---@field description string
+---@field variables KiriShellVariable[]
+
+---@class KiriClusterLabel
+---@field kind "whole" | "little" | "big" | "prime" | "numbered"
+---@field index integer? With `numbered`.
+
+---@class KiriCpuCluster
+---@field label KiriClusterLabel
+---@field first_core integer?
+---@field last_core integer?
+---@field governor string?
+---@field now_khz integer?
+---@field max_khz integer?
+---@field hardware_max_khz integer
+---@field cap_percent integer?
+---@field capped boolean
+
+---@class KiriThrottle
+---@field kind "none" | "mi_thermald" | "android_hal"
+---@field worst_cap_percent integer?
+---@field profile integer? With `mi_thermald`.
+---@field thermal_status integer? With `android_hal`.
+
+---@class KiriTelemetry
+---@field uid integer?
+---@field can_set_profile boolean
+---@field mode KiriPowerMode
+---@field board_temperature_c number?
+---@field battery_temperature_c number?
+---@field battery_level integer?
+---@field charging boolean
+---@field thermal_status integer?
+---@field profile integer?
+---@field throttle KiriThrottle
+---@field clusters KiriCpuCluster[]
+
+---@class KiriThermalChange
+---@field confirmed boolean Whether the readings show it.
+---@field telemetry KiriTelemetry?
+
+---@class KiriPowerModeArgs
+---@field mode KiriPowerMode
+
+---@class KiriThermalProfileArgs
+---@field profile integer 0 to 999.
+
+---@class KiriWifiStatus
+---@field enabled boolean
+---@field connected string? The SSID.
+
+---@class KiriWifiNetwork
+---@field ssid string
+---@field password string?
+---@field security KiriWifiSecurity
+
+---@class KiriWifiConnectArgs
+---@field ssid string
+---@field security KiriWifiSecurity
+---@field password string?
+
+---@class KiriWifiForgetArgs
+---@field ssid string
+
+---@class KiriWifiCount
+---@field count integer
+
+---@class KiriWifiBackupNameArgs
+---@field compressed boolean?
+---@field encrypted boolean?
+
+---@class KiriWifiExportArgs
+---@field uri string From `kiri.pick_create_document`.
+---@field compressed boolean?
+---@field password string? Encrypts the backup.
+
+---@class KiriWifiImportArgs
+---@field uri string From `kiri.pick_open_document`.
+---@field password string?
+
+---@class KiriWifiNeedsPassword
+---@field state "needs_password"
+
+---@class KiriWifiImported
+---@field state "imported"
+---@field added integer
+---@field total integer
+
+---@class KiriAccessibilityNamespace
+local accessibility = {}
+
+--- Needs `accessibility`.
+---@return KiriOk<KiriAccessibilityStatus> | KiriErr
+function accessibility.status() end
+
+--- Needs `accessibility`.
+---@param args? KiriPageArgs
+---@return KiriOk<KiriPage<KiriAccessibilityService>> | KiriErr
+function accessibility.services(args) end
+
+--- Needs `accessibility`, and asks the user.
+---@param args KiriAccessibilitySetEnabledArgs
+---@return KiriOk<nil> | KiriErr
+function accessibility.set_enabled(args) end
+
+--- Needs `accessibility`, and asks the user.
+---@param args KiriEnabledArgs
+---@return KiriOk<nil> | KiriErr
+function accessibility.set_keep_alive(args) end
+
+--- Needs `accessibility`, and asks the user.
+---@param args KiriEnabledArgs
+---@return KiriOk<nil> | KiriErr
+function accessibility.set_auto_boot(args) end
+
+---@class KiriActivitiesNamespace
+---@field extra_type KiriEnum<KiriIntentExtraType> | { string: "string", int: "int", long: "long", float: "float", double: "double", boolean: "boolean" }
+---@field target_kind KiriEnum<KiriIntentTargetKind> | { activity: "activity", broadcast: "broadcast" }
+local activities = {}
+
+--- Needs `activities`.
+---@param args? KiriPageArgs
+---@return KiriOk<KiriPage<KiriActivitiesApp>> | KiriErr
+function activities.apps(args) end
+
+--- Needs `activities`.
+---@param args KiriActivityListArgs
+---@return KiriOk<KiriPage<KiriActivity>> | KiriErr
+function activities.list(args) end
+
+--- Needs `activities`.
+---@param args? KiriPageArgs
+---@return KiriOk<KiriPage<KiriFavoriteActivity>> | KiriErr
+function activities.favorites(args) end
+
+--- Answers whether it is a favorite afterwards.
+--- Needs `activities`.
+---@param args KiriToggleFavoriteArgs
+---@return KiriOk<boolean> | KiriErr
+function activities.toggle_favorite(args) end
+
+--- Needs `activities`.
+---@param args KiriRemoveFavoriteArgs
+---@return KiriOk<nil> | KiriErr
+function activities.remove_favorite(args) end
+
+--- Needs `activities`.
+---@return KiriOk<KiriIntentFlag[]> | KiriErr
+function activities.flags() end
+
+--- Needs `activities`.
+---@param args KiriParseUriArgs
+---@return KiriOk<KiriIntent> | KiriErr
+function activities.parse_uri(args) end
+
+--- At most 256.
+--- Needs `activities`.
+---@param args KiriIntentTargetsArgs
+---@return KiriOk<KiriIntentTarget[]> | KiriErr
+function activities.targets(args) end
+
+--- Needs `activities`, and asks the user.
+---@param args KiriActivityLaunchArgs
+---@return KiriOk<nil> | KiriErr
+function activities.launch(args) end
+
+--- Needs `activities`, and asks the user.
+---@param args KiriIntentArgs
+---@return KiriOk<nil> | KiriErr
+function activities.start(args) end
+
+--- Needs `activities`, and asks the user.
+---@param args KiriIntentArgs
+---@return KiriOk<nil> | KiriErr
+function activities.broadcast(args) end
+
+---@class KiriApksNamespace
+local apks = {}
+
+--- Needs `mergesplits`.
+---@param args KiriApkOpenArgs
+---@return KiriOk<KiriApkBundle> | KiriErr
+function apks.open(args) end
+
+--- Needs `mergesplits`.
+---@param args KiriApkMergeArgs
+---@return KiriOk<KiriJobStarted> | KiriErr
+function apks.merge(args) end
+
+--- Needs `mergesplits`.
+---@param args KiriJobArgs
+---@return KiriOk<KiriApkMergeJob> | KiriErr
+function apks.job(args) end
+
+--- Needs `mergesplits`.
+---@param args KiriJobArgs
+---@return KiriOk<nil> | KiriErr
+function apks.cancel(args) end
+
+---@class KiriExtensionAppStatus
+---@field state KiriExtensionAppState `outdated` is one from another version of the manifest's `app` or of kirizuku.
+
+---@class KiriOpenedFile
+---@field uri string Counts as picked by the user.
+---@field name string
+---@field mime_type string?
+
+---@class KiriOpened
+---@field action KiriOpenAction
+---@field files KiriOpenedFile[]
+---@field refused string[] The names of files that none of the manifest's `opens` covers.
+
+---@class KiriAppNamespace
+local app = {}
+
+--- Needs `app`.
+---@return KiriOk<KiriExtensionAppStatus> | KiriErr
+function app.status() end
+
+--- Installs what the manifest's `app` describes, or brings it up to date. Android may ask the user as well.
+--- Needs `app`, and asks the user.
+---@return KiriOk<nil> | KiriErr
+function app.add() end
+
+--- Needs `app`, and asks the user.
+---@return KiriOk<nil> | KiriErr
+function app.remove() end
+
+--- The files that the extension was opened with, once; `nil` when it was opened without any.
+--- Needs `app`.
+---@return KiriOk<KiriOpened?> | KiriErr
+function app.opened() end
+
+---@class KiriAppLogNamespace
+local app_log = {}
+
+--- The app's own log, not Android's.
+--- Needs `logcat`.
+---@param args? KiriPageArgs
+---@return KiriOk<KiriPage<KiriAppLogEntry>> | KiriErr
+function app_log.entries(args) end
+
+--- Fetches what the server logged and answers with the number of entries.
+--- Needs `logcat`, and asks the user.
+---@return KiriOk<integer> | KiriErr
+function app_log.collect() end
+
+--- Needs `logcat`.
+---@return KiriOk<KiriAppLogExport> | KiriErr
+function app_log.export() end
+
+--- Needs `logcat`.
+---@return KiriOk<nil> | KiriErr
+function app_log.share() end
+
+--- Needs `logcat`.
+---@return KiriOk<nil> | KiriErr
+function app_log.clear() end
+
+---@class KiriAppopsNamespace
+---@field mode KiriEnum<KiriAppOpMode> | { default: "default", allow: "allow", ignore: "ignore", deny: "deny" }
+local appops = {}
+
+--- Needs `appops`.
+---@param args KiriAppOpModesArgs
+---@return KiriOk<KiriAppOpApp[]> | KiriErr
+function appops.modes(args) end
+
+--- Needs `appops`.
+---@param args KiriAppOpDeniedArgs
+---@return KiriOk<KiriPage<KiriApp>> | KiriErr
+function appops.denied(args) end
+
+--- Needs `appops`, and asks the user.
+---@param args KiriAppOpSetModeArgs
+---@return KiriOk<nil> | KiriErr
+function appops.set_mode(args) end
+
+--- Needs `appops`, and asks the user.
+---@param args KiriAppOpSetBlockedArgs
+---@return KiriOk<nil> | KiriErr
+function appops.set_blocked(args) end
+
+---@class KiriAppsNamespace
+local apps = {}
+
+--- Needs `apps.read`.
+---@param args? KiriPageArgs
+---@return KiriOk<KiriPage<KiriInstalledApp>> | KiriErr
+function apps.installed(args) end
+
+--- One row per app and user.
+--- Needs `apps.read`.
+---@param args? KiriPageArgs
+---@return KiriOk<KiriPage<KiriAppCopy>> | KiriErr
+function apps.copies(args) end
+
+--- Needs `apps.read`.
+---@param args? KiriPageArgs
+---@return KiriOk<KiriPage<KiriLaunchableApp>> | KiriErr
+function apps.launchable(args) end
+
+---@class KiriAutostartNamespace
+local autostart = {}
+
+--- Needs `appops`.
+---@return KiriOk<KiriAutostartStatus> | KiriErr
+function autostart.status() end
+
+--- Whether the blocks are in force at all.
+--- Needs `appops`, and asks the user.
+---@param args KiriEnabledArgs
+---@return KiriOk<nil> | KiriErr
+function autostart.set_gate(args) end
+
+---@class KiriDeviceNamespace
+local device = {}
+
+--- Takes a second or more: call it from `kiri.spawn`.
+--- Needs `device.info`.
+---@return KiriOk<KiriDeviceSnapshot> | KiriErr
+function device.snapshot() end
+
+---@class KiriDisplayNamespace
+---@field override KiriEnum<KiriDisplayOverride> | { size: "size", density: "density", min_refresh: "min_refresh", max_refresh: "max_refresh" }
+local display = {}
+
+--- Needs `display`.
+---@return KiriOk<KiriDisplayStatus> | KiriErr
+function display.status() end
+
+--- Needs `display`, and asks the user.
+---@param args KiriDisplaySize
+---@return KiriOk<nil> | KiriErr
+function display.set_size(args) end
+
+--- Needs `display`, and asks the user.
+---@param args KiriDensityArgs
+---@return KiriOk<nil> | KiriErr
+function display.set_density(args) end
+
+--- Needs `display`, and asks the user.
+---@param args KiriRefreshArgs
+---@return KiriOk<nil> | KiriErr
+function display.set_min_refresh(args) end
+
+--- Needs `display`, and asks the user.
+---@param args KiriRefreshArgs
+---@return KiriOk<nil> | KiriErr
+function display.set_max_refresh(args) end
+
+--- Needs `display`, and asks the user.
+---@param args KiriDisplayResetArgs
+---@return KiriOk<nil> | KiriErr
+function display.reset(args) end
+
+---@class KiriFilesNamespace
+---@field archive_format KiriEnum<KiriArchiveFormat> | { zip: "zip", tar: "tar", tar_gz: "tar_gz" }
+---@field conflict_action KiriEnum<KiriConflictAction> | { skip: "skip", replace: "replace", keep_both: "keep_both", merge: "merge" }
+---@field conflict_scope KiriEnum<KiriConflictScope> | { this_item: "this_item", apply_all: "apply_all" }
+---@field operation KiriEnum<KiriFileOperation> | { copy: "copy", move: "move", delete: "delete", archive: "archive", extract: "extract" }
+---@field order KiriEnum<KiriSortOrder> | { ascending: "ascending", descending: "descending" }
+---@field sort KiriEnum<KiriFileSort> | { name: "name", modified: "modified", size: "size", extension: "extension" }
+local files = {}
+
+--- Needs `files.read`.
+---@return KiriOk<KiriFilesStatus> | KiriErr
+function files.status() end
+
+--- Needs `files.read`.
+---@return KiriOk<KiriStorage[]> | KiriErr
+function files.storages() end
+
+--- Needs `files.read`, and asks the user.
+---@param args KiriFileListArgs
+---@return KiriOk<KiriFilePage> | KiriErr
+function files.list(args) end
+
+--- The names alone, up to 16384 in one page.
+--- Needs `files.read`, and asks the user.
+---@param args KiriFolderArgs
+---@return KiriOk<KiriPage<string>> | KiriErr
+function files.names(args) end
+
+--- Starts to look for files by name, the nearest folders first. Read what it finds with `kiri.files.found`.
+--- Needs `files.read`, and asks the user.
+---@param args KiriSearchArgs
+---@return KiriOk<KiriSearchStarted> | KiriErr
+function files.search(args) end
+
+--- What the search has found so far, in the order it was found. Call it again until its `state` is no longer `running`.
+--- Needs `files.read`.
+---@param args KiriFoundArgs
+---@return KiriOk<KiriFoundPage<KiriFoundFile>> | KiriErr
+function files.found(args) end
+
+--- The paths alone, up to 16384 in one page.
+--- Needs `files.read`.
+---@param args KiriFoundArgs
+---@return KiriOk<KiriFoundPage<string>> | KiriErr
+function files.found_paths(args) end
+
+--- Ends the search and forgets what it found.
+--- Needs `files.read`.
+---@param args KiriSearchIdArgs
+---@return KiriOk<nil> | KiriErr
+function files.stop_search(args) end
+
+--- Needs `files.read`, and asks the user.
+---@param args KiriPathArgs
+---@return KiriOk<KiriFileEntry> | KiriErr
+function files.stat(args) end
+
+--- The first 64 KiB.
+--- Needs `files.read`, and asks the user.
+---@param args KiriPathArgs
+---@return KiriOk<KiriTextPreview | KiriBinaryPreview> | KiriErr
+function files.preview(args) end
+
+--- A text file of at most 256 KiB, whole.
+--- Needs `files.read`, and asks the user.
+---@param args KiriPathArgs
+---@return KiriOk<string> | KiriErr
+function files.read_text(args) end
+
+--- Needs `files.read`, and asks the user.
+---@param args KiriArchiveEntriesArgs
+---@return KiriOk<KiriPage<KiriArchiveEntry>> | KiriErr
+function files.archive_entries(args) end
+
+--- Hands the file to another app, which may read it while its screen is open.
+--- Needs `files.read`, and asks the user.
+---@param args KiriOpenWithArgs
+---@return KiriOk<nil> | KiriErr
+function files.open_with(args) end
+
+--- Needs `files.read`.
+---@param args KiriCanInstallArgs
+---@return KiriOk<boolean> | KiriErr
+function files.can_install(args) end
+
+--- Hands packages to the app's installer, where the user goes on.
+--- Needs `files.read`, and asks the user.
+---@param args KiriInstallFilesArgs
+---@return KiriOk<nil> | KiriErr
+function files.install(args) end
+
+--- Needs `files.write`, and asks the user.
+---@param args KiriPathArgs
+---@return KiriOk<nil> | KiriErr
+function files.mkdir(args) end
+
+--- Needs `files.write`, and asks the user.
+---@param args KiriPathArgs
+---@return KiriOk<nil> | KiriErr
+function files.create_file(args) end
+
+--- Needs `files.write`, and asks the user.
+---@param args KiriRenameArgs
+---@return KiriOk<nil> | KiriErr
+function files.rename(args) end
+
+--- Needs `files.write`, and asks the user.
+---@param args KiriChmodArgs
+---@return KiriOk<nil> | KiriErr
+function files.chmod(args) end
+
+--- Needs `files.write`, and asks the user.
+---@param args KiriChownArgs
+---@return KiriOk<nil> | KiriErr
+function files.chown(args) end
+
+--- Needs `files.write`, and asks the user.
+---@param args KiriWriteTextArgs
+---@return KiriOk<nil> | KiriErr
+function files.write_text(args) end
+
+--- Needs `files.write`, and asks the user.
+---@param args KiriFileJobRequest
+---@return KiriOk<KiriJobStarted> | KiriErr
+function files.start(args) end
+
+--- Needs `files.write`.
+---@param args KiriJobArgs
+---@return KiriOk<KiriFileJob> | KiriErr
+function files.job(args) end
+
+--- Needs `files.write`.
+---@param args KiriResolveArgs
+---@return KiriOk<nil> | KiriErr
+function files.resolve(args) end
+
+--- Needs `files.write`.
+---@param args KiriJobArgs
+---@return KiriOk<nil> | KiriErr
+function files.cancel(args) end
+
+---@class KiriFirewallNamespace
+local firewall = {}
+
+--- Needs `firewall`.
+---@return KiriOk<KiriFirewallStatus> | KiriErr
+function firewall.status() end
+
+--- Needs `firewall`.
+---@param args? KiriPageArgs
+---@return KiriOk<KiriPage<KiriFirewallRule>> | KiriErr
+function firewall.rules(args) end
+
+--- Needs `firewall`, and asks the user.
+---@param args KiriFirewallSetBlockedArgs
+---@return KiriOk<nil> | KiriErr
+function firewall.set_blocked(args) end
+
+--- Needs `firewall`, and asks the user.
+---@param args KiriFirewallSetMobileOnlyArgs
+---@return KiriOk<nil> | KiriErr
+function firewall.set_mobile_only(args) end
+
+--- Needs `firewall`, and asks the user.
+---@param args KiriEnabledArgs
+---@return KiriOk<nil> | KiriErr
+function firewall.set_chain(args) end
+
+--- Needs `firewall`, and asks the user.
+---@param args KiriEnabledArgs
+---@return KiriOk<nil> | KiriErr
+function firewall.set_gate(args) end
+
+---@class KiriForceDarkNamespace
+local force_dark = {}
+
+--- Needs `forcedark`.
+---@return KiriOk<KiriForceDarkStatus> | KiriErr
+function force_dark.status() end
+
+--- Needs `forcedark`, and asks the user.
+---@param args KiriEnabledArgs
+---@return KiriOk<nil> | KiriErr
+function force_dark.set_enabled(args) end
+
+--- Needs `forcedark`, and asks the user.
+---@param args KiriSetForcedArgs
+---@return KiriOk<nil> | KiriErr
+function force_dark.set_forced(args) end
+
+--- Needs `forcedark`, and asks the user.
+---@param args KiriPackageArgs
+---@return KiriOk<nil> | KiriErr
+function force_dark.restart(args) end
+
+---@class KiriInstallerNamespace
+---@field location KiriEnum<KiriInstallLocation> | { auto: "auto", internal: "internal", shared: "shared" }
+local installer = {}
+
+--- Needs `installer`.
+---@return KiriOk<KiriSavedInstallOptions> | KiriErr
+function installer.options() end
+
+--- Needs `installer`.
+---@param args KiriInstallOptions
+---@return KiriOk<nil> | KiriErr
+function installer.save_options(args) end
+
+--- Needs `installer`.
+---@return KiriOk<KiriInstallUserChoice[]> | KiriErr
+function installer.users() end
+
+--- The packages another app or extension handed over, once.
+--- Needs `installer`.
+---@return KiriOk<KiriPackageFiles?> | KiriErr
+function installer.take_inbox() end
+
+--- Copies picked files to where Android can install them from.
+--- Needs `installer`.
+---@param args KiriStageArgs
+---@return KiriOk<KiriPackageFiles> | KiriErr
+function installer.stage(args) end
+
+--- Needs `installer`.
+---@param args KiriPathArgs
+---@return KiriOk<KiriPackageDetails> | KiriErr
+function installer.inspect(args) end
+
+--- Needs `installer`, and asks the user.
+---@return KiriOk<nil> | KiriErr
+function installer.start_server() end
+
+--- Needs `installer`, and asks the user.
+---@param args KiriInstallArgs
+---@return KiriOk<KiriJobStarted> | KiriErr
+function installer.start(args) end
+
+--- Needs `installer`.
+---@param args KiriJobArgs
+---@return KiriOk<KiriInstallJob> | KiriErr
+function installer.job(args) end
+
+--- The package that is being installed is finished.
+--- Needs `installer`.
+---@param args KiriJobArgs
+---@return KiriOk<nil> | KiriErr
+function installer.cancel(args) end
+
+--- Needs `installer`.
+---@param args KiriPackageArgs
+---@return KiriOk<nil> | KiriErr
+function installer.open_app(args) end
+
+---@class KiriLogcatNamespace
+local logcat = {}
+
+--- Needs `logcat`.
+---@return KiriOk<KiriLogcatStatus> | KiriErr
+function logcat.status() end
+
+--- The newest lines of the capture, oldest first.
+--- Needs `logcat`.
+---@param args? KiriLogcatLinesArgs
+---@return KiriOk<KiriLogcatLine[]> | KiriErr
+function logcat.lines(args) end
+
+--- Needs `logcat`.
+---@return KiriOk<nil> | KiriErr
+function logcat.dismiss_stop() end
+
+--- Needs `logcat`.
+---@param args? KiriPageArgs
+---@return KiriOk<KiriPage<KiriLogcatApp>> | KiriErr
+function logcat.apps(args) end
+
+--- Needs `logcat`.
+---@param args? KiriPageArgs
+---@return KiriOk<KiriPage<KiriLogcatSession>> | KiriErr
+function logcat.sessions(args) end
+
+--- Needs `logcat`.
+---@param args KiriLogcatReadArgs
+---@return KiriOk<KiriPage<KiriLogcatLine>> | KiriErr
+function logcat.read(args) end
+
+--- Needs `logcat`.
+---@param args KiriLogcatSessionArgs
+---@return KiriOk<nil> | KiriErr
+function logcat.share(args) end
+
+--- Needs `logcat`.
+---@param args KiriLogcatSessionArgs
+---@return KiriOk<nil> | KiriErr
+function logcat.delete(args) end
+
+--- Needs `logcat`, and asks the user.
+---@param args? KiriLogcatStartArgs
+---@return KiriOk<nil> | KiriErr
+function logcat.start(args) end
+
+--- Needs `logcat`, and asks the user.
+---@return KiriOk<nil> | KiriErr
+function logcat.stop() end
+
+---@class KiriMonetNamespace
+---@field style KiriEnum<KiriMonetStyle> | { TONAL_SPOT: "TONAL_SPOT", VIBRANT: "VIBRANT", EXPRESSIVE: "EXPRESSIVE", SPRITZ: "SPRITZ", RAINBOW: "RAINBOW", FRUIT_SALAD: "FRUIT_SALAD", CONTENT: "CONTENT", MONOCHROMATIC: "MONOCHROMATIC", FIDELITY: "FIDELITY" }
+local monet = {}
+
+--- Needs `monet`.
+---@return KiriOk<KiriMonetTheme> | KiriErr
+function monet.theme() end
+
+--- Every style in one colour.
+--- Needs `monet`.
+---@param args KiriMonetStylesArgs
+---@return KiriOk<KiriMonetStylePreview[]> | KiriErr
+function monet.styles(args) end
+
+--- Needs `monet`.
+---@return KiriOk<KiriWallpaperSeed> | KiriErr
+function monet.wallpaper_seed() end
+
+--- Needs `monet`, and asks the user.
+---@param args KiriMonetPresetArgs
+---@return KiriOk<KiriMonetApplied> | KiriErr
+function monet.apply_preset(args) end
+
+--- Needs `monet`, and asks the user.
+---@return KiriOk<KiriMonetApplied> | KiriErr
+function monet.apply_wallpaper() end
+
+---@class KiriPinsNamespace
+local pins = {}
+
+--- Apps the user pinned to the top of app lists, in every extension.
+--- Needs `pins`.
+---@param args? KiriPageArgs
+---@return KiriOk<KiriPage<KiriApp>> | KiriErr
+function pins.list(args) end
+
+--- Answers whether it is pinned afterwards.
+--- Needs `pins`.
+---@param args KiriAppArgs
+---@return KiriOk<boolean> | KiriErr
+function pins.toggle(args) end
+
+--- Needs `pins`.
+---@return KiriOk<nil> | KiriErr
+function pins.clear() end
+
+---@class KiriPowerNamespace
+---@field reboot_mode KiriEnum<KiriRebootMode> | { normal: "normal", recovery: "recovery", bootloader: "bootloader" }
+local power = {}
+
+--- Needs `power.actions`, and asks the user.
+---@param args? KiriRebootArgs
+---@return KiriOk<nil> | KiriErr
+function power.reboot(args) end
+
+--- Needs `power.actions`, and asks the user.
+---@return KiriOk<nil> | KiriErr
+function power.shutdown() end
+
+--- Needs `power.actions`, and asks the user.
+---@return KiriOk<nil> | KiriErr
+function power.screen_off() end
+
+---@class KiriPrefsNamespace
+local prefs = {}
+
+--- This extension's own settings, 256 KiB in all.
+--- Needs `prefs`.
+---@param args KiriPrefsGetArgs
+---@return KiriOk<any> | KiriErr
+function prefs.get(args) end
+
+--- Needs `prefs`.
+---@param args KiriPrefsSetArgs
+---@return KiriOk<nil> | KiriErr
+function prefs.set(args) end
+
+--- Answers whether there was one.
+--- Needs `prefs`.
+---@param args KiriPrefsDeleteArgs
+---@return KiriOk<boolean> | KiriErr
+function prefs.delete(args) end
+
+--- Needs `prefs`.
+---@return KiriOk<string[]> | KiriErr
+function prefs.keys() end
+
+---@class KiriQuickTilesNamespace
+local quick_tiles = {}
+
+--- The app's own tiles.
+--- Needs `quicktiles`.
+---@return KiriOk<KiriQuickTile[]> | KiriErr
+function quick_tiles.list() end
+
+--- Needs `quicktiles`.
+---@param args KiriQuickTileSetEnabledArgs
+---@return KiriOk<nil> | KiriErr
+function quick_tiles.set_enabled(args) end
+
+---@class KiriRingerNamespace
+local ringer = {}
+
+--- Needs `ringer`.
+---@return KiriOk<KiriRingerStatus> | KiriErr
+function ringer.status() end
+
+--- Whether the ringer mode is locked.
+--- Needs `ringer`, and asks the user.
+---@param args KiriEnabledArgs
+---@return KiriOk<nil> | KiriErr
+function ringer.set_enabled(args) end
+
+---@class KiriRotationNamespace
+---@field mode KiriEnum<KiriRotationMode> | { off: "off", auto: "auto", portrait: "portrait", landscape: "landscape" }
+local rotation = {}
+
+--- Needs `rotation`.
+---@return KiriOk<KiriRotationStatus> | KiriErr
+function rotation.status() end
+
+--- Needs `rotation`, and asks the user.
+---@param args KiriEnabledArgs
+---@return KiriOk<nil> | KiriErr
+function rotation.set_enabled(args) end
+
+--- Needs `rotation`, and asks the user.
+---@param args KiriRotationSetModeArgs
+---@return KiriOk<nil> | KiriErr
+function rotation.set_mode(args) end
+
+---@class KiriShellNamespace
+local shell = {}
+
+--- This extension's own terminal, with what it still holds.
+--- Needs `shell`.
+---@return KiriOk<KiriShellReading> | KiriErr
+function shell.open() end
+
+--- Needs `shell`.
+---@param args KiriShellPollArgs
+---@return KiriOk<KiriShellReading> | KiriErr
+function shell.poll(args) end
+
+--- Runs with the identity of the server: `adb` or root.
+--- Needs `shell`, and asks the user.
+---@param args KiriShellRunArgs
+---@return KiriOk<KiriShellRun> | KiriErr
+function shell.run(args) end
+
+--- Needs `shell`, and asks the user.
+---@return KiriOk<nil> | KiriErr
+function shell.stop() end
+
+--- Needs `shell`.
+---@return KiriOk<nil> | KiriErr
+function shell.clear() end
+
+--- Needs `shell`.
+---@param args KiriShellSuggestionsArgs
+---@return KiriOk<KiriShellSuggestion[]> | KiriErr
+function shell.suggestions(args) end
+
+--- Needs `shell`.
+---@param args KiriShellCompleteArgs
+---@return KiriOk<string> | KiriErr
+function shell.complete(args) end
+
+--- Needs `shell`.
+---@param args? KiriShellLibraryArgs
+---@return KiriOk<KiriPage<KiriShellCommand>> | KiriErr
+function shell.library(args) end
+
+---@class KiriThermalNamespace
+---@field mode KiriEnum<KiriPowerMode> | { saver: "saver", balanced: "balanced", performance: "performance", fixed: "fixed" }
+local thermal = {}
+
+--- Needs `power.thermal`.
+---@return KiriOk<KiriTelemetry> | KiriErr
+function thermal.telemetry() end
+
+--- Needs `power.thermal`, and asks the user.
+---@param args KiriPowerModeArgs
+---@return KiriOk<KiriThermalChange> | KiriErr
+function thermal.set_mode(args) end
+
+--- Needs a server that runs as root.
+--- Needs `power.thermal`, and asks the user.
+---@param args KiriThermalProfileArgs
+---@return KiriOk<KiriThermalChange> | KiriErr
+function thermal.set_profile(args) end
+
+---@class KiriWifiNamespace
+---@field security KiriEnum<KiriWifiSecurity> | { open: "open", owe: "owe", wep: "wep", wpa2: "wpa2", wpa3: "wpa3" }
+local wifi = {}
+
+--- Needs `wifi`, and asks the user.
+---@return KiriOk<KiriWifiStatus> | KiriErr
+function wifi.status() end
+
+--- The saved networks with their passwords.
+--- Needs `wifi`, and asks the user.
+---@param args? KiriPageArgs
+---@return KiriOk<KiriPage<KiriWifiNetwork>> | KiriErr
+function wifi.networks(args) end
+
+--- Needs `wifi`, and asks the user.
+---@param args KiriWifiConnectArgs
+---@return KiriOk<nil> | KiriErr
+function wifi.connect(args) end
+
+--- Needs `wifi`, and asks the user.
+---@param args KiriWifiForgetArgs
+---@return KiriOk<nil> | KiriErr
+function wifi.forget(args) end
+
+--- Needs `wifi`, and asks the user.
+---@return KiriOk<KiriWifiCount> | KiriErr
+function wifi.forget_all() end
+
+--- Needs `wifi`.
+---@param args? KiriWifiBackupNameArgs
+---@return KiriOk<string> | KiriErr
+function wifi.backup_name(args) end
+
+--- Needs `wifi`, and asks the user.
+---@param args KiriWifiExportArgs
+---@return KiriOk<KiriWifiCount> | KiriErr
+function wifi.export_backup(args) end
+
+--- Needs `wifi`, and asks the user.
+---@param args KiriWifiImportArgs
+---@return KiriOk<KiriWifiNeedsPassword | KiriWifiImported> | KiriErr
+function wifi.import_backup(args) end
+
 ---@class KiriGlobal
 ---@field ui KiriUiNamespace
+---@field accessibility KiriAccessibilityNamespace
+---@field activities KiriActivitiesNamespace
+---@field apks KiriApksNamespace
+---@field app KiriAppNamespace
+---@field app_log KiriAppLogNamespace
+---@field appops KiriAppopsNamespace
+---@field apps KiriAppsNamespace
+---@field autostart KiriAutostartNamespace
+---@field device KiriDeviceNamespace
+---@field display KiriDisplayNamespace
+---@field files KiriFilesNamespace
+---@field firewall KiriFirewallNamespace
+---@field force_dark KiriForceDarkNamespace
+---@field installer KiriInstallerNamespace
+---@field logcat KiriLogcatNamespace
+---@field monet KiriMonetNamespace
+---@field pins KiriPinsNamespace
+---@field power KiriPowerNamespace
+---@field prefs KiriPrefsNamespace
+---@field quick_tiles KiriQuickTilesNamespace
+---@field ringer KiriRingerNamespace
+---@field rotation KiriRotationNamespace
+---@field shell KiriShellNamespace
+---@field thermal KiriThermalNamespace
+---@field wifi KiriWifiNamespace
 kiri = {}
+
+--- Another file of the extension: `require("lib.apps")` is `lib/apps.lua`.
+---@param name string
+---@return any
+function require(name) end
 
 ---@param name string
 ---@param values string[]
@@ -515,13 +2292,29 @@ function kiri.machine(spec) end
 ---@param fn fun()
 function kiri.spawn(fn) end
 
----@param slice KiriCapability | "core" | "files_read" | "files_write"
+--- The value of a result, or `fallback` for one that failed.
+---@generic T, D
+---@param result KiriOk<T> | KiriErr
+---@param fallback D?
+---@return T | D
+function kiri.value(result, fallback) end
+
+--- All rows of a function that answers in pages, asked for page by page.
+---@generic T, A
+---@param list fun(args: A): (KiriOk<KiriPage<T>> | KiriErr)
+---@param args table?
+---@return KiriOk<T[]> | KiriErr
+function kiri.collect(list, args) end
+
+--- Only for the slices an app adds to this library itself, and for extensions of `api` 2 and below.
+---@param slice string
 ---@param method string
 ---@param args table?
 ---@return any
 function kiri.await(slice, method, args) end
 
----@param slice KiriCapability | "core" | "files_read" | "files_write"
+--- `kiri.await` that never waits for the user: a function that asks is refused unless it was allowed before.
+---@param slice string
 ---@param method string
 ---@param args table?
 ---@return any
@@ -536,16 +2329,15 @@ function kiri.state() end
 ---@param message string
 function kiri.toast(message) end
 
----@param key string
----@param ... any
----@return string
-function kiri.i18n(key, ...) end
+--- `{1}`, `{2}` and so on stand for what is given after the key. With plural forms, `{1}` is the count.
+---@alias KiriText string | { other: string, zero?: string, one?: string, two?: string, few?: string, many?: string }
 
----@param key string
----@param count integer
----@param ... any
----@return string
-function kiri.i18n_plural(key, count, ...) end
+--- Looks texts up in the user's language. A text that has no translation is taken from the `fallback` language.
+--- Call what it returns with a key while the extension runs, not while its files load.
+---@param fallback string A language tag, such as `en`.
+---@param languages table<string, table<string, KiriText>> The texts of each language, by its tag (`zh-Hans`, `pt-BR`).
+---@return fun(key: string, ...: any): string
+function kiri.strings(fallback, languages) end
 
 ---@param package_name string
 ---@param user_id integer?
@@ -556,7 +2348,7 @@ function kiri.open_app_detail(package_name, user_id) end
 ---@return boolean
 function kiri.open_extension(id) end
 
----@return { running: boolean, uid: integer }
+---@return { running: boolean, uid: integer? }
 function kiri.shizuku_status() end
 
 ---@param text string
@@ -567,10 +2359,12 @@ function kiri.clipboard_copy(text, sensitive) end
 ---@return string?
 function kiri.clipboard_read() end
 
+--- Only for a document the user picked in this session.
 ---@param uri string
 ---@return string?
 function kiri.read_uri(uri) end
 
+--- Only for a document the user picked in this session.
 ---@param uri string
 ---@param text string
 ---@return boolean

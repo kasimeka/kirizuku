@@ -31,6 +31,9 @@ object DeviceInfo {
 
     private const val MILLI = 1000.0
 
+    /** `dumpsys battery` prints the charger's limits in microamps and microvolts. */
+    private const val MICRO_PER_MILLI = 1000
+
     /** `mSavedBatteryUsage` counts hundredths of a cycle. */
     private const val CYCLE_HUNDREDTHS = 100.0
 
@@ -198,10 +201,14 @@ object DeviceInfo {
     /** The shell first: some devices hide current and the charge counter from apps. */
     private fun battery(dumpText: String?): Battery {
         val fromShell = dumpText ?: runShellCommand("dumpsys battery")
-        return if (fromShell != null) parseBattery(fromShell) else batteryFromService()
+        return if (fromShell != null) {
+            parseBattery(fromShell, currentAverageUa = batteryProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE))
+        } else {
+            batteryFromService()
+        }
     }
 
-    private fun parseBattery(dump: String): Battery {
+    internal fun parseBattery(dump: String, currentAverageUa: Int?): Battery {
         fun value(name: String): String? =
             dump.lineSequence().firstOrNull { it.trim().startsWith("$name:") }?.substringAfter(':')?.trim()
 
@@ -221,11 +228,11 @@ object DeviceInfo {
             temperatureC = int("temperature")?.let { it / TENTHS },
             voltageMv = int("voltage"),
             currentUa = int("current now") ?: int("current_now"),
-            currentAverageUa = batteryProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE),
+            currentAverageUa = currentAverageUa,
             chargeCounterUah = value("charge counter")?.toLongOrNull() ?: value("Charge counter")?.toLongOrNull(),
             technology = value("technology"),
-            maxChargingCurrentMa = int("Max charging current"),
-            maxChargingVoltageMv = int("Max charging voltage"),
+            maxChargingCurrentMa = int("Max charging current")?.div(MICRO_PER_MILLI),
+            maxChargingVoltageMv = int("Max charging voltage")?.div(MICRO_PER_MILLI),
         )
     }
 

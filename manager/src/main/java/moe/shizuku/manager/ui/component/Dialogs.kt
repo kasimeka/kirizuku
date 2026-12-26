@@ -44,6 +44,7 @@ internal fun ConfirmDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
     confirmLabel: String = stringResource(android.R.string.ok),
+    dismissLabel: String = stringResource(android.R.string.cancel),
     content: @Composable () -> Unit,
 ) {
     AppAlertDialog(
@@ -51,7 +52,7 @@ internal fun ConfirmDialog(
         title = { Text(title) },
         text = content,
         confirmButton = { PillButton(onClick = onConfirm) { Text(confirmLabel) } },
-        dismissButton = { PillButtonQuiet(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
+        dismissButton = { PillButtonQuiet(onClick = onDismiss) { Text(dismissLabel) } },
     )
 }
 
@@ -63,9 +64,10 @@ internal fun NameDialog(
     label: String,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
+    confirmLabel: String = stringResource(android.R.string.ok),
 ) {
     var value by remember(title, initial) { mutableStateOf(initial) }
-    ConfirmDialog(title = title, onDismiss = onDismiss, onConfirm = { onConfirm(value) }) {
+    ConfirmDialog(title = title, onDismiss = onDismiss, onConfirm = { onConfirm(value) }, confirmLabel = confirmLabel) {
         OutlinedTextField(
             value = value,
             onValueChange = { value = it },

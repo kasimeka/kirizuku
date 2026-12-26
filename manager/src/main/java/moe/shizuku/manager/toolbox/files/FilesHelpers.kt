@@ -17,6 +17,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
+import moe.shizuku.manager.ext.api.PickedUris
+import moe.shizuku.manager.ext.app.ExtensionApps
+import moe.shizuku.manager.ext.manifest.OpenAction
 import moe.shizuku.manager.files.FileOperations
 import moe.shizuku.manager.files.FilesBackend
 import moe.shizuku.manager.files.PrivilegedFiles
@@ -28,8 +31,7 @@ private const val PREVIEW_LIMIT = 64 * 1024
 
 internal val FILE_ROOTS: Set<String> by lazy {
     // Host JVM unit tests return null from Environment.getExternalStorageDirectory().
-    @Suppress("SdCardPath")
-    val sdcard = Environment.getExternalStorageDirectory()?.path ?: "/sdcard"
+    @Suppress("SdCardPath") val sdcard = Environment.getExternalStorageDirectory()?.path ?: "/sdcard"
     setOf(
         sdcard,
         "$sdcard/Android/data",
@@ -52,8 +54,7 @@ internal fun defaultArchiveName(paths: List<String>): String =
         else -> "${paths.size} items"
     }
 
-internal fun ensureZipSuffix(name: String): String =
-    if (name.endsWith(".zip", ignoreCase = true)) name else "$name.zip"
+internal fun ensureZipSuffix(name: String): String = if (name.endsWith(".zip", ignoreCase = true)) name else "$name.zip"
 
 internal fun fileKindIconName(kind: FileKind): String =
     when (kind) {
@@ -84,6 +85,9 @@ internal fun formatFileDetail(entry: PrivilegedFiles.Entry): String =
         "${sizeText(entry.size)} · ${DateFormat.getDateInstance(DateFormat.SHORT).format(Date(entry.modified))}"
     }
 
+/** The files that the user opened in another app, which may hand them back to an extension here. */
+internal val handedOut = PickedUris()
+
 /**
  * Opens a file in another app, the user's default for its type unless they [choose]. False when no app takes it: asking
  * first would need to see every app, where starting one does not.
@@ -94,12 +98,16 @@ internal fun openFileWith(context: Context, path: String, name: String, choose: 
         Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, mimeOf(name))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-    // The package installer here claims every file of an unknown type, and only a chooser can leave it out.
-    val own = Intent(view).setPackage(context.packageName).resolveActivity(context.packageManager)
+    // Android goes by the type alone, so an extension's app may claim a file that the extension refuses for its name.
+    val refusing = ExtensionApps.refusing(context, OpenAction.VIEW, mimeOf(name), name)
+    val claimed = refusing.any {
+        Intent(view).setPackage(it.packageName).resolveActivity(context.packageManager) != null
+    }
+    handedOut.add(listOf(uri.toString()))
     val intent =
-        if (choose || own != null) {
+        if (choose || claimed) {
             Intent.createChooser(view, null)
-                .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, listOfNotNull(own).toTypedArray())
+                .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, refusing.toTypedArray())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         } else {
             view
@@ -191,18 +199,16 @@ internal object FileOpRunner {
                     )
             }
             val cancelled: () -> Boolean = { cancelFlag.get() }
-            val result =
-                runBlocking {
-                    when (kind) {
-                        "copy" -> FileOperations.copy(paths, target, onProgress, cancelled)
-                        "move" -> FileOperations.move(paths, target, onProgress, cancelled)
-                        "delete" -> FileOperations.remove(paths, onProgress)
-                        "compress" -> FileOperations.compress(paths, target, onProgress, cancelled)
-                        "extract" ->
-                            FileOperations.extract(paths.singleOrNull().orEmpty(), target, onProgress, cancelled)
-                        else -> FileOperations.Outcome.Failed("unknown file operation: $kind")
-                    }
+            val result = runBlocking {
+                when (kind) {
+                    "copy" -> FileOperations.copy(paths, target, onProgress, cancelled)
+                    "move" -> FileOperations.move(paths, target, onProgress, cancelled)
+                    "delete" -> FileOperations.remove(paths, onProgress)
+                    "compress" -> FileOperations.compress(paths, target, onProgress, cancelled)
+                    "extract" -> FileOperations.extract(paths.singleOrNull().orEmpty(), target, onProgress, cancelled)
+                    else -> FileOperations.Outcome.Failed("unknown file operation: $kind")
                 }
+            }
             val (outcome, error) =
                 when (result) {
                     FileOperations.Outcome.Done -> "done" to null

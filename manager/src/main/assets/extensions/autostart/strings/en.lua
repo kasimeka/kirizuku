@@ -1,0 +1,17 @@
+return {
+  tab_autostart = "Block autostart",
+  autostart_failed = "Failed to update autostart op.",
+  autostart_needs_shizuku = "Start Shizuku to change autostart rules.",
+  filter_all = "All",
+  blocked = "Blocked",
+  allowed = "Allowed",
+  apps_no_match = "No matching apps.",
+  system = "System",
+  block = "Block",
+  allow = "Allow",
+  search_apps = "Search apps",
+  name = "Name",
+  package_label = "Package",
+  show_system = "Show system apps",
+  keep_in_place = "Keep rows in place",
+}

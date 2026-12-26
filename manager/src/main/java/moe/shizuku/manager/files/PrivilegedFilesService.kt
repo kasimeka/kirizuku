@@ -8,6 +8,7 @@ import android.system.OsConstants
 import android.system.StructStat
 import android.util.Base64
 import androidx.annotation.Keep
+import java.io.BufferedWriter
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -89,16 +90,49 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
         return streamed(records + marker) { it }
     }
 
-    /** Writes one line per item, on a thread of its own because the pipe holds far less than a listing. */
-    private fun <T> streamed(items: Sequence<T>, line: (T) -> String): ParcelFileDescriptor {
+    override fun search(root: String, text: String, showHidden: Boolean, ownPackage: String): ParcelFileDescriptor {
+        val query = FileQuery(root, text, showHidden)
+        val private = PrivatePaths(ownPackage)
+        return piped { out ->
+            var flushedAtNanos = System.nanoTime()
+            val end =
+                TreeSearch.run(
+                    query,
+                    DeviceTree,
+                    // Only a write can tell that the reader went away.
+                    isWanted = {
+                        if (System.nanoTime() - flushedAtNanos >= SEARCH_FLUSH_NANOS) {
+                            out.write("\n")
+                            out.flush()
+                            flushedAtNanos = System.nanoTime()
+                        }
+                        true
+                    },
+                    isOffLimits = private::startsAt,
+                ) { folder, name ->
+                    out.write(b64(folder.toByteArray(Charsets.UTF_8)))
+                    out.write("\t")
+                    out.write(formatRichEntry(name, FsPath.join(folder, name)))
+                    out.write("\n")
+                }
+            if (end == TreeSearch.End.LIMIT) out.write("$TRUNCATED_MARKER\n")
+        }
+    }
+
+    private fun <T> streamed(items: Sequence<T>, line: (T) -> String): ParcelFileDescriptor = piped { out ->
+        for (item in items) {
+            out.write(line(item))
+            out.write("\n")
+        }
+    }
+
+    /** Writes on a thread of its own because the pipe holds far less than a listing. */
+    private fun piped(write: (BufferedWriter) -> Unit): ParcelFileDescriptor {
         val (reading, writing) = ParcelFileDescriptor.createReliablePipe()
         thread(name = "kiri-listing") {
             try {
                 val out = FileOutputStream(writing.fileDescriptor).bufferedWriter()
-                for (item in items) {
-                    out.write(line(item))
-                    out.write("\n")
-                }
+                write(out)
                 out.flush()
                 writing.close()
             } catch (e: IOException) {
@@ -112,9 +146,10 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
     override fun statRich(path: String): String? {
         val name = File(path).name.ifEmpty { path }
         return runCatching {
-            val st = Os.lstat(path)
-            formatRichRecord(name, path, st)
-        }.getOrNull()
+                val st = Os.lstat(path)
+                formatRichRecord(name, path, st)
+            }
+            .getOrNull()
     }
 
     override fun createFile(path: String): Boolean {
@@ -159,12 +194,13 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
         val selinux =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 runCatching {
-                    val raw = Os.getxattr(fullPath, SELINUX_XATTR)
-                    raw?.let { bytes ->
-                        val end = bytes.indexOf(0.toByte()).let { if (it >= 0) it else bytes.size }
-                        bytes.copyOf(end)
+                        val raw = Os.getxattr(fullPath, SELINUX_XATTR)
+                        raw?.let { bytes ->
+                            val end = bytes.indexOf(0.toByte()).let { if (it >= 0) it else bytes.size }
+                            bytes.copyOf(end)
+                        }
                     }
-                }.getOrNull()
+                    .getOrNull()
             } else {
                 null
             }
@@ -236,6 +272,9 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
         const val MODE_BITS_MASK = 4095 // 07777
         const val SELINUX_XATTR = "security.selinux"
         const val TRUNCATED_MARKER = "#TRUNCATED"
+
+        /** A search shows what it has this often. */
+        const val SEARCH_FLUSH_NANOS = 100_000_000L
 
         const val KIND_REGULAR = "regular_file"
         const val KIND_DIRECTORY = "directory"

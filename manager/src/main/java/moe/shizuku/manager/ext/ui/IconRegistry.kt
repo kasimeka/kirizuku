@@ -1,5 +1,6 @@
 package moe.shizuku.manager.ext.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -7,6 +8,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.AccessibilityNew
@@ -74,7 +76,6 @@ import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.outlined.WifiTethering
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.vendoredIcon
-import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.vector.ImageVector
 import moe.shizuku.manager.R
 
@@ -172,6 +173,7 @@ object IconRegistry {
             "filled.delete" to Icons.Outlined.Delete,
             "filled.edit" to Icons.Outlined.Edit,
             "filled.open_in_new" to Icons.AutoMirrored.Filled.OpenInNew,
+            "filled.folder" to Icons.Filled.Folder,
             "filled.refresh" to Icons.Filled.Refresh,
             "filled.star" to Icons.Filled.Star,
         )

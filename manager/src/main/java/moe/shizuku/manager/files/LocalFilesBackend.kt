@@ -9,8 +9,8 @@ import java.io.File
 import java.io.IOException
 
 /**
- * Unprivileged in-process filesystem backend used when Shizuku is stopped or ungranted.
- * Mirrors [PrivilegedFiles] so the file manager stays usable on normal accessible storage.
+ * Unprivileged in-process filesystem backend used when Shizuku is stopped or ungranted. Mirrors [PrivilegedFiles] so
+ * the file manager stays usable on normal accessible storage.
  */
 object LocalFilesBackend {
     private const val DEFAULT_FILE_MODE = 420 // 0644
@@ -39,6 +39,12 @@ object LocalFilesBackend {
         return runCatching { statInternal(name, path) }.getOrNull()
     }
 
+    @Throws(IOException::class)
+    fun search(query: FileQuery, isWanted: () -> Boolean, onFound: (FoundFile) -> Unit): TreeSearch.End =
+        TreeSearch.run(query, DeviceTree, isWanted, PrivatePaths::isOwnRoot) { folder, name ->
+            onFound(FoundFile(folder, statInternal(name, FsPath.join(folder, name))))
+        }
+
     fun exists(path: String): Boolean = File(path).exists()
 
     @Throws(IOException::class)
@@ -50,11 +56,13 @@ object LocalFilesBackend {
     @Throws(IOException::class)
     fun createFile(path: String) {
         runCatching {
-            val fd = Os.open(path, OsConstants.O_CREAT or OsConstants.O_EXCL or OsConstants.O_WRONLY, DEFAULT_FILE_MODE)
-            Os.close(fd)
-        }.onFailure { err ->
-            throw IOException(err.message ?: "cannot create file $path", err)
-        }
+                val fd =
+                    Os.open(path, OsConstants.O_CREAT or OsConstants.O_EXCL or OsConstants.O_WRONLY, DEFAULT_FILE_MODE)
+                Os.close(fd)
+            }
+            .onFailure { err ->
+                throw IOException(err.message ?: "cannot create file $path", err)
+            }
     }
 
     fun rename(from: String, to: String): Boolean = File(from).renameTo(File(to))
@@ -131,11 +139,12 @@ object LocalFilesBackend {
         val selinux =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 runCatching {
-                    Os.getxattr(fullPath, SELINUX_XATTR)?.let { bytes ->
-                        val end = bytes.indexOf(0.toByte()).let { if (it >= 0) it else bytes.size }
-                        String(bytes, 0, end, Charsets.UTF_8).ifEmpty { null }
+                        Os.getxattr(fullPath, SELINUX_XATTR)?.let { bytes ->
+                            val end = bytes.indexOf(0.toByte()).let { if (it >= 0) it else bytes.size }
+                            String(bytes, 0, end, Charsets.UTF_8).ifEmpty { null }
+                        }
                     }
-                }.getOrNull()
+                    .getOrNull()
             } else {
                 null
             }

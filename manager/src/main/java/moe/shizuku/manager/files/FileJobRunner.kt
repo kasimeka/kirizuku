@@ -1,286 +1,379 @@
 package moe.shizuku.manager.files
 
 import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
-import java.util.concurrent.ConcurrentHashMap
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+import moe.shizuku.manager.utils.OwnedJobs
 
 /**
- * Cancellable background file job runner with an explicit `JobState` sum type,
- * reusable 64 KiB copy buffer, and conflict pause/resume.
+ * Cancellable background file jobs with an explicit [JobState] sum type and conflict pause/resume. A job is known only
+ * to the [start] caller's `owner`.
  */
-object FileJobRunner {
-    const val JOB_QUEUE_MAX = 16
-    const val COPY_BUFFER_BYTES = ConflictPlan.COPY_BUFFER_BYTES
-
+class FileJobRunner(private val files: FileStore) {
     enum class Op(val wire: String) {
         COPY("copy"),
         MOVE("move"),
         DELETE("delete"),
-        ;
+        ARCHIVE("archive"),
+        EXTRACT("extract"),
+    }
 
-        companion object {
-            fun fromWire(value: String): Op? = entries.firstOrNull { it.wire == value }
+    sealed interface Request {
+        val op: Op
+
+        data class Copy(val sources: List<String>, val into: String) : Request {
+            override val op = Op.COPY
+        }
+
+        data class Move(val sources: List<String>, val into: String) : Request {
+            override val op = Op.MOVE
+        }
+
+        data class Delete(val sources: List<String>) : Request {
+            override val op = Op.DELETE
+        }
+
+        data class Archive(val sources: List<String>, val dest: String, val format: ArchiveCodec.Format) : Request {
+            override val op = Op.ARCHIVE
+        }
+
+        data class Extract(val archive: String, val into: String, val format: ArchiveCodec.Format) : Request {
+            override val op = Op.EXTRACT
         }
     }
 
     sealed interface JobState {
-        data object Idle : JobState
+        /** Not a job of the one who asks, or one forgotten since it ended. */
+        data object Unknown : JobState
+
+        sealed interface Known : JobState {
+            val op: Op
+        }
 
         data class Running(
-            val op: Op,
+            override val op: Op,
             val doneCount: Int,
             val totalCount: Int,
             val bytesDone: Long,
-            val bytesTotal: Long,
             val currentName: String,
-        ) : JobState
+        ) : Known
 
         data class Conflict(
-            val op: Op,
+            override val op: Op,
             val source: String,
             val dest: String,
             val kind: ConflictPlan.ConflictKind,
-        ) : JobState
+        ) : Known
 
-        data class Done(
-            val op: Op,
-            val changedCount: Int,
-            val skippedCount: Int,
-        ) : JobState
+        data class Done(override val op: Op, val changedCount: Int, val skippedCount: Int) : Known
 
-        data class Failed(
-            val op: Op,
-            val message: String,
-        ) : JobState
+        /** Stopped on request; what was changed until then stays. */
+        data class Cancelled(override val op: Op, val changedCount: Int, val skippedCount: Int) : Known
+
+        data class Failed(override val op: Op, val message: String) : Known
     }
-
-    private class ActiveJob(
-        val id: Int,
-        val op: Op,
-        val cancelled: AtomicBoolean = AtomicBoolean(false),
-        val state: AtomicReference<JobState> = AtomicReference(JobState.Idle),
-        val pendingConflict: AtomicReference<ConflictWaiter?> = AtomicReference(null),
-    )
 
     private class ConflictWaiter(
         val latch: CountDownLatch = CountDownLatch(1),
         @Volatile var decision: ConflictPlan.Decision? = null,
     )
 
-    private val nextId = AtomicInteger(1)
-    private val jobs = ConcurrentHashMap<Int, ActiveJob>()
+    private class Job(val request: Request) {
+        val cancelled = AtomicBoolean(false)
 
-    fun start(op: Op, sources: List<String>, targetDir: String): Int {
-        pruneFinished()
-        val id = nextId.getAndIncrement()
-        val job = ActiveJob(id = id, op = op)
-        job.state.set(
-            JobState.Running(
-                op = op,
-                doneCount = 0,
-                totalCount = sources.size,
-                bytesDone = 0L,
-                bytesTotal = 0L,
-                currentName = sources.firstOrNull()?.let { File(it).name }.orEmpty(),
-            )
-        )
-        jobs[id] = job
-        thread(name = "kiri-file-job-$id", isDaemon = true) {
-            runJob(job, sources, targetDir)
-        }
+        @Volatile var state: JobState = JobState.Running(request.op, 0, 0, 0L, "")
+        val pendingConflict = AtomicReference<ConflictWaiter?>(null)
+        val buffer = ByteArray(ConflictPlan.COPY_BUFFER_BYTES)
+        var changed = 0
+        var skipped = 0
+        var bytesDone = 0L
+        var decisionForAll: ConflictPlan.Decision? = null
+
+        val isOver: Boolean
+            get() =
+                when (state) {
+                    is JobState.Done,
+                    is JobState.Cancelled,
+                    is JobState.Failed,
+                    JobState.Unknown -> true
+                    is JobState.Running,
+                    is JobState.Conflict -> false
+                }
+    }
+
+    private val jobs = OwnedJobs<Job>(JOBS_MAX) { it.isOver }
+
+    /** The id of the job, or null when [JOBS_MAX] run already. */
+    fun start(owner: String, request: Request): Int? {
+        val job = Job(request)
+        val id = jobs.add(owner, job) ?: return null
+        thread(name = "kiri-file-job-$id", isDaemon = true) { run(job) }
         return id
     }
 
-    fun status(id: Int): JobState = jobs[id]?.state?.get() ?: JobState.Idle
+    /** Does it on this thread, with one answer for everything in the way. */
+    fun perform(request: Request, onConflict: ConflictPlan.Action): JobState {
+        val job = Job(request)
+        job.decisionForAll = ConflictPlan.Decision(onConflict, ConflictPlan.Scope.APPLY_ALL)
+        run(job)
+        return job.state
+    }
 
-    fun resolveConflict(id: Int, decision: ConflictPlan.Decision): Boolean {
-        val job = jobs[id] ?: return false
-        val waiter = job.pendingConflict.getAndSet(null) ?: return false
+    fun status(owner: String, id: Int): JobState = jobs.find(owner, id)?.state ?: JobState.Unknown
+
+    /** False when the job waits for no decision. */
+    fun resolveConflict(owner: String, id: Int, decision: ConflictPlan.Decision): Boolean {
+        val waiter = jobs.find(owner, id)?.pendingConflict?.getAndSet(null) ?: return false
         waiter.decision = decision
         waiter.latch.countDown()
         return true
     }
 
-    fun cancel(id: Int): Boolean {
-        val job = jobs[id] ?: return false
+    fun cancel(owner: String, id: Int): Boolean {
+        val job = jobs.find(owner, id)?.takeUnless { it.isOver } ?: return false
         job.cancelled.set(true)
-        job.pendingConflict.getAndSet(null)?.let { waiter ->
-            waiter.decision = ConflictPlan.Decision(ConflictPlan.Action.SKIP, ConflictPlan.Scope.APPLY_ALL)
-            waiter.latch.countDown()
-        }
+        job.pendingConflict.getAndSet(null)?.latch?.countDown()
         return true
     }
 
-    private fun pruneFinished() {
-        if (jobs.size < JOB_QUEUE_MAX) return
-        val finishedKeys =
-            jobs.entries
-                .filter { (_, job) ->
-                    val st = job.state.get()
-                    st is JobState.Done || st is JobState.Failed
+    @Suppress("TooGenericExceptionCaught") // Whatever stops a file job is shown as its outcome.
+    private fun run(job: Job) {
+        val op = job.request.op
+        job.state =
+            try {
+                when (val request = job.request) {
+                    is Request.Delete ->
+                        job.eachOf(request.sources) { source ->
+                            files.delete(source, recursive = true)
+                            true
+                        }
+                    is Request.Copy -> job.eachOf(request.sources) { job.transfer(it, request.into, move = false) }
+                    is Request.Move -> job.eachOf(request.sources) { job.transfer(it, request.into, move = true) }
+                    is Request.Archive -> job.archive(request)
+                    is Request.Extract -> job.extract(request)
                 }
-                .map { it.key }
-        for (k in finishedKeys) {
-            jobs.remove(k)
-        }
-    }
-
-    private fun runJob(job: ActiveJob, sources: List<String>, targetDir: String) {
-        val buffer = ByteArray(COPY_BUFFER_BYTES)
-        var changed = 0
-        var skipped = 0
-        var applyAll: ConflictPlan.Decision? = null
-        val total = sources.size
-        var bytesDone = 0L
-
-        val result = runCatching {
-            for ((idx, src) in sources.withIndex()) {
                 if (job.cancelled.get()) {
-                    job.state.set(JobState.Done(job.op, changed, skipped))
-                    return
+                    JobState.Cancelled(op, job.changed, job.skipped)
+                } else {
+                    JobState.Done(op, job.changed, job.skipped)
                 }
-                val name = File(src).name
-                job.state.set(JobState.Running(job.op, idx, total, bytesDone, 0L, name))
-                when (job.op) {
-                    Op.DELETE -> {
-                        FilesBackend.delete(src, recursive = true)
-                        changed++
-                    }
-                    Op.COPY, Op.MOVE -> {
-                        val outcome =
-                            copyOrMoveEntry(
-                                job = job,
-                                src = src,
-                                destDir = targetDir,
-                                name = name,
-                                move = job.op == Op.MOVE,
-                                buffer = buffer,
-                                applyAllRef = { applyAll },
-                                setApplyAll = { applyAll = it },
-                                onBytes = { delta ->
-                                    bytesDone += delta
-                                    job.state.set(JobState.Running(job.op, idx, total, bytesDone, 0L, name))
-                                },
-                            )
-                        if (outcome) changed++ else skipped++
-                    }
-                }
+            } catch (e: Exception) {
+                JobState.Failed(op, e.message ?: e.javaClass.simpleName)
             }
-            job.state.set(JobState.Done(job.op, changed, skipped))
-        }
-        result.onFailure { err ->
-            job.state.set(JobState.Failed(job.op, err.message ?: err.javaClass.simpleName))
+    }
+
+    private fun Job.progress(done: Int, total: Int, name: String) {
+        state = JobState.Running(request.op, done, total, bytesDone, name)
+    }
+
+    private fun Job.eachOf(sources: List<String>, change: (String) -> Boolean) {
+        for ((index, source) in sources.withIndex()) {
+            if (cancelled.get()) return
+            progress(index, sources.size, File(source).name)
+            if (change(source)) changed++ else if (!cancelled.get()) skipped++
         }
     }
 
-    private fun copyOrMoveEntry(
-        job: ActiveJob,
-        src: String,
-        destDir: String,
-        name: String,
-        move: Boolean,
-        buffer: ByteArray,
-        applyAllRef: () -> ConflictPlan.Decision?,
-        setApplyAll: (ConflictPlan.Decision) -> Unit,
-        onBytes: (Long) -> Unit,
-    ): Boolean {
-        if (job.cancelled.get()) return false
-        var destPath = FsPath.join(destDir, name)
-        val srcStat = FilesBackend.statRich(src) ?: return false
-        val srcIsDir = srcStat.kind == ModeBits.EntryKind.DIRECTORY
-        val existingDest = FilesBackend.statRich(destPath)
+    /** False when [source] stayed where it was. */
+    private fun Job.transfer(source: String, into: String, move: Boolean): Boolean {
+        if (cancelled.get()) return false
+        val name = File(source).name
+        val sourceEntry = files.statRich(source) ?: error("$name is not there")
+        val isDirectory = sourceEntry.kind == ModeBits.EntryKind.DIRECTORY
+        var dest = FsPath.join(into, name)
+        val existing = files.statRich(dest)
 
         // Canonical, since /sdcard and /storage/emulated/0 are one folder and a file copied onto itself is emptied.
-        val placement = ConflictPlan.placementOf(canonical(src), canonical(destPath))
+        val placement = ConflictPlan.placementOf(canonical(source), canonical(dest))
         when (placement) {
-            INSIDE_SOURCE -> error("cannot put $name inside itself")
-            SAME -> {
+            ConflictPlan.Placement.INSIDE_SOURCE -> error("cannot put $name inside itself")
+            ConflictPlan.Placement.SAME -> {
                 if (move) return false
-                val copyName = ConflictPlan.keepBothName(name) { FilesBackend.exists(FsPath.join(destDir, it)) }
-                destPath = FsPath.join(destDir, copyName)
+                dest = freeName(into, name)
             }
-            SEPARATE,
-            HOLDS_SOURCE -> Unit
+            ConflictPlan.Placement.SEPARATE,
+            ConflictPlan.Placement.HOLDS_SOURCE -> Unit
         }
 
-        if (existingDest != null && placement != SAME) {
-            val destIsDir = existingDest.kind == ModeBits.EntryKind.DIRECTORY
-            val kind = ConflictPlan.classify(srcIsDir, destIsDir)
-            val decision = applyAllRef() ?: awaitConflict(job, src, destPath, kind)
-            if (decision.scope == ConflictPlan.Scope.APPLY_ALL) {
-                setApplyAll(decision)
-            }
-            when (ConflictPlan.effectiveAction(decision, kind)) {
+        if (existing != null && placement != ConflictPlan.Placement.SAME) {
+            val kind = ConflictPlan.classify(isDirectory, existing.kind == ModeBits.EntryKind.DIRECTORY)
+            when (decide(source, dest, kind)) {
+                null,
                 ConflictPlan.Action.SKIP -> return false
-                ConflictPlan.Action.KEEP_BOTH -> {
-                    val newName = ConflictPlan.keepBothName(name) { FilesBackend.exists(FsPath.join(destDir, it)) }
-                    destPath = FsPath.join(destDir, newName)
-                }
+                ConflictPlan.Action.KEEP_BOTH -> dest = freeName(into, name)
                 ConflictPlan.Action.REPLACE -> {
-                    check(placement != HOLDS_SOURCE) { "cannot replace the folder that holds $name" }
-                    FilesBackend.delete(destPath, recursive = true)
+                    check(placement != ConflictPlan.Placement.HOLDS_SOURCE) {
+                        "cannot replace the folder that holds $name"
+                    }
+                    files.delete(dest, recursive = true)
                 }
                 ConflictPlan.Action.MERGE -> Unit
             }
         }
 
-        if (move && existingDest == null && FilesBackend.rename(src, destPath)) {
-            return true
+        return when {
+            move && existing == null && files.rename(source, dest) -> true
+            isDirectory -> transferFolder(source, dest, move)
+            else -> transferFile(source, dest, move)
         }
+    }
 
-        if (srcIsDir) {
-            FilesBackend.mkdir(destPath)
-            val listing = FilesBackend.listRich(src)
-            check(!listing.truncated) { "$name holds more files than can be copied at once" }
-            for (child in listing.entries) {
-                if (job.cancelled.get()) return false
-                val childSrc = FsPath.join(src, child.name.display)
-                copyOrMoveEntry(job, childSrc, destPath, child.name.display, move, buffer, applyAllRef, setApplyAll, onBytes)
-            }
-            if (move && !job.cancelled.get()) {
-                val _ = runCatching { FilesBackend.delete(src, recursive = false) }
-            }
-            return true
+    private fun Job.transferFolder(source: String, dest: String, move: Boolean): Boolean {
+        files.mkdir(dest)
+        val listing = files.listRich(source)
+        check(!listing.truncated) { "${File(source).name} holds more files than can be copied at once" }
+        for (child in listing.entries) {
+            if (cancelled.get()) return false
+            val _ = transfer(FsPath.join(source, child.name.display), dest, move)
         }
+        if (cancelled.get()) return false
+        if (move) {
+            // Fails while a skipped file is still in it, and then the folder stays.
+            val _ = runCatching { files.delete(source, recursive = false) }
+        }
+        return true
+    }
 
-        FilesBackend.openRead(src).use { readPfd ->
-            FilesBackend.openWrite(destPath).use { writePfd ->
-                FileInputStream(readPfd.fileDescriptor).use { input ->
-                    FileOutputStream(writePfd.fileDescriptor).use { output ->
-                        while (!job.cancelled.get()) {
-                            val read = input.read(buffer)
-                            if (read <= 0) break
-                            output.write(buffer, 0, read)
-                            onBytes(read.toLong())
-                        }
-                    }
+    private fun Job.transferFile(source: String, dest: String, move: Boolean): Boolean {
+        files.read(source).use { input -> files.write(dest).use { output -> pump(input, output) } }
+        if (cancelled.get()) {
+            val _ = runCatching { files.delete(dest, recursive = false) }
+            return false
+        }
+        if (move) files.delete(source, recursive = false)
+        return true
+    }
+
+    private fun Job.pump(input: InputStream, output: OutputStream) {
+        while (!cancelled.get()) {
+            val read = input.read(buffer)
+            if (read <= 0) return
+            output.write(buffer, 0, read)
+            bytesDone += read
+            val now = state
+            if (now is JobState.Running) state = now.copy(bytesDone = bytesDone)
+        }
+    }
+
+    private fun Job.archive(request: Request.Archive) {
+        check(!files.exists(request.dest)) { "${File(request.dest).name} already exists" }
+        val entries = ArrayList<ArchiveCodec.Source>()
+        request.sources.forEach { collect(it, File(it).name, entries) }
+        if (cancelled.get()) return
+        val whole = runCatching {
+            files.write(request.dest).use { output ->
+                ArchiveCodec.write(output, request.format, entries) { entry, sink ->
+                    progress(changed, entries.size, entry.path)
+                    if (!entry.directory) files.read(entry.file).use { pump(it, sink) }
+                    if (!cancelled.get()) changed++
+                    !cancelled.get()
                 }
             }
         }
-        if (move && !job.cancelled.get()) {
-            FilesBackend.delete(src, recursive = false)
+        if (whole.isFailure || cancelled.get()) {
+            val _ = runCatching { files.delete(request.dest, recursive = false) }
+            changed = 0
         }
-        return !job.cancelled.get()
+        whole.getOrThrow()
     }
+
+    private fun Job.collect(source: String, name: String, into: MutableList<ArchiveCodec.Source>) {
+        if (cancelled.get()) return
+        val entry = files.statRich(source) ?: error("${File(source).name} is not there")
+        when (entry.kind) {
+            ModeBits.EntryKind.DIRECTORY -> {
+                into.add(ArchiveCodec.Source("$name/", source, size = 0L, entry.modified))
+                val listing = files.listRich(source)
+                check(!listing.truncated) { "$name holds more files than an archive can" }
+                listing.entries.forEach { child ->
+                    collect(FsPath.join(source, child.name.display), "$name/${child.name.display}", into)
+                }
+            }
+            ModeBits.EntryKind.REGULAR_FILE -> into.add(ArchiveCodec.Source(name, source, entry.size, entry.modified))
+            ModeBits.EntryKind.SYMLINK,
+            ModeBits.EntryKind.SOCKET,
+            ModeBits.EntryKind.FIFO,
+            ModeBits.EntryKind.BLOCK_DEVICE,
+            ModeBits.EntryKind.CHAR_DEVICE,
+            ModeBits.EntryKind.UNKNOWN -> skipped++
+        }
+        check(into.size <= ArchiveCodec.ARCHIVE_ENTRIES_MAX) {
+            "an archive holds at most ${ArchiveCodec.ARCHIVE_ENTRIES_MAX} entries"
+        }
+    }
+
+    private fun Job.extract(request: Request.Extract) {
+        files.mkdir(request.into)
+        files.read(request.archive).use { archive ->
+            val _ =
+                ArchiveCodec.extract(archive, request.format) { info, content ->
+                    // An archive has no way out of its middle but an exception; what is left is only skipped over.
+                    if (cancelled.get()) return@extract
+                    progress(changed + skipped, 0, info.path)
+                    if (extractEntry(request, info, content)) changed++ else if (!cancelled.get()) skipped++
+                }
+        }
+    }
+
+    private fun Job.extractEntry(
+        request: Request.Extract,
+        info: ArchiveCodec.ArchiveEntryInfo,
+        content: InputStream,
+    ): Boolean {
+        var dest = FsPath.join(request.into, info.path.trimEnd('/'))
+        val existing = files.statRich(dest)
+        if (info.directory && existing?.opensAsDirectory == true) return true
+        val parent = FsPath.parentOf(dest) ?: request.into
+        if (existing != null) {
+            val kind = ConflictPlan.classify(info.directory, existing.opensAsDirectory)
+            when (decide("${request.archive}/${info.path}", dest, kind)) {
+                null,
+                ConflictPlan.Action.SKIP -> return false
+                ConflictPlan.Action.KEEP_BOTH,
+                ConflictPlan.Action.MERGE -> dest = freeName(parent, File(dest).name)
+                ConflictPlan.Action.REPLACE -> files.delete(dest, recursive = true)
+            }
+        }
+        if (info.directory) {
+            files.mkdir(dest)
+        } else {
+            if (!files.exists(parent)) files.mkdir(parent)
+            files.write(dest).use { pump(content, it) }
+        }
+        return !cancelled.get()
+    }
+
+    private fun freeName(folder: String, name: String): String =
+        FsPath.join(folder, ConflictPlan.keepBothName(name) { files.exists(FsPath.join(folder, it)) })
 
     private fun canonical(path: String): String = runCatching { File(path).canonicalPath }.getOrDefault(path)
 
-    private fun awaitConflict(
-        job: ActiveJob,
-        src: String,
-        dest: String,
-        kind: ConflictPlan.ConflictKind,
-    ): ConflictPlan.Decision {
+    /** What to do about something in the way, or null when the job is cancelled instead. */
+    private fun Job.decide(source: String, dest: String, kind: ConflictPlan.ConflictKind): ConflictPlan.Action? {
+        val decision = decisionForAll ?: ask(source, dest, kind) ?: return null
+        if (decision.scope == ConflictPlan.Scope.APPLY_ALL) decisionForAll = decision
+        return ConflictPlan.effectiveAction(decision, kind)
+    }
+
+    private fun Job.ask(source: String, dest: String, kind: ConflictPlan.ConflictKind): ConflictPlan.Decision? {
+        val before = state
         val waiter = ConflictWaiter()
-        job.pendingConflict.set(waiter)
-        job.state.set(JobState.Conflict(job.op, src, dest, kind))
-        waiter.latch.await()
-        return waiter.decision ?: ConflictPlan.Decision(ConflictPlan.Action.SKIP, ConflictPlan.Scope.THIS_ITEM)
+        pendingConflict.set(waiter)
+        state = JobState.Conflict(request.op, source, dest, kind)
+        // A cancel that came just before had no waiter to release.
+        if (!cancelled.get()) waiter.latch.await()
+        state = before
+        return waiter.decision
+    }
+
+    companion object {
+        const val JOBS_MAX = 16
+
+        /** The jobs on the phone's own files. */
+        val onDevice by lazy { FileJobRunner(FilesBackend) }
     }
 }

@@ -69,6 +69,7 @@ object Thumbnails {
                 fromMedia(thumbnail) {
                     embeddedPicture?.let { decode(ImageDecoder.createSource(ByteBuffer.wrap(it))) }
                 }
+            FileThumbnail.Source.APP -> FilesBackend.openRead(thumbnail.path).use { packageIcon(it, SIDE_PX) }
         }
 
     private fun decode(source: ImageDecoder.Source): Bitmap =

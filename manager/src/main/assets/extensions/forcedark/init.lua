@@ -1,4 +1,5 @@
 local ui = kiri.ui
+local t = require("strings")
 
 local function to_set(list)
   local out = {}
@@ -28,18 +29,28 @@ local function count_set(src)
   return n
 end
 
+local function read_status()
+  return kiri.value(kiri.force_dark.status(), {
+    enabled = false,
+    applied = false,
+    has_work = false,
+    shizuku_running = false,
+    apps = {},
+  })
+end
+
 local function refresh_all()
   kiri.spawn(function()
-    local apps = kiri.await("apps.read", "list_launchable", {}) or {}
-    local status = kiri.await("forcedark", "status", {}) or { enabled = false, running = false, apps = {} }
+    local apps = kiri.value(kiri.collect(kiri.apps.launchable), {})
+    local status = read_status()
     local forced = to_set(status.apps)
     local s = kiri.state()
     s.loading = false
     s.apps = apps
     s.forced = forced
     s.loaded_forced = copy_set(forced)
-    s.gate_on = status.enabled == true
-    s.running = status.running == true
+    s.gate_on = status.enabled
+    s.running = status.shizuku_running
     kiri.commit(s)
   end)
 end
@@ -80,16 +91,16 @@ end
 
 return {
   is_active = function()
-    return kiri.call("forcedark", "is_active", {}) == true
+    return read_status().has_work
   end,
 
   switch_is_on = function()
-    local status = kiri.call("forcedark", "status", {}) or {}
-    return status.enabled == true
+    return read_status().enabled
   end,
 
   switch_apply = function(on)
-    return kiri.call("forcedark", "set_enabled", { enabled = on == true }) == true
+    kiri.force_dark.set_enabled({ enabled = on == true })
+    return read_status().enabled
   end,
 
   init = function()
@@ -129,13 +140,13 @@ return {
         state.forced[pkg] = wanted and true or nil
         local restart = state.running == true
         kiri.spawn(function()
-          kiri.await("forcedark", "set_forced", {
+          kiri.force_dark.set_forced({
             package_name = pkg,
             forced = wanted,
             restart = restart,
           })
           if restart then
-            kiri.toast(kiri.i18n("force_dark_toggled"))
+            kiri.toast(t("force_dark_toggled"))
           end
         end)
       end
@@ -158,8 +169,8 @@ return {
       elseif type(id) == "string" and string.sub(id, 1, 8) == "restart:" then
         local pkg = string.sub(id, 9)
         kiri.spawn(function()
-          kiri.await("forcedark", "restart_app", { package_name = pkg })
-          kiri.toast(kiri.i18n("force_dark_toggled"))
+          kiri.force_dark.restart({ package_name = pkg })
+          kiri.toast(t("force_dark_toggled"))
         end)
       end
     end
@@ -172,21 +183,21 @@ return {
     local items = {}
 
     if forced_count > 0 then
-      items[#items + 1] = ui.note({ text = kiri.i18n("force_dark_count", forced_count) })
+      items[#items + 1] = ui.note({ text = t("force_dark_count", forced_count) })
     end
 
     items[#items + 1] = ui.flow_row({
       spacing_dp = 8,
       children = {
-        ui.filter_chip({ id = "filter:all", label = "All", selected = state.filter == "all" }),
+        ui.filter_chip({ id = "filter:all", label = t("filter_all"), selected = state.filter == "all" }),
         ui.filter_chip({
           id = "filter:forced",
-          label = kiri.i18n("force_dark_filter_forced"),
+          label = t("force_dark_filter_forced"),
           selected = state.filter == "forced",
         }),
         ui.filter_chip({
           id = "filter:not",
-          label = kiri.i18n("force_dark_filter_not"),
+          label = t("force_dark_filter_not"),
           selected = state.filter == "not",
         }),
       },
@@ -195,14 +206,14 @@ return {
     if state.loading then
       items[#items + 1] = ui.loading({})
     elseif #shown == 0 then
-      items[#items + 1] = ui.empty({ text = kiri.i18n("force_dark_empty") })
+      items[#items + 1] = ui.empty({ text = t("force_dark_empty") })
     else
       for _, app in ipairs(shown) do
         local pkg = app.package_name
         local is_forced = state.forced[pkg] == true
         local also_in = nil
         if app.also_in and #app.also_in > 0 then
-          also_in = "Also in user " .. table.concat(app.also_in, ", ")
+          also_in = t("also_in_user", table.concat(app.also_in, ", "))
         end
         items[#items + 1] = ui.app_row({
           id = "app:" .. pkg,
@@ -217,29 +228,29 @@ return {
           switch_enabled = true,
           action_id = (is_forced and state.running) and ("restart:" .. pkg) or nil,
           action_icon = (is_forced and state.running) and "outlined.restart_alt" or nil,
-          action_label = (is_forced and state.running) and "Restart" or nil,
+          action_label = (is_forced and state.running) and t("restart") or nil,
         })
       end
     end
 
     return ui.screen({
       top_bar = ui.top_bar({
-        title = kiri.i18n("tab_force_dark"),
+        title = t("tab_force_dark"),
         back = true,
         refresh = true,
         search_id = "search",
         search_query = state.query,
         search_open = state.search_open,
-        search_hint = "Search apps",
+        search_hint = t("search_apps"),
         display_menu = ui.display_menu({
           id = "sort",
           selected_order = state.sort_order,
           orders = {
-            { value = "name", label = "Name" },
-            { value = "package", label = "Package" },
+            { value = "name", label = t("name") },
+            { value = "package", label = t("package_label") },
           },
           switches = {
-            { id = "keep_in_place", label = "Keep rows in place", checked = state.keep_in_place },
+            { id = "keep_in_place", label = t("keep_in_place"), checked = state.keep_in_place },
           },
         }),
       }),

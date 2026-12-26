@@ -32,13 +32,17 @@ fun interface PackageInstall {
 val ShellPackageInstall = PackageInstall { path, options, onOutput ->
     val local = File(path)
     val readable = local.isFile && local.canRead()
-    val target =
+    val staged =
         if (shouldStageForShell(path, readable)) {
-            local.inputStream().use { AppInstall.stage(it, local.name) } ?: path
+            local.inputStream().use { AppInstall.stage(it, local.name) }
         } else {
-            path
+            null
         }
-    AppInstall.install(target, options, onOutput)
+    try {
+        AppInstall.install(staged ?: path, options, onOutput)
+    } finally {
+        if (staged != null) AppInstall.unstage(staged)
+    }
 }
 
 sealed interface InstallerPhase {

@@ -9,9 +9,9 @@
 // calls together, and a folder of a few thousand files is past it. The pipe is a reliable one: an error on this side is
 // an error on the reader's.
 //
-// Deliberately four methods and no more. Anything that can be built out of them (copy, zip,
-// search) belongs in the app, where the progress and the conflict handling are; what cannot be
-// built out of them - reaching a file this uid may not reach - is what is here.
+// Anything that can be built out of these (copy, zip) belongs in the app, where the progress and
+// the conflict handling are; what cannot be built out of them - reaching a file this uid may not
+// reach - is what is here. A search could be, at the price of a call for every folder.
 package moe.shizuku.manager.files;
 
 import android.os.ParcelFileDescriptor;
@@ -59,6 +59,14 @@ interface IPrivilegedFiles {
      * refused rather than shown as an empty one.
      */
     ParcelFileDescriptor listRich(String path, int maxEntries);
+
+    /**
+     * Files under [root] with [text] in their name, as they are found: `folderB64 \t` and a record of [listRich].
+     *
+     * Empty lines keep the pipe busy, so that closing it ends the search. A last `#TRUNCATED` line says that there are
+     * more. The data of [ownPackage] is left out.
+     */
+    ParcelFileDescriptor search(String root, String text, boolean showHidden, String ownPackage);
 
     /** Single-entry `lstat` record in the same format as [listRich], or null when absent/unreadable. */
     String statRich(String path);

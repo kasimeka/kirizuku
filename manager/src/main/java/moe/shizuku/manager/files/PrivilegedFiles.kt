@@ -106,6 +106,25 @@ object PrivilegedFiles {
     fun statRich(path: String): RichEntry? = call { it.statRich(path) }?.let(::parseRichLine)
 
     @Throws(IOException::class)
+    fun search(query: FileQuery, isWanted: () -> Boolean, onFound: (FoundFile) -> Unit): TreeSearch.End {
+        val ownPackage = ShizukuApplication.appContext.packageName
+        val stream = call { it.search(query.root, query.text, query.showHidden, ownPackage) }
+        return ParcelFileDescriptor.AutoCloseInputStream(stream).bufferedReader().use { reader ->
+            generateSequence { reader.readLine() }
+                .firstNotNullOfOrNull { line ->
+                    when {
+                        !isWanted() -> TreeSearch.End.UNWANTED
+                        line == TRUNCATED_MARKER -> TreeSearch.End.LIMIT
+                        else -> {
+                            parseFound(line)?.let(onFound)
+                            null
+                        }
+                    }
+                } ?: TreeSearch.End.WHOLE_TREE
+        }
+    }
+
+    @Throws(IOException::class)
     fun createFile(path: String) {
         if (!call { it.createFile(path) }) throw IOException("cannot create file $path")
     }
@@ -289,6 +308,13 @@ object PrivilegedFiles {
     private fun parseRich(lines: List<String>): RichListing =
         RichListing(entries = lines.mapNotNull(::parseRichLine), truncated = lines.lastOrNull() == TRUNCATED_MARKER)
 
+    /** Null for the empty line of a search that has found nothing for a while. */
+    private fun parseFound(line: String): FoundFile? {
+        val folder =
+            runCatching { Base64.decode(line.substringBefore('\t'), Base64.NO_WRAP) }.getOrNull() ?: return null
+        return parseRichLine(line.substringAfter('\t'))?.let { FoundFile(folder.toString(Charsets.UTF_8), it) }
+    }
+
     private fun parseRichLine(line: String): RichEntry? {
         val fields = line.split('\t', limit = RICH_FIELDS)
         if (fields.size != RICH_FIELDS) return null
@@ -325,19 +351,18 @@ object PrivilegedFiles {
         )
     }
 
-    private fun parse(lines: List<String>): List<Entry> =
-        lines.mapNotNull { line ->
-            val fields = line.split('\t', limit = LISTING_FIELDS)
-            if (fields.size != LISTING_FIELDS) return@mapNotNull null
-            val size = fields[2].toLongOrNull() ?: return@mapNotNull null
-            val modified = fields[3].toLongOrNull() ?: return@mapNotNull null
-            Entry(
-                name = unescape(fields[0]),
-                directory = fields[1] == "d",
-                size = size,
-                modified = modified,
-            )
-        }
+    private fun parse(lines: List<String>): List<Entry> = lines.mapNotNull { line ->
+        val fields = line.split('\t', limit = LISTING_FIELDS)
+        if (fields.size != LISTING_FIELDS) return@mapNotNull null
+        val size = fields[2].toLongOrNull() ?: return@mapNotNull null
+        val modified = fields[3].toLongOrNull() ?: return@mapNotNull null
+        Entry(
+            name = unescape(fields[0]),
+            directory = fields[1] == "d",
+            size = size,
+            modified = modified,
+        )
+    }
 
     private fun unescape(name: String): String {
         val out = StringBuilder(name.length)

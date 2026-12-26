@@ -77,7 +77,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
@@ -181,7 +180,6 @@ import moe.shizuku.manager.ui.component.WithTooltip
 import moe.shizuku.manager.ui.component.televisionTextInput
 import moe.shizuku.manager.ui.theme.LocalWatch
 import moe.shizuku.manager.users.UserId
-import moe.shizuku.manager.users.UserPackage
 
 private const val DIMMED_ALPHA = 0.45f
 private val SCREEN_PADDING_DP = 16.dp
@@ -201,7 +199,8 @@ private const val SELECTION_ICONS_MAX = 3
 private val LocalListEndPadding = compositionLocalOf { SCREEN_PADDING_DP }
 
 /** The scroll position of each list a screen has shown, kept while another or none is shown. */
-private val LocalListStates = staticCompositionLocalOf<SaveableStateHolder> { error("no extension screen around this list") }
+private val LocalListStates =
+    staticCompositionLocalOf<SaveableStateHolder> { error("no extension screen around this list") }
 
 private val LocalOnWindow =
     staticCompositionLocalOf<(String, WindowRequest) -> Unit> { error("no extension screen around this list") }
@@ -296,6 +295,11 @@ private fun RenderScreen(
     // search, which only the host knows of, [UiScreenNode.backStep] decides.
     WatchKeyboardFirstBackHandler { if (search.open && screen.topBar != null) closeSearch() else onBack() }
 
+    val drawerOpener: (() -> Unit)? =
+        screen.drawer
+            ?.takeIf { it.sections.isNotEmpty() && !LocalWatch.current }
+            ?.let { drawer -> { onChange(drawer.id, LuaValue.Bool(true)) } }
+
     val screenContent: @Composable () -> Unit = {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -305,7 +309,9 @@ private fun RenderScreen(
                     ScreenTopBar(
                         title = BarTitle.Text(stringResource(R.string.batch_selected_count, selBar.count)),
                         navigation =
-                            BarNavigation.Close(stringResource(R.string.manage_selection_close)) { onClick(selBar.closeId) },
+                            BarNavigation.Close(stringResource(R.string.manage_selection_close)) {
+                                onClick(selBar.closeId)
+                            },
                         actions = {
                             val allSelected = selBar.total > 0 && selBar.count >= selBar.total
                             IconAction(
@@ -315,7 +321,9 @@ private fun RenderScreen(
                                         if (allSelected) R.string.manage_clear_selection else R.string.manage_select_all
                                     ),
                                 enabled = selBar.total > 0,
-                            ) { onClick(selBar.selectAllId) }
+                            ) {
+                                onClick(selBar.selectAllId)
+                            }
                             RenderSelectionActions(selBar.actions, onClick)
                         },
                     )
@@ -325,6 +333,7 @@ private fun RenderScreen(
                         search = search,
                         onCloseSearch = closeSearch,
                         onBack = onBack,
+                        onOpenDrawer = drawerOpener,
                         onClick = onClick,
                         onChange = onChange,
                         onOpenDisplay = { displaySheetOpen = true },
@@ -344,7 +353,9 @@ private fun RenderScreen(
                 }
 
                 val contentModifier =
-                    Modifier.fillMaxWidth().weight(1f).then(if (screen.dimmed) Modifier.alpha(DIMMED_ALPHA) else Modifier)
+                    Modifier.fillMaxWidth()
+                        .weight(1f)
+                        .then(if (screen.dimmed) Modifier.alpha(DIMMED_ALPHA) else Modifier)
                 val tabs = screen.tabs
                 val body = screen.body
                 if (tabs != null && tabs.items.isNotEmpty()) {
@@ -416,8 +427,11 @@ private fun RenderScreen(
                                     label = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     selected = item.selected,
                                     onClick = { onClick(item.id) },
-                                    icon = item.icon?.let { iconName -> { Icon(IconRegistry.resolve(iconName), contentDescription = null) } },
-                                    badge = item.badge?.let { badgeText -> { Text(badgeText, style = MaterialTheme.typography.labelSmall) } },
+                                    icon =
+                                        item.icon?.let { iconName ->
+                                            { Icon(IconRegistry.resolve(iconName), contentDescription = null) }
+                                        },
+                                    badge = drawerItemEnd(item, onClick),
                                     modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
                                 )
                             }
@@ -437,7 +451,10 @@ private fun RenderScreen(
 
     screen.sheet?.let { sheet ->
         ModalBottomSheet(onDismissRequest = { onClick("${sheet.id}:dismiss") }) {
-            Column(modifier = Modifier.fillMaxWidth().padding(SCREEN_PADDING_DP), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(SCREEN_PADDING_DP),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(sheet.title, style = MaterialTheme.typography.titleMedium)
                 RenderNode(sheet.content, onClick, onLongClick, onChange)
             }
@@ -447,7 +464,10 @@ private fun RenderScreen(
     val displayMenu = screen.topBar?.displayMenu
     if (displaySheetOpen && displayMenu != null) {
         ModalBottomSheet(onDismissRequest = { displaySheetOpen = false }) {
-            Column(modifier = Modifier.fillMaxWidth().padding(SCREEN_PADDING_DP), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(SCREEN_PADDING_DP),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(stringResource(R.string.tab_display), style = MaterialTheme.typography.titleMedium)
                 displayMenu.orders.forEach { option ->
                     ChoiceRow(
@@ -474,7 +494,9 @@ private fun RenderScreen(
                         },
                         enabled = action.enabled,
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text(action.label) }
+                    ) {
+                        Text(action.label)
+                    }
                 }
             }
         }
@@ -568,7 +590,10 @@ private fun RenderFabMenu(
                         },
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        icon = { Icon(IconRegistry.resolve(item.icon ?: "outlined.add"), contentDescription = null) },
+                        // The button hides its text from screen readers: its name is the icon's description.
+                        icon = {
+                            Icon(IconRegistry.resolve(item.icon ?: "outlined.add"), contentDescription = item.label)
+                        },
                         text = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         modifier = if (item.enabled) Modifier else Modifier.alpha(DIMMED_ALPHA),
                     )
@@ -598,12 +623,27 @@ private fun RenderFabMenu(
     }
 }
 
+private fun drawerItemEnd(item: UiDrawerItem, onClick: (String) -> Unit): (@Composable () -> Unit)? {
+    val badge = item.badge
+    val action = item.action
+    if (badge == null && action == null) return null
+    return {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            badge?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
+            action?.let {
+                IconAction(IconRegistry.resolve(it.icon), it.label, enabled = it.enabled) { onClick(it.id) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun RenderTopBar(
     topBar: UiTopBar,
     search: TopBarSearch,
     onCloseSearch: () -> Unit,
     onBack: () -> Unit,
+    onOpenDrawer: (() -> Unit)?,
     onClick: (String) -> Unit,
     onChange: (String, LuaValue) -> Unit,
     onOpenDisplay: () -> Unit,
@@ -644,12 +684,18 @@ private fun RenderTopBar(
                     )
                 }
                 topBar.searchPrevId?.let { prevId ->
-                    IconAction(Icons.Filled.KeyboardArrowUp, contentDescription = stringResource(R.string.shell_search_previous)) {
+                    IconAction(
+                        Icons.Filled.KeyboardArrowUp,
+                        contentDescription = stringResource(R.string.shell_search_previous),
+                    ) {
                         onClick(prevId)
                     }
                 }
                 topBar.searchNextId?.let { nextId ->
-                    IconAction(Icons.Filled.KeyboardArrowDown, contentDescription = stringResource(R.string.shell_search_next)) {
+                    IconAction(
+                        Icons.Filled.KeyboardArrowDown,
+                        contentDescription = stringResource(R.string.shell_search_next),
+                    ) {
                         onClick(nextId)
                     }
                 }
@@ -660,7 +706,12 @@ private fun RenderTopBar(
 
     ScreenTopBar(
         title = BarTitle.Text(topBar.title, topBar.subtitle),
-        navigation = if (topBar.back) BarNavigation.Back(onBack) else null,
+        navigation =
+            when (topBar.navigation) {
+                UiNavigation.NONE -> null
+                UiNavigation.BACK -> BarNavigation.Back(onBack)
+                UiNavigation.DRAWER -> onOpenDrawer?.let(BarNavigation::Drawer) ?: BarNavigation.Back(onBack)
+            },
         refresh =
             if (topBar.refresh) {
                 BarRefresh(refreshing = topBar.refreshing) { onClick("refresh") }
@@ -761,7 +812,9 @@ private fun RenderTopBar(
                     icon = IconRegistry.resolve(action.icon),
                     contentDescription = action.label,
                     enabled = action.enabled,
-                ) { onClick(action.id) }
+                ) {
+                    onClick(action.id)
+                }
             }
         },
     )
@@ -777,7 +830,9 @@ private fun RenderSelectionActions(actions: List<UiAction>, onClick: (String) ->
             IconRegistry.resolve(action.icon),
             contentDescription = action.label,
             enabled = action.enabled,
-        ) { onClick(action.id) }
+        ) {
+            onClick(action.id)
+        }
     }
     if (LocalWatch.current || asIcons) {
         var open by remember { mutableStateOf(false) }
@@ -805,7 +860,9 @@ private fun RenderSelectionActions(actions: List<UiAction>, onClick: (String) ->
                 onClick = { onClick(action.id) },
                 enabled = action.enabled,
                 modifier = Modifier.padding(end = 4.dp),
-            ) { Text(action.label) }
+            ) {
+                Text(action.label)
+            }
         }
     }
 }
@@ -813,12 +870,14 @@ private fun RenderSelectionActions(actions: List<UiAction>, onClick: (String) ->
 @Composable
 private fun RenderFilterPills(filterBar: UiFilterBar, onClick: (String) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = SCREEN_PADDING_DP, vertical = 4.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = SCREEN_PADDING_DP, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         filterBar.pills.forEach { pill ->
-            val label =
-                if (pill.operatorLabel != null) "${pill.operatorLabel} ${pill.label}" else pill.label
+            val label = if (pill.operatorLabel != null) "${pill.operatorLabel} ${pill.label}" else pill.label
             InputChip(
                 selected = true,
                 onClick = { onClick(pill.id) },
@@ -892,9 +951,9 @@ private fun RenderPagedList(
         val window = list.window
         LaunchedEffect(window) {
             snapshotFlow {
-                val seen = listState.layoutInfo.visibleItemsInfo
-                if (seen.isEmpty()) null else window.requestFor(seen.first().index, seen.last().index)
-            }
+                    val seen = listState.layoutInfo.visibleItemsInfo
+                    if (seen.isEmpty()) null else window.requestFor(seen.first().index, seen.last().index)
+                }
                 .filterNotNull()
                 .distinctUntilChanged()
                 .collect { onWindow(list.id, it) }
@@ -955,8 +1014,7 @@ private fun RenderNode(
         is UiNode.Column ->
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(node.spacingDp.dp)) {
                 node.children.forEach { child ->
-                    val shouldFill =
-                        child is UiNode.CodeLog || (child is UiNode.ListContainer && child.fillHeight)
+                    val shouldFill = child is UiNode.CodeLog || (child is UiNode.ListContainer && child.fillHeight)
                     if (shouldFill) {
                         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                             RenderNode(child, onClick, onLongClick, onChange)
@@ -1093,7 +1151,9 @@ private fun RenderNode(
                 icon = IconRegistry.resolve(node.icon),
                 contentDescription = node.label,
                 enabled = node.enabled,
-            ) { onClick(node.id) }
+            ) {
+                onClick(node.id)
+            }
         is UiNode.Button ->
             if (node.quiet) {
                 PillButtonQuiet(onClick = { onClick(node.id) }, enabled = node.enabled) { Text(node.label) }
@@ -1285,7 +1345,10 @@ private fun RenderListItem(
         }
     val thumbnail = item.thumbnail.takeIf { LocalShowsFiles.current }?.let(FileThumbnail::parse)
     val leading: (@Composable () -> Unit)? =
-        if (thumbnail == null) icon?.let { { RowStart(it) } } else { { FilePicture(thumbnail, icon) } }
+        if (thumbnail == null) icon?.let { { RowStart(it) } }
+        else {
+            { FilePicture(thumbnail, icon) }
+        }
     val checkboxChecked = item.checkboxChecked
     val actionId = item.actionId
     val actionIcon = item.actionIcon
@@ -1298,7 +1361,11 @@ private fun RenderListItem(
             checkboxChecked != null -> {
                 { Checkbox(checked = checkboxChecked, onCheckedChange = null) }
             }
-            item.chip != null || actionId != null || action2Id != null || item.trailingChevron || item.trailingText != null -> {
+            item.chip != null ||
+                actionId != null ||
+                action2Id != null ||
+                item.trailingChevron ||
+                item.trailingText != null -> {
                 {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1340,9 +1407,7 @@ private fun RenderListItem(
     val overflow = if (item.maxLines != null) TextOverflow.Ellipsis else TextOverflow.Clip
     val baseMod =
         Modifier.then(if (item.dimmed) Modifier.alpha(DIMMED_ALPHA) else Modifier)
-            .then(
-                if (item.selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier
-            )
+            .then(if (item.selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
     val mod =
         if (onLongClickId != null) {
             baseMod.combinedClickable(
@@ -1424,7 +1489,10 @@ private fun RenderAppRow(
                 focusableOnTelevision = false,
                 centerSlots = true,
                 leadingContent = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         val pinId = row.pinId
                         if (row.showPin && !isWatch && !row.selecting && pinId != null) {
                             PinAppButton(pinned = row.pinned, onClick = { onClick(pinId) })
@@ -1470,7 +1538,11 @@ private fun RenderAppRow(
                 trailingContent = {
                     when {
                         row.selecting -> Checkbox(checked = row.selected, onCheckedChange = null)
-                        row.actionId != null || row.switchChecked != null || row.trailingText != null || row.trailingIcon != null || row.trailingChevron ->
+                        row.actionId != null ||
+                            row.switchChecked != null ||
+                            row.trailingText != null ||
+                            row.trailingIcon != null ||
+                            row.trailingChevron ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1517,7 +1589,11 @@ private fun RenderAppRow(
                 onClick = { onClick(row.id) },
             )
             row.footer?.let { footer ->
-                Box(modifier = Modifier.fillMaxWidth().padding(start = SCREEN_PADDING_DP, end = SCREEN_PADDING_DP, bottom = 12.dp)) {
+                Box(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .padding(start = SCREEN_PADDING_DP, end = SCREEN_PADDING_DP, bottom = 12.dp)
+                ) {
                     RenderNode(footer, onClick, onLongClick, onChange)
                 }
             }
@@ -1537,6 +1613,7 @@ private fun RenderDialog(
             ConfirmDialog(
                 title = dialog.title,
                 confirmLabel = dialog.confirmLabel,
+                dismissLabel = dialog.dismissLabel ?: stringResource(android.R.string.cancel),
                 onDismiss = { onClick("${dialog.id}:dismiss") },
                 onConfirm = { onClick("${dialog.id}:confirm") },
             ) {
@@ -1563,7 +1640,9 @@ private fun RenderDialog(
                                     PillButtonQuiet(
                                         onClick = { onClick(action.id) },
                                         enabled = action.enabled,
-                                    ) { Text(action.label) }
+                                    ) {
+                                        Text(action.label)
+                                    }
                                 }
                             }
                         }
@@ -1579,6 +1658,7 @@ private fun RenderDialog(
                 title = dialog.title,
                 initial = dialog.initial,
                 label = dialog.label,
+                confirmLabel = dialog.confirmLabel ?: stringResource(android.R.string.ok),
                 onDismiss = { onClick("${dialog.id}:dismiss") },
                 onConfirm = { name -> onChange("${dialog.id}:confirm", LuaValue.Str(name)) },
             )
@@ -1811,12 +1891,7 @@ private fun RenderDropdown(
 
 @Composable
 private fun RenderSwatchStrip(node: UiNode.SwatchStrip) {
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .height(node.heightDp.dp)
-                .clip(RoundedCornerShape(node.radiusDp.dp)),
-    ) {
+    Row(modifier = Modifier.fillMaxWidth().height(node.heightDp.dp).clip(RoundedCornerShape(node.radiusDp.dp))) {
         node.argbs.forEach { argb ->
             Box(modifier = Modifier.weight(1f).fillMaxHeight().background(Color(argb)))
         }
@@ -1895,40 +1970,37 @@ private fun RenderCodeLog(node: UiNode.CodeLog, onClick: (String) -> Unit) {
                         } else {
                             Color.Transparent
                         }
-                    val matchBg =
-                        if (isActiveMatch) MaterialTheme.colorScheme.primary else LogSearchHighlight
-                    val matchFg =
-                        if (isActiveMatch) MaterialTheme.colorScheme.onPrimary else fg
-                    val annotated =
-                        buildAnnotatedString {
-                            if (!line.prefix.isNullOrEmpty()) {
-                                append(line.prefix)
-                                append("  ")
-                            }
-                            if (!line.boldTag.isNullOrEmpty()) {
-                                val start = length
-                                append(line.boldTag)
-                                addStyle(SpanStyle(fontWeight = FontWeight.SemiBold), start, length)
-                                append("  ")
-                            }
-                            val msgStart = length
-                            append(line.text)
-                            if (query != null) {
-                                val haystack = line.text.lowercase()
-                                val needle = query.lowercase()
-                                var pos = 0
-                                while (pos < haystack.length) {
-                                    val found = haystack.indexOf(needle, pos)
-                                    if (found < 0) break
-                                    addStyle(
-                                        SpanStyle(background = matchBg, color = matchFg),
-                                        msgStart + found,
-                                        msgStart + found + needle.length,
-                                    )
-                                    pos = found + needle.length
-                                }
+                    val matchBg = if (isActiveMatch) MaterialTheme.colorScheme.primary else LogSearchHighlight
+                    val matchFg = if (isActiveMatch) MaterialTheme.colorScheme.onPrimary else fg
+                    val annotated = buildAnnotatedString {
+                        if (!line.prefix.isNullOrEmpty()) {
+                            append(line.prefix)
+                            append("  ")
+                        }
+                        if (!line.boldTag.isNullOrEmpty()) {
+                            val start = length
+                            append(line.boldTag)
+                            addStyle(SpanStyle(fontWeight = FontWeight.SemiBold), start, length)
+                            append("  ")
+                        }
+                        val msgStart = length
+                        append(line.text)
+                        if (query != null) {
+                            val haystack = line.text.lowercase()
+                            val needle = query.lowercase()
+                            var pos = 0
+                            while (pos < haystack.length) {
+                                val found = haystack.indexOf(needle, pos)
+                                if (found < 0) break
+                                addStyle(
+                                    SpanStyle(background = matchBg, color = matchFg),
+                                    msgStart + found,
+                                    msgStart + found + needle.length,
+                                )
+                                pos = found + needle.length
                             }
                         }
+                    }
                     val rowMod =
                         Modifier.fillMaxWidth()
                             .background(bg)
@@ -1961,7 +2033,7 @@ private fun RenderCodeLog(node: UiNode.CodeLog, onClick: (String) -> Unit) {
             Box(modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)) {
                 WithTooltip(label = jumpLabel) {
                     SmallFloatingActionButton(
-                        onClick = { scope.launch { listState.animateScrollToItem(lines.size - 1) } },
+                        onClick = { scope.launch { listState.animateScrollToItem(lines.size - 1) } }
                     ) {
                         Icon(
                             Icons.Rounded.KeyboardDoubleArrowDown,

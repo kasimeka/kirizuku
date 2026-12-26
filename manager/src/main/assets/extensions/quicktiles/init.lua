@@ -1,8 +1,9 @@
 local ui = kiri.ui
+local t = require("strings")
 
 local function load_tiles()
   kiri.spawn(function()
-    local tiles = kiri.await("quicktiles", "list_app_tiles", {})
+    local tiles = kiri.value(kiri.quick_tiles.list(), {})
     local s = kiri.state()
     s.tiles = tiles
     s.loading = false
@@ -35,7 +36,7 @@ return {
         end
       end
       kiri.spawn(function()
-        kiri.await("quicktiles", "set_tile_enabled", {
+        kiri.quick_tiles.set_enabled({
           component = component,
           enabled = enabled,
         })
@@ -51,7 +52,7 @@ return {
     else
       local items = {
         ui.note({
-          text = "Choose which Quick Settings tiles appear in the system tile picker.",
+          text = t("quick_tiles_note"),
         }),
       }
       for _, tile in ipairs(state.tiles) do
@@ -68,7 +69,7 @@ return {
     end
 
     return ui.screen({
-      top_bar = ui.top_bar({ title = "Quick tiles", back = true }),
+      top_bar = ui.top_bar({ title = t("quick_tiles"), back = true }),
       body = body,
     })
   end,

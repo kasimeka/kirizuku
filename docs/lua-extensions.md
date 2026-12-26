@@ -1,6 +1,6 @@
 # Kirizuku Lua Extension API
 
-Kirizuku replaces legacy ADB shell modules with sandboxed **Lua 5.4.9** extensions powered by the standalone `:extensions` library module. All 20 built-in Toolbox tools run on this API, and users can install custom `.zip` / `.lua` extensions from the **Extensions** tab (or discover them from GitHub repos tagged `kirizuku-extensions`).
+Kirizuku replaces legacy ADB shell modules with sandboxed **Lua 5.4.9** extensions powered by the standalone `:extensions` library module. All 20 built-in Toolbox tools run on this API, and users can install custom extensions from the **Extensions** tab (or discover them from GitHub repos tagged `kirizuku-extensions`).
 
 ## Extension Layout
 
@@ -10,7 +10,7 @@ my-extension/
   init.lua       -- Returns a KiriExtension table { init, update, view, ... }
 ```
 
-A single-file `.lua` extension is also accepted if it defines a minimal table or pairs with a `manifest.lua`.
+A package is these files in a zip, named `.kiri` or `.zip`. A single-file `.lua` extension is also accepted if it defines a minimal table or pairs with a `manifest.lua`.
 
 ## Manifest (`manifest.lua`)
 
@@ -22,8 +22,11 @@ return {
   name = "My Tool",
   version = "1.0.0",
   description = "Short summary shown in Toolbox and extension management.",
+  translations = {
+    ["zh-Hans"] = { name = "我的工具", description = "在工具箱和扩展管理中显示的简介。" },
+  },
   icon = "outlined.extension",
-  api = 1,
+  api = 3,
   min_sdk = 24,
   entry = "init.lua",
   has_ui = true,
@@ -34,6 +37,39 @@ return {
 }
 ```
 
+`name` cannot be kirizuku's own, in any spelling: `Kirizuku` is refused, `Kirizuku Notes` is not. `name` and `description` count as English; `translations` has them in other languages, and [`kiri.strings`](#texts-and-translations) the texts of the screens.
+
+`api` is the extension API the extension is written for. Kirizuku 2.3.0 runs `api = 3` and refuses any other.
+
+### An App of Its Own
+
+An extension can have its own icon among the user's apps and its own entries in Android's "open with" list:
+
+```lua
+capabilities = { "app" },
+app = {
+  name = "Notes",
+  icon = "outlined.description",
+  launcher = true,
+  opens = {
+    {
+      label = "Notes",
+      actions = { "view", "share" },
+      mime_types = { "text/plain", "application/octet-stream" },
+      extensions = { "txt" },
+    },
+  },
+},
+```
+
+Android reads both from installed apps only, so kirizuku builds a small one with nothing but that in it, and passes on what it is opened with. It is installed when the user agrees: from the extension's switch in Manage extensions, or when the extension calls `kiri.app.add()`. Removing the extension removes it.
+
+- The icon is a Material icon on the user's system colour (Android 12+), and follows themed icons.
+- `name` and every `label` are shown with "kiri " before them: the user reads "kiri Notes" in both places. They have at most 30 characters and cannot be kirizuku's own name.
+- `launcher = false` is for an extension that only opens files.
+- `*/*` and `application/octet-stream` match files of any kind, so `extensions` decides for those.
+- `kiri.app.opened()` answers once with the files the extension was opened with. Their `uri`s count as picked by the user.
+
 ### Headless Server-Start Modules
 
 To replace ADB module boot/server-start scripts without adding a Toolbox screen, set `has_ui = false` and `hooks = { on_server_start = true }`, then return an `on_server_start(info)` function from `init.lua`. `info` provides `{ uid, sdk }`.
@@ -43,15 +79,15 @@ To replace ADB module boot/server-start scripts without adding a Toolbox screen,
 - **Lua 5.4.9** pure ISO C core with custom allocator memory caps (256 KB manifest, 8 MiB UI, 2 MiB headless) and instruction count hooks (`lua_sethook`).
 - Binary bytecode chunks (`\x1b...`) are rejected.
 - `io`, `os`, `package`, `debug`, `load`, `loadfile`, `dofile`, and `collectgarbage` are removed.
-- Privileged operations are strictly capability-gated: an extension may only call slices declared in `manifest.lua`. Raw shell access is isolated behind the high-risk `shell` capability.
-- **Runtime Shizuku-style permission prompts:** Sensitive actions (`RiskLevel.ELEVATED` / `RiskLevel.HIGH`) gated by `CapabilityProvider.requiresRuntimeGrant(method)` prompt the user on first use (**Allow forever**, **Allow for 5 minutes**, **Allow once**, or **Deny**). In the extension manager, each permission toggle maps **On = Always allow** and **Off = Ask every time** (there is no permanent deny state).
+- Privileged operations are strictly capability-gated: an extension may only call the functions of capabilities that its `manifest.lua` declares. Raw shell access is isolated behind the high-risk `shell` capability.
+- **Runtime Shizuku-style permission prompts:** Functions marked "asks" in [the table](#namespaces) prompt the user on first use (**Allow forever**, **Allow for 5 minutes**, **Allow once**, or **Deny**). In the extension manager, each permission toggle maps **On = Always allow** and **Off = Ask every time** (there is no permanent deny state).
 - **Complete unload on disable:** Toggling an extension off on the Toolbox page closes its active session, stops associated background services, and serves cached manifest metadata without loading any Lua code into a VM.
 
 ## UI & State Model (`init` / `update` / `view`)
 
 Extensions return pure declarative tables built with `kiri.ui.*` and mapped directly to Kirizuku's native Jetpack Compose Material 3 Expressive components (including Watch/TV adaptations, AMOLED borders, and enforced tooltips).
 
-Asynchronous host calls (and all permission-gated calls) use `kiri.spawn` + `kiri.await(slice, method, args)` so the UI thread never blocks and runtime permission prompts can suspend cleanly:
+Call the phone inside `kiri.spawn`: the screen stays responsive meanwhile, and only there can the user be asked for a permission. Outside of it, a function that asks answers `denied` unless the user allowed it before:
 
 ```lua
 local ui = kiri.ui
@@ -66,7 +102,10 @@ return {
       state.status = kiri.shizuku_status()
     elseif event.type == "click" and event.id == "screen_off" then
       kiri.spawn(function()
-        kiri.await("power.actions", "screen_off", {})
+        local done = kiri.power.screen_off()
+        if not done.ok then
+          kiri.toast(done.error.message)
+        end
       end)
     end
     return state
@@ -93,7 +132,7 @@ return {
 
 ### Back
 
-The host decides what Back does, in one place for every extension: it closes what lies in front (a dialog, sheet, drawer, create menu, selection or search), then sends a click on the top bar's `back_id`, and leaves the extension only when there is none. Whenever a screen is a step inside your extension, give it a `back_id` and go back one step on that click; leave it out on the first screen.
+The host decides what Back does, in one place for every extension: it closes what lies in front (a dialog, sheet, drawer, create menu, selection or search), then sends a click on the top bar's `back_id`, and leaves the extension only when there is none. Whenever a screen is a step inside your extension, give it a `back_id` and go back one step on that click; leave it out on the first screen. A screen with a drawer can show its button instead of Back with `navigation = "drawer"`; Back then stays with the system.
 
 ### Long lists
 
@@ -108,11 +147,391 @@ if event.type == "window" then
 end
 ```
 
-It needs `api = 2` in the manifest (and in `index.json`), which keeps the extension off apps that do not have it.
+### Texts and translations
 
-### Opening a file in another app
+`kiri.strings` looks a text up in the user's language. Keep the texts of each language in a table of their own:
 
-`kiri.await("files_read", "open_with", { path = path, name = name, choose = false })` hands a file to the user's default app for its type, or to one they pick with `choose = true`. It returns `{ opened = false }` when no app takes it. The other app gets a read-only content URI for as long as its screen stays open, for files that only Shizuku can read too.
+```lua
+-- strings/en.lua
+return {
+  empty = "There are no notes yet",
+  saved = "Saved to {1}",
+  selected = { one = "{1} note", other = "{1} notes" },
+}
+
+-- strings/zh_hans.lua
+return {
+  empty = "还没有笔记",
+  saved = "已保存到 {1}",
+  selected = { other = "{1} 条笔记" },
+}
+
+-- strings.lua
+return kiri.strings("en", {
+  en = require("strings.en"),
+  ["zh-Hans"] = require("strings.zh_hans"),
+})
+
+-- init.lua
+local t = require("strings")
+
+t("empty")
+t("saved", "/sdcard/Notes")
+t("selected", 3) -- "3 notes"
+```
+
+- The first of the user's languages that has the text wins, and otherwise the fallback, here `en`. A translation can therefore be incomplete.
+- `zh-Hans` serves everyone who reads simplified Chinese; `zh-Hans-CN`, `zh-CN` and `zh` work too.
+- `{1}`, `{2}` and so on stand for what follows the key.
+- A text with plural forms takes a whole number first, which is `{1}`. Android's rules for the language choose the form; `other` is needed, the rest (`zero`, `one`, `two`, `few`, `many`) only where the language has it.
+- Call `t` while the extension runs, in `view` for example, and not while its files load.
+
+## The public API
+
+Everything the built-in tools do on the phone is a function `kiri.<namespace>.<name>(args)`. The built-in tools use the same functions and get nothing more than any other extension.
+
+- Each takes one table of arguments, or none. Every type is in [`lua-api/kiri.lua`](lua-api/kiri.lua), so an editor with LuaLS completes and checks them.
+- The app checks every argument again: paths are absolute and without `..`, package names hold nothing that means something to a shell, numbers and lengths have limits.
+- A namespace needs its capability in the manifest. Calling it without is an error in your code, not something the user is asked about.
+
+### Results
+
+Every function answers `{ ok = true, value = ... }` or `{ ok = false, error = { code = ..., message = ... } }`. `message` is for people, `code` is for your code:
+
+| code | meaning |
+| --- | --- |
+| `denied` | the user, or a rule of the app, said no |
+| `unavailable` | it needs Shizuku, which is not running |
+| `unsupported` | this device, Android version or file has no such thing |
+| `invalid` | an argument is missing, of the wrong type or out of bounds |
+| `not_found`, `exists` | what you named is not there, or is there already |
+| `too_large` | more than one answer or file may hold |
+| `busy` | too much of it runs already |
+| `failed` | it was tried and did not work |
+
+`kiri.value(result, fallback)` is the value, or the fallback when it failed:
+
+```lua
+local read = kiri.files.read_text({ path = "/sdcard/notes.txt" })
+if read.ok then
+  kiri.toast(read.value)
+elseif read.error.code == "not_found" then
+  kiri.toast("There are no notes yet")
+else
+  kiri.toast(read.error.message)
+end
+
+local dark = kiri.value(kiri.force_dark.status(), { enabled = false }).enabled
+```
+
+A misspelt function, a wrong enum value and an undeclared capability raise a Lua error instead: they are mistakes, and `test.lua` finds them.
+
+### Lists and pages
+
+A list that can grow answers one page, `{ items, offset, total }`, and takes `offset` and `limit`, at most 1024 rows (`files.names` and `files.found_paths` have more). Show it with `ui.paged_list`, or take all of it with `kiri.collect`:
+
+```lua
+local apps = kiri.collect(kiri.apps.installed)
+for _, app in ipairs(kiri.value(apps, {})) do
+  kiri.toast(app.label .. ": " .. app.package_name)
+end
+```
+
+### Jobs
+
+What takes long is a job: `start` (or `apks.merge`) answers its number, `job` its state, `cancel` stops it. A job belongs to the extension that started it. `state` says which fields there are:
+
+```lua
+local started = kiri.files.start({
+  op = kiri.files.operation.copy,
+  paths = { "/sdcard/DCIM" },
+  target = "/sdcard/Backup",
+})
+while started.ok do
+  local status = kiri.files.job({ job = started.value.job })
+  if not status.ok then
+    break
+  end
+  local job = status.value
+  if job.state == "running" then
+    kiri.sleep_ms(250)
+  elseif job.state == "conflict" then
+    kiri.files.resolve({
+      job = started.value.job,
+      action = kiri.files.conflict_action.keep_both,
+      scope = kiri.files.conflict_scope.apply_all,
+    })
+  else -- "done", "cancelled" or "failed"
+    break
+  end
+end
+```
+
+### Enums
+
+Closed sets of values are enums of their namespace, such as `kiri.files.sort.modified` or `kiri.rotation.mode.landscape`; `.values()` lists them. The plain string works too.
+
+### Namespaces
+
+"Declared" functions run once the capability is in the manifest; the others ask the user too, once per grant.
+
+| namespace | capability (risk) | declared | asks |
+| --- | --- | --- | --- |
+| `accessibility` | `accessibility` (elevated) | `status`, `services` | `set_enabled`, `set_keep_alive`, `set_auto_boot` |
+| `activities` | `activities` (elevated) | `apps`, `list`, `favorites`, `toggle_favorite`, `remove_favorite`, `flags`, `parse_uri`, `targets` | `launch`, `start`, `broadcast` |
+| `apks` | `mergesplits` (standard) | `open`, `merge`, `job`, `cancel` | – |
+| `app` | `app` (elevated) | `status`, `opened` | `add`, `remove` |
+| `app_log` | `logcat` (elevated) | `entries`, `export`, `share`, `clear` | `collect` |
+| `appops` | `appops` (elevated) | `modes`, `denied` | `set_mode`, `set_blocked` |
+| `apps` | `apps.read` (standard) | `installed`, `copies`, `launchable` | – |
+| `autostart` | `appops` (elevated) | `status` | `set_gate` |
+| `device` | `device.info` (standard) | `snapshot` | – |
+| `display` | `display` (elevated) | `status` | `set_size`, `set_density`, `set_min_refresh`, `set_max_refresh`, `reset` |
+| `files` | `files.read` (high) | `status`, `storages`, `found`, `found_paths`, `stop_search`, `can_install` | `list`, `names`, `search`, `stat`, `preview`, `read_text`, `archive_entries`, `open_with`, `install` |
+| `files` | `files.write` (high) | `job`, `resolve`, `cancel` | `mkdir`, `create_file`, `rename`, `chmod`, `chown`, `write_text`, `start` |
+| `firewall` | `firewall` (elevated) | `status`, `rules` | `set_blocked`, `set_mobile_only`, `set_chain`, `set_gate` |
+| `force_dark` | `forcedark` (elevated) | `status` | `set_enabled`, `set_forced`, `restart` |
+| `installer` | `installer` (high) | `options`, `save_options`, `users`, `take_inbox`, `stage`, `inspect`, `job`, `cancel`, `open_app` | `start_server`, `start` |
+| `logcat` | `logcat` (elevated) | `status`, `lines`, `dismiss_stop`, `apps`, `sessions`, `read`, `share`, `delete` | `start`, `stop` |
+| `monet` | `monet` (elevated) | `theme`, `styles`, `wallpaper_seed` | `apply_preset`, `apply_wallpaper` |
+| `pins` | `pins` (standard) | `list`, `toggle`, `clear` | – |
+| `power` | `power.actions` (high) | – | `reboot`, `shutdown`, `screen_off` |
+| `prefs` | `prefs` (standard) | `get`, `set`, `delete`, `keys` | – |
+| `quick_tiles` | `quicktiles` (standard) | `list`, `set_enabled` | – |
+| `ringer` | `ringer` (elevated) | `status` | `set_enabled` |
+| `rotation` | `rotation` (elevated) | `status` | `set_enabled`, `set_mode` |
+| `shell` | `shell` (high) | `open`, `poll`, `clear`, `suggestions`, `complete`, `library` | `run`, `stop` |
+| `thermal` | `power.thermal` (elevated) | `telemetry` | `set_mode`, `set_profile` |
+| `wifi` | `wifi` (high) | `backup_name` | `status`, `networks`, `connect`, `forget`, `forget_all`, `export_backup`, `import_backup` |
+
+### An example of each
+
+These run inside `kiri.spawn`.
+
+#### `kiri.accessibility`
+
+```lua
+local services = kiri.value(kiri.collect(kiri.accessibility.services), {})
+if services[1] then
+  kiri.accessibility.set_enabled({ id = services[1].id, enabled = true })
+end
+```
+
+#### `kiri.activities`
+
+```lua
+local intent = kiri.activities.parse_uri({ uri = "intent:#Intent;action=android.settings.SETTINGS;end" })
+if intent.ok then
+  kiri.activities.start({ intent = intent.value })
+end
+```
+
+#### `kiri.apks`
+
+```lua
+local bundle = kiri.apks.open({ uri = kiri.pick_open_document() or "" })
+local target = kiri.pick_create_document("application/vnd.android.package-archive", "merged.apk")
+if bundle.ok and target then
+  kiri.apks.merge({
+    bundle = bundle.value.bundle,
+    entries = bundle.value.device_defaults,
+    target_uri = target,
+  })
+end
+```
+
+#### `kiri.app_log`
+
+```lua
+local page = kiri.app_log.entries({ limit = 20 })
+kiri.toast(tostring(page.ok and page.value.total or 0) .. " entries")
+```
+
+#### `kiri.appops`
+
+```lua
+kiri.appops.set_mode({ package_name = "com.example", op = "CAMERA", mode = kiri.appops.mode.ignore })
+```
+
+#### `kiri.apps`
+
+```lua
+local first = kiri.value(kiri.apps.launchable({ limit = 1 }))
+kiri.toast(first and first.items[1] and first.items[1].label or "no apps")
+```
+
+#### `kiri.autostart`
+
+```lua
+local status = kiri.value(kiri.autostart.status())
+if status and not status.gate_on then
+  kiri.autostart.set_gate({ enabled = true })
+end
+```
+
+#### `kiri.device`
+
+```lua
+local snapshot = kiri.device.snapshot()
+```
+
+#### `kiri.display`
+
+```lua
+kiri.display.set_density({ density = 420 })
+kiri.display.reset({ override = kiri.display.override.density })
+```
+
+#### `kiri.files`
+
+```lua
+local page = kiri.files.list({
+  path = "/sdcard/Download",
+  sort = kiri.files.sort.modified,
+  order = kiri.files.order.descending,
+  limit = 50,
+})
+kiri.files.mkdir({ path = "/sdcard/Download/Old" })
+kiri.files.write_text({ path = "/sdcard/Download/Old/readme.txt", text = "Moved here" })
+```
+
+`kiri.files.search` looks for files by name in a folder and every folder in it. It answers at once, and `kiri.files.found` has what it has found so far, so that a screen can fill while the search runs:
+
+```lua
+local started = kiri.files.search({ path = "/sdcard", query = "invoice" })
+while started.ok do
+  local found = kiri.files.found({ search = started.value.search, limit = 50 })
+  if not found.ok then
+    break
+  end
+  for _, file in ipairs(found.value.items) do
+    kiri.toast(file.folder .. "/" .. file.name)
+  end
+  if found.value.state ~= "running" then -- "done" or "failed"
+    break
+  end
+  kiri.sleep_ms(200)
+end
+```
+
+- The nearest folders come first, and what was found keeps its place, so `offset` works while `total` grows.
+- It gives at most 10,000 files, and then says `truncated`.
+- An extension has one search at a time: the next one ends it, as `kiri.files.stop_search` does.
+- Folders that cannot be read are passed over. Links to folders are not followed: what they lead to is found where it is.
+
+#### `kiri.firewall`
+
+```lua
+if kiri.value(kiri.firewall.status(), { supported = false }).supported then
+  kiri.firewall.set_blocked({ package_name = "com.example", blocked = true })
+end
+```
+
+#### `kiri.force_dark`
+
+```lua
+kiri.force_dark.set_forced({ package_name = "com.example", forced = true, restart = true })
+```
+
+#### `kiri.installer`
+
+```lua
+local files = kiri.installer.stage({ uris = kiri.pick_open_multiple() })
+if files.ok then
+  local started = kiri.installer.start({ packages = files.value.packages })
+end
+```
+
+#### `kiri.logcat`
+
+```lua
+kiri.logcat.start({ package_name = "com.example" })
+kiri.sleep_ms(1000)
+local lines = kiri.value(kiri.logcat.lines({ limit = 100 }), {})
+kiri.logcat.stop()
+```
+
+#### `kiri.monet`
+
+```lua
+kiri.monet.apply_preset({ hex = "3F51B5", style = kiri.monet.style.VIBRANT })
+```
+
+#### `kiri.pins`
+
+```lua
+local pinned = kiri.value(kiri.pins.toggle({ package_name = "com.example" }), false)
+```
+
+#### `kiri.power`
+
+```lua
+kiri.power.reboot({ mode = kiri.power.reboot_mode.recovery })
+```
+
+#### `kiri.prefs`
+
+```lua
+kiri.prefs.set({ key = "folder", value = "/sdcard/Documents" })
+local folder = kiri.value(kiri.prefs.get({ key = "folder", default = "/sdcard" }))
+```
+
+#### `kiri.quick_tiles`
+
+```lua
+for _, tile in ipairs(kiri.value(kiri.quick_tiles.list(), {})) do
+  if not tile.enabled then
+    kiri.quick_tiles.set_enabled({ component = tile.component, enabled = true })
+  end
+end
+```
+
+#### `kiri.ringer`
+
+```lua
+kiri.ringer.set_enabled({ enabled = true })
+```
+
+#### `kiri.rotation`
+
+```lua
+kiri.rotation.set_mode({ package_name = "com.example", mode = kiri.rotation.mode.landscape })
+```
+
+#### `kiri.shell`
+
+```lua
+local opened = kiri.shell.open()
+kiri.shell.run({ command = "getprop ro.product.model" })
+kiri.sleep_ms(500)
+if opened.ok then
+  local output = kiri.shell.poll({ next = opened.value.next })
+end
+```
+
+#### `kiri.thermal`
+
+```lua
+kiri.thermal.set_mode({ mode = kiri.thermal.mode.balanced })
+```
+
+#### `kiri.wifi`
+
+```lua
+local saved = kiri.collect(kiri.wifi.networks)
+kiri.wifi.connect({ ssid = "home", password = "secret", security = kiri.wifi.security.wpa2 })
+```
+
+`kiri.files.open_with({ path, name, chooser })` hands a file to the user's app for its type, or to one they pick. That app gets a read-only content URI for as long as its screen stays open, for files that only Shizuku can read too.
+
+A whole extension on `kiri.files`, with its tests, is in [`samples/folder_notes`](https://github.com/kasimeka/kirizuku-extensions-api/tree/main/samples/folder_notes) of the library.
+
+### What an extension cannot reach
+
+- A document (`content://`) that the user did not pick for it in the same session.
+- This app's own data, where the permissions of all extensions are kept.
+- Jobs, shells, settings and opened bundles of another extension.
+- A command line, unless it declares `shell`.
 
 ## Publishing & Discovery
 
@@ -120,8 +539,8 @@ It needs `api = 2` in the manifest (and in `index.json`), which keeps the extens
 
 Tag your GitHub repository with **`kirizuku-extensions`** (or `kiri-extensions`) so it appears automatically in **Manage extensions -> Discover extensions**.
 
-- **Single-module repo:** Place `manifest.lua` and `init.lua` at the repository root and attach a `.zip` or `.lua` release asset to the latest GitHub release.
-- **Multi-module repo:** Place each module in `extensions/<id>/` and add a root `index.json` listing all modules (see [`kasimeka/kirizuku-extensions`](https://github.com/kasimeka/kirizuku-extensions)):
+- **Single-module repo:** Place `manifest.lua` and `init.lua` at the repository root and attach a `.kiri`, `.zip` or `.lua` release asset to the latest GitHub release. Its tag is its version.
+- **Multi-module repo:** Place each module in `extensions/<id>/` and add an `index.v3.json` at the root listing all modules (see [`kasimeka/kirizuku-extensions`](https://github.com/kasimeka/kirizuku-extensions)):
 
 ```json
 {
@@ -131,13 +550,15 @@ Tag your GitHub repository with **`kirizuku-extensions`** (or `kiri-extensions`)
       "name": "My Tool",
       "version": "1.0.0",
       "description": "Short summary shown in Discover.",
-      "asset": "my_tool.zip",
-      "api": 1,
+      "translations": { "zh-Hans": { "name": "我的工具", "description": "在“发现”中显示的简介。" } },
+      "asset": "my_tool.kiri",
       "default_installed": true
     }
   ]
 }
 ```
+
+`asset` is the package's name among the assets of the latest release, `<id>.kiri` when left out. Name it `.kiri` when the module had releases for Kirizuku before 2.3.0: those apps look for a `.zip` or `.lua` and would offer a package they cannot run.
 
 Extensions update independently of Kirizuku itself via **Manage extensions -> Check for updates**, which fetches each repository's latest GitHub release and displays its release notes as the changelog. The app also looks by itself when it is opened, at most once an hour, and offers each new version once; turning off the app's own update checks turns this off too.
 

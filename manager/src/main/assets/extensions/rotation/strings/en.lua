@@ -1,0 +1,17 @@
+return {
+  rotation_count = "{1} configured",
+  rotation_note = "Auto follows the system rotation. Portrait and Landscape hold the display while the app is open and put it back when you leave.",
+  rotation_empty = "No apps have a rotation mode.",
+  rotation_needs_shizuku = "Start Shizuku to change rotation.",
+  rotation = "Rotation",
+  filter_all = "All",
+  off = "Off",
+  rotation_mode_auto = "Auto",
+  rotation_mode_portrait = "Portrait",
+  rotation_mode_landscape = "Landscape",
+  also_in_user = "Also in user {1}",
+  search_apps = "Search apps",
+  name = "Name",
+  package_label = "Package",
+  keep_in_place = "Keep rows in place",
+}

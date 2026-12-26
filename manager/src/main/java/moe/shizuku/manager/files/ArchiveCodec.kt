@@ -1,6 +1,5 @@
 package moe.shizuku.manager.files
 
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -10,22 +9,20 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-/**
- * Pure JDK + streaming ustar tar/tar.gz/zip archive helpers with zip-bomb and path-traversal bounds.
- */
+/** Pure JDK + streaming ustar tar/tar.gz/zip archive helpers with zip-bomb and path-traversal bounds. */
 object ArchiveCodec {
     const val ARCHIVE_ENTRIES_MAX = 32_768
     const val ARCHIVE_UNPACKED_BYTES_MAX = 2L * 1024 * 1024 * 1024
     private const val TAR_BLOCK_BYTES = 512
     private const val BUFFER_BYTES = 64 * 1024
+    private const val TAR_NAME_BYTES_MAX = 100
 
     enum class Format(val wire: String) {
         ZIP("zip"),
         APKS("apks"),
         XAPK("xapk"),
         TAR("tar"),
-        TAR_GZ("tar_gz"),
-        ;
+        TAR_GZ("tar_gz");
 
         companion object {
             fun fromName(name: String): Format? {
@@ -59,7 +56,9 @@ object ArchiveCodec {
     @Throws(IOException::class)
     fun list(input: InputStream, format: Format): List<ArchiveEntryInfo> =
         when (format) {
-            Format.ZIP, Format.APKS, Format.XAPK -> listZip(input)
+            Format.ZIP,
+            Format.APKS,
+            Format.XAPK -> listZip(input)
             Format.TAR -> listTar(input)
             Format.TAR_GZ -> GZIPInputStream(input).use(::listTar)
         }
@@ -71,60 +70,87 @@ object ArchiveCodec {
         onEntry: (ArchiveEntryInfo, InputStream) -> Unit,
     ): Int =
         when (format) {
-            Format.ZIP, Format.APKS, Format.XAPK -> extractZip(input, onEntry)
+            Format.ZIP,
+            Format.APKS,
+            Format.XAPK -> extractZip(input, onEntry)
             Format.TAR -> extractTar(input, onEntry)
             Format.TAR_GZ -> GZIPInputStream(input).use { gz -> extractTar(gz, onEntry) }
         }
 
+    /** What goes into an archive as [path], a folder when that ends in `/`; its bytes are [file]'s. */
+    data class Source(val path: String, val file: String, val size: Long, val modifiedMs: Long) {
+        val directory: Boolean
+            get() = path.endsWith("/")
+    }
+
+    /** [content] writes the bytes of one source and says whether to go on. */
     @Throws(IOException::class)
-    fun writeZip(output: OutputStream, entries: List<Pair<String, ByteArray>>) {
-        ZipOutputStream(output).use { zos ->
-            for ((path, data) in entries) {
-                require(isSafeRelativePath(path)) { "unsafe archive path: $path" }
-                zos.putNextEntry(ZipEntry(path))
-                zos.write(data)
-                zos.closeEntry()
+    fun write(output: OutputStream, format: Format, sources: List<Source>, content: (Source, OutputStream) -> Boolean) {
+        sources.forEach { require(isSafeRelativePath(it.path)) { "unsafe archive path: ${it.path}" } }
+        when (format) {
+            Format.ZIP,
+            Format.APKS,
+            Format.XAPK -> writeZip(output, sources, content)
+            Format.TAR -> writeTar(output, sources, content)
+            Format.TAR_GZ -> GZIPOutputStream(output).use { writeTar(it, sources, content) }
+        }
+    }
+
+    private fun writeZip(output: OutputStream, sources: List<Source>, content: (Source, OutputStream) -> Boolean) {
+        ZipOutputStream(output).use { zip ->
+            for (source in sources) {
+                zip.putNextEntry(ZipEntry(source.path).apply { time = source.modifiedMs })
+                val goesOn = content(source, zip)
+                zip.closeEntry()
+                if (!goesOn) return
             }
         }
     }
 
-    @Throws(IOException::class)
-    fun writeTar(output: OutputStream, entries: List<Pair<String, ByteArray>>) {
-        val header = ByteArray(TAR_BLOCK_BYTES)
-        for ((path, data) in entries) {
-            require(isSafeRelativePath(path)) { "unsafe archive path: $path" }
-            header.fill(0)
-            val nameBytes = path.toByteArray(Charsets.UTF_8)
-            require(nameBytes.size <= 100) { "tar entry name too long: $path" }
-            nameBytes.copyInto(header, destinationOffset = 0)
-            writeOctal(header, 100, 8, if (path.endsWith("/")) 0x1EDL else 0x1A4L)
-            writeOctal(header, 108, 8, 0L)
-            writeOctal(header, 116, 8, 0L)
-            writeOctal(header, 124, 12, data.size.toLong())
-            writeOctal(header, 136, 12, 0L)
-            for (i in 148 until 156) header[i] = ' '.code.toByte()
-            header[156] = if (path.endsWith("/")) '5'.code.toByte() else '0'.code.toByte()
-            "ustar\u0000".toByteArray(Charsets.US_ASCII).copyInto(header, 257)
-            "00".toByteArray(Charsets.US_ASCII).copyInto(header, 263)
-            var sum = 0
-            for (b in header) sum += b.toInt() and 0xFF
-            val chk = sum.toString(8).padStart(6, '0')
-            chk.toByteArray(Charsets.US_ASCII).copyInto(header, 148)
-            header[154] = 0
-            header[155] = ' '.code.toByte()
-            output.write(header)
-            if (data.isNotEmpty()) {
-                output.write(data)
-                val pad = (TAR_BLOCK_BYTES - (data.size % TAR_BLOCK_BYTES)) % TAR_BLOCK_BYTES
-                if (pad > 0) output.write(ByteArray(pad))
-            }
+    private fun writeTar(output: OutputStream, sources: List<Source>, content: (Source, OutputStream) -> Boolean) {
+        for (source in sources) {
+            output.write(tarHeader(source))
+            val exact = ExactOutputStream(output, source.size)
+            if (!content(source, exact)) return
+            if (exact.missing > 0L) throw IOException("${source.path} became shorter while it was read")
+            val pad = (TAR_BLOCK_BYTES - (source.size % TAR_BLOCK_BYTES)) % TAR_BLOCK_BYTES
+            output.write(ByteArray(pad.toInt()))
         }
         output.write(ByteArray(TAR_BLOCK_BYTES * 2))
     }
 
-    @Throws(IOException::class)
-    fun writeTarGz(output: OutputStream, entries: List<Pair<String, ByteArray>>) {
-        GZIPOutputStream(output).use { gz -> writeTar(gz, entries) }
+    private fun tarHeader(source: Source): ByteArray {
+        val header = ByteArray(TAR_BLOCK_BYTES)
+        val name = source.path.toByteArray(Charsets.UTF_8)
+        if (name.size > TAR_NAME_BYTES_MAX) {
+            throw IOException("a tar cannot hold a name this long: ${source.path}")
+        }
+        name.copyInto(header)
+        writeOctal(header, 100, 8, if (source.directory) 0x1EDL else 0x1A4L)
+        writeOctal(header, 108, 8, 0L)
+        writeOctal(header, 116, 8, 0L)
+        writeOctal(header, 124, 12, source.size)
+        writeOctal(header, 136, 12, source.modifiedMs / 1000L)
+        for (i in 148 until 156) header[i] = ' '.code.toByte()
+        header[156] = if (source.directory) '5'.code.toByte() else '0'.code.toByte()
+        "ustar\u0000".toByteArray(Charsets.US_ASCII).copyInto(header, 257)
+        "00".toByteArray(Charsets.US_ASCII).copyInto(header, 263)
+        val sum = header.sumOf { it.toInt() and 0xFF }
+        sum.toString(8).padStart(6, '0').toByteArray(Charsets.US_ASCII).copyInto(header, 148)
+        header[154] = 0
+        header[155] = ' '.code.toByte()
+        return header
+    }
+
+    /** A tar names a file's size before its bytes, so no more than that may follow. */
+    private class ExactOutputStream(private val output: OutputStream, var missing: Long) : OutputStream() {
+        override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            if (len > missing) throw IOException("a file grew while it was read")
+            output.write(b, off, len)
+            missing -= len
+        }
     }
 
     @Throws(IOException::class)
@@ -225,18 +251,11 @@ object ArchiveCodec {
             if (totalBytes > ARCHIVE_UNPACKED_BYTES_MAX) {
                 throw IOException("archive exceeds max unpacked size")
             }
-            val payload = ByteArrayOutputStream(minOf(info.size, BUFFER_BYTES.toLong()).toInt())
-            var remaining = info.size
-            val buf = ByteArray(BUFFER_BYTES)
-            while (remaining > 0L) {
-                val n = input.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())
-                if (n < 0) throw IOException("truncated tar entry: ${info.path}")
-                payload.write(buf, 0, n)
-                remaining -= n
-            }
-            val pad = ((TAR_BLOCK_BYTES - (info.size % TAR_BLOCK_BYTES)) % TAR_BLOCK_BYTES)
-            skipBytes(input, pad)
-            onEntry(info, payload.toByteArray().inputStream())
+            val payload = EntryInputStream(input, info.size)
+            onEntry(info, payload)
+            payload.skipRest()
+            if (payload.remaining > 0L) throw IOException("truncated tar entry: ${info.path}")
+            skipBytes(input, (TAR_BLOCK_BYTES - (info.size % TAR_BLOCK_BYTES)) % TAR_BLOCK_BYTES)
         }
         return count
     }
@@ -295,6 +314,28 @@ object ArchiveCodec {
             val n = input.read(discard, 0, minOf(discard.size.toLong(), remaining).toInt())
             if (n < 0) break
             remaining -= n
+        }
+    }
+
+    /** The bytes of one tar entry, which ends without the stream around it ending. */
+    private class EntryInputStream(private val input: InputStream, var remaining: Long) : InputStream() {
+        override fun read(): Int {
+            val one = ByteArray(1)
+            return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 0xFF
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (remaining == 0L) return -1
+            val read = input.read(b, off, minOf(len.toLong(), remaining).toInt())
+            if (read > 0) remaining -= read
+            return read
+        }
+
+        fun skipRest() {
+            val discard = ByteArray(BUFFER_BYTES)
+            do {
+                val read = read(discard, 0, discard.size)
+            } while (read > 0)
         }
     }
 

@@ -1,0 +1,15 @@
+return {
+  tab_force_dark = "强制深色模式",
+  force_dark_count = "已强制 {1} 个",
+  force_dark_filter_forced = "已强制",
+  force_dark_filter_not = "未强制",
+  force_dark_empty = "没有应用被强制深色。",
+  force_dark_toggled = "已强制关闭该应用",
+  filter_all = "全部",
+  also_in_user = "也在用户 {1} 中",
+  restart = "重启",
+  search_apps = "搜索应用",
+  name = "名称",
+  package_label = "包名",
+  keep_in_place = "保持行位置不变",
+}

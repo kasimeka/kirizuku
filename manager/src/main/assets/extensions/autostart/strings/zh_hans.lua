@@ -1,0 +1,17 @@
+return {
+  tab_autostart = "禁止自启动",
+  autostart_failed = "无法更新自启动操作。",
+  autostart_needs_shizuku = "启动 Shizuku 以更改自启动规则。",
+  filter_all = "全部",
+  blocked = "已阻止",
+  allowed = "已允许",
+  apps_no_match = "没有匹配的应用。",
+  system = "系统",
+  block = "阻止",
+  allow = "允许",
+  search_apps = "搜索应用",
+  name = "名称",
+  package_label = "包名",
+  show_system = "显示系统应用",
+  keep_in_place = "保持行位置不变",
+}

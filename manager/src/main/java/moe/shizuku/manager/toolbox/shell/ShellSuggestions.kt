@@ -1,6 +1,10 @@
 package moe.shizuku.manager.toolbox.shell
 
+import android.content.Context
 import android.content.pm.PackageManager
+import moe.shizuku.manager.users.UserApps
+import moe.shizuku.manager.users.UserId
+import moe.shizuku.manager.users.sharedApps
 
 enum class SuggestionKind {
     /** A command name: `du` offers `dumpsys`, `dumpstate`. */
@@ -113,6 +117,19 @@ object ShellSuggestions {
         val head = if (token.isEmpty()) input else input.dropLast(token.length)
         return head + insert + " "
     }
+
+    @Volatile private var installedOnce: SuggestionSource? = null
+
+    /** The apps as they were when it was first asked for: reading them takes seconds. */
+    fun installed(context: Context): SuggestionSource =
+        installedOnce
+            ?: from(
+                    context.packageManager,
+                    sharedApps(UserApps.installed(context, PackageManager.GET_PERMISSIONS), UserId.self()).map {
+                        it.info
+                    },
+                )
+                .also { installedOnce = it }
 
     fun from(pm: PackageManager, installed: List<android.content.pm.PackageInfo>): SuggestionSource {
         val packages =

@@ -1,6 +1,7 @@
 package moe.shizuku.manager.files
 
 import java.io.ByteArrayOutputStream
+import java.io.OutputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,12 +9,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ArchiveCodecTest {
+    private fun write(output: OutputStream, format: ArchiveCodec.Format, files: List<Pair<String, ByteArray>>) {
+        val content = files.toMap()
+        val sources = files.map { (path, bytes) -> ArchiveCodec.Source(path, path, bytes.size.toLong(), 0L) }
+        ArchiveCodec.write(output, format, sources) { source, sink ->
+            sink.write(content.getValue(source.path))
+            true
+        }
+    }
+
     @Test
     fun zipAndTarGzRoundTripPreservePathsAndPayloads() {
         val sample = listOf("hello.txt" to "hello world".toByteArray(), "dir/data.bin" to byteArrayOf(1, 2, 3, 4))
 
         val zipOut = ByteArrayOutputStream()
-        ArchiveCodec.writeZip(zipOut, sample)
+        write(zipOut, ArchiveCodec.Format.ZIP, sample)
         val zipListed = ArchiveCodec.list(zipOut.toByteArray().inputStream(), ArchiveCodec.Format.ZIP)
         assertEquals(2, zipListed.size)
         assertEquals("hello.txt", zipListed[0].path)
@@ -25,7 +35,7 @@ class ArchiveCodecTest {
         assertArrayEquals(sample[1].second, extracted["dir/data.bin"])
 
         val tarGzOut = ByteArrayOutputStream()
-        ArchiveCodec.writeTarGz(tarGzOut, sample)
+        write(tarGzOut, ArchiveCodec.Format.TAR_GZ, sample)
         val tarListed = ArchiveCodec.list(tarGzOut.toByteArray().inputStream(), ArchiveCodec.Format.TAR_GZ)
         assertEquals(2, tarListed.size)
         assertEquals("dir/data.bin", tarListed[1].path)
