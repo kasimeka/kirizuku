@@ -35,7 +35,7 @@ function M.render_sheet(archive)
     rows[#rows + 1] = ui.note({ text = "Showing first " .. limit .. " of " .. #entries .. " entries." })
   end
 
-  return ui.sheet({
+  return ui.bottom_sheet({
     id = "archive_sheet",
     title = path_mod.basename(archive.path),
     content = ui.list({ items = rows, spacing_dp = 6 }),

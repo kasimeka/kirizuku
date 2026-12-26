@@ -13,7 +13,7 @@ function M.render_dialog(conflict, apply_all)
     buttons[#buttons + 1] = ui.button({ id = "conflict:merge", label = "Merge", quiet = true })
   end
 
-  return ui.sheet({
+  return ui.bottom_sheet({
     id = "conflict_sheet",
     title = "Already exists: " .. path_mod.basename(conflict.dest),
     content = ui.column({

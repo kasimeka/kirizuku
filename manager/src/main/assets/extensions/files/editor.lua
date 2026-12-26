@@ -22,7 +22,7 @@ function M.render_sheet(editor)
     status = status .. " · Unsaved changes"
   end
 
-  return ui.sheet({
+  return ui.bottom_sheet({
     id = "editor_sheet",
     title = path_mod.basename(editor.path),
     content = ui.column({

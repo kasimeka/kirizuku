@@ -69,7 +69,7 @@ function M.render_sheet(prop)
     label = "Apply permissions (" .. M.octal_of(mode_bits) .. ")",
   })
 
-  return ui.sheet({
+  return ui.bottom_sheet({
     id = "prop_sheet",
     title = path_mod.basename(prop.path),
     content = ui.list({ items = rows, spacing_dp = 6 }),
