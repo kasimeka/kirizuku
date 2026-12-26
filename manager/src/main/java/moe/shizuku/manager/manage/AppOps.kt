@@ -134,12 +134,61 @@ object AppOps {
      * Reads every non-default mode for [op] across [installed] via three `query-op` calls; copies sharing a package
      * name across users are queried individually.
      */
+    private val uidHeader = Regex("""^\s*Uid (?:u(\d+)[as]\d+|(\d+)):""")
+    private val packageHeader = Regex("""^\s*Package ([^\s:]+):""")
+    private const val PER_USER_RANGE = 100_000
+
+    /** Parses `dumpsys appops --op <op>` into per-user non-default modes in one pass. */
+    internal fun parseOpDump(
+        output: String?,
+        op: String,
+        installed: Set<UserPackage>,
+    ): Map<UserPackage, OpMode> {
+        if (output.isNullOrEmpty() || installed.isEmpty()) return emptyMap()
+        val modesById = OpMode.entries.filterNot { it == OpMode.DEFAULT }.associateBy { it.id }
+        val opPrefix = "$op ("
+        val result = HashMap<UserPackage, OpMode>()
+        var currentUser: UserId? = null
+        var currentPkg: String? = null
+        output.lineSequence().forEach { line ->
+            val uidMatch = uidHeader.find(line)
+            if (uidMatch != null) {
+                val userNum = uidMatch.groupValues[1].toIntOrNull()
+                    ?: uidMatch.groupValues[2].toIntOrNull()?.div(PER_USER_RANGE)
+                currentUser = userNum?.let(::UserId)
+                currentPkg = null
+                return@forEach
+            }
+            val pkgMatch = packageHeader.find(line)
+            if (pkgMatch != null) {
+                currentPkg = pkgMatch.groupValues[1]
+                return@forEach
+            }
+            val trimmed = line.trimStart()
+            if (trimmed.startsWith(opPrefix)) {
+                val user = currentUser ?: return@forEach
+                val pkg = currentPkg ?: return@forEach
+                val key = UserPackage(user, pkg)
+                if (key !in installed) return@forEach
+                val modeId = trimmed.substring(opPrefix.length).substringBefore(')')
+                val mode = modesById[modeId] ?: return@forEach
+                result[key] = mode
+            }
+        }
+        return result
+    }
+
     fun readOpModes(
         op: String,
         installed: Collection<UserPackage>,
         shell: Shell = ShizukuShell,
     ): Map<UserPackage, OpMode> {
         if (installed.isEmpty()) return emptyMap()
+        val installedSet = installed.toSet()
+        val dump = shell.output("dumpsys appops --op $op")
+        if (dump != null && dump.contains("Current AppOps Service state")) {
+            return parseOpDump(dump, op, installedSet)
+        }
         val byUser = installed.groupBy({ it.user }, { it.packageName }).mapValues { it.value.toSet() }
         val result = HashMap<UserPackage, OpMode>()
         val sharedToAsk = HashSet<UserPackage>()

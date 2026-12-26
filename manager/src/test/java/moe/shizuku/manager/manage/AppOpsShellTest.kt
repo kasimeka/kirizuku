@@ -137,4 +137,44 @@ class AppOpsShellTest {
             AppOps.readOpModes(op, listOf(UserPackage(owner, "com.shop")), shell = shell),
         )
     }
+
+    @Test
+    fun `readOpModes uses single dumpsys appops --op pass across users and numeric uids`() {
+        val dump =
+            """
+            Current AppOps Service state:
+              Uid 1000:
+                Package android:
+                  $op (allow):
+              Uid u0a42:
+                Package com.bank:
+                  $op (allow):
+                Package com.untracked:
+                  $op (ignore):
+              Uid u13a42:
+                Package com.bank:
+                  $op (ignore):
+              Uid u13a99:
+                Package com.shop:
+                  $op (deny):
+            """.trimIndent()
+        val shell = RecordingShell { cmd -> if (cmd == "dumpsys appops --op $op") dump else null }
+        val sys = UserPackage(owner, "android")
+        val bankOwner = UserPackage(owner, "com.bank")
+        val bankIsland = UserPackage(island, "com.bank")
+        val shopIsland = UserPackage(island, "com.shop")
+
+        val modes = AppOps.readOpModes(op, listOf(sys, bankOwner, bankIsland, shopIsland), shell = shell)
+
+        assertEquals(listOf("dumpsys appops --op $op"), shell.commands)
+        assertEquals(
+            mapOf(
+                sys to OpMode.ALLOW,
+                bankOwner to OpMode.ALLOW,
+                bankIsland to OpMode.IGNORE,
+                shopIsland to OpMode.DENY,
+            ),
+            modes,
+        )
+    }
 }

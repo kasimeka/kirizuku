@@ -29,7 +29,9 @@ fun <T> SegmentedChoice(
     label: @Composable (T) -> String,
 ) {
     val labels = options.map { label(it) }
-    val equalWidth = options.size <= 3 && labels.all { it.length <= 12 }
+    val equalWidth =
+        (options.size <= 3 && labels.all { it.length <= 12 }) ||
+            (options.size == 4 && labels.all { it.length <= 8 })
     val rowModifier =
         if (equalWidth) {
             modifier.fillMaxWidth().padding(vertical = 4.dp)

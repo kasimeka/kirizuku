@@ -50,8 +50,13 @@ local function load_all()
 end
 
 local function open_op_apps(op)
+  local st0 = kiri.state()
+  st0.chosen_op = op
+  st0.op_loading = true
+  st0.op_modes = {}
+  st0.op_search = ""
+  kiri.commit(st0)
   kiri.spawn(function()
-    local st0 = kiri.state()
     local req_apps = {}
     for _, a in ipairs(st0.apps or {}) do
       if not a.removed then
@@ -67,11 +72,12 @@ local function open_op_apps(op)
       end
     end
     local st = kiri.state()
-    st.chosen_op = op
-    st.op_modes = modes
-    st.op_search = ""
-    st.op_shizuku = status and status.running == true
-    kiri.commit(st)
+    if st.chosen_op and st.chosen_op.name == op.name then
+      st.op_loading = false
+      st.op_modes = modes
+      st.op_shizuku = status and status.running == true
+      kiri.commit(st)
+    end
   end)
 end
 
@@ -85,17 +91,16 @@ local function count_selected(sel)
   return n
 end
 
-local function build_mode_chips(prefix, current_mode, enabled)
-  local chips = {}
+local function build_mode_chips(prefix, current_mode, _enabled)
+  local options = {}
   for _, m in ipairs(MODES) do
-    chips[#chips + 1] = ui.filter_chip({
-      id = prefix .. ":" .. m.value,
-      label = t(m.key),
-      selected = current_mode == m.value,
-      enabled = enabled,
-    })
+    options[#options + 1] = { value = m.value, label = t(m.key) }
   end
-  return ui.flow_row({ children = chips, spacing_dp = 6 })
+  return ui.segmented_choice({
+    id = prefix,
+    selected = current_mode,
+    options = options,
+  })
 end
 
 local function render_apps_tab(state)
@@ -197,6 +202,10 @@ local function render_op_apps(state)
       hint = t("search_apps"),
     }),
   }
+  if state.op_loading then
+    items[#items + 1] = ui.loading({})
+    return ui.list({ items = items })
+  end
   if not state.op_shizuku then
     items[#items + 1] = ui.note({ text = t("app_ops_needs_shizuku"), error = true })
   end
@@ -344,6 +353,33 @@ return {
         state.op_search = ev.value or ""
       elseif ev.id == "sort" then
         state.sort = ev.value or "name"
+      elseif ev.id == "bulk_mode" and state.bulk then
+        state.bulk.mode = ev.value
+      elseif ev.id:sub(1, 8) == "setmode|" then
+        local rest = ev.id:sub(9)
+        local p1 = rest:find("|", 1, true)
+        if p1 then
+          local op_name = rest:sub(1, p1 - 1)
+          local k = rest:sub(p1 + 1)
+          local mode = ev.value or "default"
+          local uid, pkg = split_key(k)
+          local prev = state.op_modes[k]
+          state.op_modes[k] = mode
+          kiri.spawn(function()
+            local ok = kiri.await("appops", "set_op", {
+              user_id = uid,
+              package_name = pkg,
+              op = op_name,
+              mode = mode,
+            })
+            if not ok then
+              local st = kiri.state()
+              st.op_modes[k] = prev
+              kiri.commit(st)
+              kiri.toast(t("app_action_failed"))
+            end
+          end)
+        end
       end
       return state
     end
@@ -473,7 +509,6 @@ return {
           local pins = kiri.await("pins", "all")
           local st = kiri.state()
           st.pins = pins or {}
-    st.sort_pins = pins or {}
           kiri.commit(st)
         end)
       elseif id:sub(1, 4) == "app:" then
