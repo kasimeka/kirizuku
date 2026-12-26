@@ -87,6 +87,7 @@ function M.render_body(state, sel_count)
       supporting = entry_subtitle(e),
       max_lines = 1,
       icon = e.icon or (e.directory and "outlined.folder" or "outlined.insert_drive_file"),
+      thumbnail = e.thumbnail,
       selected = selected,
       checkbox_checked = sel_count > 0 and selected or nil,
       on_long_click_id = "item:" .. e.name,

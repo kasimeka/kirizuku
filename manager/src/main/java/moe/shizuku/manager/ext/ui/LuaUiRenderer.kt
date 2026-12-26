@@ -10,6 +10,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowDown
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Checkbox
@@ -71,7 +73,6 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -93,15 +94,16 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -109,13 +111,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -123,6 +126,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -131,6 +135,8 @@ import kotlinx.coroutines.launch
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ext.runtime.UiScreenState
 import moe.shizuku.manager.ext.vm.LuaValue
+import moe.shizuku.manager.files.FileThumbnail
+import moe.shizuku.manager.files.Thumbnails
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.AppIcon
 import moe.shizuku.manager.ui.component.AppRowLine
@@ -140,6 +146,7 @@ import moe.shizuku.manager.ui.component.BarSearchToggle
 import moe.shizuku.manager.ui.component.BarSwitch
 import moe.shizuku.manager.ui.component.BarTitle
 import moe.shizuku.manager.ui.component.CancelDialog
+import moe.shizuku.manager.ui.component.ChipEmphasis as AppChipEmphasis
 import moe.shizuku.manager.ui.component.ChoiceRow
 import moe.shizuku.manager.ui.component.ConfirmDialog
 import moe.shizuku.manager.ui.component.DoneDialog
@@ -172,7 +179,6 @@ import moe.shizuku.manager.ui.component.UserChip
 import moe.shizuku.manager.ui.component.WatchKeyboardFirstBackHandler
 import moe.shizuku.manager.ui.component.WithTooltip
 import moe.shizuku.manager.ui.component.televisionTextInput
-import moe.shizuku.manager.ui.component.ChipEmphasis as AppChipEmphasis
 import moe.shizuku.manager.ui.theme.LocalWatch
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
@@ -183,6 +189,8 @@ private val TILE_ICON_SIZE = 40.dp
 
 /** The room a floating button takes at a list's end, so that the last row scrolls clear of it. */
 private val FAB_CLEARANCE = 88.dp
+
+private val THUMBNAIL_SIZE = 40.dp
 
 /** About a row with a supporting line, so that the list keeps its length while such rows load. */
 private val PENDING_ROW_HEIGHT = 72.dp
@@ -198,10 +206,17 @@ private val LocalListStates = staticCompositionLocalOf<SaveableStateHolder> { er
 private val LocalOnWindow =
     staticCompositionLocalOf<(String, WindowRequest) -> Unit> { error("no extension screen around this list") }
 
+/** How wide the start of a row is. The rows of a paged list are alike, whether they have a picture or an icon. */
+private val LocalRowStart = compositionLocalOf<Dp> { Dp.Unspecified }
+
+private val LocalShowsFiles = staticCompositionLocalOf { false }
+
+/** [showsFiles] when the extension may read files, whose pictures its rows can then have. */
 @Composable
 fun LuaExtensionScreen(
     title: String,
     state: UiScreenState,
+    showsFiles: Boolean,
     onBack: () -> Unit,
     onClick: (String) -> Unit,
     onLongClick: (String) -> Unit,
@@ -228,6 +243,7 @@ fun LuaExtensionScreen(
         is UiScreenState.Ready ->
             CompositionLocalProvider(
                 LocalOnWindow provides onWindow,
+                LocalShowsFiles provides showsFiles,
                 LocalListStates provides rememberSaveableStateHolder(),
             ) {
                 RenderScreen(
@@ -895,7 +911,9 @@ private fun RenderPagedList(
                 if (row == null) {
                     Spacer(modifier = Modifier.fillMaxWidth().height(PENDING_ROW_HEIGHT))
                 } else {
-                    RenderNode(list.items[row], onClick, onLongClick, onChange)
+                    CompositionLocalProvider(LocalRowStart provides THUMBNAIL_SIZE) {
+                        RenderNode(list.items[row], onClick, onLongClick, onChange)
+                    }
                 }
             }
         }
@@ -1249,7 +1267,7 @@ private fun RenderListItem(
     onChange: (String, LuaValue) -> Unit,
 ) {
     val drawableRes = IconRegistry.resolveDrawable(item.iconDrawable)
-    val leading: (@Composable () -> Unit)? =
+    val icon: (@Composable () -> Unit)? =
         when {
             drawableRes != null -> {
                 {
@@ -1265,6 +1283,9 @@ private fun RenderListItem(
             }
             else -> null
         }
+    val thumbnail = item.thumbnail.takeIf { LocalShowsFiles.current }?.let(FileThumbnail::parse)
+    val leading: (@Composable () -> Unit)? =
+        if (thumbnail == null) icon?.let { { RowStart(it) } } else { { FilePicture(thumbnail, icon) } }
     val checkboxChecked = item.checkboxChecked
     val actionId = item.actionId
     val actionIcon = item.actionIcon
@@ -1347,6 +1368,32 @@ private fun RenderListItem(
                 { checked -> onChange(id, LuaValue.Bool(checked)) }
             },
     )
+}
+
+@Composable
+private fun RowStart(icon: @Composable () -> Unit) {
+    Box(modifier = Modifier.width(LocalRowStart.current), contentAlignment = Alignment.Center) { icon() }
+}
+
+/** The small picture of a file. Its icon stays until there is one, and where there is none. */
+@Composable
+private fun FilePicture(thumbnail: FileThumbnail, icon: (@Composable () -> Unit)?) {
+    val result by
+        produceState(initialValue = Thumbnails.known(thumbnail), thumbnail) {
+            value = Thumbnails.known(thumbnail)
+            value = Thumbnails.load(thumbnail)
+        }
+    when (val shown = result) {
+        is Thumbnails.Result.Picture ->
+            Image(
+                bitmap = shown.bitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(THUMBNAIL_SIZE).clip(MaterialTheme.shapes.small),
+            )
+        Thumbnails.Result.None,
+        null -> icon?.let { RowStart(it) }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)

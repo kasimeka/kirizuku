@@ -15,10 +15,12 @@ import moe.shizuku.manager.ext.vm.asStrOrNull
 import moe.shizuku.manager.files.ArchiveCodec
 import moe.shizuku.manager.files.DirectoryPages
 import moe.shizuku.manager.files.DirectoryView
+import moe.shizuku.manager.files.FileThumbnail
 import moe.shizuku.manager.files.FilesBackend
 import moe.shizuku.manager.files.FsPath
 import moe.shizuku.manager.files.ModeBits
 import moe.shizuku.manager.files.PrivilegedFiles
+import moe.shizuku.manager.toolbox.files.FileKind
 import moe.shizuku.manager.toolbox.files.FilePreview
 import moe.shizuku.manager.toolbox.files.editableText
 import moe.shizuku.manager.toolbox.files.fileKindIconName
@@ -119,7 +121,7 @@ class FilesReadCapability(private val context: Context) : CapabilityProvider {
                     "offset" to LuaValue.of(page.offset),
                     "total" to LuaValue.of(page.total),
                     "truncated" to LuaValue.Bool(page.truncated),
-                    "entries" to LuaValue.Array(page.entries.map(::entryToLua)),
+                    "entries" to LuaValue.Array(page.entries.map { entryToLua(it, path) }),
                 )
             },
             onFailure = { err ->
@@ -157,7 +159,7 @@ class FilesReadCapability(private val context: Context) : CapabilityProvider {
                 if (entry == null) {
                     LuaValue.map("ok" to LuaValue.Bool(false), "error" to LuaValue.of("not found"))
                 } else {
-                    LuaValue.map("ok" to LuaValue.Bool(true), "entry" to entryToLua(entry))
+                    LuaValue.map("ok" to LuaValue.Bool(true), "entry" to entryToLua(entry, path.substringBeforeLast('/').ifEmpty { "/" }))
                 }
             },
             onFailure = { err ->
@@ -238,7 +240,7 @@ class FilesReadCapability(private val context: Context) : CapabilityProvider {
         }
     }
 
-    private fun entryToLua(entry: PrivilegedFiles.RichEntry): LuaValue {
+    private fun entryToLua(entry: PrivilegedFiles.RichEntry, folder: String): LuaValue {
         val isDir = entry.opensAsDirectory
         val uiKind = kindOf(entry.name.display, isDir)
         val compatEntry = PrivilegedFiles.Entry(entry.name.display, isDir, entry.size, entry.modified)
@@ -268,8 +270,20 @@ class FilesReadCapability(private val context: Context) : CapabilityProvider {
             "mime" to LuaValue.of(mimeOf(entry.name.display)),
             "kind" to LuaValue.of(uiKind.name.lowercase()),
             "icon" to LuaValue.of(fileKindIconName(uiKind)),
+            "thumbnail" to (thumbnailOf(entry, uiKind, folder)?.let { LuaValue.of(it.encode()) } ?: LuaValue.Nil),
             "detail" to LuaValue.of(formatFileDetail(compatEntry)),
         )
+    }
+
+    private fun thumbnailOf(entry: PrivilegedFiles.RichEntry, kind: FileKind, folder: String): FileThumbnail? {
+        val source =
+            when (kind) {
+                FileKind.IMAGE -> FileThumbnail.Source.IMAGE
+                FileKind.VIDEO -> FileThumbnail.Source.VIDEO
+                FileKind.AUDIO -> FileThumbnail.Source.COVER
+                else -> return null
+            }
+        return FileThumbnail(source, entry.modified, entry.size, FsPath.join(folder, entry.name.display))
     }
 
     private companion object {

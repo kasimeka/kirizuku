@@ -325,6 +325,7 @@ function ui.segmented_card(props) end
 ---@return KiriUiNode
 function ui.segmented_column(props) end
 
+--- `thumbnail` takes that of a `files.read` entry; the row shows its `icon` until, or unless, there is a picture.
 ---@param props table
 ---@return KiriUiNode
 function ui.list_item(props) end

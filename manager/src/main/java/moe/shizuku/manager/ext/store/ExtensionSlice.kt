@@ -27,6 +27,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import moe.shizuku.manager.R
+import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.cap.ExtensionGrant
 import moe.shizuku.manager.ext.cap.ExtensionPermissions
 import moe.shizuku.manager.ext.cap.RiskLevel
@@ -144,6 +145,7 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
         LuaExtensionScreen(
             title = title,
             state = state,
+            showsFiles = Capability.FILES_READ in extension.manifest.capabilities,
             onBack = session::dispatchBack,
             onClick = session::dispatchClick,
             onLongClick = { id ->
