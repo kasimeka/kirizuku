@@ -1,5 +1,42 @@
 local ui = kiri.ui
 local t = kiri.i18n
+local store = require("store")
+
+local MAX_COPY_BYTES = 256 * 1024
+
+local function list_packages(query)
+  local q = (query or ""):match("^%s*(.-)%s*$"):lower()
+  local installed = kiri.await("apps.read", "list_installed", {}) or {}
+  local filtered = {}
+  for _, app in ipairs(installed) do
+    local label = app.label or app.package_name or ""
+    local pkg = app.package_name or ""
+    if q == "" or (label .. " " .. pkg):lower():find(q, 1, true) ~= nil then
+      filtered[#filtered + 1] = { package_name = pkg, label = label }
+    end
+  end
+  table.sort(filtered, function(a, b)
+    return a.label:lower() < b.label:lower()
+  end)
+  if #filtered > 200 then
+    local capped = {}
+    for i = 1, 200 do
+      capped[i] = filtered[i]
+    end
+    return capped
+  end
+  return filtered
+end
+
+local function fill_template(template, values)
+  return (template:gsub("<([%w_%-]+)>", function(key)
+    local v = values and values[key]
+    if v ~= nil and v:match("%S") ~= nil then
+      return v
+    end
+    return "<" .. key .. ">"
+  end))
+end
 
 local QUICK = {
   { key = "battery", cmd = "dumpsys battery", run = true },
@@ -89,6 +126,9 @@ local function submit_command(cmd)
   end
   kiri.spawn(function()
     local res = kiri.await("shell", "submit", { command = text })
+    if text ~= "clear" then
+      store.history_record(text)
+    end
     local st = kiri.state()
     st.field = ""
     st.suggestions = {}
@@ -126,7 +166,7 @@ end
 local function init_shell()
   kiri.spawn(function()
     local snap = kiri.await("shell", "init_session")
-    local hist = kiri.await("shell", "history_list")
+    local hist = store.history_list()
     local st = kiri.state()
     if snap then
       st.uid = snap.uid or -1
@@ -219,9 +259,9 @@ return {
         state.pkg_query = ev.value or ""
         local q = state.pkg_query
         kiri.spawn(function()
-          local apps = kiri.await("shell", "list_packages", { query = q })
+          local apps = list_packages(q)
           local st = kiri.state()
-          st.pkg_apps = apps or {}
+          st.pkg_apps = apps
           kiri.commit(st)
         end)
       elseif ev.id:sub(1, 4) == "var:" then
@@ -233,7 +273,7 @@ return {
         state.dialog = nil
         if name ~= "" and cmd ~= "" then
           kiri.spawn(function()
-            kiri.await("shell", "bookmarks_add", { name = name, command = cmd })
+            store.bookmarks_add(name, cmd)
             kiri.toast(t("saved"))
           end)
         end
@@ -243,10 +283,10 @@ return {
         state.dialog = nil
         if name ~= "" and target_id then
           kiri.spawn(function()
-            kiri.await("shell", "bookmarks_rename", { id = target_id, name = name })
-            local bm = kiri.await("shell", "bookmarks_list")
+            store.bookmarks_rename(target_id, name)
+            local bm = store.bookmarks_list()
             local st = kiri.state()
-            st.bookmarks = bm or {}
+            st.bookmarks = bm
             kiri.commit(st)
           end)
         end
@@ -265,12 +305,22 @@ return {
         end)
       elseif id == "paste" then
         kiri.spawn(function()
-          local res = kiri.await("shell", "paste_clipboard")
-          if res and res.text and res.text ~= "" then
+          local raw = kiri.clipboard_read()
+          local first = nil
+          if raw ~= nil then
+            for line in raw:gmatch("[^\r\n]+") do
+              local trimmed = line:match("^%s*(.-)%s*$")
+              if trimmed ~= "" then
+                first = trimmed
+                break
+              end
+            end
+          end
+          if first and first ~= "" then
             local st = kiri.state()
-            st.field = res.text
+            st.field = first
             kiri.commit(st)
-            update_suggestions(res.text)
+            update_suggestions(first)
           else
             kiri.toast(t("shell_paste_empty"))
           end
@@ -296,21 +346,28 @@ return {
         end
       elseif id == "copy_output" then
         kiri.spawn(function()
-          local res = kiri.await("shell", "copy_output")
-          if res and res.status == "ok" then
-            kiri.toast(t("toast_copied_to_clipboard"))
-          elseif res and res.status == "too_large" then
+          local parts = {}
+          for _, line in ipairs(kiri.state().lines or {}) do
+            parts[#parts + 1] = line.text or ""
+          end
+          local text = table.concat(parts, "\n")
+          if #text > MAX_COPY_BYTES then
             kiri.toast(t("shell_copy_too_large"))
+          elseif kiri.clipboard_copy(text, false) then
+            kiri.toast(t("toast_copied_to_clipboard"))
           else
             kiri.toast(t("shell_copy_failed"))
           end
         end)
       elseif id == "save_output" then
         kiri.spawn(function()
-          local name = kiri.await("shell", "suggested_save_name")
-          local uri = kiri.pick_create_document("text/plain", name or "shell.txt")
+          local uri = kiri.pick_create_document("text/plain", "shell-output.txt")
           if uri then
-            local ok = kiri.await("shell", "save_output", { uri = uri })
+            local parts = {}
+            for _, line in ipairs(kiri.state().lines or {}) do
+              parts[#parts + 1] = line.text or ""
+            end
+            local ok = kiri.write_uri(uri, table.concat(parts, "\n"))
             if not ok then
               kiri.toast(t("shell_output_save_failed"))
             end
@@ -328,9 +385,9 @@ return {
         end)
       elseif id == "hist_prev" or id == "hist_next" then
         kiri.spawn(function()
-          local hist = kiri.await("shell", "history_list")
+          local hist = store.history_list()
           local st = kiri.state()
-          st.history = hist or {}
+          st.history = hist
           if #st.history == 0 then
             return
           end
@@ -347,18 +404,18 @@ return {
       elseif id == "open_history" then
         state.sheet = "history"
         kiri.spawn(function()
-          local hist = kiri.await("shell", "history_list")
+          local hist = store.history_list()
           local st = kiri.state()
-          st.history = hist or {}
+          st.history = hist
           kiri.commit(st)
         end)
       elseif id == "open_bookmarks" then
         state.sheet = "bookmarks"
         state.undo_bookmark = nil
         kiri.spawn(function()
-          local bm = kiri.await("shell", "bookmarks_list")
+          local bm = store.bookmarks_list()
           local st = kiri.state()
-          st.bookmarks = bm or {}
+          st.bookmarks = bm
           kiri.commit(st)
         end)
       elseif id == "open_library" then
@@ -374,7 +431,7 @@ return {
         state.sheet = nil
       elseif id == "hist_clear" then
         kiri.spawn(function()
-          kiri.await("shell", "history_clear")
+          store.history_clear()
           local st = kiri.state()
           st.history = {}
           kiri.commit(st)
@@ -396,10 +453,10 @@ return {
         local entry = idx and state.history[idx]
         if entry then
           kiri.spawn(function()
-            kiri.await("shell", "history_forget", { command = entry.command })
-            local hist = kiri.await("shell", "history_list")
+            store.history_forget(entry.command)
+            local hist = store.history_list()
             local st = kiri.state()
-            st.history = hist or {}
+            st.history = hist
             kiri.commit(st)
           end)
         end
@@ -409,10 +466,10 @@ return {
         local b = state.undo_bookmark
         state.undo_bookmark = nil
         kiri.spawn(function()
-          kiri.await("shell", "bookmarks_restore", b)
-          local bm = kiri.await("shell", "bookmarks_list")
+          store.bookmarks_restore(b)
+          local bm = store.bookmarks_list()
           local st = kiri.state()
-          st.bookmarks = bm or {}
+          st.bookmarks = bm
           kiri.commit(st)
         end)
       elseif id:sub(1, 7) == "bm_use:" then
@@ -439,10 +496,10 @@ return {
         if b then
           state.undo_bookmark = b
           kiri.spawn(function()
-            kiri.await("shell", "bookmarks_remove", { id = b.id })
-            local bm = kiri.await("shell", "bookmarks_list")
+            store.bookmarks_remove(b.id)
+            local bm = store.bookmarks_list()
             local st = kiri.state()
-            st.bookmarks = bm or {}
+            st.bookmarks = bm
             kiri.commit(st)
           end)
         end
@@ -464,12 +521,7 @@ return {
         local vals = state.vars_values
         state.dialog = nil
         state.sheet = nil
-        kiri.spawn(function()
-          local filled = kiri.await("shell", "library_fill", { command = item.command, values = vals })
-          local st = kiri.state()
-          st.field = filled or item.command
-          kiri.commit(st)
-        end)
+        state.field = fill_template(item.command, vals)
       elseif id == "vars:dismiss" or id == "bm_save:dismiss" or id == "bm_rename:dismiss" or id == "pkg:dismiss" then
         state.dialog = nil
       elseif id:sub(1, 6) == "quick:" then
@@ -483,9 +535,9 @@ return {
             state.pkg_query = ""
             state.dialog = { kind = "pkg" }
             kiri.spawn(function()
-              local apps = kiri.await("shell", "list_packages", { query = "" })
+              local apps = list_packages("")
               local st = kiri.state()
-              st.pkg_apps = apps or {}
+              st.pkg_apps = apps
               kiri.commit(st)
             end)
           end
@@ -496,9 +548,9 @@ return {
         state.pkg_query = ""
         state.dialog = { kind = "pkg" }
         kiri.spawn(function()
-          local apps = kiri.await("shell", "list_packages", { query = "" })
+          local apps = list_packages("")
           local st = kiri.state()
-          st.pkg_apps = apps or {}
+          st.pkg_apps = apps
           kiri.commit(st)
         end)
       elseif id:sub(1, 9) == "pick_pkg:" then

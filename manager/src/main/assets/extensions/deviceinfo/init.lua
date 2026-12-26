@@ -1,15 +1,9 @@
 local ui = kiri.ui
+local shared_ui = require("lib.ui")
 
-local function facts_card(rows)
-  local items = {}
-  for _, pair in ipairs(rows) do
-    items[#items + 1] = ui.list_item({
-      headline = pair[1],
-      trailing_text = pair[2],
-    })
-  end
-  return ui.segmented_column({ items = items })
-end
+local facts_card = shared_ui.facts_card
+local metric_headline = shared_ui.metric_headline
+local metric_measure = shared_ui.metric_measure
 
 local function refresh_snapshot()
   kiri.spawn(function()
@@ -50,12 +44,12 @@ return {
       items[#items + 1] = ui.section_title({ text = "Battery" })
       local subtitle = (bat.charging and bat.level == 100) and kiri.i18n("device_charged")
         or (bat.charging and "Charging" or bat.status_text)
-      items[#items + 1] = ui.metric_card({
-        value_text = bat.level ~= nil and (tostring(bat.level) .. "%") or "—",
-        subtitle = subtitle,
-        fraction = bat.level ~= nil and (bat.level / 100.0) or nil,
-        tone = bat.charging and "tertiary" or "primary",
-      })
+      items[#items + 1] = metric_headline(
+        bat.level ~= nil and (tostring(bat.level) .. "%") or "—",
+        subtitle,
+        bat.level ~= nil and (bat.level / 100.0) or nil,
+        bat.charging and "tertiary" or "primary"
+      )
       local bat_rows = {
         { kiri.i18n("device_status"), bat.status_text .. " · " .. bat.plug_text },
         { kiri.i18n("temperature"), bat.temp_text },
@@ -154,18 +148,18 @@ return {
         { kiri.i18n("device_cores"), sys.cores },
         { kiri.i18n("device_uptime"), sys.uptime },
       })
-      items[#items + 1] = ui.metric_card({
-        label = kiri.i18n("device_memory"),
-        detail = sys.memory_detail,
-        fraction = sys.memory_percent ~= nil and (sys.memory_percent / 100.0) or nil,
-        tone = "primary",
-      })
-      items[#items + 1] = ui.metric_card({
-        label = "Storage",
-        detail = sys.storage_detail,
-        fraction = sys.storage_percent ~= nil and (sys.storage_percent / 100.0) or nil,
-        tone = "primary",
-      })
+      items[#items + 1] = metric_measure(
+        kiri.i18n("device_memory"),
+        sys.memory_detail,
+        sys.memory_percent ~= nil and (sys.memory_percent / 100.0) or nil,
+        "primary"
+      )
+      items[#items + 1] = metric_measure(
+        "Storage",
+        sys.storage_detail,
+        sys.storage_percent ~= nil and (sys.storage_percent / 100.0) or nil,
+        "primary"
+      )
 
       local therm = snap.thermal
       if therm and therm.present then

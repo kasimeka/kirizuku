@@ -40,23 +40,58 @@ dependencyResolutionManagement {
     }
 }
 
-include ":server", ":starter", ":stub", ":kish-loader", ":extensions", ":manager", ":lint-rules"
+include ":server", ":starter", ":stub", ":kish-loader", ":manager", ":lint-rules"
 
-// kirizuku-api (github.com/kasimeka/kirizuku-api), a build of its own with its own checks, at api/ (or local.properties' api.dir with api.useLocal=true).
-// Its slices are depended on as kirizuku.api:<slice>.
-def api = "api"
 def propFile = file("local.properties")
+def localProps = new Properties()
 if (propFile.canRead()) {
-    def props = new Properties()
-    propFile.withInputStream { props.load(it) }
-    if (props["api.useLocal"] == "true") {
-        api = props["api.dir"]
-    }
+    propFile.withInputStream { localProps.load(it) }
 }
-includeBuild(api) {
+
+def resolveGitDep = { String name, String url, String ref, String propPrefix ->
+    if (localProps["${propPrefix}.useLocal"] == "true") {
+        return file(localProps["${propPrefix}.dir"])
+    }
+    def targetDir = file(".gradle/git-deps/${name}")
+    if (!targetDir.exists()) {
+        targetDir.parentFile.mkdirs()
+        def proc = new ProcessBuilder("git", "clone", "--depth", "1", "--branch", ref, url, targetDir.absolutePath)
+                .redirectErrorStream(true)
+                .start()
+        def out = proc.inputStream.getText("UTF-8")
+        def code = proc.waitFor()
+        if (code != 0) {
+            throw new GradleException("Failed to clone ${url} (${ref}) into ${targetDir}: ${out}")
+        }
+    }
+    def sdkDir = localProps["sdk.dir"]
+    def depLocalProps = new File(targetDir, "local.properties")
+    if (sdkDir && !depLocalProps.exists()) {
+        depLocalProps.text = "sdk.dir=${sdkDir}\n"
+    }
+    return targetDir
+}
+
+// kirizuku-api (github.com/kasimeka/kirizuku-api), fetched via git+https into .gradle/git-deps/ (or local.properties api.useLocal=true).
+def apiDir = resolveGitDep("kirizuku-api", "https://github.com/kasimeka/kirizuku-api.git", "main", "api")
+// kirizuku-extensions-api (github.com/kasimeka/kirizuku-extensions-api), fetched via git+https into .gradle/git-deps/ (or local.properties extensionsApi.useLocal=true).
+def extApiDir = resolveGitDep("kirizuku-extensions-api", "https://github.com/kasimeka/kirizuku-extensions-api.git", "v1.1.1", "extensionsApi")
+
+includeBuild(apiDir) {
     dependencySubstitution {
         ["protocol", "client", "provider", "server", "kish", "log"].each { slice ->
             substitute module("kirizuku.api:$slice") using project(":$slice")
         }
     }
+}
+
+includeBuild(extApiDir) {
+    dependencySubstitution {
+        substitute module("kirizuku.extensions:extensions") using project(":extensions")
+    }
+}
+
+gradle.rootProject { root ->
+    root.ext.kirizukuApiDir = apiDir
+    root.ext.kirizukuExtensionsApiDir = extApiDir
 }

@@ -156,6 +156,7 @@ private class ToggleListState(
     var gateOn by mutableStateOf(readGate())
     var pickingVpn by mutableStateOf(false)
     var pinned by mutableStateOf(PinnedApps.all())
+    var loadedPinned by mutableStateOf(pinned)
     val selection = SelectionState<UserPackage>()
     var bulkToggle by mutableStateOf<BulkToggleState?>(null)
 
@@ -187,6 +188,8 @@ private class ToggleListState(
         apps = withContext(Dispatchers.IO) { UserApps.installed(context, 0) }
         blocked = readBlockedOffMain()
         loadedBlocked = blocked
+        pinned = PinnedApps.all()
+        loadedPinned = pinned
         mobileOnly =
             withContext(Dispatchers.IO) {
                 (feature as? BlockList)?.mobileOnly?.read().orEmpty()
@@ -345,9 +348,9 @@ private fun shownApps(
                 label(it).contains(trimmed, ignoreCase = true) || it.packageName.contains(trimmed, ignoreCase = true)
             }
         }
-    // Stable sorts: pinned first, then (unless kept in place) the apps the mode applies to.
+    // Stable sorts: pinned first (snapshotted on load so toggling a pin never jumps rows), then (unless kept in place) the apps the mode applies to.
     val ordered = searched.sortedForDisplay(sort.order) { label(it) }
-    val pinnedFirst = ordered.sortedBy { state.slotKey(it) !in state.pinned }
+    val pinnedFirst = ordered.sortedBy { state.slotKey(it) !in state.loadedPinned }
     return if (sort.keepInPlace) pinnedFirst else pinnedFirst.sortedBy { state.slotKey(it) !in state.loadedBlocked }
 }
 
@@ -389,7 +392,7 @@ fun AppToggleScreen(
             state.launcherless,
             state.query,
             filter.value,
-            state.pinned,
+            state.loadedPinned,
             sort.order,
             sort.keepInPlace,
         ) {
@@ -502,6 +505,7 @@ private fun ToggleTopBar(
                     DisplayAction(stringResource(R.string.labs_clear_pins)) {
                         PinnedApps.clear()
                         state.pinned = emptySet()
+                        state.loadedPinned = emptySet()
                     }
                 }
             }

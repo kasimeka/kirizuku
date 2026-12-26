@@ -313,16 +313,17 @@ local function render_builder_tab(state)
               }),
             },
           }),
-          ui.segmented_choice({
+          ui.dropdown({
             id = "extra_type:" .. idx,
+            label = t("intent_type"),
             selected = extra.type,
             options = {
-              { value = "string", label = "Str" },
+              { value = "string", label = "String" },
               { value = "int", label = "Int" },
               { value = "long", label = "Long" },
-              { value = "float", label = "Flt" },
-              { value = "double", label = "Dbl" },
-              { value = "boolean", label = "Bool" },
+              { value = "float", label = "Float" },
+              { value = "double", label = "Double" },
+              { value = "boolean", label = "Boolean" },
             },
           }),
           ui.text_field({ id = "extra_val:" .. idx, value = extra.value, label = t("intent_value") }),

@@ -1,25 +1,12 @@
 local ui = kiri.ui
+local apps_lib = require("lib.apps")
+local shared_ui = require("lib.ui")
 
 local OP = "RUN_ANY_IN_BACKGROUND"
 
-local function app_key(user_id, pkg)
-  return tostring(user_id) .. ":" .. pkg
-end
-
-local function split_key(key)
-  local uid, pkg = string.match(key, "^(%d+):(.+)$")
-  return tonumber(uid) or 0, pkg or key
-end
-
-local function copy_set(src)
-  local out = {}
-  for k, v in pairs(src or {}) do
-    if v then
-      out[k] = true
-    end
-  end
-  return out
-end
+local app_key = apps_lib.app_key
+local split_key = apps_lib.split_key
+local copy_set = apps_lib.copy_set
 
 local function refresh_all()
   kiri.spawn(function()
@@ -46,15 +33,23 @@ local function refresh_all()
     s.blocked = denied
     s.loaded_blocked = copy_set(denied)
     s.pinned = pinned
+    s.sort_pinned = copy_set(pinned)
     kiri.commit(s)
   end)
 end
 
 local function sort_apps(list, state)
   table.sort(list, function(a, b)
+    local ka = app_key(a.user_id, a.package_name)
+    local kb = app_key(b.user_id, b.package_name)
+    local pa = state.sort_pinned[ka] == true
+    local pb = state.sort_pinned[kb] == true
+    if pa ~= pb then
+      return pa
+    end
     if not state.keep_in_place then
-      local ab = state.loaded_blocked[app_key(a.user_id, a.package_name)] == true
-      local bb = state.loaded_blocked[app_key(b.user_id, b.package_name)] == true
+      local ab = state.loaded_blocked[ka] == true
+      local bb = state.loaded_blocked[kb] == true
       if ab ~= bb then
         return ab
       end
@@ -93,13 +88,7 @@ local function filtered_apps(state)
 end
 
 local function selected_count(state)
-  local n = 0
-  for _, v in pairs(state.selected or {}) do
-    if v then
-      n = n + 1
-    end
-  end
-  return n
+  return apps_lib.count_set(state.selected)
 end
 
 local function apply_bulk(block)
@@ -158,6 +147,7 @@ return {
       blocked = {},
       loaded_blocked = {},
       pinned = {},
+      sort_pinned = {},
       selected = {},
       query = "",
       search_open = false,
@@ -267,13 +257,10 @@ return {
       items[#items + 1] = ui.note({ text = "Start Shizuku to change autostart rules.", error = true })
     end
 
-    items[#items + 1] = ui.flow_row({
-      spacing_dp = 8,
-      children = {
-        ui.filter_chip({ id = "filter:all", label = "All", selected = state.filter == "all" }),
-        ui.filter_chip({ id = "filter:blocked", label = "Blocked", selected = state.filter == "blocked" }),
-        ui.filter_chip({ id = "filter:allowed", label = "Allowed", selected = state.filter == "allowed" }),
-      },
+    items[#items + 1] = shared_ui.filter_bar({
+      ui.filter_chip({ id = "filter:all", label = "All", selected = state.filter == "all" }),
+      ui.filter_chip({ id = "filter:blocked", label = "Blocked", selected = state.filter == "blocked" }),
+      ui.filter_chip({ id = "filter:allowed", label = "Allowed", selected = state.filter == "allowed" }),
     })
 
     if state.loading then

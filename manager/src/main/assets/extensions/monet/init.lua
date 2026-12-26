@@ -1,4 +1,26 @@
 local ui = kiri.ui
+local color = require("lib.color")
+
+local function format_applied(res)
+  if res == nil or res.source == "unavailable" then
+    return "Unavailable"
+  elseif res.source == "absent" then
+    return "Not set"
+  elseif res.source == "preset" then
+    if res.style ~= nil and res.style ~= "" then
+      return "#" .. (res.seed_hex or "") .. " · " .. res.style
+    end
+    return "#" .. (res.seed_hex or "")
+  elseif res.source == "wallpaper" then
+    if res.style ~= nil and res.style ~= "" then
+      return "Home wallpaper · " .. res.style
+    end
+    return "Home wallpaper"
+  elseif res.source == "unreadable" then
+    return "Unreadable: " .. tostring(res.raw or "")
+  end
+  return ""
+end
 
 local function refresh_previews(state)
   local cards = kiri.call("monet", "preview_styles", {
@@ -11,18 +33,20 @@ end
 
 local function load_state()
   kiri.spawn(function()
-    local res = kiri.await("monet", "read_state", {}) or {}
+    local res = kiri.await("monet", "read_setting", {}) or {}
     local s = kiri.state()
     s.loading = false
     s.running = res.running == true
     s.dark = res.dark == true
-    s.applied_text = res.applied_text or ""
-    s.seed_hex = res.seed_hex or "3F51B5"
-    s.hex_field = s.seed_hex
-    s.seed_argb = res.seed_argb or 0xFF3F51B5
-    s.hue = res.hue or 231
-    s.saturation = res.saturation or 0.48
-    s.value = res.value or 0.71
+    s.applied_text = format_applied(res)
+    local hex = res.seed_hex or "3F51B5"
+    local parsed = color.parse_hex(hex) or color.parse_hex("3F51B5")
+    s.seed_hex = parsed.hex
+    s.hex_field = parsed.hex
+    s.seed_argb = parsed.argb
+    s.hue = parsed.hue
+    s.saturation = parsed.saturation
+    s.value = parsed.value
     s.style = res.style or "TONAL_SPOT"
     refresh_previews(s)
     kiri.commit(s)
@@ -60,33 +84,21 @@ return {
       local id = event.id
       if id == "hue" then
         state.hue = tonumber(event.value) or state.hue
-        local res = kiri.call("monet", "from_hsv", {
-          hue = state.hue,
-          saturation = state.saturation,
-          value = state.value,
-        })
-        if res ~= nil then
-          state.seed_hex = res.hex
-          state.hex_field = res.hex
-          state.seed_argb = res.argb
-          refresh_previews(state)
-        end
+        local res = color.from_hsv(state.hue, state.saturation, state.value)
+        state.seed_hex = res.hex
+        state.hex_field = res.hex
+        state.seed_argb = res.argb
+        refresh_previews(state)
       elseif id == "saturation" then
         state.saturation = tonumber(event.value) or state.saturation
-        local res = kiri.call("monet", "from_hsv", {
-          hue = state.hue,
-          saturation = state.saturation,
-          value = state.value,
-        })
-        if res ~= nil then
-          state.seed_hex = res.hex
-          state.hex_field = res.hex
-          state.seed_argb = res.argb
-          refresh_previews(state)
-        end
+        local res = color.from_hsv(state.hue, state.saturation, state.value)
+        state.seed_hex = res.hex
+        state.hex_field = res.hex
+        state.seed_argb = res.argb
+        refresh_previews(state)
       elseif id == "hex_field" then
         state.hex_field = tostring(event.value or "")
-        local parsed = kiri.call("monet", "parse_hex", { hex = state.hex_field })
+        local parsed = color.parse_hex(state.hex_field)
         if parsed ~= nil then
           state.seed_hex = parsed.hex
           state.seed_argb = parsed.argb
@@ -111,12 +123,15 @@ return {
           local s = kiri.state()
           s.busy = false
           if res.found then
-            s.seed_hex = res.hex
-            s.hex_field = res.hex
-            s.seed_argb = res.argb
-            s.hue = res.hue
-            s.saturation = res.saturation
-            s.value = res.value
+            local parsed = color.parse_hex(res.hex)
+            if parsed ~= nil then
+              s.seed_hex = parsed.hex
+              s.hex_field = parsed.hex
+              s.seed_argb = parsed.argb
+              s.hue = parsed.hue
+              s.saturation = parsed.saturation
+              s.value = parsed.value
+            end
             refresh_previews(s)
             local key = res.source == "system" and "monet_wallpaper_system" or "monet_wallpaper_miui"
             s.notice = { text = kiri.i18n(key), error = false }
@@ -133,10 +148,8 @@ return {
           local res = kiri.await("monet", "apply_preset", { hex = hex, style = style }) or { outcome = "write_failed" }
           local s = kiri.state()
           s.busy = false
-          if res.applied_text ~= nil then
-            s.applied_text = res.applied_text
-          end
           if res.outcome == "applied" then
+            s.applied_text = format_applied({ source = "preset", seed_hex = hex, style = style })
             s.notice = { text = kiri.i18n("monet_applied"), error = false }
           elseif res.outcome == "not_confirmed" then
             s.notice = { text = kiri.i18n("monet_not_confirmed"), error = true }
@@ -151,10 +164,8 @@ return {
           local res = kiri.await("monet", "apply_wallpaper", {}) or { outcome = "write_failed" }
           local s = kiri.state()
           s.busy = false
-          if res.applied_text ~= nil then
-            s.applied_text = res.applied_text
-          end
           if res.outcome == "applied" then
+            s.applied_text = format_applied({ source = "wallpaper" })
             s.notice = { text = kiri.i18n("monet_applied"), error = false }
           elseif res.outcome == "not_confirmed" then
             s.notice = { text = kiri.i18n("monet_not_confirmed"), error = true }
@@ -187,10 +198,23 @@ return {
       child = ui.column({
         spacing_dp = 12,
         children = {
-          ui.color_bar({
-            label = kiri.i18n("monet_seed"),
-            hex = "#" .. state.seed_hex,
-            argb = state.seed_argb,
+          ui.row({
+            spacing_dp = 12,
+            children = {
+              ui.surface({
+                color_argb = state.seed_argb,
+                radius_dp = 8,
+                padding_dp = 0,
+                child = ui.swatch_strip({ argbs = { state.seed_argb }, height_dp = 32, radius_dp = 8 }),
+              }),
+              ui.column({
+                spacing_dp = 2,
+                children = {
+                  ui.text({ text = kiri.i18n("monet_seed"), style = "title_small" }),
+                  ui.text({ text = "#" .. state.seed_hex, style = "body_small", monospace = true, muted = true }),
+                },
+              }),
+            },
           }),
           ui.text_field({
             id = "hex_field",
@@ -223,11 +247,61 @@ return {
       }),
     })
 
+    local preview_tones = { "90", "70", "50", "30" }
+    local palette_order = { "primary", "secondary", "tertiary", "neutral", "neutral_variant" }
+    local cards = {}
+    for _, style in ipairs(state.style_cards or {}) do
+      local roles = style.roles or {}
+      local palettes = style.palettes or {}
+      local card_children = {
+        ui.text({ text = style.label or style.value, style = "label_medium" }),
+      }
+      for _, pname in ipairs(palette_order) do
+        local pal = palettes[pname]
+        if pal ~= nil then
+          local argbs = {}
+          for _, tone in ipairs(preview_tones) do
+            if pal[tone] ~= nil then
+              argbs[#argbs + 1] = pal[tone]
+            end
+          end
+          if #argbs > 0 then
+            card_children[#card_children + 1] = ui.swatch_strip({
+              argbs = argbs,
+              height_dp = 10,
+              radius_dp = 4,
+            })
+          end
+        end
+      end
+      card_children[#card_children + 1] = ui.badge({
+        text = "Aa",
+        bg_argb = roles.primary_container,
+        fg_argb = roles.on_primary_container,
+        radius_dp = 8,
+        full_width = true,
+      })
+      cards[#cards + 1] = ui.surface({
+        id = "style",
+        value = style.value,
+        selected = style.selected == true,
+        color_argb = roles.surface_container,
+        content_color_argb = roles.on_surface,
+        border_color_argb = style.selected == true and roles.primary or nil,
+        border_width_dp = style.selected == true and 2 or 0,
+        radius_dp = 12,
+        padding_dp = 8,
+        child = ui.column({
+          spacing_dp = 4,
+          children = card_children,
+        }),
+      })
+    end
     items[#items + 1] = ui.section_title({ text = kiri.i18n("monet_style") })
-    items[#items + 1] = ui.palette_grid({
-      id = "style",
+    items[#items + 1] = ui.grid({
       columns = 3,
-      items = state.style_cards,
+      spacing_dp = 8,
+      children = cards,
     })
 
     if state.notice ~= nil then

@@ -84,8 +84,8 @@ object ExtensionCatalog {
     private val API_MIRRORS = listOf(GH_PROXY)
     private val FILE_MIRRORS = listOf(GH_PROXY, "https://ghfast.top/", "https://ghproxy.net/")
     private const val CHECKS_AT_ONCE = 6
-    private const val MAX_JSON_BYTES = 1024 * 1024
-    private const val MAX_MANIFEST_CHECK_BYTES = 16 * 1024
+    private const val JSON_BYTES_MAX = 1024 * 1024
+    private const val MANIFEST_CHECK_BYTES_MAX = 16 * 1024
 
     private val verifiedSingleManifest = ConcurrentHashMap<String, Boolean>()
 
@@ -150,7 +150,7 @@ object ExtensionCatalog {
                     runCatching {
                         SimpleHttp.get(url).use { resp ->
                             if (!resp.isSuccessful) return@use null
-                            ExtensionStore.readBounded(resp.byteStream(), ExtensionStore.MAX_ARCHIVE_BYTES)
+                            ExtensionStore.readBounded(resp.byteStream(), ExtensionStore.ARCHIVE_BYTES_MAX)
                         }
                     }.getOrNull()
                 if (bytes != null && bytes.isNotEmpty()) return@withContext bytes
@@ -320,12 +320,12 @@ object ExtensionCatalog {
         val key = repo.fullName.lowercase()
         verifiedSingleManifest[key]?.let { return it }
         val url = "https://raw.githubusercontent.com/${repo.fullName}/${repo.defaultBranch}/manifest.lua"
-        val ok = fetchRaw(url, MAX_MANIFEST_CHECK_BYTES)?.isNotEmpty() == true
+        val ok = fetchRaw(url, MANIFEST_CHECK_BYTES_MAX)?.isNotEmpty() == true
         verifiedSingleManifest[key] = ok
         return ok
     }
 
-    private fun fetchRaw(url: String, maxBytes: Int = MAX_JSON_BYTES): String? =
+    private fun fetchRaw(url: String, maxBytes: Int = JSON_BYTES_MAX): String? =
         runCatching {
             SimpleHttp.get(url, connectTimeoutMs = 8_000, readTimeoutMs = 10_000).use { resp ->
                 if (!resp.isSuccessful) return@use null
@@ -346,8 +346,8 @@ object ExtensionCatalog {
                 SimpleHttp.get(candidate, headers = headers).use { resp ->
                     if (!resp.isSuccessful) throw IOException("HTTP ${resp.code} for $candidate")
                     val bytes =
-                        ExtensionStore.readBounded(resp.byteStream(), MAX_JSON_BYTES)
-                            ?: throw IOException("response exceeds $MAX_JSON_BYTES bytes")
+                        ExtensionStore.readBounded(resp.byteStream(), JSON_BYTES_MAX)
+                            ?: throw IOException("response exceeds $JSON_BYTES_MAX bytes")
                     return bytes.toString(Charsets.UTF_8)
                 }
             } catch (e: IOException) {

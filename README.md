@@ -21,6 +21,14 @@ Requires Android 11+. Grab an APK from [Releases](https://github.com/kasimeka/ki
 
 > Signed with its own key, so it cannot be installed over official Shizuku, thedjchi's fork, or Shizuku-Next. Export your settings, uninstall the old manager, then install kirizuku. Any server started by the old manager stays running until stopped or rebooted.
 
+## Extensions
+
+Kirizuku’s tools are sandboxed **Lua 5.4.9** modules powered by the standalone [kirizuku-extensions-api](https://github.com/kasimeka/kirizuku-extensions-api) library — separate from Kirizuku itself, updated independently via GitHub Releases, and completely unloaded when disabled or removed.
+
+- **Contribute or browse official extensions:** Open a PR against **[kasimeka/kirizuku-extensions](https://github.com/kasimeka/kirizuku-extensions)** to contribute official or optional modules.
+- **Publish your own:** Tag a GitHub repository with **`kirizuku-extensions`** (with a root `manifest.lua` or multi-module `index.json` and `.zip` / `.lua` release assets) so users can discover and install it in-app from **Extensions → Manage extensions → Discover extensions**.
+- **Docs & types:** See the [Lua Extension API guide](docs/lua-extensions.md) and [LuaLS type stubs](docs/lua-api/kiri.lua).
+
 ## Loopback & hiding
 
 Wireless debugging normally stops serving when Wi-Fi disconnects, and most banking/payment apps check whether USB debugging is enabled.
@@ -46,20 +54,12 @@ kirizuku tells you upfront what each change will do. The debugging switches on t
 
 On the app side, unused dependencies (`material-icons-extended`, `material-icons-core`, BouncyCastle, OkHttp, unused AndroidX/RikkaX libs) are stripped out in favor of vendored vector drawables and Android's built-in crypto/HTTP APIs.
 
-## Extensions
-
-Kirizuku’s tools are sandboxed **Lua 5.4.9** modules powered by the standalone [`:extensions`](extensions/README.md) library — separate from Kirizuku itself, updated independently via GitHub Releases, and completely unloaded when disabled or removed.
-
-- **Contribute or browse official extensions:** Open a PR against **[kasimeka/kirizuku-extensions](https://github.com/kasimeka/kirizuku-extensions)** to contribute official or optional modules.
-- **Publish your own:** Tag a GitHub repository with **`kirizuku-extensions`** (with a root `manifest.lua` or multi-module `index.json` and `.zip` / `.lua` release assets) so users can discover and install it in-app from **Extensions → Manage extensions → Discover extensions**.
-- **Docs & types:** See the [Lua Extension API guide](docs/lua-extensions.md) and [LuaLS type stubs](docs/lua-api/kiri.lua).
-
 ## Building
 
 A Nix dev shell pins the toolchain:
 
 ```sh
-git clone --recurse-submodules https://github.com/kasimeka/kirizuku.git
+git clone https://github.com/kasimeka/kirizuku.git
 cd kirizuku
 nix develop -c gradle :manager:assembleRelease
 ```

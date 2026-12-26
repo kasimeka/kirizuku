@@ -2,7 +2,6 @@ package moe.shizuku.manager.ext.cap
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.ui.component.appLabel
 import moe.shizuku.manager.users.InstalledPackages
@@ -26,7 +25,7 @@ class AppsReadCapability(private val context: Context) : CapabilityProvider {
 
     private fun listInstalledCopies(): LuaValue {
         val pm = context.packageManager
-        val copies = UserApps.installedCopies(context, PackageManager.MATCH_UNINSTALLED_PACKAGES)
+        val copies = UserApps.installedCopies(context, 0)
         val launcherless = InstalledPackages.launcherless(context, copies.map { it.info })
         val selfUser = UserId.self().value
         val knownUsers = Users.known.value
@@ -37,7 +36,7 @@ class AppsReadCapability(private val context: Context) : CapabilityProvider {
                 val isSystem = ai != null && (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0
                 val disabled = ai != null && !ai.enabled
                 val suspended = ai != null && (ai.flags and ApplicationInfo.FLAG_SUSPENDED) != 0
-                val removed = ai == null
+                val removed = ai == null || (ai.flags and ApplicationInfo.FLAG_INSTALLED) == 0
                 val hasLauncher = pi.packageName !in launcherless
                 val userName = knownUsers[copy.app.user]?.name ?: copy.app.user.value.toString()
                 LuaValue.map(

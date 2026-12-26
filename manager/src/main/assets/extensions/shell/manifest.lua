@@ -8,6 +8,8 @@ return {
   min_sdk = 24,
   entry = "init.lua",
   capabilities = {
+    "apps.read",
+    "prefs",
     "shell",
   },
   hooks = {

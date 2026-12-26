@@ -38,6 +38,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -51,8 +52,12 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
@@ -697,11 +702,25 @@ private fun RenderNode(
                 } else {
                     Modifier
                 }
+            val textStyle =
+                when (node.style) {
+                    UiTextStyle.DISPLAY_SMALL -> MaterialTheme.typography.displaySmall
+                    UiTextStyle.HEADLINE_MEDIUM -> MaterialTheme.typography.headlineMedium
+                    UiTextStyle.TITLE_MEDIUM -> MaterialTheme.typography.titleMedium
+                    UiTextStyle.TITLE_SMALL -> MaterialTheme.typography.titleSmall
+                    UiTextStyle.BODY_MEDIUM -> MaterialTheme.typography.bodyMedium
+                    UiTextStyle.BODY_SMALL -> MaterialTheme.typography.bodySmall
+                    UiTextStyle.LABEL_MEDIUM -> MaterialTheme.typography.labelMedium
+                    UiTextStyle.LABEL_SMALL -> MaterialTheme.typography.labelSmall
+                }
             Text(
                 node.text,
                 modifier = textMod,
                 fontFamily = if (node.monospace) FontFamily.Monospace else FontFamily.Default,
-                style = MaterialTheme.typography.bodyMedium,
+                style = textStyle,
+                color = if (node.muted) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
+                maxLines = node.maxLines ?: Int.MAX_VALUE,
+                overflow = if (node.maxLines != null) TextOverflow.Ellipsis else TextOverflow.Clip,
             )
         }
         is UiNode.IconAction ->
@@ -740,6 +759,7 @@ private fun RenderNode(
                 onSelect = { onChange(node.id, LuaValue.Str(it)) },
                 label = { value -> node.options.firstOrNull { it.value == value }?.label ?: value },
             )
+        is UiNode.Dropdown -> RenderDropdown(node, onChange)
         is UiNode.FilterChip ->
             FilterChip(
                 selected = node.selected,
@@ -828,9 +848,10 @@ private fun RenderNode(
                 node.caption?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
         is UiNode.Sparkline -> RenderSparkline(node)
-        is UiNode.MetricCard -> RenderMetricCard(node)
-        is UiNode.PaletteGrid -> RenderPaletteGrid(node, onChange)
-        is UiNode.ColorBar -> RenderColorBar(node)
+        is UiNode.Grid -> RenderGrid(node, onClick, onLongClick, onChange)
+        is UiNode.ColorSurface -> RenderColorSurface(node, onClick, onLongClick, onChange)
+        is UiNode.SwatchStrip -> RenderSwatchStrip(node)
+        is UiNode.Badge -> RenderBadge(node)
         is UiNode.CodeLog -> RenderCodeLog(node, onClick)
         is UiNode.Empty -> EmptyMessage(node.text)
         is UiNode.Loading -> LoadingMessage()
@@ -991,13 +1012,19 @@ private fun RenderAppRow(
                 supportingContent = {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         AppRowLine(row.subtitle ?: row.packageName) {
-                            if (!isWatch && (row.userId != 0 || row.chips.isNotEmpty())) {
+                            if (!isWatch && (row.userId != 0 || row.pinned || row.chips.isNotEmpty())) {
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     if (row.userId != 0) {
                                         UserChip(UserId(row.userId))
+                                    }
+                                    if (row.pinned) {
+                                        StatusChip(
+                                            stringResource(R.string.pinned),
+                                            emphasis = moe.shizuku.manager.ui.component.ChipEmphasis.SOFT,
+                                        )
                                     }
                                     row.chips.forEach { chip ->
                                         StatusChip(chip.text, emphasis = mapEmphasis(chip.emphasis))
@@ -1224,145 +1251,168 @@ private fun RenderSparkline(node: UiNode.Sparkline) {
 }
 
 @Composable
-private fun RenderMetricCard(node: UiNode.MetricCard) {
-    val barColor = resolveToneColor(node.tone)
-    SegmentedCard {
-        Column(modifier = Modifier.padding(18.dp)) {
-            when (node) {
-                is UiNode.MetricCard.Headline -> {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = node.valueText,
-                            style = MaterialTheme.typography.displaySmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = node.subtitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 6.dp),
-                        )
-                    }
-                    node.fraction?.let { f ->
-                        LinearProgressIndicator(
-                            progress = { f.coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(8.dp),
-                            color = barColor,
-                        )
-                    }
+private fun RenderGrid(
+    node: UiNode.Grid,
+    onClick: (String) -> Unit,
+    onLongClick: (String) -> Unit,
+    onChange: (String, LuaValue) -> Unit,
+) {
+    val cols = node.columns.coerceIn(1, 6)
+    val gap = node.spacingDp.dp
+    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+        node.children.chunked(cols).forEach { row ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                row.forEach { child ->
+                    Box(modifier = Modifier.weight(1f)) { RenderNode(child, onClick, onLongClick, onChange) }
                 }
-                is UiNode.MetricCard.Measure -> {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(node.label, style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            node.detail,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    node.fraction?.let { f ->
-                        LinearProgressIndicator(
-                            progress = { f.coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(8.dp),
-                            color = barColor,
-                        )
-                    }
-                }
+                repeat((cols - row.size).coerceAtLeast(0)) { Spacer(modifier = Modifier.weight(1f)) }
             }
         }
     }
 }
 
 @Composable
-private fun RenderPaletteGrid(node: UiNode.PaletteGrid, onChange: (String, LuaValue) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        node.items.chunked(node.columns.coerceIn(1, 4)).forEach { row ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { card ->
-                    Surface(
-                        onClick = { onChange(node.id, LuaValue.Str(card.value)) },
-                        selected = card.selected,
-                        modifier = Modifier.weight(1f),
-                        shape = MaterialTheme.shapes.medium,
-                        color = Color(card.surfaceArgb),
-                        contentColor = Color(card.onSurfaceArgb),
-                        border =
-                            if (card.selected) {
-                                BorderStroke(2.dp, Color(card.primaryArgb))
-                            } else {
-                                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                            },
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(4.dp)),
-                            ) {
-                                card.stripArgbs.forEach { argb ->
-                                    Box(modifier = Modifier.weight(1f).fillMaxHeight().background(Color(argb)))
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    modifier =
-                                        Modifier.clip(RoundedCornerShape(6.dp))
-                                            .background(Color(card.primaryContainerArgb))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                                ) {
-                                    Text(
-                                        "Aa",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(card.onPrimaryContainerArgb),
-                                    )
-                                }
-                                Text(
-                                    card.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1,
-                                    color = Color(card.onSurfaceArgb),
-                                )
-                            }
-                        }
-                    }
-                }
-                repeat((node.columns - row.size).coerceAtLeast(0)) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RenderColorBar(node: UiNode.ColorBar) {
-    SegmentedCard {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                modifier =
-                    Modifier.size(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(node.argb)),
+private fun RenderColorSurface(
+    node: UiNode.ColorSurface,
+    onClick: (String) -> Unit,
+    onLongClick: (String) -> Unit,
+    onChange: (String, LuaValue) -> Unit,
+) {
+    val container = node.colorArgb?.let(::Color) ?: MaterialTheme.colorScheme.surfaceContainer
+    val content = node.contentColorArgb?.let(::Color) ?: MaterialTheme.colorScheme.onSurface
+    val border =
+        if (node.borderWidthDp > 0) {
+            BorderStroke(
+                node.borderWidthDp.dp,
+                node.borderColorArgb?.let(::Color) ?: MaterialTheme.colorScheme.primary,
             )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(node.label, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    node.hex,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        } else {
+            null
+        }
+    val shape = RoundedCornerShape(node.radiusDp.dp)
+    val body: @Composable () -> Unit = {
+        Box(modifier = Modifier.padding(node.paddingDp.dp)) {
+            RenderNode(node.child, onClick, onLongClick, onChange)
+        }
+    }
+    when (val action = node.action) {
+        is SurfaceAction.Selectable ->
+            Surface(
+                onClick = { onChange(action.id, LuaValue.Str(action.value)) },
+                selected = action.selected,
+                modifier = Modifier.fillMaxWidth(),
+                shape = shape,
+                color = container,
+                contentColor = content,
+                border = border,
+                content = body,
+            )
+        is SurfaceAction.Clickable ->
+            Surface(
+                onClick = { onClick(action.id) },
+                modifier = Modifier.fillMaxWidth(),
+                shape = shape,
+                color = container,
+                contentColor = content,
+                border = border,
+                content = body,
+            )
+        SurfaceAction.Static ->
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = shape,
+                color = container,
+                contentColor = content,
+                border = border,
+                content = body,
+            )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RenderDropdown(
+    node: UiNode.Dropdown,
+    onChange: (String, LuaValue) -> Unit,
+) {
+    var expanded by remember(node.id) { mutableStateOf(false) }
+    val selectedLabel = node.options.firstOrNull { it.value == node.selected }?.label ?: node.selected
+    ExposedDropdownMenuBox(
+        expanded = expanded && node.enabled,
+        onExpandedChange = { if (node.enabled) expanded = it },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        OutlinedTextField(
+            value = selectedLabel,
+            onValueChange = {},
+            readOnly = true,
+            enabled = node.enabled,
+            singleLine = true,
+            label = node.label?.let { l -> { Text(l) } },
+            supportingText = node.supporting?.let { s -> { Text(s) } },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && node.enabled) },
+            shape = MaterialTheme.shapes.medium,
+            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+            modifier =
+                Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = node.enabled)
+                    .fillMaxWidth(),
+        )
+        DropdownMenu(
+            expanded = expanded && node.enabled,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.exposedDropdownSize(),
+        ) {
+            node.options.forEach { option ->
+                val isSelected = option.value == node.selected
+                DropdownMenuItem(
+                    text = { Text(option.label) },
+                    trailingIcon =
+                        if (isSelected) {
+                            { Icon(Icons.Filled.Check, contentDescription = null) }
+                        } else {
+                            null
+                        },
+                    onClick = {
+                        expanded = false
+                        if (!isSelected) onChange(node.id, LuaValue.Str(option.value))
+                    },
+                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun RenderSwatchStrip(node: UiNode.SwatchStrip) {
+    Row(
+        modifier =
+            Modifier.fillMaxWidth()
+                .height(node.heightDp.dp)
+                .clip(RoundedCornerShape(node.radiusDp.dp)),
+    ) {
+        node.argbs.forEach { argb ->
+            Box(modifier = Modifier.weight(1f).fillMaxHeight().background(Color(argb)))
+        }
+    }
+}
+
+@Composable
+private fun RenderBadge(node: UiNode.Badge) {
+    Box(
+        modifier =
+            (if (node.fullWidth) Modifier.fillMaxWidth() else Modifier)
+                .clip(RoundedCornerShape(node.radiusDp.dp))
+                .background(node.bgArgb?.let(::Color) ?: MaterialTheme.colorScheme.primaryContainer)
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = node.text,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            color = node.fgArgb?.let(::Color) ?: MaterialTheme.colorScheme.onPrimaryContainer,
+        )
     }
 }
 

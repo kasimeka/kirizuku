@@ -13,7 +13,13 @@ import org.junit.Test
  */
 class KishRecordsTest {
 
-    private val sample = File("../api/kish/src/main/rust/kish-records.jsonl").readLines().filter { it.isNotEmpty() }
+    private val sample =
+        File(
+                System.getProperty("kirizuku.kishRecords")
+                    ?: "../.gradle/git-deps/kirizuku-api/kish/src/main/rust/kish-records.jsonl"
+            )
+            .readLines()
+            .filter { it.isNotEmpty() }
 
     @Test
     fun `every line kish writes matches the schema file`() {

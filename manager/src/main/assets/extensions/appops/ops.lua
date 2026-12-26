@@ -1,0 +1,17 @@
+return {
+  { name = "RUN_IN_BACKGROUND", label = "Run in background", note = "Deny stops it from running in the background.", icon = "outlined.play_arrow" },
+  { name = "RUN_ANY_IN_BACKGROUND", label = "Autostart at boot", note = "Stop apps from launching themselves at boot or via background broadcasts.", icon = "outlined.play_arrow" },
+  { name = "START_FOREGROUND", label = "Foreground services", note = "Deny stops its foreground services.", icon = "outlined.devices" },
+  { name = "WAKE_LOCK", label = "Keep awake", note = "Deny stops it from keeping the device awake.", icon = "outlined.coffee" },
+  { name = "POST_NOTIFICATION", label = "Show notifications", note = "Deny hides its notifications.", icon = "rounded.notifications" },
+  { name = "READ_CLIPBOARD", label = "Read clipboard", note = "Deny stops it from reading your clipboard.", icon = "outlined.content_paste" },
+  { name = "SYSTEM_ALERT_WINDOW", label = "Draw over other apps", note = "Deny stops it from showing over other apps. Some apps need this to work.", icon = "outlined.layers" },
+  { name = "REQUEST_INSTALL_PACKAGES", label = "Install other apps", note = "Deny stops it from installing APKs.", icon = "outlined.system_update" },
+  { name = "TOAST_WINDOW", label = "Show toasts", note = "Deny stops its little pop-up messages from appearing over other apps.", icon = "outlined.admin_panel_settings" },
+  { name = "PROJECT_MEDIA", label = "Capture the screen", note = "Deny stops it from recording or casting what is on screen.", icon = "outlined.wifi_tethering" },
+  { name = "RECORD_AUDIO", label = "Record audio", note = "Deny leaves the permission granted and makes recordings come back empty instead, which is what an app that will not take no for an answer needs.", icon = "outlined.admin_panel_settings" },
+  { name = "CAMERA", label = "Use the camera", note = "The same idea for the camera: the permission stays, the pictures do not arrive.", icon = "outlined.admin_panel_settings" },
+  { name = "VIBRATE", label = "Vibrate", note = "Deny stops it from using the vibrator.", icon = "outlined.admin_panel_settings" },
+  { name = "MOCK_LOCATION", label = "Fake location", note = "Deny stops it from feeding a made-up position to other apps.", icon = "outlined.admin_panel_settings" },
+  { name = "PICTURE_IN_PICTURE", label = "Picture in picture", note = "Deny stops it from shrinking into a small floating window.", icon = "outlined.aspect_ratio" },
+}

@@ -1,6 +1,5 @@
 package moe.shizuku.manager.ext.cap
 
-import java.util.Locale
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.ext.vm.asIntOrNull
 import moe.shizuku.manager.ext.vm.asMapOrNull
@@ -13,7 +12,6 @@ import moe.shizuku.manager.toolbox.powerthermal.PowerSystem
 import moe.shizuku.manager.toolbox.powerthermal.SconfigOutcome
 import moe.shizuku.manager.toolbox.powerthermal.Telemetry
 import moe.shizuku.manager.toolbox.powerthermal.ThrottleVerdict
-import moe.shizuku.manager.toolbox.powerthermal.formatGhz
 import moe.shizuku.manager.toolbox.powerthermal.modeOutcome
 import moe.shizuku.manager.toolbox.powerthermal.readCpufreqLines
 import moe.shizuku.manager.toolbox.powerthermal.sconfigOutcome
@@ -115,17 +113,16 @@ class PowerThermalCapability : CapabilityProvider {
                         ClusterLabel.Prime -> "prime"
                         is ClusterLabel.Numbered -> "numbered"
                     }
-                val cores =
-                    listOfNotNull(c.cores.firstOrNull(), c.cores.lastOrNull()).distinct().joinToString("–")
                 LuaValue.map(
                     "label_kind" to LuaValue.Str(labelKind),
                     "label_index" to
                         ((c.label as? ClusterLabel.Numbered)?.index?.let(LuaValue::of) ?: LuaValue.Nil),
-                    "cores_text" to LuaValue.Str("cpu$cores"),
+                    "first_core" to (c.cores.firstOrNull()?.let(LuaValue::of) ?: LuaValue.Nil),
+                    "last_core" to (c.cores.lastOrNull()?.let(LuaValue::of) ?: LuaValue.Nil),
                     "governor" to (c.governor?.let(LuaValue::Str) ?: LuaValue.Nil),
-                    "max_text" to LuaValue.Str(formatGhz(c.maxKhz)),
-                    "hw_max_text" to LuaValue.Str(formatGhz(c.hwMaxKhz)),
-                    "cur_text" to LuaValue.Str(formatGhz(c.curKhz)),
+                    "max_khz" to (c.maxKhz?.let(LuaValue::of) ?: LuaValue.Nil),
+                    "hw_max_khz" to LuaValue.of(c.hwMaxKhz),
+                    "cur_khz" to (c.curKhz?.let(LuaValue::of) ?: LuaValue.Nil),
                     "cap_percent" to (c.capPercent?.let(LuaValue::of) ?: LuaValue.Nil),
                     "capped" to LuaValue.Bool(c.capPercent != null && c.capPercent < CAP_THRESHOLD_PERCENT),
                 )
@@ -134,9 +131,8 @@ class PowerThermalCapability : CapabilityProvider {
             "uid" to (t.uid?.let(LuaValue::of) ?: LuaValue.Nil),
             "can_write_sysfs" to LuaValue.Bool(t.canWriteSysfs),
             "active_mode" to LuaValue.Str(t.activeMode.name.lowercase()),
-            "board_temp_text" to LuaValue.Str(t.boardTempC?.let { String.format(Locale.US, "%.1f °C", it) } ?: "—"),
-            "battery_temp_text" to
-                LuaValue.Str(t.batteryTempC?.let { String.format(Locale.US, "%.1f °C", it) } ?: "—"),
+            "board_temp_c" to (t.boardTempC?.let { LuaValue.of(it) } ?: LuaValue.Nil),
+            "battery_temp_c" to (t.batteryTempC?.let { LuaValue.of(it) } ?: LuaValue.Nil),
             "battery_level" to (t.batteryLevel?.let(LuaValue::of) ?: LuaValue.Nil),
             "charging" to LuaValue.Bool(t.charging),
             "thermal_status" to (t.thermalStatus?.let(LuaValue::of) ?: LuaValue.Nil),

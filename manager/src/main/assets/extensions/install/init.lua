@@ -224,13 +224,18 @@ local function render_options(state)
   for _, d in ipairs(DEXOPT_MODES) do
     dexopt_opts[#dexopt_opts + 1] = { value = d.value, label = t(d.key) }
   end
-  local source_chips = {}
-  for i, preset in ipairs(SOURCE_PRESETS) do
-    source_chips[#source_chips + 1] = ui.filter_chip({
-      id = "preset:" .. i,
-      label = t(preset.key),
-      selected = opts.installer_package == preset.value,
-    })
+  local source_opts = {}
+  local matched_preset = false
+  for _, preset in ipairs(SOURCE_PRESETS) do
+    source_opts[#source_opts + 1] = { value = preset.value, label = t(preset.key) }
+    if opts.installer_package == preset.value then
+      matched_preset = true
+    end
+  end
+  local selected_source = opts.installer_package or ""
+  if not matched_preset and selected_source ~= "" then
+    source_opts[#source_opts + 1] = { value = "__custom__", label = selected_source }
+    selected_source = "__custom__"
   end
   return {
     ui.segmented_column({
@@ -293,12 +298,17 @@ local function render_options(state)
     }),
     ui.segmented_card({
       child = ui.column({
+        spacing_dp = 12,
         children = {
-          ui.section_title({ text = t("install_user") }),
-          ui.segmented_choice({ id = "opt_user", selected = opts.user or "current", options = user_opts }),
-          ui.section_title({ text = t("install_location") }),
-          ui.segmented_choice({
+          ui.dropdown({
+            id = "opt_user",
+            label = t("install_user"),
+            selected = opts.user or "current",
+            options = user_opts,
+          }),
+          ui.dropdown({
             id = "opt_location",
+            label = t("install_location"),
             selected = opts.location or "auto",
             options = {
               { value = "auto", label = t("automatic") },
@@ -306,21 +316,31 @@ local function render_options(state)
               { value = "shared", label = t("install_location_shared") },
             },
           }),
-          ui.section_title({ text = t("install_dexopt") }),
-          ui.segmented_choice({ id = "opt_dexopt", selected = opts.dexopt or "", options = dexopt_opts }),
+          ui.dropdown({
+            id = "opt_dexopt",
+            label = t("install_dexopt"),
+            selected = opts.dexopt or "",
+            options = dexopt_opts,
+          }),
         },
       }),
     }),
     ui.segmented_card({
       child = ui.column({
+        spacing_dp = 12,
         children = {
+          ui.dropdown({
+            id = "opt_source_preset",
+            label = t("install_spoof_source"),
+            selected = selected_source,
+            options = source_opts,
+          }),
           ui.text_field({
             id = "opt_installer_package",
             value = opts.installer_package or "",
             label = t("install_spoof_source"),
             placeholder = t("install_spoof_source_desc"),
           }),
-          ui.flow_row({ children = source_chips, spacing_dp = 6 }),
           ui.text_field({
             id = "opt_referrer",
             value = opts.referrer or "",
@@ -369,7 +389,12 @@ return {
   update = function(state, ev)
     if ev.type == "change" then
       local id = ev.id
-      if id:sub(1, 4) == "opt_" then
+      if id == "opt_source_preset" then
+        if ev.value ~= "__custom__" then
+          state.options.installer_package = ev.value
+          save_opts(state.options)
+        end
+      elseif id:sub(1, 4) == "opt_" then
         local key = id:sub(5)
         state.options[key] = ev.value
         save_opts(state.options)
@@ -402,12 +427,6 @@ return {
         state.perms_expanded = not state.perms_expanded
       elseif id == "toggle_options" then
         state.options_open = not state.options_open
-      elseif id:sub(1, 7) == "preset:" then
-        local idx = tonumber(id:sub(8))
-        if idx and SOURCE_PRESETS[idx] then
-          state.options.installer_package = SOURCE_PRESETS[idx].value
-          save_opts(state.options)
-        end
       elseif id == "start_shizuku" then
         kiri.spawn(function()
           kiri.await("installer", "start_shizuku")

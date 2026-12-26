@@ -1,9 +1,11 @@
 package moe.shizuku.manager.ui.component
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Text
@@ -26,8 +28,16 @@ fun <T> SegmentedChoice(
     modifier: Modifier = Modifier,
     label: @Composable (T) -> String,
 ) {
+    val labels = options.map { label(it) }
+    val equalWidth = options.size <= 3 && labels.all { it.length <= 12 }
+    val rowModifier =
+        if (equalWidth) {
+            modifier.fillMaxWidth().padding(vertical = 4.dp)
+        } else {
+            modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp)
+        }
     Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = rowModifier,
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
     ) {
         options.forEachIndexed { index, option ->
@@ -37,13 +47,19 @@ fun <T> SegmentedChoice(
                     options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 }
+            val buttonModifier =
+                if (equalWidth) {
+                    Modifier.weight(1f).semantics { role = Role.RadioButton }
+                } else {
+                    Modifier.semantics { role = Role.RadioButton }
+                }
             ToggleButton(
                 checked = option == selected,
                 onCheckedChange = { if (it) onSelect(option) },
-                modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
+                modifier = buttonModifier,
                 shapes = shapes,
             ) {
-                Text(label(option), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                Text(labels[index], maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
     }

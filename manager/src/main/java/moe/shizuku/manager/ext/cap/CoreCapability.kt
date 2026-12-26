@@ -9,7 +9,11 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
 import android.widget.Toast
+import androidx.core.net.toUri
+import moe.shizuku.manager.ext.store.ExtensionStore
 import moe.shizuku.manager.ext.vm.LuaValue
+import org.json.JSONArray
+import org.json.JSONObject
 import moe.shizuku.manager.ext.vm.asArrayOrNull
 import moe.shizuku.manager.ext.vm.asBoolOrNull
 import moe.shizuku.manager.ext.vm.asDoubleOrNull
@@ -88,23 +92,75 @@ class CoreCapability(private val context: Context) : CapabilityProvider {
                 mainHandler.post { cm.setPrimaryClip(clip) }
                 LuaValue.Bool(true)
             }
-            "sleep" -> {
-                val ms = (map["ms"].asLongOrNull() ?: 0L).coerceIn(0L, MAX_SLEEP_MS)
-                if (ms > 0L) {
-                    try {
-                        Thread.sleep(ms)
-                    } catch (_: InterruptedException) {
-                        Thread.currentThread().interrupt()
-                        return LuaValue.Bool(false)
-                    }
+            "clipboard_read" -> {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val text =
+                    runCatching {
+                        cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+                    }.getOrNull()
+                text?.let(LuaValue::Str) ?: LuaValue.Nil
+            }
+            "read_uri" -> {
+                val uriStr = map["uri"].asStrOrNull() ?: return LuaValue.Nil
+                val bytes =
+                    runCatching {
+                        context.contentResolver.openInputStream(uriStr.toUri())?.use {
+                            ExtensionStore.readBounded(it, URI_BYTES_MAX)
+                        }
+                    }.getOrNull() ?: return LuaValue.Nil
+                LuaValue.Str(bytes.toString(Charsets.UTF_8))
+            }
+            "write_uri" -> {
+                val uriStr = map["uri"].asStrOrNull() ?: return LuaValue.Bool(false)
+                val bytes = map["text"].asStrOrNull().orEmpty().toByteArray(Charsets.UTF_8)
+                if (bytes.size > URI_BYTES_MAX) return LuaValue.Bool(false)
+                val wrote =
+                    runCatching {
+                        context.contentResolver.openOutputStream(uriStr.toUri())?.use { it.write(bytes) } != null
+                    }.getOrDefault(false)
+                LuaValue.Bool(wrote)
+            }
+            "json_encode" -> {
+                val encoded = PrefsCapability.luaToJson(map["value"] ?: LuaValue.Nil, 0)
+                when (encoded) {
+                    is JSONObject -> LuaValue.Str(encoded.toString())
+                    is JSONArray -> LuaValue.Str(encoded.toString())
+                    null,
+                    JSONObject.NULL -> LuaValue.Str("null")
+                    else -> LuaValue.Str(JSONObject.quote(encoded.toString()))
                 }
-                LuaValue.Bool(true)
+            }
+            "json_decode" -> {
+                val raw = map["text"].asStrOrNull()?.trim() ?: return LuaValue.Nil
+                if (raw.length > URI_BYTES_MAX) return LuaValue.Nil
+                val parsed =
+                    runCatching {
+                        when {
+                            raw.startsWith("{") -> JSONObject(raw)
+                            raw.startsWith("[") -> JSONArray(raw)
+                            else -> null
+                        }
+                    }.getOrNull() ?: return LuaValue.Nil
+                PrefsCapability.jsonToLua(parsed, 0)
+            }
+            "sleep" -> {
+                val ms = (map["ms"].asLongOrNull() ?: 0L).coerceIn(0L, SLEEP_MS_MAX)
+                val completed =
+                    if (ms > 0L) {
+                        runCatching { Thread.sleep(ms) }
+                            .onFailure { if (it is InterruptedException) Thread.currentThread().interrupt() }
+                            .isSuccess
+                    } else {
+                        true
+                    }
+                LuaValue.Bool(completed)
             }
             else -> throw IllegalArgumentException("unknown core method: $method")
         }
     }
 
     private companion object {
-        const val MAX_SLEEP_MS = 10_000L
+        const val SLEEP_MS_MAX = 10_000L
+        const val URI_BYTES_MAX = 512 * 1024
     }
 }

@@ -1,24 +1,9 @@
 local ui = kiri.ui
+local apps_lib = require("lib.apps")
 
-local function app_key(user_id, pkg)
-  return tostring(user_id) .. ":" .. pkg
-end
-
-local function split_key(key)
-  local sep = string.find(key, ":", 1, true)
-  if sep == nil then
-    return 0, key
-  end
-  return tonumber(string.sub(key, 1, sep - 1)) or 0, string.sub(key, sep + 1)
-end
-
-local function key_set(list)
-  local set = {}
-  for _, entry in ipairs(list or {}) do
-    set[app_key(entry.user_id, entry.package_name)] = true
-  end
-  return set
-end
+local app_key = apps_lib.app_key
+local split_key = apps_lib.split_key
+local key_set = apps_lib.pins_to_set
 
 local function load_all()
   kiri.spawn(function()
@@ -33,6 +18,7 @@ local function load_all()
     s.mobile_only_supported = fw.mobile_only_supported == true
     s.gate_on = fw.gate_on == true
     s.pinned = key_set(pins)
+    s.sort_pinned = key_set(pins)
     s.loading = false
     kiri.commit(s)
   end)
@@ -74,8 +60,8 @@ local function filtered_apps(state)
   table.sort(list, function(a, b)
     local ka = app_key(a.user_id, a.package_name)
     local kb = app_key(b.user_id, b.package_name)
-    local pa = state.pinned[ka] == true
-    local pb = state.pinned[kb] == true
+    local pa = state.sort_pinned[ka] == true
+    local pb = state.sort_pinned[kb] == true
     if pa ~= pb then
       return pa
     end
@@ -178,6 +164,7 @@ return {
       mobile_only_supported = false,
       gate_on = true,
       pinned = {},
+      sort_pinned = {},
       query = "",
       search_open = false,
       keep_in_place = keep == true,
@@ -264,6 +251,7 @@ return {
         state.filter_kind = "all"
       elseif id == "clear_pins" then
         state.pinned = {}
+        state.sort_pinned = {}
         kiri.spawn(function()
           kiri.await("pins", "clear", {})
         end)

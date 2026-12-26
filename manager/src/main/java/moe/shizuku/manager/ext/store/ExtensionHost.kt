@@ -133,7 +133,7 @@ object ExtensionHost {
             extraProviders.add(DisplayCapability())
             extraProviders.add(AppsReadCapability(app))
             extraProviders.add(FirewallCapability(app))
-            extraProviders.add(AppOpsCapability(app))
+            extraProviders.add(AppOpsCapability())
             extraProviders.add(RingerLockCapability(app))
             extraProviders.add(ForceDarkCapability(app))
             extraProviders.add(RotationCapability(app))
@@ -153,16 +153,16 @@ object ExtensionHost {
             registerWave4Strings()
             registryRef = null
             runnerRef = null
-            val builtIns = store(app).listBuiltIn().associateBy { it.manifest.id.value }
-            builtIns["firewall"]?.let { fw ->
+            val effective = store(app).listEffective().associateBy { it.manifest.id.value }
+            effective["firewall"]?.let { fw ->
                 switchRegistry["firewall"] =
                     ExtensionLabSwitch(fw.manifest.id, fw.manifest.icon, "FIREWALL", R.string.firewall)
             }
-            builtIns["autostart"]?.let { ext ->
+            effective["autostart"]?.let { ext ->
                 switchRegistry["autostart"] =
                     ExtensionLabSwitch(ext.manifest.id, ext.manifest.icon, "AUTOSTART", R.string.tab_autostart)
             }
-            builtIns["forcedark"]?.let { ext ->
+            effective["forcedark"]?.let { ext ->
                 switchRegistry["forcedark"] =
                     ExtensionLabSwitch(ext.manifest.id, ext.manifest.icon, "FORCE_DARK", R.string.tab_force_dark)
             }
@@ -390,6 +390,7 @@ object ExtensionHost {
         val id = extension.manifest.id
         setExtensionEnabled(appContext, extension, false)
         permissions(appContext).revokeAll(id)
+        PrefsCapability.clearData(appContext, id)
         appContext.getSharedPreferences("lua_ext_${id.value}", Context.MODE_PRIVATE).edit { clear() }
         val extStore = store(appContext)
         if (!extension.builtIn) {
@@ -500,7 +501,7 @@ object ExtensionHost {
             return LuaResult.Err(LuaError.RuntimeError("extension '${id.value}' is disabled"))
         }
         val extension =
-            (extStore.listBuiltIn() + extStore.listUser()).firstOrNull { it.manifest.id == id }
+            extStore.listEffective().firstOrNull { it.manifest.id == id }
                 ?: return LuaResult.Err(LuaError.RuntimeError("extension '${id.value}' not found"))
         return callHook(extension, hookName, arg, context)
     }

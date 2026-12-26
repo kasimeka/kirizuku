@@ -91,7 +91,7 @@ fun ToolboxScreen(
                         val name = queryDisplayName(context, uri) ?: "extension.zip"
                         val data =
                             context.contentResolver.openInputStream(uri)?.use {
-                                ExtensionStore.readBounded(it, ExtensionStore.MAX_ARCHIVE_BYTES)
+                                ExtensionStore.readBounded(it, ExtensionStore.ARCHIVE_BYTES_MAX)
                             }
                         name to data
                     }

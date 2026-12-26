@@ -133,6 +133,7 @@
     <string name="labs_pinned_note">Pinned apps stay at the top and are skipped by bulk changes.</string>
     <string name="pin_app">Pin app</string>
     <string name="unpin_app">Unpin app</string>
+    <string name="pinned">Pinned</string>
     <string name="labs_clear_pins">Clear pinned apps</string>
 
     <string name="rotation">Rotation</string>

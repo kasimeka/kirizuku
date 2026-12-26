@@ -7,16 +7,15 @@ import androidx.compose.ui.graphics.Color
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.ktx.toDynamicScheme
+import com.materialkolor.palettes.TonalPalette
 import kotlinx.coroutines.runBlocking
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.ext.vm.asBoolOrNull
-import moe.shizuku.manager.ext.vm.asDoubleOrNull
 import moe.shizuku.manager.ext.vm.asIntOrNull
 import moe.shizuku.manager.ext.vm.asMapOrNull
 import moe.shizuku.manager.ext.vm.asStrOrNull
 import moe.shizuku.manager.toolbox.monet.ApplyOutcome
-import moe.shizuku.manager.toolbox.monet.Hsv
 import moe.shizuku.manager.toolbox.monet.MonetSource
 import moe.shizuku.manager.toolbox.monet.MonetSystem
 import moe.shizuku.manager.toolbox.monet.OverlaySetting
@@ -27,7 +26,10 @@ import moe.shizuku.manager.toolbox.monet.WallpaperSeedSource
 import moe.shizuku.manager.utils.ShizukuShell
 import moe.shizuku.manager.utils.ShizukuStateMachine
 
-/** Capability provider for `monet` (Material You seed color & style overlay controls). */
+/**
+ * Capability provider for `monet` — exposes raw Android overlay setting, full Material 3 `DynamicScheme`
+ * generation, wallpaper seed color extraction, and privileged overlay writes.
+ */
 class MonetCapability(private val context: Context) : CapabilityProvider {
     override val capability: Capability = Capability.MONET
     override val sliceName: String = "monet"
@@ -35,41 +37,17 @@ class MonetCapability(private val context: Context) : CapabilityProvider {
     override fun requiresRuntimeGrant(method: String): Boolean =
         method in setOf("apply_preset", "apply_wallpaper")
 
-    private val previewTones = listOf(90, 70, 50, 30)
-
     override fun invoke(ctx: CallContext, method: String, args: LuaValue): LuaValue {
         val m = args.asMapOrNull().orEmpty()
         return when (method) {
-            "read_state" -> {
+            "read_setting" -> {
                 ShizukuStateMachine.update()
                 val running = ShizukuStateMachine.isRunning()
                 val setting = if (running) MonetSystem.read(ShizukuShell) else null
                 val dark =
                     (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                         Configuration.UI_MODE_NIGHT_YES
-                val defaultSeed =
-                    when (setting) {
-                        is OverlaySetting.Preset -> setting.seed
-                        else -> SeedColor.of(DEFAULT_SEED_ARGB)
-                    }
-                val defaultStyle =
-                    when (setting) {
-                        is OverlaySetting.Preset -> setting.style ?: ThemeStyle.TONAL_SPOT
-                        is OverlaySetting.HomeWallpaper -> setting.style ?: ThemeStyle.TONAL_SPOT
-                        else -> ThemeStyle.TONAL_SPOT
-                    }
-                val hsv = defaultSeed.toHsv()
-                LuaValue.map(
-                    "running" to LuaValue.Bool(running),
-                    "dark" to LuaValue.Bool(dark),
-                    "applied_text" to LuaValue.Str(describeSetting(setting)),
-                    "seed_hex" to LuaValue.Str(defaultSeed.hex),
-                    "seed_argb" to LuaValue.of(defaultSeed.argb),
-                    "hue" to LuaValue.of(hsv.hue.toDouble()),
-                    "saturation" to LuaValue.of(hsv.saturation.toDouble()),
-                    "value" to LuaValue.of(hsv.value.toDouble()),
-                    "style" to LuaValue.Str(defaultStyle.platformName),
-                )
+                encodeSetting(setting, running, dark)
             }
             "preview_styles" -> {
                 val seedArgb = m["seed_argb"].asIntOrNull() ?: DEFAULT_SEED_ARGB
@@ -84,38 +62,62 @@ class MonetCapability(private val context: Context) : CapabilityProvider {
                                 style = style.toPaletteStyle(),
                                 specVersion = ColorSpec.SpecVersion.SPEC_2021,
                             )
-                        val strip = previewTones.map { tone -> scheme.primaryPalette.tone(tone) }
+                        fun paletteMap(palette: TonalPalette): LuaValue =
+                            LuaValue.MapVal(PALETTE_TONES.associate { t -> t.toString() to LuaValue.of(palette.tone(t)) })
                         LuaValue.map(
                             "value" to LuaValue.Str(style.platformName),
                             "label" to LuaValue.Str(context.getString(style.labelResId())),
                             "selected" to LuaValue.Bool(style.platformName == selectedStyle),
-                            "surface_argb" to LuaValue.of(scheme.surfaceContainer),
-                            "on_surface_argb" to LuaValue.of(scheme.onSurface),
-                            "primary_argb" to LuaValue.of(scheme.primary),
-                            "on_primary_argb" to LuaValue.of(scheme.onPrimary),
-                            "primary_container_argb" to LuaValue.of(scheme.primaryContainer),
-                            "on_primary_container_argb" to LuaValue.of(scheme.onPrimaryContainer),
-                            "strip_argbs" to LuaValue.Array(strip.map(LuaValue::of)),
+                            "roles" to
+                                LuaValue.map(
+                                    "primary" to LuaValue.of(scheme.primary),
+                                    "on_primary" to LuaValue.of(scheme.onPrimary),
+                                    "primary_container" to LuaValue.of(scheme.primaryContainer),
+                                    "on_primary_container" to LuaValue.of(scheme.onPrimaryContainer),
+                                    "secondary" to LuaValue.of(scheme.secondary),
+                                    "on_secondary" to LuaValue.of(scheme.onSecondary),
+                                    "secondary_container" to LuaValue.of(scheme.secondaryContainer),
+                                    "on_secondary_container" to LuaValue.of(scheme.onSecondaryContainer),
+                                    "tertiary" to LuaValue.of(scheme.tertiary),
+                                    "on_tertiary" to LuaValue.of(scheme.onTertiary),
+                                    "tertiary_container" to LuaValue.of(scheme.tertiaryContainer),
+                                    "on_tertiary_container" to LuaValue.of(scheme.onTertiaryContainer),
+                                    "error" to LuaValue.of(scheme.error),
+                                    "on_error" to LuaValue.of(scheme.onError),
+                                    "error_container" to LuaValue.of(scheme.errorContainer),
+                                    "on_error_container" to LuaValue.of(scheme.onErrorContainer),
+                                    "background" to LuaValue.of(scheme.background),
+                                    "on_background" to LuaValue.of(scheme.onBackground),
+                                    "surface" to LuaValue.of(scheme.surface),
+                                    "on_surface" to LuaValue.of(scheme.onSurface),
+                                    "surface_variant" to LuaValue.of(scheme.surfaceVariant),
+                                    "on_surface_variant" to LuaValue.of(scheme.onSurfaceVariant),
+                                    "surface_dim" to LuaValue.of(scheme.surfaceDim),
+                                    "surface_bright" to LuaValue.of(scheme.surfaceBright),
+                                    "surface_container_lowest" to LuaValue.of(scheme.surfaceContainerLowest),
+                                    "surface_container_low" to LuaValue.of(scheme.surfaceContainerLow),
+                                    "surface_container" to LuaValue.of(scheme.surfaceContainer),
+                                    "surface_container_high" to LuaValue.of(scheme.surfaceContainerHigh),
+                                    "surface_container_highest" to LuaValue.of(scheme.surfaceContainerHighest),
+                                    "outline" to LuaValue.of(scheme.outline),
+                                    "outline_variant" to LuaValue.of(scheme.outlineVariant),
+                                    "inverse_surface" to LuaValue.of(scheme.inverseSurface),
+                                    "inverse_on_surface" to LuaValue.of(scheme.inverseOnSurface),
+                                    "inverse_primary" to LuaValue.of(scheme.inversePrimary),
+                                    "scrim" to LuaValue.of(scheme.scrim),
+                                    "shadow" to LuaValue.of(scheme.shadow),
+                                ),
+                            "palettes" to
+                                LuaValue.map(
+                                    "primary" to paletteMap(scheme.primaryPalette),
+                                    "secondary" to paletteMap(scheme.secondaryPalette),
+                                    "tertiary" to paletteMap(scheme.tertiaryPalette),
+                                    "error" to paletteMap(scheme.errorPalette),
+                                    "neutral" to paletteMap(scheme.neutralPalette),
+                                    "neutral_variant" to paletteMap(scheme.neutralVariantPalette),
+                                ),
                         )
                     }
-                )
-            }
-            "from_hsv" -> {
-                val hue = (m["hue"].asDoubleOrNull() ?: 210.0).toFloat().coerceIn(0f, 359.9f)
-                val sat = (m["saturation"].asDoubleOrNull() ?: 0.5).toFloat().coerceIn(0f, 1f)
-                val value = (m["value"].asDoubleOrNull() ?: 0.8).toFloat().coerceIn(0f, 1f)
-                val seed = SeedColor.fromHsv(Hsv(hue, sat, value))
-                LuaValue.map("hex" to LuaValue.Str(seed.hex), "argb" to LuaValue.of(seed.argb))
-            }
-            "parse_hex" -> {
-                val seed = SeedColor.parse(m["hex"].asStrOrNull().orEmpty()) ?: return LuaValue.Nil
-                val hsv = seed.toHsv()
-                LuaValue.map(
-                    "hex" to LuaValue.Str(seed.hex),
-                    "argb" to LuaValue.of(seed.argb),
-                    "hue" to LuaValue.of(hsv.hue.toDouble()),
-                    "saturation" to LuaValue.of(hsv.saturation.toDouble()),
-                    "value" to LuaValue.of(hsv.value.toDouble()),
                 )
             }
             "wallpaper_seed" -> {
@@ -125,16 +127,12 @@ class MonetCapability(private val context: Context) : CapabilityProvider {
                         .getOrNull()
                 when (val found = MonetSystem.wallpaperSeed(systemArgb, ShizukuShell)) {
                     is WallpaperSeed.Found -> {
-                        val hsv = found.seed.toHsv()
                         val source = if (found.source == WallpaperSeedSource.SYSTEM) "system" else "miui"
                         LuaValue.map(
                             "found" to LuaValue.Bool(true),
                             "source" to LuaValue.Str(source),
                             "hex" to LuaValue.Str(found.seed.hex),
                             "argb" to LuaValue.of(found.seed.argb),
-                            "hue" to LuaValue.of(hsv.hue.toDouble()),
-                            "saturation" to LuaValue.of(hsv.saturation.toDouble()),
-                            "value" to LuaValue.of(hsv.value.toDouble()),
                         )
                     }
                     WallpaperSeed.NotFound -> LuaValue.map("found" to LuaValue.Bool(false))
@@ -151,48 +149,38 @@ class MonetCapability(private val context: Context) : CapabilityProvider {
         }
     }
 
+    private fun encodeSetting(setting: OverlaySetting?, running: Boolean, dark: Boolean): LuaValue {
+        val base = listOf("running" to LuaValue.Bool(running), "dark" to LuaValue.Bool(dark))
+        val fields =
+            when (setting) {
+                null -> listOf("source" to LuaValue.Str("unavailable"))
+                OverlaySetting.Absent -> listOf("source" to LuaValue.Str("absent"))
+                is OverlaySetting.Preset ->
+                    listOf(
+                        "source" to LuaValue.Str("preset"),
+                        "seed_hex" to LuaValue.Str(setting.seed.hex),
+                        "seed_argb" to LuaValue.of(setting.seed.argb),
+                        "style" to (setting.style?.platformName?.let(LuaValue::Str) ?: LuaValue.Nil),
+                    )
+                is OverlaySetting.HomeWallpaper ->
+                    listOf(
+                        "source" to LuaValue.Str("wallpaper"),
+                        "style" to (setting.style?.platformName?.let(LuaValue::Str) ?: LuaValue.Nil),
+                    )
+                is OverlaySetting.Unreadable ->
+                    listOf("source" to LuaValue.Str("unreadable"), "raw" to LuaValue.Str(setting.raw))
+            }
+        return LuaValue.MapVal((base + fields).toMap())
+    }
+
     private fun applySource(source: MonetSource): LuaValue {
         val nowSeconds = System.currentTimeMillis() / 1000L
-        return when (val outcome = runBlocking { MonetSystem.apply(ShizukuShell, source, nowSeconds) }) {
-            is ApplyOutcome.Applied ->
-                LuaValue.map(
-                    "outcome" to LuaValue.Str("applied"),
-                    "applied_text" to LuaValue.Str(describeSetting(outcome.setting)),
-                )
-            is ApplyOutcome.NotConfirmed ->
-                LuaValue.map(
-                    "outcome" to LuaValue.Str("not_confirmed"),
-                    "applied_text" to LuaValue.Str(describeSetting(outcome.setting)),
-                )
+        return when (runBlocking { MonetSystem.apply(ShizukuShell, source, nowSeconds) }) {
+            is ApplyOutcome.Applied -> LuaValue.map("outcome" to LuaValue.Str("applied"))
+            is ApplyOutcome.NotConfirmed -> LuaValue.map("outcome" to LuaValue.Str("not_confirmed"))
             ApplyOutcome.WriteFailed -> LuaValue.map("outcome" to LuaValue.Str("write_failed"))
         }
     }
-
-    private fun describeSetting(setting: OverlaySetting?): String =
-        when (setting) {
-            null -> context.getString(R.string.monet_applied_unavailable)
-            OverlaySetting.Absent -> context.getString(R.string.monet_applied_absent)
-            is OverlaySetting.Preset ->
-                if (setting.style != null) {
-                    context.getString(
-                        R.string.monet_applied_preset,
-                        setting.seed.hex,
-                        context.getString(setting.style.labelResId()),
-                    )
-                } else {
-                    context.getString(R.string.monet_applied_preset_no_style, setting.seed.hex)
-                }
-            is OverlaySetting.HomeWallpaper ->
-                if (setting.style != null) {
-                    context.getString(
-                        R.string.monet_applied_wallpaper,
-                        context.getString(setting.style.labelResId()),
-                    )
-                } else {
-                    context.getString(R.string.monet_applied_wallpaper_no_style)
-                }
-            is OverlaySetting.Unreadable -> context.getString(R.string.monet_applied_unreadable, setting.raw)
-        }
 
     private fun ThemeStyle.toPaletteStyle(): PaletteStyle =
         when (this) {
@@ -222,5 +210,6 @@ class MonetCapability(private val context: Context) : CapabilityProvider {
 
     private companion object {
         const val DEFAULT_SEED_ARGB = 0xFF3F51B5.toInt()
+        val PALETTE_TONES = listOf(0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 99, 100)
     }
 }

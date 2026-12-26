@@ -135,17 +135,8 @@ dependencies = [
 [[package]]
 name = "log"
 version = "0.1.0"
+source = "git+https://github.com/kasimeka/kirizuku-api.git?branch=main#0e29d567c12d4c4d1e5f56672438448304c29a6f"
 dependencies = [
- "libc",
-]
-
-[[package]]
-name = "lua"
-version = "0.1.0"
-dependencies = [
- "bindgen",
- "cmake",
- "jni-sys",
  "libc",
 ]
 

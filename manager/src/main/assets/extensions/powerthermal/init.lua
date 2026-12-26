@@ -40,6 +40,29 @@ local function start_polling()
   end)
 end
 
+local function format_temp(c)
+  if c == nil then
+    return "—"
+  end
+  return string.format("%.1f °C", c)
+end
+
+local function format_ghz(khz)
+  if khz == nil then
+    return "—"
+  end
+  return string.format("%.2f GHz", khz / 1000000.0)
+end
+
+local function format_cores(first, last)
+  if first == nil then
+    return "cpu"
+  elseif last == nil or first == last then
+    return "cpu" .. tostring(first)
+  end
+  return "cpu" .. tostring(first) .. "–" .. tostring(last)
+end
+
 local function cluster_title(c)
   local name = "CPU"
   if c.label_kind == "little" then
@@ -51,10 +74,11 @@ local function cluster_title(c)
   elseif c.label_kind == "numbered" then
     name = kiri.i18n("power_cluster_numbered", c.label_index or 0)
   end
+  local cores_text = format_cores(c.first_core, c.last_core)
   if c.governor ~= nil then
-    return name .. " · " .. c.cores_text .. " · " .. c.governor
+    return name .. " · " .. cores_text .. " · " .. c.governor
   end
-  return name .. " · " .. c.cores_text
+  return name .. " · " .. cores_text
 end
 
 local function verdict_card(verdict)
@@ -191,7 +215,7 @@ return {
     if t ~= nil then
       items[#items + 1] = verdict_card(t.throttle)
 
-      local bat_parts = { t.battery_temp_text }
+      local bat_parts = { format_temp(t.battery_temp_c) }
       if t.battery_level ~= nil then
         bat_parts[#bat_parts + 1] = tostring(t.battery_level) .. "%"
       end
@@ -207,7 +231,7 @@ return {
 
       items[#items + 1] = ui.segmented_column({
         items = {
-          ui.list_item({ headline = kiri.i18n("power_board_temp"), trailing_text = t.board_temp_text }),
+          ui.list_item({ headline = kiri.i18n("power_board_temp"), trailing_text = format_temp(t.board_temp_c) }),
           ui.list_item({ headline = "Battery", trailing_text = table.concat(bat_parts, ", ") }),
           ui.list_item({
             headline = kiri.i18n("power_thermal_status"),
@@ -233,7 +257,13 @@ return {
             children = {
               ui.section_title({ text = cluster_title(c) }),
               ui.text({
-                text = kiri.i18n("power_cluster_freq", c.max_text, c.hw_max_text, cap_text, c.cur_text),
+                text = kiri.i18n(
+                  "power_cluster_freq",
+                  format_ghz(c.max_khz),
+                  format_ghz(c.hw_max_khz),
+                  cap_text,
+                  format_ghz(c.cur_khz)
+                ),
               }),
               ui.progress({
                 fraction = (c.cap_percent or 0) / 100.0,

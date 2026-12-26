@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -290,12 +292,25 @@ fun CenteredMessage(content: @Composable ColumnScope.() -> Unit) {
 fun PinAppButton(pinned: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val label = stringResource(if (pinned) R.string.unpin_app else R.string.pin_app)
     WithTooltip(label = label, modifier = modifier) {
-        IconButton(onClick = onClick) {
-            Icon(
-                Icons.Outlined.PushPin,
-                contentDescription = label,
-                tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        if (pinned) {
+            FilledTonalIconButton(
+                onClick = onClick,
+                colors =
+                    IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.primary,
+                    ),
+            ) {
+                Icon(Icons.Outlined.PushPin, contentDescription = label)
+            }
+        } else {
+            IconButton(onClick = onClick) {
+                Icon(
+                    Icons.Outlined.PushPin,
+                    contentDescription = label,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
