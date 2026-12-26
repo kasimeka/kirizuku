@@ -20,25 +20,45 @@ function M.filter_and_sort(state)
   local asc = (state.sort_order or "asc") == "asc"
 
   table.sort(list, function(a, b)
-    if a.directory ~= b.directory then
-      return a.directory == true
+    local ad = a.directory == true
+    local bd = b.directory == true
+    if ad ~= bd then
+      return ad
     end
     local an = (a.name or ""):lower()
     local bn = (b.name or ""):lower()
-    local cmp
     if key == "size" then
       local av, bv = a.size or 0, b.size or 0
-      cmp = (av == bv) and (an < bn) or (av < bv)
+      if av ~= bv then
+        if asc then
+          return av < bv
+        end
+        return av > bv
+      end
     elseif key == "modified" then
       local av, bv = a.modified or 0, b.modified or 0
-      cmp = (av == bv) and (an < bn) or (av < bv)
+      if av ~= bv then
+        if asc then
+          return av < bv
+        end
+        return av > bv
+      end
     elseif key == "extension" then
       local ae, be = path_mod.extension_of(a.name), path_mod.extension_of(b.name)
-      cmp = (ae == be) and (an < bn) or (ae < be)
-    else
-      cmp = an < bn
+      if ae ~= be then
+        if asc then
+          return ae < be
+        end
+        return ae > be
+      end
     end
-    return asc and cmp or not cmp
+    if an == bn then
+      return false
+    end
+    if asc then
+      return an < bn
+    end
+    return an > bn
   end)
 
   return list

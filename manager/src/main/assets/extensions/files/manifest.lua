@@ -1,7 +1,7 @@
 return {
   id = "files",
   name = "Files",
-  version = "2.0.0",
+  version = "2.0.1",
   description = "MaterialFiles-class file manager backed by Shizuku syscalls",
   icon = "outlined.folder_open",
   api = 1,
