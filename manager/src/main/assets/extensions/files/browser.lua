@@ -1,67 +1,56 @@
 local ui = kiri.ui
-local path_mod = require("path")
 
 local M = {}
 
-function M.filter_and_sort(state)
-  local query = (state.search_query or ""):lower()
-  local show_hidden = state.hidden == "show"
-  local list = {}
-  for _, e in ipairs(state.entries or {}) do
-    local name = e.name or ""
-    local hidden_ok = show_hidden or name:sub(1, 1) ~= "."
-    local query_ok = query == "" or name:lower():find(query, 1, true) ~= nil
-    if hidden_ok and query_ok then
-      list[#list + 1] = e
+M.PAGE_ROWS = 256
+
+-- Read here although their type is not `text/`.
+local TEXT_MIMES = {
+  ["*/*"] = true,
+  ["application/json"] = true,
+  ["application/xml"] = true,
+  ["application/javascript"] = true,
+  ["application/x-sh"] = true,
+  ["application/sql"] = true,
+  ["application/x-yaml"] = true,
+}
+
+-- What the folder shows of its files and in which order; the host works it out, since only it holds them all.
+function M.view_args(state)
+  return {
+    path = state.path,
+    sort = state.sort_key,
+    descending = state.sort_order == "desc",
+    show_hidden = state.hidden == "show",
+    search = state.search_query,
+  }
+end
+
+function M.page_args(state, offset, refresh)
+  local args = M.view_args(state)
+  args.offset = offset
+  args.limit = M.PAGE_ROWS
+  args.refresh = refresh
+  return args
+end
+
+-- One list, and one scroll position, per folder and way of showing it.
+function M.list_id(state)
+  return table.concat({ state.path, state.sort_key, state.sort_order, state.hidden, state.search_query }, "\n")
+end
+
+function M.entry_named(state, name)
+  for _, e in ipairs(state.page and state.page.entries or {}) do
+    if e.name == name then
+      return e
     end
   end
+  return nil
+end
 
-  local key = state.sort_key or "name"
-  local asc = (state.sort_order or "asc") == "asc"
-
-  table.sort(list, function(a, b)
-    local ad = a.directory == true
-    local bd = b.directory == true
-    if ad ~= bd then
-      return ad
-    end
-    local an = (a.name or ""):lower()
-    local bn = (b.name or ""):lower()
-    if key == "size" then
-      local av, bv = a.size or 0, b.size or 0
-      if av ~= bv then
-        if asc then
-          return av < bv
-        end
-        return av > bv
-      end
-    elseif key == "modified" then
-      local av, bv = a.modified or 0, b.modified or 0
-      if av ~= bv then
-        if asc then
-          return av < bv
-        end
-        return av > bv
-      end
-    elseif key == "extension" then
-      local ae, be = path_mod.extension_of(a.name), path_mod.extension_of(b.name)
-      if ae ~= be then
-        if asc then
-          return ae < be
-        end
-        return ae > be
-      end
-    end
-    if an == bn then
-      return false
-    end
-    if asc then
-      return an < bn
-    end
-    return an > bn
-  end)
-
-  return list
+function M.may_be_text(entry)
+  local mime = entry.mime or "*/*"
+  return entry.kind == "code" or mime:sub(1, 5) == "text/" or TEXT_MIMES[mime] == true
 end
 
 local function entry_subtitle(e)
@@ -75,52 +64,40 @@ local function entry_subtitle(e)
   return base
 end
 
-function M.render_body(state, vis, sel_count)
-  if not state.available then
-    return ui.empty({ text = "Shizuku is not running" })
+function M.render_body(state, sel_count)
+  if state.failure then
+    return ui.error_card({ message = state.failure, action_id = "refresh", action_label = "Try again" })
   end
 
-  if state.loading and not state.entries then
+  local page = state.page
+  if not page then
     return ui.loading({})
   end
 
-  if state.failure then
-    return ui.error_card({ text = state.failure })
-  end
-
-  if #vis == 0 then
-    local empty_title = (state.search_query and state.search_query ~= "") and "No matching files" or "Empty folder"
-    return ui.empty({ text = empty_title })
+  if page.total == 0 then
+    return ui.empty({ text = state.search_query ~= "" and "No matching files" or "Empty folder" })
   end
 
   local rows = {}
-  if state.truncated then
-    rows[#rows + 1] = ui.note({
-      text = "Showing the first 8,192 entries in this directory.",
-    })
-  end
-
-  for _, e in ipairs(vis) do
-    local name = e.name or ""
-    local selected = state.selected[name] == true
-    local icon = e.icon or (e.directory and "outlined.folder" or "outlined.insert_drive_file")
-    rows[#rows + 1] = ui.segmented_card({
+  for i, e in ipairs(page.entries) do
+    local selected = state.selected[e.name] == true
+    rows[i] = ui.list_item({
+      id = "item:" .. e.name,
+      headline = e.name,
+      supporting = entry_subtitle(e),
+      max_lines = 1,
+      icon = e.icon or (e.directory and "outlined.folder" or "outlined.insert_drive_file"),
       selected = selected,
-      child = ui.list_item({
-        id = "item:" .. name,
-        headline = name,
-        supporting = entry_subtitle(e),
-        icon = icon,
-        checkbox_checked = sel_count > 0 and selected or nil,
-        trailing_chevron = e.directory == true and sel_count == 0,
-        on_long_click_id = "item:" .. name,
-      }),
+      checkbox_checked = sel_count > 0 and selected or nil,
+      on_long_click_id = "item:" .. e.name,
     })
   end
 
-  return ui.list({
+  return ui.paged_list({
+    id = M.list_id(state),
+    total = page.total,
+    offset = page.offset,
     items = rows,
-    spacing_dp = 8,
   })
 end
 

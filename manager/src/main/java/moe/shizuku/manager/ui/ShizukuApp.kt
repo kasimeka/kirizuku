@@ -112,10 +112,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.BuildConfig
+import moe.shizuku.manager.ext.store.ExtensionSessions
+import moe.shizuku.manager.ext.store.ExtensionUpdatePrompt
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ext.store.ExtensionHost
@@ -124,6 +129,8 @@ import moe.shizuku.manager.ui.component.TelevisionFocusOutline
 import moe.shizuku.manager.ui.component.televisionFocusShape
 import moe.shizuku.manager.ui.screen.AppDetailScreen
 import moe.shizuku.manager.ui.screen.AppToggleScreen
+import moe.shizuku.manager.ui.screen.ExtensionUpdateDialogs
+import moe.shizuku.manager.ui.screen.ExtensionUpdatesState
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.ui.screen.AppsScreen
@@ -139,6 +146,7 @@ import moe.shizuku.manager.ui.screen.ManageExtensionsScreen
 import moe.shizuku.manager.ui.screen.ToolboxScreen
 import moe.shizuku.manager.ui.theme.LocalAmoledTheme
 import moe.shizuku.manager.ui.theme.LocalTelevision
+import moe.shizuku.manager.ui.component.WatchKeyboardFirstBackHandler
 import moe.shizuku.manager.ui.theme.LocalWatch
 import moe.shizuku.manager.ui.theme.ShizukuTheme
 
@@ -314,6 +322,12 @@ fun ShizukuApp(
                     var tvDetailWasOpen by remember { mutableStateOf(false) }
                     val tvReturn = remember { TelevisionReturn() }
                     val current = details.lastOrNull()
+                    val sessions = viewModel<ExtensionSessions>()
+                    LaunchedEffect(details) {
+                        sessions.keepOnly(details.filterIsInstance<Destination.Extension>().map { it.item.extension })
+                    }
+
+                    ExtensionUpdateOffer(visible = current == null)
 
                     LaunchedEffect(openToolRoute) {
                         val route = openToolRoute ?: return@LaunchedEffect
@@ -327,16 +341,8 @@ fun ShizukuApp(
 
                     if (current != null) {
                         SideEffect { tvDetailWasOpen = true }
-                        // Back puts a watch keyboard away before it leaves the screen.
-                        val keyboardController = LocalSoftwareKeyboardController.current
-                        val imeVisible = LocalWatch.current && WindowInsets.isImeVisible
-                        BackHandler {
-                            if (imeVisible) {
-                                keyboardController?.hide()
-                            } else {
-                                closeDetail()
-                            }
-                        }
+                        // An extension's screen decides about Back itself, whatever it shows.
+                        if (current !is Destination.Extension) WatchKeyboardFirstBackHandler(closeDetail)
                         CenteredContent(
                             // No tab bar under a detail, so it keeps clear of the navigation bar itself; a round
                             // watch has no such inset, so the same band is kept off the curve.
@@ -378,6 +384,23 @@ fun ShizukuApp(
             }
         }
     }
+}
+
+/** Looks for newer extensions whenever the app comes to the front, and offers them over the tabs. */
+@Composable
+private fun ExtensionUpdateOffer(visible: Boolean) {
+    if (!BuildConfig.TOOLBOX_ENABLED) return
+    val context = LocalContext.current
+    val prompt = remember(context) { ExtensionUpdatePrompt(context) }
+    val updates = remember { ExtensionUpdatesState() }
+    LifecycleStartEffect(prompt) {
+        val look = lifecycleScope.launch {
+            val found = prompt.offer({ ExtensionHost.store(context).listEffective() }, System.currentTimeMillis())
+            if (found.isNotEmpty()) updates.offer(found)
+        }
+        onStopOrDispose { look.cancel() }
+    }
+    if (visible) ExtensionUpdateDialogs(updates, onFailed = prompt::handBack)
 }
 
 @Composable

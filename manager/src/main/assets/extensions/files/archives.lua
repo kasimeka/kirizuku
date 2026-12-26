@@ -16,7 +16,10 @@ end
 function M.render_sheet(archive)
   local rows = {
     ui.list_item({ headline = "Archive", supporting = archive.path }),
-    ui.list_item({ headline = "Format", supporting = (archive.format or "zip"):upper() .. " · " .. tostring(#(archive.entries or {})) .. " entries" }),
+    ui.list_item({
+      headline = "Format",
+      supporting = (archive.format or "zip"):upper() .. " · " .. tostring(#(archive.entries or {})) .. " entries",
+    }),
     ui.button({ id = "archive_extract", label = "Extract here" }),
     ui.section_header({ text = "Contents" }),
   }

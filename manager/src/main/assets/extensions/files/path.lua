@@ -1,25 +1,5 @@
 local M = {}
 
----@param path string
----@return string|nil
-function M.parent_of(path)
-  if not path or path == "" or path == "/" then
-    return nil
-  end
-  local trimmed = path:gsub("/+$", "")
-  if trimmed == "" then
-    return nil
-  end
-  local idx = trimmed:match(".*()/")
-  if not idx then
-    return nil
-  end
-  if idx == 1 then
-    return "/"
-  end
-  return trimmed:sub(1, idx - 1)
-end
-
 ---@param dir string
 ---@param name string
 ---@return string
@@ -59,8 +39,9 @@ end
 
 ---@param name string
 ---@return string
-function M.ensure_zip(name)
-  if name:lower():sub(-4) == ".zip" then
+function M.ensure_archive(name)
+  local lower = name:lower()
+  if lower:sub(-4) == ".zip" or lower:sub(-4) == ".tar" or lower:sub(-7) == ".tar.gz" or lower:sub(-4) == ".tgz" then
     return name
   end
   return name .. ".zip"

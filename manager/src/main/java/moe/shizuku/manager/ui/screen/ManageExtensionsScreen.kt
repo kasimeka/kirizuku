@@ -108,80 +108,9 @@ fun ManageExtensionsScreen(
     var filter by remember { mutableStateOf(ExtensionFilter.INSTALLED) }
     var allExtensions by remember { mutableStateOf<List<InstalledExtension>>(emptyList()) }
     var extensionGrants by remember { mutableStateOf<Map<String, Map<Capability, ExtensionGrant>>>(emptyMap()) }
-    var pendingInstall by remember { mutableStateOf<PendingExtensionInstall?>(null) }
     var guideDialogOpen by remember { mutableStateOf(false) }
     var checkingUpdates by remember { mutableStateOf(false) }
-    var applyingUpdate by remember { mutableStateOf(false) }
-    var availableUpdates by remember { mutableStateOf<List<ExtensionUpdate>?>(null) }
-
-    fun applySingleUpdate(update: ExtensionUpdate, onDone: () -> Unit = {}) {
-        scope.launch {
-            applyingUpdate = true
-            val bytes = ExtensionCatalog.downloadAsset(update.asset)
-            applyingUpdate = false
-            if (bytes == null) {
-                Toast.makeText(
-                    context,
-                    resources.getString(R.string.ext_install_failed, "download failed"),
-                    Toast.LENGTH_LONG,
-                ).show()
-                onDone()
-                return@launch
-            }
-            when (
-                val inspected =
-                    withContext(Dispatchers.IO) {
-                        ExtensionHost.store(context).inspectPackage(bytes, update.asset.name)
-                    }
-            ) {
-                is ManifestResult.Ok -> {
-                    val newCaps = inspected.manifest.capabilities - update.extension.manifest.capabilities
-                    if (newCaps.isNotEmpty()) {
-                        pendingInstall =
-                            PendingExtensionInstall(
-                                fileName = update.asset.name,
-                                bytes = bytes,
-                                manifest = inspected.manifest,
-                                sourceRepo = update.repoFullName,
-                            )
-                    } else {
-                        when (
-                            val res =
-                                withContext(Dispatchers.IO) {
-                                    ExtensionHost.store(context)
-                                        .installPackage(bytes, update.asset.name, update.repoFullName)
-                                }
-                        ) {
-                            is InstallResult.Ok -> {
-                                Toast.makeText(
-                                    context,
-                                    resources.getString(R.string.ext_installed, res.manifest.name),
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                                availableUpdates = availableUpdates?.filterNot {
-                                    it.extension.manifest.id == update.extension.manifest.id
-                                }?.takeIf { it.isNotEmpty() }
-                                refresh++
-                            }
-                            is InstallResult.Err ->
-                                Toast.makeText(
-                                    context,
-                                    resources.getString(R.string.ext_install_failed, res.reason),
-                                    Toast.LENGTH_LONG,
-                                ).show()
-                        }
-                    }
-                }
-                is ManifestResult.Err ->
-                    Toast.makeText(
-                        context,
-                        resources.getString(R.string.ext_install_failed, inspected.reason),
-                        Toast.LENGTH_LONG,
-                    ).show()
-            }
-            onDone()
-        }
-    }
+    val updates = remember { ExtensionUpdatesState() }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
     LaunchedEffect(refresh) {
@@ -259,16 +188,18 @@ fun ManageExtensionsScreen(
                     ) {
                         checkingUpdates = true
                         scope.launch {
-                            val updates = ExtensionCatalog.checkUpdates(allExtensions)
+                            val check = ExtensionCatalog.checkUpdates(allExtensions)
                             checkingUpdates = false
-                            if (updates.isEmpty()) {
+                            if (check.updates.isEmpty()) {
                                 Toast.makeText(
                                     context,
-                                    resources.getString(R.string.ext_updates_none),
+                                    resources.getString(
+                                        if (check.unanswered > 0) R.string.update_check_failed else R.string.ext_updates_none
+                                    ),
                                     Toast.LENGTH_SHORT,
                                 ).show()
                             } else {
-                                availableUpdates = updates
+                                updates.offer(check.updates)
                             }
                         }
                     }
@@ -462,116 +393,7 @@ fun ManageExtensionsScreen(
         }
     }
 
-    availableUpdates?.let { updates ->
-        AppAlertDialog(
-            onDismissRequest = { if (!applyingUpdate) availableUpdates = null },
-            title = { Text(stringResource(R.string.ext_updates_title)) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    updates.forEach { update ->
-                        SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
-                            item {
-                                SegmentedListItem(
-                                    headlineContent = { Text(update.extension.manifest.name) },
-                                    supportingContent = {
-                                        Text("${update.currentVersion} → ${update.latestVersion} · ${update.repoFullName}")
-                                    },
-                                    trailingContent = {
-                                        PillButton(
-                                            enabled = !applyingUpdate,
-                                            onClick = { applySingleUpdate(update) },
-                                        ) {
-                                            Text(
-                                                stringResource(
-                                                    if (applyingUpdate) {
-                                                        R.string.ext_updating
-                                                    } else {
-                                                        R.string.update
-                                                    }
-                                                )
-                                            )
-                                        }
-                                    },
-                                )
-                            }
-                            if (update.changelog.isNotBlank()) {
-                                item {
-                                    SegmentedListItem(
-                                        headlineContent = {
-                                            Text(
-                                                update.changelog.trim(),
-                                                style = MaterialTheme.typography.bodySmall,
-                                            )
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            dismissButton = {
-                PillButtonQuiet(
-                    enabled = !applyingUpdate,
-                    onClick = { availableUpdates = null },
-                ) { Text(stringResource(R.string.done)) }
-            },
-            confirmButton = {
-                if (updates.size > 1) {
-                    PillButton(
-                        enabled = !applyingUpdate,
-                        onClick = {
-                            val queue = updates.toList()
-                            fun runNext(index: Int) {
-                                if (index >= queue.size) return
-                                applySingleUpdate(queue[index]) { runNext(index + 1) }
-                            }
-                            runNext(0)
-                        },
-                    ) {
-                        Text(stringResource(R.string.ext_update_all))
-                    }
-                }
-            },
-        )
-    }
-
-    pendingInstall?.let { pending ->
-        CapabilityReviewDialog(
-            manifest = pending.manifest,
-            onDismiss = { pendingInstall = null },
-            onConfirm = {
-                pendingInstall = null
-                scope.launch {
-                    when (
-                        val result =
-                            withContext(Dispatchers.IO) {
-                                ExtensionHost.store(context)
-                                    .installPackage(pending.bytes, pending.fileName, pending.sourceRepo)
-                            }
-                    ) {
-                        is InstallResult.Ok -> {
-                            Toast.makeText(
-                                context,
-                                resources.getString(R.string.ext_installed, result.manifest.name),
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                            refresh++
-                        }
-                        is InstallResult.Err ->
-                            Toast.makeText(
-                                context,
-                                resources.getString(R.string.ext_install_failed, result.reason),
-                                Toast.LENGTH_LONG,
-                            ).show()
-                    }
-                }
-            },
-        )
-    }
+    ExtensionUpdateDialogs(updates, onInstalled = { refresh++ })
 
     if (guideDialogOpen) {
         ExtensionGuideDialog(onDismiss = { guideDialogOpen = false })

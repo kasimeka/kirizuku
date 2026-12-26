@@ -1,7 +1,7 @@
 return {
   id = "autostart",
   name = "Block autostart",
-  version = "1.0.0",
+  version = "1.1.1",
   description = "Deny RUN_ANY_IN_BACKGROUND for selected apps",
   icon = "outlined.restart_alt",
   api = 1,

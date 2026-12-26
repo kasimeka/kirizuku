@@ -1,6 +1,5 @@
 package moe.shizuku.manager.ext.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -94,12 +93,18 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -120,6 +125,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ext.runtime.UiScreenState
@@ -162,6 +169,7 @@ import moe.shizuku.manager.ui.component.SegmentedListItem
 import moe.shizuku.manager.ui.component.StatusChip
 import moe.shizuku.manager.ui.component.TooltipPlacement
 import moe.shizuku.manager.ui.component.UserChip
+import moe.shizuku.manager.ui.component.WatchKeyboardFirstBackHandler
 import moe.shizuku.manager.ui.component.WithTooltip
 import moe.shizuku.manager.ui.component.televisionTextInput
 import moe.shizuku.manager.ui.component.ChipEmphasis as AppChipEmphasis
@@ -173,6 +181,23 @@ private const val DIMMED_ALPHA = 0.45f
 private val SCREEN_PADDING_DP = 16.dp
 private val TILE_ICON_SIZE = 40.dp
 
+/** The room a floating button takes at a list's end, so that the last row scrolls clear of it. */
+private val FAB_CLEARANCE = 88.dp
+
+/** About a row with a supporting line, so that the list keeps its length while such rows load. */
+private val PENDING_ROW_HEIGHT = 72.dp
+
+private const val SELECTION_LABELS_MAX = 2
+private const val SELECTION_ICONS_MAX = 3
+
+private val LocalListEndPadding = compositionLocalOf { SCREEN_PADDING_DP }
+
+/** The scroll position of each list a screen has shown, kept while another or none is shown. */
+private val LocalListStates = staticCompositionLocalOf<SaveableStateHolder> { error("no extension screen around this list") }
+
+private val LocalOnWindow =
+    staticCompositionLocalOf<(String, WindowRequest) -> Unit> { error("no extension screen around this list") }
+
 @Composable
 fun LuaExtensionScreen(
     title: String,
@@ -181,7 +206,9 @@ fun LuaExtensionScreen(
     onClick: (String) -> Unit,
     onLongClick: (String) -> Unit,
     onChange: (String, LuaValue) -> Unit,
+    onWindow: (String, WindowRequest) -> Unit,
 ) {
+    if (state !is UiScreenState.Ready) WatchKeyboardFirstBackHandler(onBack)
     when (state) {
         UiScreenState.Loading ->
             Column(modifier = Modifier.fillMaxSize()) {
@@ -199,14 +226,32 @@ fun LuaExtensionScreen(
                 }
             }
         is UiScreenState.Ready ->
-            RenderScreen(
-                screen = state.screen,
-                fallbackTitle = title,
-                onBack = onBack,
-                onClick = onClick,
-                onLongClick = onLongClick,
-                onChange = onChange,
-            )
+            CompositionLocalProvider(
+                LocalOnWindow provides onWindow,
+                LocalListStates provides rememberSaveableStateHolder(),
+            ) {
+                RenderScreen(
+                    screen = state.screen,
+                    fallbackTitle = title,
+                    onBack = onBack,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                    onChange = onChange,
+                )
+            }
+    }
+}
+
+/** The top bar's search on a phone, which the host opens and closes by itself; the extension only gets the query. */
+private class TopBarSearch(query: String) {
+    var open by mutableStateOf(false)
+    var query by mutableStateOf(query)
+    var lastSent by mutableStateOf(query)
+
+    fun type(next: String, send: (String) -> Unit) {
+        query = next
+        lastSent = next
+        send(next)
     }
 }
 
@@ -221,6 +266,19 @@ private fun RenderScreen(
     onChange: (String, LuaValue) -> Unit,
 ) {
     var displaySheetOpen by remember { mutableStateOf(false) }
+    // Held here and not in the top bar, which gives way to the selection's while rows are selected. A screen without a
+    // top bar keeps the search of the last one that had it.
+    val topBarSearchId = screen.topBar?.searchId
+    var searchId by remember { mutableStateOf(topBarSearchId) }
+    if (screen.topBar != null && searchId != topBarSearchId) searchId = topBarSearchId
+    val search = remember(searchId) { TopBarSearch(screen.topBar?.searchQuery.orEmpty()) }
+    val closeSearch: () -> Unit = {
+        search.open = false
+        searchId?.let { id -> search.type("") { onChange(id, LuaValue.Str(it)) } }
+    }
+    // The one handler of a screen, never added or removed by what it shows, so that no press gets past it. Beyond the
+    // search, which only the host knows of, [UiScreenNode.backStep] decides.
+    WatchKeyboardFirstBackHandler { if (search.open && screen.topBar != null) closeSearch() else onBack() }
 
     val screenContent: @Composable () -> Unit = {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -228,7 +286,6 @@ private fun RenderScreen(
                 val selBar = screen.selectionTopBar
                 val topBar = screen.topBar
                 if (selBar != null) {
-                    BackHandler { onClick(selBar.closeId) }
                     ScreenTopBar(
                         title = BarTitle.Text(stringResource(R.string.batch_selected_count, selBar.count)),
                         navigation =
@@ -247,19 +304,11 @@ private fun RenderScreen(
                         },
                     )
                 } else if (topBar != null) {
-                    val backId = topBar.backId
-                    val effectiveBack: () -> Unit =
-                        if (backId != null) {
-                            { onClick(backId) }
-                        } else {
-                            onBack
-                        }
-                    if (backId != null) {
-                        BackHandler(onBack = effectiveBack)
-                    }
                     RenderTopBar(
                         topBar = topBar,
-                        onBack = effectiveBack,
+                        search = search,
+                        onCloseSearch = closeSearch,
+                        onBack = onBack,
                         onClick = onClick,
                         onChange = onChange,
                         onOpenDisplay = { displaySheetOpen = true },
@@ -286,7 +335,10 @@ private fun RenderScreen(
                     RenderTabs(tabs, contentModifier, onClick, onLongClick, onChange)
                 } else if (body != null) {
                     Box(modifier = contentModifier) {
-                        RenderNode(body, onClick, onLongClick, onChange)
+                        val endPadding = if (screen.fabMenu != null) FAB_CLEARANCE else SCREEN_PADDING_DP
+                        CompositionLocalProvider(LocalListEndPadding provides endPadding) {
+                            RenderNode(body, onClick, onLongClick, onChange)
+                        }
                     }
                 }
             }
@@ -317,9 +369,6 @@ private fun RenderScreen(
             if (isOpen != drawer.open) {
                 onChange(drawer.id, LuaValue.Bool(isOpen))
             }
-        }
-        if (drawer.open) {
-            BackHandler { onChange(drawer.id, LuaValue.Bool(false)) }
         }
         ModalNavigationDrawer(
             drawerState = drawerState,
@@ -536,6 +585,8 @@ private fun RenderFabMenu(
 @Composable
 private fun RenderTopBar(
     topBar: UiTopBar,
+    search: TopBarSearch,
+    onCloseSearch: () -> Unit,
     onBack: () -> Unit,
     onClick: (String) -> Unit,
     onChange: (String, LuaValue) -> Unit,
@@ -546,42 +597,27 @@ private fun RenderTopBar(
     val filterButton = topBar.filterButton
     val displayMenu = topBar.displayMenu
     val isWatch = LocalWatch.current
-    var phoneSearchOpen by remember(searchId) { mutableStateOf(false) }
-    var localSearchQuery by remember(searchId) { mutableStateOf(topBar.searchQuery.orEmpty()) }
-    var lastSentSearchQuery by remember(searchId) { mutableStateOf(topBar.searchQuery.orEmpty()) }
     val externalSearchQuery = topBar.searchQuery.orEmpty()
     LaunchedEffect(externalSearchQuery) {
-        if (externalSearchQuery != lastSentSearchQuery && !phoneSearchOpen && !topBar.searchMode) {
-            localSearchQuery = externalSearchQuery
-            lastSentSearchQuery = externalSearchQuery
+        if (externalSearchQuery != search.lastSent && !search.open && !topBar.searchMode) {
+            search.query = externalSearchQuery
+            search.lastSent = externalSearchQuery
         }
     }
 
-    if ((topBar.searchMode || phoneSearchOpen) && searchId != null) {
+    if ((topBar.searchMode || search.open) && searchId != null) {
         val closeId = topBar.searchCloseId ?: "${searchId}_close"
-        val dismissSearch = {
-            if (topBar.searchMode) {
-                onClick(closeId)
-            } else {
-                localSearchQuery = ""
-                lastSentSearchQuery = ""
-                onChange(searchId, LuaValue.Str(""))
-                phoneSearchOpen = false
-            }
-        }
-        BackHandler(onBack = dismissSearch)
         ScreenTopBar(
             title =
                 BarTitle.Search(
-                    query = localSearchQuery,
-                    onQueryChange = { next ->
-                        localSearchQuery = next
-                        lastSentSearchQuery = next
-                        onChange(searchId, LuaValue.Str(next))
-                    },
+                    query = search.query,
+                    onQueryChange = { next -> search.type(next) { onChange(searchId, LuaValue.Str(it)) } },
                     hint = topBar.searchHint ?: stringResource(R.string.search_apps),
                 ),
-            navigation = BarNavigation.Close(stringResource(R.string.shell_search_close), dismissSearch),
+            navigation =
+                BarNavigation.Close(stringResource(R.string.shell_search_close)) {
+                    if (search.open) onCloseSearch() else onClick(closeId)
+                },
             actions = {
                 topBar.searchMatchText?.let { matchText ->
                     Text(
@@ -698,9 +734,9 @@ private fun RenderTopBar(
                     icon = Icons.Outlined.Search,
                     contentDescription = topBar.searchHint ?: stringResource(R.string.search_apps),
                     onClick = {
-                        localSearchQuery = externalSearchQuery
-                        lastSentSearchQuery = externalSearchQuery
-                        phoneSearchOpen = true
+                        search.query = externalSearchQuery
+                        search.lastSent = externalSearchQuery
+                        search.open = true
                     },
                 )
             }
@@ -717,7 +753,17 @@ private fun RenderTopBar(
 
 @Composable
 private fun RenderSelectionActions(actions: List<UiAction>, onClick: (String) -> Unit) {
-    if (LocalWatch.current) {
+    // Labels fit for a couple of actions. More of them are icons, and what is left over goes into the menu.
+    val asIcons = actions.size > SELECTION_LABELS_MAX && !LocalWatch.current
+    val icons = if (asIcons) actions.takeWhile { it.icon != null }.take(SELECTION_ICONS_MAX) else emptyList()
+    icons.forEach { action ->
+        IconAction(
+            IconRegistry.resolve(action.icon),
+            contentDescription = action.label,
+            enabled = action.enabled,
+        ) { onClick(action.id) }
+    }
+    if (LocalWatch.current || asIcons) {
         var open by remember { mutableStateOf(false) }
         IconMenu(
             Icons.Filled.MoreVert,
@@ -725,9 +771,10 @@ private fun RenderSelectionActions(actions: List<UiAction>, onClick: (String) ->
             expanded = open,
             onExpandedChange = { open = it },
         ) {
-            actions.forEach { action ->
+            actions.drop(icons.size).forEach { action ->
                 MenuItem(
                     label = action.label,
+                    icon = action.icon?.let(IconRegistry::resolve),
                     enabled = action.enabled,
                     onClick = {
                         open = false
@@ -812,6 +859,49 @@ private fun RenderTabs(
     }
 }
 
+/**
+ * Rows edge to edge with nothing between them, as many as the extension says there are. Only a window of them is
+ * loaded: the rest hold their place, and the window follows what is on screen.
+ */
+@Composable
+private fun RenderPagedList(
+    list: UiNode.PagedList,
+    onClick: (String) -> Unit,
+    onLongClick: (String) -> Unit,
+    onChange: (String, LuaValue) -> Unit,
+) {
+    val onWindow = LocalOnWindow.current
+    LocalListStates.current.SaveableStateProvider(list.id) {
+        val listState = rememberLazyListState()
+        val window = list.window
+        LaunchedEffect(window) {
+            snapshotFlow {
+                val seen = listState.layoutInfo.visibleItemsInfo
+                if (seen.isEmpty()) null else window.requestFor(seen.first().index, seen.last().index)
+            }
+                .filterNotNull()
+                .distinctUntilChanged()
+                .collect { onWindow(list.id, it) }
+        }
+        ScrollingList(
+            bottomPadding = LocalListEndPadding.current,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = LocalListEndPadding.current),
+            spacing = 0.dp,
+            listState = listState,
+        ) {
+            items(window.total) { index ->
+                val row = window.rowAt(index)
+                if (row == null) {
+                    Spacer(modifier = Modifier.fillMaxWidth().height(PENDING_ROW_HEIGHT))
+                } else {
+                    RenderNode(list.items[row], onClick, onLongClick, onChange)
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RenderNode(
@@ -843,6 +933,7 @@ private fun RenderNode(
                 content()
             }
         }
+        is UiNode.PagedList -> RenderPagedList(node, onClick, onLongClick, onChange)
         is UiNode.Column ->
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(node.spacingDp.dp)) {
                 node.children.forEach { child ->
@@ -1224,7 +1315,13 @@ private fun RenderListItem(
             }
             else -> null
         }
-    val baseMod = if (item.dimmed) Modifier.alpha(DIMMED_ALPHA) else Modifier
+    val maxLines = item.maxLines ?: Int.MAX_VALUE
+    val overflow = if (item.maxLines != null) TextOverflow.Ellipsis else TextOverflow.Clip
+    val baseMod =
+        Modifier.then(if (item.dimmed) Modifier.alpha(DIMMED_ALPHA) else Modifier)
+            .then(
+                if (item.selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier
+            )
     val mod =
         if (onLongClickId != null) {
             baseMod.combinedClickable(
@@ -1237,8 +1334,8 @@ private fun RenderListItem(
     SegmentedListItem(
         modifier = mod,
         centerSlots = true,
-        headlineContent = { Text(item.headline) },
-        supportingContent = item.supporting?.let { s -> { Text(s) } },
+        headlineContent = { Text(item.headline, maxLines = maxLines, overflow = overflow) },
+        supportingContent = item.supporting?.let { s -> { Text(s, maxLines = maxLines, overflow = overflow) } },
         leadingContent = leading,
         trailingContent = trailing,
         enabled = item.enabled,

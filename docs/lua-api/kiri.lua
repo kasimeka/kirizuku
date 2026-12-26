@@ -15,6 +15,8 @@
 ---| "accessibility"
 ---| "activities"
 ---| "files"
+---| "files.read"
+---| "files.write"
 ---| "installer"
 ---| "mergesplits"
 ---| "wifi"
@@ -82,6 +84,14 @@
 ---@class KiriBackEvent
 ---@field type "back"
 
+--- Rows `offset` until `offset + limit` of a `ui.paged_list` came near the screen: answer with a `paged_list` whose
+--- `items` are those rows, all `limit` of them unless the list ends before.
+---@class KiriWindowEvent
+---@field type "window"
+---@field id string
+---@field offset integer
+---@field limit integer
+
 ---@alias KiriEvent
 ---| KiriClickEvent
 ---| KiriLongClickEvent
@@ -92,6 +102,7 @@
 ---| KiriSheetDismissEvent
 ---| KiriTabEvent
 ---| KiriBackEvent
+---| KiriWindowEvent
 
 ---@class KiriChoiceOption
 ---@field value string
@@ -119,6 +130,45 @@
 ---@field type string
 ---@field id string?
 ---@field [string] any
+
+---@class UiPagedListProps
+---@field id string One id per list shown (a folder's path, say): a new id starts at the top, a known one where it was.
+---@field total integer Rows in the whole list.
+---@field offset integer Rows before the first of `items`.
+---@field items KiriUiNode[] At most 256 rows; the rest are asked for with `KiriWindowEvent`.
+
+---@class UiErrorCardProps
+---@field message string
+---@field action_id string?
+---@field action_label string?
+
+---@class UiConfirmDialogProps
+---@field id string
+---@field title string
+---@field message string
+---@field confirm_label string
+---@field dismiss_label string?
+---@field content KiriUiNode?
+
+---@class UiNameDialogProps
+---@field id string
+---@field title string
+---@field label string
+---@field initial string?
+
+---@class UiProgressDialogProps
+---@field id string
+---@field title string
+---@field fraction number?
+---@field caption string?
+---@field cancellable boolean? Cancelling sends a click on `<id>:cancel`.
+---@field content KiriUiNode?
+
+---@class UiDoneDialogProps
+---@field id string
+---@field title string
+---@field message string?
+---@field content KiriUiNode?
 
 ---@class UiTextProps
 ---@field text string
@@ -250,6 +300,11 @@ function ui.tabs(props) end
 ---@return KiriUiNode
 function ui.list(props) end
 
+--- A continuous list of any length, of which the extension holds only the rows near the screen.
+---@param props UiPagedListProps
+---@return KiriUiNode
+function ui.paged_list(props) end
+
 ---@param props table
 ---@return KiriUiNode
 function ui.column(props) end
@@ -376,7 +431,7 @@ function ui.empty(props) end
 ---@return KiriUiNode
 function ui.loading(props) end
 
----@param props { message: string, action_id?: string, action_label?: string }
+---@param props UiErrorCardProps
 ---@return KiriUiNode
 function ui.error_card(props) end
 
@@ -384,7 +439,7 @@ function ui.error_card(props) end
 ---@return KiriUiNode
 function ui.display_menu(props) end
 
----@param props table
+---@param props UiConfirmDialogProps
 ---@return KiriUiNode
 function ui.confirm_dialog(props) end
 
@@ -392,15 +447,15 @@ function ui.confirm_dialog(props) end
 ---@return KiriUiNode
 function ui.alert_dialog(props) end
 
----@param props table
+---@param props UiNameDialogProps
 ---@return KiriUiNode
 function ui.name_dialog(props) end
 
----@param props table
+---@param props UiProgressDialogProps
 ---@return KiriUiNode
 function ui.progress_dialog(props) end
 
----@param props table
+---@param props UiDoneDialogProps
 ---@return KiriUiNode
 function ui.done_dialog(props) end
 
@@ -411,6 +466,18 @@ function ui.cancel_dialog(props) end
 ---@param props table
 ---@return KiriUiNode
 function ui.bottom_sheet(props) end
+
+---@param props { items: { id: string, label: string }[] }
+---@return KiriUiNode
+function ui.breadcrumbs(props) end
+
+---@param props { id: string, label: string, icon?: string, expanded?: boolean, items?: { id: string, label: string, icon?: string, enabled?: boolean }[] }
+---@return KiriUiNode
+function ui.fab_menu(props) end
+
+---@param props { id: string, open?: boolean, title?: string, sections: { title?: string, items: { id: string, label: string, icon?: string, selected?: boolean, badge?: string }[] }[] }
+---@return KiriUiNode
+function ui.drawer(props) end
 
 ---@class KiriGlobal
 ---@field ui KiriUiNamespace
@@ -447,13 +514,13 @@ function kiri.machine(spec) end
 ---@param fn fun()
 function kiri.spawn(fn) end
 
----@param slice KiriCapability | "core"
+---@param slice KiriCapability | "core" | "files_read" | "files_write"
 ---@param method string
 ---@param args table?
 ---@return any
 function kiri.await(slice, method, args) end
 
----@param slice KiriCapability | "core"
+---@param slice KiriCapability | "core" | "files_read" | "files_write"
 ---@param method string
 ---@param args table?
 ---@return any

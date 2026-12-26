@@ -3,11 +3,13 @@ package moe.shizuku.manager.toolbox.files
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.database.Cursor
+import android.database.MatrixCursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
 import java.io.FileNotFoundException
 import java.io.IOException
-import moe.shizuku.manager.files.PrivilegedFiles
+import moe.shizuku.manager.files.FilesBackend
 
 /**
  * Hands a privileged file to another app.
@@ -19,8 +21,8 @@ import moe.shizuku.manager.files.PrivilegedFiles
  * shell's process.
  *
  * So this is a provider of our own whose [openFile] does nothing but ask for that descriptor. The platform calls it in
- * our process, we ask [PrivilegedFiles] for an fd, and the fd we hand back was opened by the shell - which is exactly
- * the point. The receiving app reads a file it has no business being able to read, through a grant that lasts as long
+ * our process, we ask [FilesBackend] for an fd, and the fd we hand back was opened by the shell - which is exactly the
+ * point. The receiving app reads a file it has no business being able to read, through a grant that lasts as long
  * as the intent does.
  *
  * Read-only on purpose, and narrow: a caller names a path, and every path costs the shell's own permission check on the
@@ -36,11 +38,10 @@ class PrivilegedFileProvider : ContentProvider() {
         // this app offers needs it yet.
         if (mode != "r") throw FileNotFoundException("this provider only reads")
 
-        val path =
-            uri.path?.removePrefix("/")?.takeIf { it.isNotEmpty() } ?: throw FileNotFoundException("no path in $uri")
+        val path = uri.path?.takeIf { it.length > 1 } ?: throw FileNotFoundException("no path in $uri")
 
         return try {
-            PrivilegedFiles.openRead(path)
+            FilesBackend.openRead(path)
         } catch (e: IOException) {
             // The platform's own refusal is the message worth passing on: "permission denied" says
             // what happened, where a generic failure would not.
@@ -59,13 +60,26 @@ class PrivilegedFileProvider : ContentProvider() {
      */
     override fun getType(uri: Uri): String = mimeOf(uri.path?.substringAfterLast('/').orEmpty())
 
+    /** Name and size, which apps ask for before they open a file and often fail without. */
     override fun query(
         uri: Uri,
         projection: Array<out String>?,
         selection: String?,
         selectionArgs: Array<out String>?,
         sortOrder: String?,
-    ): Cursor? = null
+    ): Cursor {
+        val columns = projection ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+        val path = uri.path.orEmpty()
+        val row =
+            columns.map { column ->
+                when (column) {
+                    OpenableColumns.DISPLAY_NAME -> path.substringAfterLast('/')
+                    OpenableColumns.SIZE -> FilesBackend.statRich(path)?.size
+                    else -> null
+                }
+            }
+        return MatrixCursor(columns, 1).apply { addRow(row) }
+    }
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? = throw UnsupportedOperationException("read only")
 

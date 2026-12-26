@@ -42,4 +42,12 @@ class ConflictPlanTest {
         assertEquals(ConflictPlan.Scope.APPLY_ALL, ConflictPlan.Scope.fromWire("apply_all"))
         assertEquals(ConflictPlan.Scope.THIS_ITEM, ConflictPlan.Scope.fromWire("other"))
     }
+
+    @Test
+    fun placementTellsWhatACopyWouldDestroy() {
+        assertEquals(ConflictPlan.Placement.SAME, ConflictPlan.placementOf("/a/b", "/a/b"))
+        assertEquals(ConflictPlan.Placement.INSIDE_SOURCE, ConflictPlan.placementOf("/a/b", "/a/b/c/b"))
+        assertEquals(ConflictPlan.Placement.HOLDS_SOURCE, ConflictPlan.placementOf("/a/b/b", "/a/b"))
+        assertEquals(ConflictPlan.Placement.SEPARATE, ConflictPlan.placementOf("/a/b", "/a/bc"))
+    }
 }

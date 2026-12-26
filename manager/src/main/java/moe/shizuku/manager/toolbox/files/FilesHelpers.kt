@@ -1,11 +1,14 @@
 package moe.shizuku.manager.toolbox.files
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -15,6 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
 import moe.shizuku.manager.files.FileOperations
+import moe.shizuku.manager.files.FilesBackend
 import moe.shizuku.manager.files.PrivilegedFiles
 import moe.shizuku.manager.log.FilesEvent
 import moe.shizuku.manager.log.FilesWhat
@@ -80,17 +84,45 @@ internal fun formatFileDetail(entry: PrivilegedFiles.Entry): String =
         "${sizeText(entry.size)} · ${DateFormat.getDateInstance(DateFormat.SHORT).format(Date(entry.modified))}"
     }
 
-internal fun openFileWith(context: Context, path: String, name: String): Boolean {
+/**
+ * Opens a file in another app, the user's default for its type unless they [choose]. False when no app takes it: asking
+ * first would need to see every app, where starting one does not.
+ */
+internal fun openFileWith(context: Context, path: String, name: String, choose: Boolean = false): Boolean {
     val uri = Uri.Builder().scheme("content").authority("${context.packageName}.files").path(path).build()
-    val intent =
+    val view =
         Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, mimeOf(name))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-    return runCatching {
-            context.startActivity(intent)
-            true
+    // The package installer here claims every file of an unknown type, and only a chooser can leave it out.
+    val own = Intent(view).setPackage(context.packageName).resolveActivity(context.packageManager)
+    val intent =
+        if (choose || own != null) {
+            Intent.createChooser(view, null)
+                .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, listOfNotNull(own).toTypedArray())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } else {
+            view
         }
-        .getOrDefault(false)
+    return try {
+        context.startActivity(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
+        // An app may claim the type with an activity that it does not let others start.
+        false
+    }
+}
+
+/** [bytes] as text that saves back to the same bytes, or null when they are not UTF-8 text. */
+internal fun editableText(bytes: ByteArray): String? {
+    if (0.toByte() in bytes) return null
+    return try {
+        Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+    } catch (_: CharacterCodingException) {
+        null
+    }
 }
 
 internal sealed interface FilePreview {
@@ -103,7 +135,7 @@ internal sealed interface FilePreview {
 
 internal fun loadPreview(path: String): FilePreview =
     try {
-        val descriptor = PrivilegedFiles.openRead(path)
+        val descriptor = FilesBackend.openRead(path)
         ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
             val buf = ByteArray(PREVIEW_LIMIT)
             var filled = 0

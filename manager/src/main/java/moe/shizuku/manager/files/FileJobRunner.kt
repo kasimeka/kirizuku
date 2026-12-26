@@ -196,7 +196,20 @@ object FileJobRunner {
         val srcIsDir = srcStat.kind == ModeBits.EntryKind.DIRECTORY
         val existingDest = FilesBackend.statRich(destPath)
 
-        if (existingDest != null && src != destPath) {
+        // Canonical, since /sdcard and /storage/emulated/0 are one folder and a file copied onto itself is emptied.
+        val placement = ConflictPlan.placementOf(canonical(src), canonical(destPath))
+        when (placement) {
+            INSIDE_SOURCE -> error("cannot put $name inside itself")
+            SAME -> {
+                if (move) return false
+                val copyName = ConflictPlan.keepBothName(name) { FilesBackend.exists(FsPath.join(destDir, it)) }
+                destPath = FsPath.join(destDir, copyName)
+            }
+            SEPARATE,
+            HOLDS_SOURCE -> Unit
+        }
+
+        if (existingDest != null && placement != SAME) {
             val destIsDir = existingDest.kind == ModeBits.EntryKind.DIRECTORY
             val kind = ConflictPlan.classify(srcIsDir, destIsDir)
             val decision = applyAllRef() ?: awaitConflict(job, src, destPath, kind)
@@ -209,7 +222,10 @@ object FileJobRunner {
                     val newName = ConflictPlan.keepBothName(name) { FilesBackend.exists(FsPath.join(destDir, it)) }
                     destPath = FsPath.join(destDir, newName)
                 }
-                ConflictPlan.Action.REPLACE -> FilesBackend.delete(destPath, recursive = true)
+                ConflictPlan.Action.REPLACE -> {
+                    check(placement != HOLDS_SOURCE) { "cannot replace the folder that holds $name" }
+                    FilesBackend.delete(destPath, recursive = true)
+                }
                 ConflictPlan.Action.MERGE -> Unit
             }
         }
@@ -221,6 +237,7 @@ object FileJobRunner {
         if (srcIsDir) {
             FilesBackend.mkdir(destPath)
             val listing = FilesBackend.listRich(src)
+            check(!listing.truncated) { "$name holds more files than can be copied at once" }
             for (child in listing.entries) {
                 if (job.cancelled.get()) return false
                 val childSrc = FsPath.join(src, child.name.display)
@@ -251,6 +268,8 @@ object FileJobRunner {
         }
         return !job.cancelled.get()
     }
+
+    private fun canonical(path: String): String = runCatching { File(path).canonicalPath }.getOrDefault(path)
 
     private fun awaitConflict(
         job: ActiveJob,

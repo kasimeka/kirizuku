@@ -35,8 +35,8 @@ object PrivilegedFiles {
 
     /** Name, kind, size and modification time. */
     private const val LISTING_FIELDS = 4
-    private const val RICH_FIELDS = 9
-    const val DIR_ENTRIES_MAX = 8_192
+    private const val RICH_FIELDS = 10
+    const val DIR_ENTRIES_MAX = 100_000
     private const val TRUNCATED_MARKER = "#TRUNCATED"
 
     data class Entry(
@@ -56,7 +56,13 @@ object PrivilegedFiles {
         val modified: Long,
         val symlinkTarget: FsPath.RawPath?,
         val selinuxContext: String?,
-    )
+        /** What a symlink leads to, or null for anything else and for a broken one. */
+        val targetKind: ModeBits.EntryKind? = null,
+    ) {
+        /** Whether opening it shows a folder. */
+        val opensAsDirectory: Boolean
+            get() = (targetKind ?: kind) == ModeBits.EntryKind.DIRECTORY
+    }
 
     data class RichListing(
         val entries: List<RichEntry>,
@@ -86,11 +92,15 @@ object PrivilegedFiles {
     /** No permission check: the server allows the manager by package name regardless. */
     fun isAvailable(): Boolean = ShizukuStateMachine.isRunning()
 
-    @Throws(IOException::class) fun list(path: String): List<Entry> = call { it.list(path) }.let(::parse)
+    @Throws(IOException::class) fun list(path: String): List<Entry> = parse(lines(call { it.list(path) }))
 
     @Throws(IOException::class)
     fun listRich(path: String, maxEntries: Int = DIR_ENTRIES_MAX): RichListing =
-        call { it.listRich(path, maxEntries.coerceIn(1, DIR_ENTRIES_MAX)) }.let(::parseRich)
+        parseRich(lines(call { it.listRich(path, maxEntries.coerceIn(1, DIR_ENTRIES_MAX)) }))
+
+    /** At its end the stream asks the pipe by itself whether the service broke off before it, and throws. */
+    private fun lines(listing: ParcelFileDescriptor): List<String> =
+        ParcelFileDescriptor.AutoCloseInputStream(listing).bufferedReader().use { it.readLines() }
 
     @Throws(IOException::class)
     fun statRich(path: String): RichEntry? = call { it.statRich(path) }?.let(::parseRichLine)
@@ -276,21 +286,8 @@ object PrivilegedFiles {
         }
     }
 
-    private fun parseRich(listing: String): RichListing {
-        if (listing.isEmpty()) return RichListing(emptyList(), truncated = false)
-        var truncated = false
-        val out = ArrayList<RichEntry>()
-        for (line in listing.lineSequence()) {
-            if (line == TRUNCATED_MARKER) {
-                truncated = true
-                continue
-            }
-            if (line.isNotEmpty()) {
-                parseRichLine(line)?.let { out.add(it) }
-            }
-        }
-        return RichListing(out, truncated = truncated)
-    }
+    private fun parseRich(lines: List<String>): RichListing =
+        RichListing(entries = lines.mapNotNull(::parseRichLine), truncated = lines.lastOrNull() == TRUNCATED_MARKER)
 
     private fun parseRichLine(line: String): RichEntry? {
         val fields = line.split('\t', limit = RICH_FIELDS)
@@ -324,25 +321,23 @@ object PrivilegedFiles {
             modified = modified,
             symlinkTarget = targetBytes?.let(FsPath::fromBytes),
             selinuxContext = selinux?.ifEmpty { null },
+            targetKind = fields[9].takeIf { it.isNotEmpty() }?.let(ModeBits.EntryKind::fromWire),
         )
     }
 
-    private fun parse(listing: String): List<Entry> =
-        listing
-            .lineSequence()
-            .mapNotNull { line ->
-                val fields = line.split('\t', limit = LISTING_FIELDS)
-                if (fields.size != LISTING_FIELDS) return@mapNotNull null
-                val size = fields[2].toLongOrNull() ?: return@mapNotNull null
-                val modified = fields[3].toLongOrNull() ?: return@mapNotNull null
-                Entry(
-                    name = unescape(fields[0]),
-                    directory = fields[1] == "d",
-                    size = size,
-                    modified = modified,
-                )
-            }
-            .toList()
+    private fun parse(lines: List<String>): List<Entry> =
+        lines.mapNotNull { line ->
+            val fields = line.split('\t', limit = LISTING_FIELDS)
+            if (fields.size != LISTING_FIELDS) return@mapNotNull null
+            val size = fields[2].toLongOrNull() ?: return@mapNotNull null
+            val modified = fields[3].toLongOrNull() ?: return@mapNotNull null
+            Entry(
+                name = unescape(fields[0]),
+                directory = fields[1] == "d",
+                size = size,
+                modified = modified,
+            )
+        }
 
     private fun unescape(name: String): String {
         val out = StringBuilder(name.length)

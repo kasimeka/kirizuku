@@ -5,6 +5,10 @@
 // itself - Android/data, Android/obb, /system, /proc - and the descriptor is seekable, which a
 // pipe from a `cat` would not be.
 //
+// A listing comes back through a pipe, because a call's reply is held to the 1 MB that a process has for all of its binder
+// calls together, and a folder of a few thousand files is past it. The pipe is a reliable one: an error on this side is
+// an error on the reader's.
+//
 // Deliberately four methods and no more. Anything that can be built out of them (copy, zip,
 // search) belongs in the app, where the progress and the conflict handling are; what cannot be
 // built out of them - reaching a file this uid may not reach - is what is here.
@@ -45,15 +49,16 @@ interface IPrivilegedFiles {
      * escaped as `\\`, `\t` and `\n` - the tab being what keeps a name with a tab in it from
      * forging a field. Names come first so that everything after the third tab is the name.
      */
-    String list(String path);
+    ParcelFileDescriptor list(String path);
 
     /**
      * Rich directory listing backed by `android.system.Os` syscalls (`lstat`, `readlink`, `getxattr`).
      *
-     * Each record is `nameB64 \t kind \t mode \t uid \t gid \t size \t mtimeMs \t targetB64 \t selinuxB64`,
-     * capped at [maxEntries]. A trailing `#TRUNCATED` line signals more entries exist.
+     * Each record is `nameB64 \t kind \t mode \t uid \t gid \t size \t mtimeMs \t targetB64 \t selinuxB64 \t targetKind`,
+     * capped at [maxEntries]. A trailing `#TRUNCATED` line signals more entries exist. A folder that cannot be read is
+     * refused rather than shown as an empty one.
      */
-    String listRich(String path, int maxEntries);
+    ParcelFileDescriptor listRich(String path, int maxEntries);
 
     /** Single-entry `lstat` record in the same format as [listRich], or null when absent/unreadable. */
     String statRich(String path);

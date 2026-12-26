@@ -3,23 +3,29 @@ package moe.shizuku.manager.ext.cap
 import android.content.Context
 import android.os.Environment
 import java.io.FileInputStream
+import java.io.InputStream
 import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.ext.vm.asArrayOrNull
+import moe.shizuku.manager.ext.vm.asBoolOrNull
 import moe.shizuku.manager.ext.vm.asIntOrNull
 import moe.shizuku.manager.ext.vm.asMapOrNull
 import moe.shizuku.manager.ext.vm.asStrOrNull
 import moe.shizuku.manager.files.ArchiveCodec
+import moe.shizuku.manager.files.DirectoryPages
+import moe.shizuku.manager.files.DirectoryView
 import moe.shizuku.manager.files.FilesBackend
 import moe.shizuku.manager.files.FsPath
 import moe.shizuku.manager.files.ModeBits
 import moe.shizuku.manager.files.PrivilegedFiles
 import moe.shizuku.manager.toolbox.files.FilePreview
+import moe.shizuku.manager.toolbox.files.editableText
 import moe.shizuku.manager.toolbox.files.fileKindIconName
 import moe.shizuku.manager.toolbox.files.formatFileDetail
 import moe.shizuku.manager.toolbox.files.kindOf
 import moe.shizuku.manager.toolbox.files.loadPreview
+import moe.shizuku.manager.toolbox.files.mimeOf
 import moe.shizuku.manager.toolbox.files.openFileWith
 import moe.shizuku.manager.toolbox.install.isInstallerPackage
 
@@ -27,6 +33,8 @@ import moe.shizuku.manager.toolbox.install.isInstallerPackage
 class FilesReadCapability(private val context: Context) : CapabilityProvider {
     override val capability: Capability = Capability.FILES_READ
     override val sliceName: String = "files_read"
+
+    private val pages = DirectoryPages { path -> FilesBackend.listRich(path) }
 
     override fun requiresRuntimeGrant(method: String): Boolean =
         method !in setOf("is_available", "accepts_install", "storages")
@@ -42,6 +50,7 @@ class FilesReadCapability(private val context: Context) : CapabilityProvider {
                 )
             "storages" -> listStorages()
             "list" -> listDir(m)
+            "names" -> listNames(m)
             "stat" -> statPath(m)
             "preview" -> previewPath(m)
             "read_text" -> readTextFile(m)
@@ -49,7 +58,8 @@ class FilesReadCapability(private val context: Context) : CapabilityProvider {
             "open_with" -> {
                 val path = m["path"].asStrOrNull().orEmpty()
                 val name = m["name"].asStrOrNull().orEmpty()
-                LuaValue.map("opened" to LuaValue.Bool(openFileWith(context, path, name)))
+                val choose = m["choose"].asBoolOrNull() == true
+                LuaValue.map("opened" to LuaValue.Bool(openFileWith(context, path, name, choose)))
             }
             "accepts_install" -> {
                 val name = m["name"].asStrOrNull().orEmpty()
@@ -93,14 +103,23 @@ class FilesReadCapability(private val context: Context) : CapabilityProvider {
 
     private fun listDir(m: Map<String, LuaValue>): LuaValue {
         val path = m["path"].asStrOrNull() ?: Environment.getExternalStorageDirectory().path
-        val limit = (m["limit"].asIntOrNull() ?: PrivilegedFiles.DIR_ENTRIES_MAX).coerceIn(1, PrivilegedFiles.DIR_ENTRIES_MAX)
-        val result = runCatching { FilesBackend.listRich(path, limit) }
+        val result = runCatching {
+            pages.page(
+                path = path,
+                view = viewOf(m),
+                offset = m["offset"].asIntOrNull() ?: 0,
+                limit = (m["limit"].asIntOrNull() ?: PAGE_ROWS_MAX).coerceIn(1, PAGE_ROWS_MAX),
+                refresh = m["refresh"].asBoolOrNull() == true,
+            )
+        }
         return result.fold(
-            onSuccess = { listing ->
+            onSuccess = { page ->
                 LuaValue.map(
                     "ok" to LuaValue.Bool(true),
-                    "truncated" to LuaValue.Bool(listing.truncated),
-                    "entries" to LuaValue.Array(listing.entries.map(::entryToLua)),
+                    "offset" to LuaValue.of(page.offset),
+                    "total" to LuaValue.of(page.total),
+                    "truncated" to LuaValue.Bool(page.truncated),
+                    "entries" to LuaValue.Array(page.entries.map(::entryToLua)),
                 )
             },
             onFailure = { err ->
@@ -111,6 +130,24 @@ class FilesReadCapability(private val context: Context) : CapabilityProvider {
             },
         )
     }
+
+    /** Every name a folder shows, for selecting them all without holding their entries. */
+    private fun listNames(m: Map<String, LuaValue>): LuaValue {
+        val path = m["path"].asStrOrNull().orEmpty()
+        val page = pages.page(path, viewOf(m), offset = 0, limit = NAMES_MAX, refresh = false)
+        return LuaValue.map(
+            "names" to LuaValue.Array(page.entries.map { LuaValue.of(it.name.display) }),
+            "total" to LuaValue.of(page.total),
+        )
+    }
+
+    private fun viewOf(m: Map<String, LuaValue>): DirectoryView =
+        DirectoryView(
+            sort = DirectoryView.Sort.fromWire(m["sort"].asStrOrNull()),
+            descending = m["descending"].asBoolOrNull() == true,
+            showHidden = m["show_hidden"].asBoolOrNull() == true,
+            search = m["search"].asStrOrNull().orEmpty(),
+        )
 
     private fun statPath(m: Map<String, LuaValue>): LuaValue {
         val path = m["path"].asStrOrNull() ?: return LuaValue.map("ok" to LuaValue.Bool(false), "error" to LuaValue.of("missing path"))
@@ -141,11 +178,13 @@ class FilesReadCapability(private val context: Context) : CapabilityProvider {
             }
             FilesBackend.openRead(path).use { pfd ->
                 FileInputStream(pfd.fileDescriptor).use { input ->
-                    val bytes = input.readNBytes(TEXT_EDITOR_BYTES_MAX + 1)
+                    val bytes = readAtMost(input, TEXT_EDITOR_BYTES_MAX + 1)
                     if (bytes.size > TEXT_EDITOR_BYTES_MAX) {
                         LuaValue.map("ok" to LuaValue.Bool(false), "too_large" to LuaValue.Bool(true))
                     } else {
-                        LuaValue.map("ok" to LuaValue.Bool(true), "text" to LuaValue.of(String(bytes, Charsets.UTF_8)))
+                        // Shown as text it is not, a file would be saved as that text too.
+                        editableText(bytes)?.let { LuaValue.map("ok" to LuaValue.Bool(true), "text" to LuaValue.of(it)) }
+                            ?: LuaValue.map("ok" to LuaValue.Bool(false), "error" to LuaValue.of("not a text file"))
                     }
                 }
             }
@@ -200,7 +239,7 @@ class FilesReadCapability(private val context: Context) : CapabilityProvider {
     }
 
     private fun entryToLua(entry: PrivilegedFiles.RichEntry): LuaValue {
-        val isDir = entry.kind == ModeBits.EntryKind.DIRECTORY
+        val isDir = entry.opensAsDirectory
         val uiKind = kindOf(entry.name.display, isDir)
         val compatEntry = PrivilegedFiles.Entry(entry.name.display, isDir, entry.size, entry.modified)
         val targetMap =
@@ -225,7 +264,8 @@ class FilesReadCapability(private val context: Context) : CapabilityProvider {
             "modified" to LuaValue.of(entry.modified),
             "symlink_target" to targetMap,
             "selinux" to (entry.selinuxContext?.let(LuaValue::Str) ?: LuaValue.Nil),
-            "is_archive" to LuaValue.Bool(FsPath.isArchiveName(entry.name.display)),
+            "is_archive" to LuaValue.Bool(!isDir && FsPath.isArchiveName(entry.name.display)),
+            "mime" to LuaValue.of(mimeOf(entry.name.display)),
             "kind" to LuaValue.of(uiKind.name.lowercase()),
             "icon" to LuaValue.of(fileKindIconName(uiKind)),
             "detail" to LuaValue.of(formatFileDetail(compatEntry)),
@@ -233,8 +273,23 @@ class FilesReadCapability(private val context: Context) : CapabilityProvider {
     }
 
     private companion object {
+        const val PAGE_ROWS_MAX = 1_024
+        const val NAMES_MAX = 16_384
         const val HEX_CHARS = "0123456789abcdef"
-        const val TEXT_EDITOR_BYTES_MAX = 2 * 1024 * 1024
+        /** The text crosses into the extension's VM, capped at 8 MiB, several times over; a longer file is previewed. */
+        const val TEXT_EDITOR_BYTES_MAX = 256 * 1024
+
+        /** InputStream.readNBytes, which Android has from 13 on. */
+        fun readAtMost(input: InputStream, limit: Int): ByteArray {
+            val buffer = ByteArray(limit)
+            var filled = 0
+            while (filled < limit) {
+                val read = input.read(buffer, filled, limit - filled)
+                if (read < 0) break
+                filled += read
+            }
+            return buffer.copyOf(filled)
+        }
 
         fun toHex(bytes: ByteArray): String {
             val out = CharArray(bytes.size * 2)

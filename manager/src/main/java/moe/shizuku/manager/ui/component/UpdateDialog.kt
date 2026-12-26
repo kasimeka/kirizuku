@@ -161,7 +161,7 @@ private fun UpdateProgressSection(installProgress: UpdateHelper.InstallProgress)
 }
 
 @Composable
-private fun ReleaseNotes(blocks: List<NoteBlock>) {
+internal fun ReleaseNotes(blocks: List<NoteBlock>) {
     blocks.forEach { block ->
         val text = annotated(block.spans)
         when (block) {

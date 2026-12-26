@@ -9,6 +9,9 @@ import android.system.StructStat
 import android.util.Base64
 import androidx.annotation.Keep
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import kotlin.concurrent.thread
 
 /**
  * The other side of [IPrivilegedFiles], running in a process Shizuku started for this app.
@@ -59,14 +62,14 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
      * columns are separated by. Reading the directory in-process gives the names the filesystem actually holds, and the
      * escaping in [escape] keeps a name from forging a record of its own.
      */
-    override fun list(path: String): String {
-        val entries = File(path).listFiles() ?: return ""
+    override fun list(path: String): ParcelFileDescriptor {
+        val entries = File(path).listFiles().orEmpty()
 
         // Directories first, then by name, so the screen and the service agree on the order and
         // the app is not sorting several hundred records it just paid a binder call for.
         val sorted = entries.sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() })
 
-        return sorted.joinToString("\n") { entry ->
+        return streamed(sorted.asSequence()) { entry ->
             val size = if (entry.isDirectory) 0L else runCatching { entry.length() }.getOrDefault(0L)
             escape(entry.name) +
                 '\t' +
@@ -78,26 +81,32 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
         }
     }
 
-    override fun listRich(path: String, maxEntries: Int): String {
-        val dir = File(path)
-        val names = dir.list() ?: return ""
-        val cap = maxEntries.coerceIn(1, DIR_ENTRIES_MAX)
-        val truncated = names.size > cap
-        val limit = minOf(names.size, cap)
+    override fun listRich(path: String, maxEntries: Int): ParcelFileDescriptor {
+        val names = File(path).list() ?: error("cannot read the folder $path")
         val base = if (path.endsWith("/")) path else "$path/"
-        val sb = StringBuilder(limit * 64)
-        for (i in 0 until limit) {
-            val name = names[i]
-            val fullPath = base + name
-            val line = formatRichEntry(name, fullPath)
-            if (sb.isNotEmpty()) sb.append('\n')
-            sb.append(line)
+        val marker = if (names.size > maxEntries) sequenceOf(TRUNCATED_MARKER) else emptySequence()
+        val records = names.asSequence().take(maxEntries).map { name -> formatRichEntry(name, base + name) }
+        return streamed(records + marker) { it }
+    }
+
+    /** Writes one line per item, on a thread of its own because the pipe holds far less than a listing. */
+    private fun <T> streamed(items: Sequence<T>, line: (T) -> String): ParcelFileDescriptor {
+        val (reading, writing) = ParcelFileDescriptor.createReliablePipe()
+        thread(name = "kiri-listing") {
+            try {
+                val out = FileOutputStream(writing.fileDescriptor).bufferedWriter()
+                for (item in items) {
+                    out.write(line(item))
+                    out.write("\n")
+                }
+                out.flush()
+                writing.close()
+            } catch (e: IOException) {
+                // The reader went away, or learns of it from the pipe.
+                val _ = runCatching { writing.closeWithError(e.message ?: "the listing broke off") }
+            }
         }
-        if (truncated) {
-            if (sb.isNotEmpty()) sb.append('\n')
-            sb.append(TRUNCATED_MARKER)
-        }
-        return sb.toString()
+        return reading
     }
 
     override fun statRich(path: String): String? {
@@ -128,7 +137,7 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
         val st = runCatching { Os.lstat(fullPath) }.getOrNull()
         if (st == null) {
             val nameB64 = b64(name.toByteArray(Charsets.UTF_8))
-            return "$nameB64\tunknown\t0\t0\t0\t0\t0\t\t"
+            return "$nameB64\t$KIND_UNKNOWN\t0\t0\t0\t0\t0\t\t\t"
         }
         return formatRichRecord(name, fullPath, st)
     }
@@ -138,6 +147,12 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
         val target =
             if (kind == KIND_SYMLINK) {
                 runCatching { Os.readlink(fullPath) }.getOrDefault("")
+            } else {
+                ""
+            }
+        val targetKind =
+            if (kind == KIND_SYMLINK) {
+                runCatching { kindFromMode(Os.stat(fullPath).st_mode) }.getOrDefault("")
             } else {
                 ""
             }
@@ -162,7 +177,7 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
         val nameB64 = b64(name.toByteArray(Charsets.UTF_8))
         val targetB64 = if (target.isEmpty()) "" else b64(target.toByteArray(Charsets.UTF_8))
         val selinuxB64 = if (selinux == null || selinux.isEmpty()) "" else b64(selinux)
-        return "$nameB64\t$kind\t${st.st_mode}\t${st.st_uid}\t${st.st_gid}\t${st.st_size}\t$mtimeMs\t$targetB64\t$selinuxB64"
+        return "$nameB64\t$kind\t${st.st_mode}\t${st.st_uid}\t${st.st_gid}\t${st.st_size}\t$mtimeMs\t$targetB64\t$selinuxB64\t$targetKind"
     }
 
     private fun kindFromMode(mode: Int): String =
@@ -195,9 +210,12 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
      */
     override fun delete(path: String, recursive: Boolean): Boolean {
         val file = File(path)
-        if (!file.exists()) return false
+        // Asked of the entry itself: what a link points to is not part of the tree, and a broken link is still there.
+        val mode = runCatching { Os.lstat(path).st_mode }.getOrNull() ?: return false
         val childrenGone =
-            !file.isDirectory || !recursive || file.listFiles()?.all { child -> delete(child.path, true) } ?: true
+            !OsConstants.S_ISDIR(mode) ||
+                !recursive ||
+                file.listFiles()?.all { child -> delete(child.path, true) } ?: true
         return childrenGone && file.delete()
     }
 
@@ -214,7 +232,6 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
     private companion object {
         /** Well under the binder's reply limit, so a long error cannot fail the call itself. */
         const val MAX_MESSAGE = 16 * 1024
-        const val DIR_ENTRIES_MAX = 8_192
         const val DEFAULT_FILE_MODE = 420 // 0644
         const val MODE_BITS_MASK = 4095 // 07777
         const val SELINUX_XATTR = "security.selinux"

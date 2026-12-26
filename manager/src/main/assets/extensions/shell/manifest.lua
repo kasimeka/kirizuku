@@ -1,7 +1,7 @@
 return {
   id = "shell",
   name = "Shell",
-  version = "1.0.0",
+  version = "1.1.0",
   description = "Interactive Shizuku shell with history, bookmarks, library, and autocomplete",
   icon = "outlined.terminal",
   api = 1,

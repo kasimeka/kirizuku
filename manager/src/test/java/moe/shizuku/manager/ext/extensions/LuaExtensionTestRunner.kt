@@ -41,7 +41,7 @@ internal object LuaExtensionTestRunner {
             "core" to setOf("toast", "shizuku_status", "clipboard_copy", "clipboard_read", "read_uri", "write_uri", "json_encode", "json_decode", "sleep", "i18n", "i18n_plural"),
             "device.info" to setOf("snapshot"),
             "display" to setOf("read", "set_size", "reset_size", "set_density", "reset_density", "set_min_refresh", "reset_min_refresh", "set_max_refresh", "reset_max_refresh"),
-            "files_read" to setOf("is_available", "storages", "list", "stat", "preview", "read_text", "archive_list", "open_with", "accepts_install", "open_installer"),
+            "files_read" to setOf("is_available", "storages", "list", "names", "stat", "preview", "read_text", "archive_list", "open_with", "accepts_install", "open_installer"),
             "files_write" to setOf("mkdir", "create_file", "rename", "chmod", "chown", "write_text", "archive_extract", "archive_create", "start_op", "op_status", "cancel_op", "start_job", "job_status", "resolve_conflict", "cancel_job"),
             "firewall" to setOf("is_supported", "is_active", "is_chain_on", "set_chain_on", "read_state", "set_blocked", "set_mobile_only", "set_gate"),
             "forcedark" to setOf("status", "set_enabled", "set_forced", "restart_app", "is_active"),

@@ -1,5 +1,4 @@
 local ui = kiri.ui
-local path_mod = require("path")
 
 local M = {}
 
@@ -76,9 +75,9 @@ function M.render_progress(job_state)
       return ui.progress_dialog({
         id = "job_dlg",
         title = op_title(s.op),
-        message = label,
+        caption = label,
         fraction = frac,
-        cancel_id = "job_cancel",
+        cancellable = true,
       })
     end,
     Conflict = function()
@@ -91,7 +90,7 @@ function M.render_progress(job_state)
       return ui.done_dialog({
         id = "job_err_dlg",
         title = op_title(s.op) .. " failed",
-        body = path_mod.basename(s.message or ""),
+        message = s.message,
       })
     end,
   })

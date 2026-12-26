@@ -28,16 +28,18 @@ function M.render_sheet(editor)
     content = ui.column({
       children = {
         ui.note({ text = status }),
-        ui.text_field({
-          id = "editor_text",
-          value = text,
-          label = "File contents",
-          multiline = true,
-        }),
+        -- Above the text, which takes all the height that is left.
         ui.button({
           id = "editor_save",
           label = "Save",
           enabled = editor.dirty == true,
+        }),
+        ui.text_field({
+          id = "editor_text",
+          value = text,
+          label = "File contents",
+          single_line = false,
+          monospace = true,
         }),
       },
     }),

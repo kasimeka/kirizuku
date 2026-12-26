@@ -39,6 +39,22 @@ object ConflictPlan {
 
     data class Decision(val action: Action, val scope: Scope)
 
+    /** Where a destination lies relative to its source, both canonical paths. */
+    enum class Placement {
+        SEPARATE,
+        SAME,
+        INSIDE_SOURCE,
+        HOLDS_SOURCE,
+    }
+
+    fun placementOf(source: String, dest: String): Placement =
+        when {
+            source == dest -> SAME
+            dest.startsWith("$source/") -> INSIDE_SOURCE
+            source.startsWith("$dest/") -> HOLDS_SOURCE
+            else -> SEPARATE
+        }
+
     fun classify(sourceIsDir: Boolean, destIsDir: Boolean): ConflictKind =
         when {
             sourceIsDir && destIsDir -> ConflictKind.DIR_ON_DIR

@@ -328,7 +328,6 @@ object ExtensionHost {
         val appContext = context.applicationContext
         val extStore = store(appContext)
         val id = extension.manifest.id
-        extStore.cacheManifest(extension.manifest)
         extStore.setEnabled(id, enabled)
         if (!enabled) {
             val session = synchronized(this) { activeSessions.remove(id) }
@@ -377,7 +376,6 @@ object ExtensionHost {
 
     fun setExtensionHidden(context: Context, extension: InstalledExtension, hidden: Boolean) {
         val extStore = store(context)
-        extStore.cacheManifest(extension.manifest)
         if (hidden) {
             setExtensionEnabled(context, extension, false)
         }

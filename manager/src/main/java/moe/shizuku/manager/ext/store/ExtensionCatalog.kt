@@ -7,6 +7,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import moe.shizuku.manager.utils.SimpleHttp
 import org.json.JSONObject
 
@@ -35,6 +36,8 @@ data class CatalogEntry(
     val defaultBranch: String = "main",
     val assetName: String? = null,
     val defaultInstalled: Boolean = true,
+    /** The extension API that the module's manifest asks for. */
+    val api: Int = 1,
 )
 
 data class ExtensionReleaseAsset(
@@ -69,6 +72,12 @@ data class ExtensionUpdate(
     val changelog: String,
     val asset: ExtensionReleaseAsset,
 )
+
+/** The updates found, and how many of the [asked] repositories did not answer. */
+data class ExtensionUpdateCheck(val updates: List<ExtensionUpdate>, val asked: Int, val unanswered: Int) {
+    val failed: Boolean
+        get() = asked > 0 && unanswered == asked
+}
 
 /**
  * Discovers Lua extensions from GitHub repositories tagged `kirizuku-extensions` / `kiri-extensions` (supporting
@@ -117,22 +126,25 @@ object ExtensionCatalog {
             entries
         }
 
-    suspend fun checkUpdates(installed: List<InstalledExtension>): List<ExtensionUpdate> =
+    suspend fun checkUpdates(installed: List<InstalledExtension>): ExtensionUpdateCheck =
         withContext(Dispatchers.IO) {
             val byRepo =
                 installed
                     .filter { !it.hidden && !it.sourceRepo.isNullOrBlank() }
                     .groupBy { requireNotNull(it.sourceRepo) }
-            if (byRepo.isEmpty()) return@withContext emptyList()
-
-            byRepo.entries
-                .chunked(CHECKS_AT_ONCE)
-                .flatMap { chunk ->
-                    coroutineScope {
-                        chunk.map { (repo, modules) -> async { checkRepoUpdates(repo, modules) } }.awaitAll()
+            val answers =
+                byRepo.entries
+                    .chunked(CHECKS_AT_ONCE)
+                    .flatMap { chunk ->
+                        coroutineScope {
+                            chunk.map { (repo, modules) -> async { checkRepoUpdates(repo, modules) } }.awaitAll()
+                        }
                     }
-                }
-                .flatten()
+            ExtensionUpdateCheck(
+                updates = answers.filterNotNull().flatten(),
+                asked = answers.size,
+                unanswered = answers.count { it == null },
+            )
         }
 
     suspend fun latestRelease(fullName: String): ExtensionRelease? =
@@ -216,6 +228,7 @@ object ExtensionCatalog {
                         defaultBranch = repo.defaultBranch,
                         assetName = obj.optString("asset", "").ifBlank { "$id.zip" },
                         defaultInstalled = obj.optBoolean("default_installed", true),
+                        api = obj.optInt("api", 1),
                     )
                 )
             }
@@ -262,23 +275,34 @@ object ExtensionCatalog {
         return cleaned.split('.').mapNotNull { it.toIntOrNull() }
     }
 
-    private fun checkRepoUpdates(repoFullName: String, modules: List<InstalledExtension>): List<ExtensionUpdate> {
+    /** Null when the repository's release could not be read. */
+    private fun checkRepoUpdates(repoFullName: String, modules: List<InstalledExtension>): List<ExtensionUpdate>? {
         val release =
             runCatching { getJson("https://api.github.com/repos/$repoFullName/releases/latest") }
                 .getOrNull()
                 ?.let(::parseRelease)
-                ?: return emptyList()
-        val tagVersion = release.tag.removePrefix("v").removePrefix("V")
-        val indexById =
+                ?: return null
+        val index =
             runCatching {
                 fetchRaw("https://raw.githubusercontent.com/$repoFullName/main/index.json")
                     ?.let { body -> parseIndexJson(body, ExtensionRepo(fullName = repoFullName)) }
-                    ?.associateBy { it.moduleId }
             }.getOrNull().orEmpty()
+        return updatesIn(release, index, repoFullName, modules)
+    }
 
+    /** The [modules] that [release] has newer, and that this app's extension API can run. */
+    internal fun updatesIn(
+        release: ExtensionRelease,
+        index: List<CatalogEntry>,
+        repoFullName: String,
+        modules: List<InstalledExtension>,
+    ): List<ExtensionUpdate> {
+        val tagVersion = release.tag.removePrefix("v").removePrefix("V")
+        val indexById = index.associateBy { it.moduleId }
         return modules.mapNotNull { ext ->
             val id = ext.manifest.id.value
             val indexed = indexById[id]
+            if (indexed != null && indexed.api > ExtensionManifest.CURRENT_API_VERSION) return@mapNotNull null
             val latestVersion = indexed?.version?.takeIf { it.isNotBlank() } ?: tagVersion
             if (!isNewerVersion(latestVersion, ext.manifest.version)) return@mapNotNull null
             val asset = release.assetFor(indexed?.assetName ?: "$id.zip") ?: return@mapNotNull null

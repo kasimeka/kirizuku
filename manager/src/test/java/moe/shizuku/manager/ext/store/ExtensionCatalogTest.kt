@@ -1,5 +1,8 @@
 package moe.shizuku.manager.ext.store
 
+import moe.shizuku.manager.ext.manifest.ExtensionHooks
+import moe.shizuku.manager.ext.manifest.ExtensionId
+import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -131,5 +134,57 @@ class ExtensionCatalogTest {
         assertTrue(ExtensionCatalog.isNewerVersion("v2.0", "1.9.9"))
         assertFalse(ExtensionCatalog.isNewerVersion("1.0.0", "1.0.0"))
         assertFalse(ExtensionCatalog.isNewerVersion("1.0.0", "1.0.1"))
+    }
+
+    private fun installed(id: String, version: String) =
+        InstalledExtension(
+            manifest =
+                ExtensionManifest(
+                    id = requireNotNull(ExtensionId.parse(id)),
+                    name = id,
+                    version = version,
+                    description = "",
+                    icon = "",
+                    api = 1,
+                    minSdk = 24,
+                    entry = "init.lua",
+                    capabilities = emptySet(),
+                    hooks = ExtensionHooks(),
+                ),
+            source = ExtensionSource.BuiltIn("extensions/$id"),
+            enabled = true,
+            sourceRepo = "alice/extensions",
+        )
+
+    @Test
+    fun `updates are the newer modules that this app can run`() {
+        val repo = ExtensionRepo(fullName = "alice/extensions")
+        val newerApi = ExtensionManifest.CURRENT_API_VERSION + 1
+        val index =
+            ExtensionCatalog.parseIndexJson(
+                """
+                {
+                  "modules": [
+                    { "id": "files", "version": "2.1.0", "api": ${ExtensionManifest.CURRENT_API_VERSION} },
+                    { "id": "shell", "version": "3.0.0", "api": $newerApi },
+                    { "id": "power", "version": "1.0.0" }
+                  ]
+                }
+                """.trimIndent(),
+                repo,
+            )
+        val release =
+            ExtensionRelease(
+                tag = "v9.9.9",
+                body = "- Plain rows",
+                assets = listOf("files", "shell", "power").map { ExtensionReleaseAsset("$it.zip", "https://example.com/$it") },
+            )
+        val modules = listOf(installed("files", "2.0.4"), installed("shell", "1.0.0"), installed("power", "1.0.0"))
+
+        val updates = ExtensionCatalog.updatesIn(release, index, repo.fullName, modules)
+
+        assertEquals(listOf("files"), updates.map { it.extension.manifest.id.value })
+        assertEquals("2.1.0", updates.single().latestVersion)
+        assertEquals("- Plain rows", updates.single().changelog)
     }
 }

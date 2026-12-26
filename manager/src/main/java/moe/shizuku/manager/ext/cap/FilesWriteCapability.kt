@@ -28,16 +28,24 @@ class FilesWriteCapability : CapabilityProvider {
         return when (method) {
             "mkdir" -> {
                 val path = m["path"].asStrOrNull().orEmpty()
+                if (FilesBackend.exists(path)) return fail(alreadyThere(path))
                 runBoolean { FilesBackend.mkdir(path); true }
             }
             "create_file" -> {
                 val path = m["path"].asStrOrNull().orEmpty()
+                if (FilesBackend.exists(path)) return fail(alreadyThere(path))
                 runBoolean { FilesBackend.createFile(path); true }
             }
             "rename" -> {
                 val from = m["from"].asStrOrNull().orEmpty()
                 val to = m["to"].asStrOrNull().orEmpty()
-                runBoolean { FilesBackend.rename(from, to) }
+                // The system call replaces what has the new name. Only the case may differ, on storage that ignores it.
+                if (!from.equals(to, ignoreCase = true) && FilesBackend.exists(to)) return fail(alreadyThere(to))
+                if (runCatching { FilesBackend.rename(from, to) }.getOrDefault(false)) {
+                    LuaValue.map("ok" to LuaValue.Bool(true))
+                } else {
+                    fail("Could not rename ${File(from).name}")
+                }
             }
             "chmod" -> {
                 val path = m["path"].asStrOrNull().orEmpty()
@@ -190,6 +198,7 @@ class FilesWriteCapability : CapabilityProvider {
         val format = ArchiveCodec.Format.fromWire(formatWire) ?: return fail("unsupported format")
         val sources = m["paths"].asArrayOrNull().orEmpty().mapNotNull { it.asStrOrNull() }
         if (sources.isEmpty()) return fail("no sources")
+        if (FilesBackend.exists(destPath)) return fail(alreadyThere(destPath))
         return runCatching {
             val collected = ArrayList<Pair<String, ByteArray>>()
             for (src in sources) {
@@ -232,6 +241,8 @@ class FilesWriteCapability : CapabilityProvider {
                 onSuccess = { LuaValue.map("ok" to LuaValue.Bool(it)) },
                 onFailure = { fail(it.message ?: it.javaClass.simpleName) },
             )
+
+    private fun alreadyThere(path: String): String = "${File(path).name} already exists"
 
     private fun fail(message: String): LuaValue =
         LuaValue.map("ok" to LuaValue.Bool(false), "error" to LuaValue.of(message))

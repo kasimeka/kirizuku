@@ -44,8 +44,14 @@ function M.render_sheet(prop)
     ui.list_item({ headline = "Path", supporting = prop.path }),
     ui.list_item({ headline = "Type", supporting = entry.entry_kind or "unknown" }),
     ui.list_item({ headline = "Size", supporting = tostring(entry.size or 0) .. " bytes" }),
-    ui.list_item({ headline = "Owner / Group", supporting = tostring(entry.uid or 0) .. ":" .. tostring(entry.gid or 0) }),
-    ui.list_item({ headline = "Mode", supporting = (entry.mode_symbolic or "") .. " (" .. M.octal_of(mode_bits) .. ")" }),
+    ui.list_item({
+      headline = "Owner / Group",
+      supporting = tostring(entry.uid or 0) .. ":" .. tostring(entry.gid or 0),
+    }),
+    ui.list_item({
+      headline = "Mode",
+      supporting = (entry.mode_symbolic or "") .. " (" .. M.octal_of(mode_bits) .. ")",
+    }),
   }
   if entry.symlink_target and entry.symlink_target.display then
     rows[#rows + 1] = ui.list_item({ headline = "Symlink target", supporting = entry.symlink_target.display })
@@ -57,7 +63,6 @@ function M.render_sheet(prop)
   rows[#rows + 1] = ui.section_header({ text = "Permissions" })
   for _, def in ipairs(BIT_DEFS) do
     rows[#rows + 1] = ui.list_item({
-      id = "prop_bit:" .. def.key,
       headline = def.label,
       switch_id = "prop_bit:" .. def.key,
       switch_checked = has_bit(mode_bits, def.bit),

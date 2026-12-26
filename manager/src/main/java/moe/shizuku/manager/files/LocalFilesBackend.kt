@@ -96,9 +96,10 @@ object LocalFilesBackend {
     }
 
     private fun deleteRecursive(file: File, recursive: Boolean): Boolean {
-        if (!file.exists()) return false
+        // As in PrivilegedFilesService.delete: a link goes, what it points to stays.
+        val mode = runCatching { Os.lstat(file.path).st_mode }.getOrNull() ?: return false
         val childrenGone =
-            !file.isDirectory || !recursive || file.listFiles()?.all { deleteRecursive(it, true) } ?: true
+            !OsConstants.S_ISDIR(mode) || !recursive || file.listFiles()?.all { deleteRecursive(it, true) } ?: true
         return childrenGone && file.delete()
     }
 
@@ -154,6 +155,12 @@ object LocalFilesBackend {
             modified = mtimeMs,
             symlinkTarget = target,
             selinuxContext = selinux,
+            targetKind =
+                if (kind == ModeBits.EntryKind.SYMLINK) {
+                    runCatching { ModeBits.kindOf(Os.stat(fullPath).st_mode) }.getOrNull()
+                } else {
+                    null
+                },
         )
     }
 }

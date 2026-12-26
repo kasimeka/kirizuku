@@ -91,6 +91,29 @@ return {
 }
 ```
 
+### Back
+
+The host decides what Back does, in one place for every extension: it closes what lies in front (a dialog, sheet, drawer, create menu, selection or search), then sends a click on the top bar's `back_id`, and leaves the extension only when there is none. Whenever a screen is a step inside your extension, give it a `back_id` and go back one step on that click; leave it out on the first screen.
+
+### Long lists
+
+`ui.list` holds all of its rows, and an extension's memory is capped at 8 MiB. Use `ui.paged_list` for anything that can grow: the extension keeps one window of at most 256 rows, the host draws a list of `total` rows and asks for the next window as the user scrolls.
+
+```lua
+body = ui.paged_list({ id = state.path, total = state.total, offset = state.offset, items = rows })
+
+-- in update:
+if event.type == "window" then
+  load_rows(event.offset, event.limit) -- then commit the new offset, total and rows
+end
+```
+
+It needs `api = 2` in the manifest (and in `index.json`), which keeps the extension off apps that do not have it.
+
+### Opening a file in another app
+
+`kiri.await("files_read", "open_with", { path = path, name = name, choose = false })` hands a file to the user's default app for its type, or to one they pick with `choose = true`. It returns `{ opened = false }` when no app takes it. The other app gets a read-only content URI for as long as its screen stays open, for files that only Shizuku can read too.
+
 ## Publishing & Discovery
 
 > **Built-in list search:** Do **not** add an inline `ui.search_field` inside app-list or searchable screen bodies. Pass `search_id`, `search_query`, and `search_hint` to `ui.top_bar` instead — the host renders the built-in top-bar search button and expandable search field automatically on phones and watches. Reserve `ui.search_field` for sheets or embedded pickers that do not have a `top_bar`.
@@ -109,13 +132,14 @@ Tag your GitHub repository with **`kirizuku-extensions`** (or `kiri-extensions`)
       "version": "1.0.0",
       "description": "Short summary shown in Discover.",
       "asset": "my_tool.zip",
+      "api": 1,
       "default_installed": true
     }
   ]
 }
 ```
 
-Extensions update independently of Kirizuku itself via **Manage extensions -> Check for updates**, which fetches each repository's latest GitHub release and displays its release notes as the changelog.
+Extensions update independently of Kirizuku itself via **Manage extensions -> Check for updates**, which fetches each repository's latest GitHub release and displays its release notes as the changelog. The app also looks by itself when it is opened, at most once an hour, and offers each new version once; turning off the app's own update checks turns this off too.
 
 ## Embedding `:extensions`
 

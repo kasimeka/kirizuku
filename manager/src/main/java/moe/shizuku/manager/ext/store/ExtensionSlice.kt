@@ -12,22 +12,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ext.cap.ExtensionGrant
 import moe.shizuku.manager.ext.cap.ExtensionPermissions
 import moe.shizuku.manager.ext.cap.RiskLevel
-import moe.shizuku.manager.ext.runtime.ExtensionSession
 import moe.shizuku.manager.ext.runtime.UiNavRequest
 import moe.shizuku.manager.ext.runtime.UiPermissionRequest
 import moe.shizuku.manager.ext.runtime.UiPickerRequest
@@ -74,21 +76,13 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
         onBack: () -> Unit,
         onOpenAppDetail: (UserPackage) -> Unit = {},
         onOpenExtension: (ExtensionToolboxItem) -> Unit = {},
+        sessions: ExtensionSessions = viewModel(),
     ) {
         if (!extension.enabled) {
             LaunchedEffect(Unit) { onBack() }
             return
         }
-        val session =
-            remember(extension.manifest.id) {
-                ExtensionHost.createSession(extension).also(ExtensionSession::start)
-            }
-        DisposableEffect(session) {
-            onDispose {
-                ExtensionHost.onSessionClosed(extension.manifest.id, session)
-                session.close()
-            }
-        }
+        val session = remember(extension.manifest.id) { sessions.of(extension) }
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
             session.dispatchResume()
         }
@@ -107,6 +101,10 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
                     ExtensionHost.findByRoute("ext:${req.extensionId}")?.let(onOpenExtension)
                     session.consumeNavRequest()
                 }
+                UiNavRequest.Leave -> {
+                    session.consumeNavRequest()
+                    onBack()
+                }
             }
         }
         val openDoc =
@@ -122,8 +120,13 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
                 val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
                 session.completePicker(listOfNotNull(uri?.toString()))
             }
+        // The request outlives a rotation under the open picker, which must not open a second one.
+        var pickerOpened by rememberSaveable { mutableStateOf(false) }
         LaunchedEffect(pickerRequest) {
-            when (val req = pickerRequest) {
+            val req = pickerRequest
+            if (req != null && pickerOpened) return@LaunchedEffect
+            pickerOpened = req != null
+            when (req) {
                 null -> Unit
                 is UiPickerRequest.OpenDocument -> openDoc.launch(req.mimeTypes.toTypedArray())
                 is UiPickerRequest.OpenMultipleDocuments -> openMulti.launch(req.mimeTypes.toTypedArray())
@@ -141,12 +144,13 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
         LuaExtensionScreen(
             title = title,
             state = state,
-            onBack = onBack,
+            onBack = session::dispatchBack,
             onClick = session::dispatchClick,
             onLongClick = { id ->
                 session.dispatch(LuaValue.map("type" to LuaValue.of("long_click"), "id" to LuaValue.of(id)))
             },
             onChange = session::dispatchChange,
+            onWindow = session::dispatchWindow,
         )
         permissionRequest?.let { req ->
             ExtensionPermissionDialog(
