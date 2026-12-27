@@ -51,14 +51,13 @@ class UtilitiesExtensionsTest {
                 listOf(
                     fakeApi("accessibility") { method, args ->
                         when (method) {
-                            "status" ->
+                            "kept_on" ->
                                 LuaValue.map(
-                                    "keep_alive" to LuaValue.Bool(true),
-                                    "auto_boot" to LuaValue.Bool(true),
-                                    "pinned_count" to LuaValue.of(1),
-                                    "shizuku_running" to LuaValue.Bool(true),
+                                    "keeping" to LuaValue.Bool(true),
+                                    "on_boot" to LuaValue.Bool(true),
+                                    "services" to LuaValue.Array(emptyList()),
                                 )
-                            "services" ->
+                            "get_any" ->
                                 page(
                                     LuaValue.map(
                                         "id" to LuaValue.of("com.a/.Svc"),
@@ -66,10 +65,9 @@ class UtilitiesExtensionsTest {
                                         "app_label" to LuaValue.of("App A"),
                                         "package_name" to LuaValue.of("com.a"),
                                         "enabled" to LuaValue.Bool(false),
-                                        "pinned" to LuaValue.Bool(false),
                                     )
                                 )
-                            "set_enabled" -> {
+                            "set_any_enabled" -> {
                                 calls.add("${args.text("id")}:${args.flag("enabled")}")
                                 writeLatch.countDown()
                                 LuaValue.Nil

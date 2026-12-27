@@ -2,17 +2,24 @@ package moe.shizuku.manager.start
 
 import android.content.Context
 import androidx.work.WorkManager
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.adb.AdbPairingRequiredException
 import moe.shizuku.manager.adb.AdbStarter
+import moe.shizuku.manager.ext.server.ServerEvents
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.Start
 import moe.shizuku.manager.log.StartMethod
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.service.LockedBootStartService
 import moe.shizuku.manager.utils.EnvironmentUtils
+import moe.shizuku.manager.utils.LEAVING_GRACE_MS
+import moe.shizuku.manager.utils.ServerInput
 import moe.shizuku.manager.utils.ShizukuStateMachine
+import moe.shizuku.manager.utils.guardedScope
 import moe.shizuku.manager.worker.AdbStartWorker
 import rikka.shizuku.ShizukuManager
 
@@ -34,9 +41,9 @@ import rikka.shizuku.ShizukuManager
  * Here rather than only in the broadcast receiver that used to hold it, so a tile or a widget can stop the service by
  * the same rules instead of a second copy of them.
  *
- * @return whether the server is gone, or never was there.
+ * Returns at once: the server goes when the extensions that clean up after it are done, or after [EXTENSIONS_MS_MAX].
  */
-fun stopShizuku(context: Context): Boolean {
+fun stopShizuku(context: Context, byUser: Boolean) {
     ShizukuSettings.setManuallyStopped(true)
     WorkManager.getInstance(context).cancelUniqueWork(AdbStartWorker.UNIQUE_WORK_NAME)
     // And the start the foreground service began before the unlock, if it is still going.
@@ -44,11 +51,26 @@ fun stopShizuku(context: Context): Boolean {
 
     clearStartingStatus()
 
-    if (!ShizukuStateMachine.isRunning()) return true
+    // Asked again while it is stopping, it changes nothing: one exit is under way.
+    if (ShizukuStateMachine.get() != RUNNING) return
 
-    ShizukuStateMachine.set(STOPPING)
-    return runCatching { ShizukuManager.exit() }.isSuccess
+    ShizukuStateMachine.tell(ServerInput.StopAsked(byUser))
+    stopScope.launch {
+        val _ = withTimeoutOrNull(EXTENSIONS_MS_MAX) { ServerEvents.awaitHeard() }
+        // Not when a start was asked for meanwhile.
+        if (ShizukuStateMachine.get() != STOPPING) return@launch
+        ShizukuStateMachine.tell(ExitSent)
+        val _ = runCatching { ShizukuManager.exit() }
+        // For a server that did not go, which nothing else reports.
+        delay(LEAVING_GRACE_MS)
+        ShizukuStateMachine.update()
+    }
 }
+
+/** For all extensions together. */
+private const val EXTENSIONS_MS_MAX = 3_000L
+
+private val stopScope = guardedScope()
 
 /**
  * Ends the progress a start put on the screen.

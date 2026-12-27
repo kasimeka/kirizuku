@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.ext.server.ServerEvents
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ktx.ensureWorkManager
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
@@ -109,7 +110,10 @@ object UserUnlockedStarter {
         HidingWatchService.startIfArmed(context, USER_UNLOCKED)
 
         // Nor can the slices' (the sound lock's has to be running before the first lock).
-        if (BuildConfig.TOOLBOX_ENABLED) ExtensionHost.initBuiltIns(context)
+        if (BuildConfig.TOOLBOX_ENABLED) {
+            ExtensionHost.initBuiltIns(context)
+            ServerEvents.catchUpSoon()
+        }
         ExtensionHost.startAll(context, USER_UNLOCKED)
     }
 

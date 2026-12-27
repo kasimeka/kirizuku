@@ -18,6 +18,9 @@ import moe.shizuku.manager.ext.app.STORED_APP_OFFERS
 import moe.shizuku.manager.ext.cap.ExtensionPrefs
 import moe.shizuku.manager.ext.cap.STORED_EXTENSION_DATA
 import moe.shizuku.manager.ext.foreground.STORED_FOREGROUND
+import moe.shizuku.manager.ext.server.STORED_SERVER_EVENTS
+import moe.shizuku.manager.ext.settings.STORED_SETTING_HOLDS
+import moe.shizuku.manager.ext.settings.STORED_SETTING_WATCHERS
 import moe.shizuku.manager.ext.shortcuts.STORED_SHORTCUTS
 import moe.shizuku.manager.ext.shortcuts.STORED_SYSTEM_ACTIONS
 import moe.shizuku.manager.ext.store.ExtensionHost
@@ -78,6 +81,9 @@ internal enum class BackupPart(@StringRes val label: Int, val items: List<Stored
             STORED_EXTENSION_GRANTS,
             STORED_SHORTCUTS,
             STORED_FOREGROUND,
+            STORED_SERVER_EVENTS,
+            STORED_SETTING_HOLDS,
+            STORED_SETTING_WATCHERS,
             STORED_SYSTEM_ACTIONS,
             STORED_UPDATE_OFFERS,
             STORED_APP_OFFERS,

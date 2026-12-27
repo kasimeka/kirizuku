@@ -56,13 +56,13 @@ import moe.shizuku.manager.ext.cap.RiskLevel
 import moe.shizuku.manager.ext.cap.shownLabel
 import moe.shizuku.manager.ext.cap.shownSummary
 import moe.shizuku.manager.ext.foreground.ForegroundService
-import moe.shizuku.manager.ext.foreground.WatchedApps
 import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import moe.shizuku.manager.ext.store.ExtensionChannel
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ext.store.ExtensionTrack
 import moe.shizuku.manager.ext.store.InstalledExtension
+import moe.shizuku.manager.ext.store.ListedFor
 import moe.shizuku.manager.ext.store.shown
 import moe.shizuku.manager.ext.ui.IconRegistry
 import moe.shizuku.manager.ui.component.AppAlertDialog
@@ -572,7 +572,7 @@ internal fun CapabilityReviewDialog(
                         }
                         StatusChip(riskLabel, emphasis = emphasis)
                     }
-                    if (cap == Capability.FOREGROUND) WatchedApps(manifest.watchedApps)
+                    ListedFor(cap, manifest)
                 }
             }
             if (app != null) {

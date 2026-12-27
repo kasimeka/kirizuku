@@ -27,6 +27,16 @@ internal val CAPABILITY_TEXTS: Map<Capability, CapabilityText> =
         Capability.MONET to CapabilityText(R.string.capability_monet, R.string.capability_monet_summary),
         Capability.ACCESSIBILITY to
             CapabilityText(R.string.capability_accessibility, R.string.capability_accessibility_summary),
+        Capability.ACCESSIBILITY_ANY_READ to
+            CapabilityText(
+                R.string.capability_accessibility_any_read,
+                R.string.capability_accessibility_any_read_summary,
+            ),
+        Capability.ACCESSIBILITY_ANY_WRITE to
+            CapabilityText(
+                R.string.capability_accessibility_any_write,
+                R.string.capability_accessibility_any_write_summary,
+            ),
         Capability.ACTIVITIES to CapabilityText(R.string.capability_activities, R.string.capability_activities_summary),
         Capability.FILES to CapabilityText(R.string.capability_files, R.string.capability_files_summary),
         Capability.FILES_READ to CapabilityText(R.string.capability_files_read, R.string.capability_files_read_summary),
@@ -48,6 +58,13 @@ internal val CAPABILITY_TEXTS: Map<Capability, CapabilityText> =
         Capability.FOREGROUND to CapabilityText(R.string.capability_foreground, R.string.capability_foreground_summary),
         Capability.FOREGROUND_ANY to
             CapabilityText(R.string.capability_foreground_any, R.string.capability_foreground_any_summary),
+        Capability.SERVER_EVENTS to
+            CapabilityText(R.string.capability_server_events, R.string.capability_server_events_summary),
+        Capability.SETTINGS to CapabilityText(R.string.capability_settings, R.string.capability_settings_summary),
+        Capability.SETTINGS_ANY_READ to
+            CapabilityText(R.string.capability_settings_any_read, R.string.capability_settings_any_read_summary),
+        Capability.SETTINGS_ANY_WRITE to
+            CapabilityText(R.string.capability_settings_any_write, R.string.capability_settings_any_write_summary),
         Capability.SHORTCUTS to CapabilityText(R.string.capability_shortcuts, R.string.capability_shortcuts_summary),
         Capability.NOTIFICATIONS to
             CapabilityText(R.string.capability_notifications, R.string.capability_notifications_summary),

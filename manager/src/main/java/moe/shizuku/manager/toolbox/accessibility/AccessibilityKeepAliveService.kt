@@ -22,7 +22,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
-import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ktx.registerNotExportedReceiver
 import moe.shizuku.manager.log.AccessibilityListEvent
 import moe.shizuku.manager.log.ErrorClass
@@ -58,11 +57,7 @@ class AccessibilityKeepAliveService : Service() {
         /** Starts the daemon when there is something to keep on, and stops it when there is not. */
         fun refresh(context: Context) {
             val intent = Intent(context, AccessibilityKeepAliveService::class.java)
-            if (
-                !ExtensionHost.isExtensionEnabled(context, "accessibility") ||
-                    !AccessibilityKeepAlive.isEnabled(context) ||
-                    AccessibilityKeepAlive.pinned(context).isEmpty()
-            ) {
+            if (AccessibilityKeepAlive.wanted(context).isEmpty()) {
                 val _ = runCatching { context.stopService(intent) }
                 return
             }
@@ -147,7 +142,7 @@ class AccessibilityKeepAliveService : Service() {
         if (now - lastCheck < MIN_GAP_MS) return
         lastCheck = now
 
-        if (!AccessibilityKeepAlive.isEnabled(this) || AccessibilityKeepAlive.pinned(this).isEmpty()) {
+        if (AccessibilityKeepAlive.wanted(this).isEmpty()) {
             stopSelf()
             return
         }

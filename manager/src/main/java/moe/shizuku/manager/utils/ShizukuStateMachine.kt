@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.provider.Settings
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -34,36 +33,49 @@ fun ShizukuStateMachine.State.logged(): ServerState =
         ShizukuStateMachine.State.STARTING -> ServerState.STARTING
         ShizukuStateMachine.State.RUNNING -> ServerState.RUNNING
         ShizukuStateMachine.State.STOPPING -> ServerState.STOPPING
+        ShizukuStateMachine.State.EXITING -> ServerState.EXITING
+        ShizukuStateMachine.State.PORT_CLOSING -> ServerState.PORT_CLOSING
         ShizukuStateMachine.State.STOPPED -> ServerState.STOPPED
         ShizukuStateMachine.State.CRASHED -> ServerState.CRASHED
     }
 
 private val afterStartScope = guardedScope()
 
+private val LEAVING =
+    setOf(
+        ShizukuStateMachine.State.STOPPING,
+        ShizukuStateMachine.State.EXITING,
+        ShizukuStateMachine.State.PORT_CLOSING,
+    )
+
 object ShizukuStateMachine {
 
     enum class State {
         STARTING,
         RUNNING,
+
+        /** About to be told to exit, once the extensions that clean up are done; it still answers. */
         STOPPING,
+
+        /** Told to exit. */
+        EXITING,
+
+        /** adbd restarts to close its TCP port, and may or may not take the server with it. */
+        PORT_CLOSING,
         STOPPED,
         CRASHED,
     }
 
-    /** Matches `Starter.waitForBinder`, so a poll does not contradict a start still being waited on. */
-    const val STARTING_GRACE_MS = 60_000L
-
-    private var state = AtomicReference<State>(STOPPED)
-
-    @Volatile private var startingSince = 0L
+    @Volatile private var moment = ServerMoment(STOPPED, sinceMs = 0L, byUser = false)
     private val listeners = CopyOnWriteArrayList<(State) -> Unit>()
+    private val transitionListeners = CopyOnWriteArrayList<(ServerMoment, ServerMoment) -> Unit>()
 
     init {
-        Shizuku.addBinderReceivedListener({ set(RUNNING) }, IncludeCurrent)
-        Shizuku.addBinderDeadListener({ setDead() })
+        Shizuku.addBinderReceivedListener({ tell(BinderArrived) }, IncludeCurrent)
+        Shizuku.addBinderDeadListener({ tell(BinderDied) })
     }
 
-    fun get(): State = state.get()
+    fun get(): State = moment.state
 
     /** Only while a list is in use: usage access is a real special-access grant. */
     private fun grantHidingAccessIfListsAreInUse() {
@@ -71,12 +83,24 @@ object ShizukuStateMachine {
         HidingGrants.ensureQuietly()
     }
 
-    private fun transition(transform: (State) -> State) {
-        val oldState = state.getAndUpdate(transform)
-        val newState = transform(oldState)
+    /** [onTransition] is called in order and holds up the next change, so it only hands the news on. */
+    internal fun addTransitionListener(onTransition: (ServerMoment, ServerMoment) -> Unit) {
+        transitionListeners.add(onTransition)
+    }
+
+    private fun change(input: ServerInput): Pair<State, State> =
+        synchronized(this) {
+            val old = moment
+            val new = old.after(input, SystemClock.elapsedRealtime())
+            moment = new
+            if (old.state != new.state) transitionListeners.forEach { it(old, new) }
+            old.state to new.state
+        }
+
+    internal fun tell(input: ServerInput) {
+        val (oldState, newState) = change(input)
         if (oldState != newState) {
             Log.event(ServerStateChange(oldState.logged(), newState.logged()))
-            if (newState == STARTING) startingSince = SystemClock.elapsedRealtime()
             if (newState == RUNNING) {
                 ShizukuSettings.setManuallyStopped(false)
                 ShizukuSettings.setServerRanSinceBoot(true)
@@ -91,7 +115,7 @@ object ShizukuStateMachine {
                 runCatching { ShizukuReceiverStarter.onServerRunning(appContext) }
                     .onFailure { noteFailure(QUEUED_START_DROP_FAILED, it) }
             }
-            if (oldState == STOPPING && newState == STOPPED) {
+            if (oldState in LEAVING && newState == STOPPED) {
                 disableDebuggingTogglesIfAsked()
             }
 
@@ -125,17 +149,7 @@ object ShizukuStateMachine {
     private fun noteFailure(what: StateMachineWhat, error: Throwable) =
         Log.event(StateMachineEvent(what, error = ErrorClass.of(error)))
 
-    fun set(newState: State) = transition { newState }
-
-    fun setDead() = transition {
-        when (it) {
-            RUNNING -> CRASHED
-            STOPPING -> STOPPED
-            else -> it
-        }
-    }
-
-    /** From the transition, not [setDead]: [update] may notice the death first. */
+    /** From the transition, not the binder's death: [update] may notice that first. */
     private fun disableDebuggingTogglesIfAsked() {
         try {
             val granted = appContext.checkSelfPermission(WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
@@ -154,13 +168,13 @@ object ShizukuStateMachine {
     }
 
     /** Null when not STARTING; tells a start under way from an abandoned one (see [STARTING_GRACE_MS]). */
-    fun startingAgeMs(): Long? = if (state.get() == STARTING) SystemClock.elapsedRealtime() - startingSince else null
+    fun startingAgeMs(): Long? =
+        moment.takeIf { it.state == STARTING }?.let { SystemClock.elapsedRealtime() - it.sinceMs }
 
     /** A failed ping does not end a start within [STARTING_GRACE_MS]; a failed start calls [markStartFailed]. */
     fun update(): State {
-        val alive = Shizuku.pingBinder()
-        val state = resolvePolledState(get(), alive, startingAgeMs(), STARTING_GRACE_MS)
-        if (state != get()) set(state)
+        tell(ServerInput.Polled(Shizuku.pingBinder()))
+        val state = get()
         // Also for a server up before this process, or a revoked permission: no transition to hook.
         if (state == RUNNING) {
             grantWriteSecureSettingsIfNeeded()
@@ -170,20 +184,24 @@ object ShizukuStateMachine {
         return state
     }
 
-    /** STOPPED unless the server is up after all. Not for a cancelled start, which another usually took over. */
+    /**
+     * The start is over: with a server after all, or without one. Not for a cancelled start, which another usually took
+     * over.
+     */
     fun markStartFailed(): State {
-        val resolved = if (Shizuku.pingBinder()) State.RUNNING else State.STOPPED
-        set(resolved)
-        return resolved
+        tell(ServerInput.StartFailed(Shizuku.pingBinder()))
+        return get()
     }
 
-    fun isRunning(): Boolean {
-        return get() == RUNNING
-    }
+    /** Whether the server answers calls. */
+    fun isRunning(): Boolean = get().let { it == RUNNING || it == STOPPING }
+
+    /** Whether the server was told to stop. */
+    fun isStopping(): Boolean = get().let { it == STOPPING || it == EXITING }
 
     fun addListener(listener: (State) -> Unit) {
         listeners.add(listener)
-        listener(state.get())
+        listener(get())
     }
 
     fun removeListener(listener: (State) -> Unit) {

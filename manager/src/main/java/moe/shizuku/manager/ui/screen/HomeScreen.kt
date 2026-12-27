@@ -570,7 +570,7 @@ private fun HomeList(
                     }
                 },
                 // The shared stop also cancels a queued start, which a bare Shizuku.exit() cannot reach.
-                onStop = { stopShizuku(context) },
+                onStop = { stopShizuku(context, byUser = true) },
                 onRestart = {
                     startWithPermissions(ShizukuSettings.getStartMethod()) {
                         ShizukuReceiverStarter.start(

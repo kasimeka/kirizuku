@@ -46,6 +46,8 @@ import moe.shizuku.manager.service.WatchdogGuard
 import moe.shizuku.manager.settings.BugReportDialogActivity
 import moe.shizuku.manager.starter.Starter
 import moe.shizuku.manager.utils.EnvironmentUtils
+import moe.shizuku.manager.utils.STARTING_GRACE_MS
+import moe.shizuku.manager.utils.ServerInput
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.guardedScope
 import moe.shizuku.manager.utils.notificationManager
@@ -69,6 +71,7 @@ class AdbStartRun(
     attempt: Int? = null,
     /** The host will not retry a failure of this attempt. */
     private val lastAttempt: Boolean = false,
+    private val byUser: Boolean = false,
 ) {
     private val record = Start(startMethodOf(requestedMethod), trigger, beforeUnlock = lockedStart, attempt = attempt)
 
@@ -407,8 +410,8 @@ class AdbStartRun(
         wanted: Int,
         hunt: WirelessPortHunt,
     ): StartTransport.PortCandidate {
-        // STARTING makes the old server dying in the restart a no-op rather than a CRASHED (see setDead).
-        ShizukuStateMachine.set(STARTING)
+        // While starting, the old server dying in the restart is no crash.
+        ShizukuStateMachine.tell(ServerInput.StartBegan(byUser))
         val opened = tryOpenTcpPort(wanted, choice.endpoint, hunt)
         logTcpPortReadBack(wanted)
         return if (opened) afterTcpPortOpened(choice, wanted) else choice
@@ -638,6 +641,7 @@ class AdbStartRun(
                 record,
                 openTcpPort = usbMethod,
                 progress = progress,
+                byUser = byUser,
                 connectAttempts = if (endpoint.isWirelessDebugging && searches < MAX_FRESH_PORT_SEARCHES) 2 else 5,
             )
             null
@@ -825,8 +829,7 @@ class AdbStartRun(
 
         /** A worker running, or the state machine within its STARTING grace (the watchdog's direct start). */
         fun startInProgress(): Boolean =
-            inFlight ||
-                (ShizukuStateMachine.startingAgeMs()?.let { it < ShizukuStateMachine.STARTING_GRACE_MS } == true)
+            inFlight || (ShizukuStateMachine.startingAgeMs()?.let { it < STARTING_GRACE_MS } == true)
 
         /** For a host that starts a moment after deciding to, so a request in between joins instead of duplicating. */
         fun reserveAttempt() {

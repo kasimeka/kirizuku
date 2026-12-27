@@ -57,6 +57,7 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 request,
                 attempt = attempt,
                 lastAttempt = !StartRetryRule.shouldRetry(forced(), attempt),
+                byUser = inputData.getBoolean(KEY_BY_USER, false),
             )
         return when (run.execute()) {
             SUCCESS -> Result.success()
@@ -133,6 +134,7 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
         private const val KEY_START_METHOD = "start_method"
         private const val KEY_TRIGGER = "trigger"
         private const val KEY_REQUEST = "request"
+        private const val KEY_BY_USER = "by_user"
 
         const val UNIQUE_WORK_NAME = "adb_start_worker"
 
@@ -160,6 +162,7 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     KEY_START_METHOD to startMethod.stored,
                     KEY_TRIGGER to request.trigger.name,
                     KEY_REQUEST to requestId.value,
+                    KEY_BY_USER to request.userInitiated,
                 )
 
             val requestBuilder =

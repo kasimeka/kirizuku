@@ -3,17 +3,12 @@ package moe.shizuku.manager.toolbox.accessibility
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import moe.shizuku.manager.ext.store.ExtensionHost
 
-/** Brings the accessibility keep-alive back after a restart, when the user asked it to. */
+/** Goes on keeping accessibility services on after a restart, for the extensions that asked for it. */
 class AccessibilityBootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
-        if (!ExtensionHost.isExtensionEnabled(context, "accessibility")) return
-        if (!AccessibilityKeepAlive.isAutoBoot(context)) return
-        if (!AccessibilityKeepAlive.isEnabled(context)) return
-
         AccessibilityKeepAliveService.refresh(context)
     }
 }

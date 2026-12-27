@@ -246,6 +246,7 @@ enum class ExtensionWhat(override val text: String, override val failed: Boolean
     HOOK_FAILED("an extension hook failed", failed = true),
     SHORTCUTS_FAILED("listening for button shortcuts failed", failed = true),
     FOREGROUND_FAILED("watching which app is in front failed", failed = true),
+    SETTINGS_FAILED("watching Android's settings failed", failed = true),
     INSTALLED("an extension was installed"),
     REMOVED("an extension was removed"),
 }

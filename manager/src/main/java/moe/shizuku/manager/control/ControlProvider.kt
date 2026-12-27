@@ -89,7 +89,7 @@ class ControlProvider : ContentProvider() {
                 okBundle()
             }
             ControlMethod.STOP -> {
-                stopShizuku(ctx)
+                stopShizuku(ctx, byUser = false)
                 okBundle()
             }
             ControlMethod.WATCHDOG_ENABLE -> {

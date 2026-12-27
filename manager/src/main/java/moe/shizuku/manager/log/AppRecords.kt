@@ -112,6 +112,8 @@ enum class ServerState {
     STARTING,
     RUNNING,
     STOPPING,
+    EXITING,
+    PORT_CLOSING,
     STOPPED,
     CRASHED,
 }

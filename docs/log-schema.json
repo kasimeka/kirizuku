@@ -434,6 +434,7 @@
                     "hook_failed",
                     "shortcuts_failed",
                     "foreground_failed",
+                    "settings_failed",
                     "installed",
                     "removed"
                 ],
@@ -1192,6 +1193,8 @@
                     "starting",
                     "running",
                     "stopping",
+                    "exiting",
+                    "port_closing",
                     "stopped",
                     "crashed"
                 ],
@@ -1203,6 +1206,8 @@
                     "starting",
                     "running",
                     "stopping",
+                    "exiting",
+                    "port_closing",
                     "stopped",
                     "crashed"
                 ],
@@ -1922,6 +1927,8 @@
                     "starting",
                     "running",
                     "stopping",
+                    "exiting",
+                    "port_closing",
                     "stopped",
                     "crashed"
                 ],

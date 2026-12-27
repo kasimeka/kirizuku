@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import moe.shizuku.manager.ext.app.ExtensionAppPart
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import moe.shizuku.manager.ext.manifest.ManifestResult
+import moe.shizuku.manager.ext.server.ServerEvents
 import moe.shizuku.manager.ext.store.DownloadedPackage
 import moe.shizuku.manager.ext.store.ExtensionCatalog
 import moe.shizuku.manager.ext.store.ExtensionHost
@@ -29,7 +30,9 @@ internal class PendingExtensionInstall(
     /** Installs a version that asks for no more than the installed one, whose app stays as it is. */
     suspend fun install(context: Context): InstallResult =
         withContext(Dispatchers.IO) {
-            ExtensionHost.store(context).installPackage(content.bytes, content.fileName, content.track)
+            ExtensionHost.store(context).installPackage(content.bytes, content.fileName, content.track).also {
+                if (it is InstallResult.Ok) ServerEvents.turnedOn(it.manifest.id)
+            }
         }
 
     sealed interface Read {

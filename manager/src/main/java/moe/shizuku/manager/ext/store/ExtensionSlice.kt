@@ -39,15 +39,19 @@ import moe.shizuku.manager.ext.cap.RiskLevel
 import moe.shizuku.manager.ext.cap.shownLabel
 import moe.shizuku.manager.ext.cap.shownSummary
 import moe.shizuku.manager.ext.foreground.WatchedApps
+import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import moe.shizuku.manager.ext.runtime.UiNavRequest
 import moe.shizuku.manager.ext.runtime.UiPermissionRequest
 import moe.shizuku.manager.ext.runtime.UiPickerRequest
+import moe.shizuku.manager.ext.settings.ListedSettings
+import moe.shizuku.manager.ext.settings.SettingsReviews
 import moe.shizuku.manager.ext.ui.IconRegistry
 import moe.shizuku.manager.ext.ui.LuaExtensionScreen
 import moe.shizuku.manager.ext.vm.LuaResult
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.ext.vm.asBoolOrNull
 import moe.shizuku.manager.manage.LabSwitch
+import moe.shizuku.manager.toolbox.accessibility.ListedServices
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.ChipEmphasis
 import moe.shizuku.manager.ui.component.PillButton
@@ -97,7 +101,11 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
         }
         LifecycleStartEffect(session) {
             session.setShown(true)
-            onStopOrDispose { session.setShown(false) }
+            SettingsReviews.setShown(extension.manifest.id, true)
+            onStopOrDispose {
+                session.setShown(false)
+                SettingsReviews.setShown(extension.manifest.id, false)
+            }
         }
         val state by session.state.collectAsState()
         val pickerRequest by session.pickerRequest.collectAsState()
@@ -173,6 +181,7 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
                 onDecision = session::completePermission,
             )
         }
+        SettingsReviews.Dialog(extension.manifest.id, title)
     }
 }
 
@@ -201,12 +210,14 @@ internal fun ExtensionPermissionDialog(
                     StatusChip(riskLabel, emphasis = emphasis)
                 }
                 Text(request.capability.shownSummary(), style = MaterialTheme.typography.bodyMedium)
-                if (request.capability == Capability.FOREGROUND) {
-                    WatchedApps(
-                        remember(request) { ExtensionHost.find(request.extensionId)?.manifest?.watchedApps.orEmpty() },
-                        Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
-                    )
-                }
+                remember(request) { ExtensionHost.find(request.extensionId)?.manifest }
+                    ?.let { manifest ->
+                        ListedFor(
+                            request.capability,
+                            manifest,
+                            Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                        )
+                    }
                 Text(
                     stringResource(R.string.ext_perm_action, requestedCall(request)),
                     style = MaterialTheme.typography.bodySmall,
@@ -223,7 +234,7 @@ internal fun ExtensionPermissionDialog(
                     Text(stringResource(R.string.grant_dialog_button_allow_always))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (request.capability !in LASTING_CAPABILITIES) {
+                    if (requestedCall(request) !in LASTING_CALLS) {
                         PillButtonQuiet(
                             onClick = { onDecision(ExtensionGrant.Once) },
                             modifier = Modifier.weight(1f),
@@ -254,7 +265,26 @@ internal fun ExtensionPermissionDialog(
 }
 
 /** What these start goes on after the call, so allowing one call allows nothing. */
-private val LASTING_CAPABILITIES = setOf(Capability.FOREGROUND, Capability.FOREGROUND_ANY)
+private val LASTING_CALLS =
+    setOf(
+        "accessibility.keep_on",
+        "accessibility.keep_any_on",
+        "foreground.set",
+        "foreground.set_any",
+        "settings.watch",
+        "settings.watch_any",
+    )
+
+/** What the manifest lists for [capability], when that is a permission for listed things only. */
+@Composable
+internal fun ListedFor(capability: Capability, manifest: ExtensionManifest, modifier: Modifier = Modifier) {
+    when (capability) {
+        Capability.ACCESSIBILITY -> ListedServices(manifest.accessibilityServices, modifier)
+        Capability.FOREGROUND -> WatchedApps(manifest.watchedApps, modifier)
+        Capability.SETTINGS -> ListedSettings(manifest.settings, modifier)
+        else -> Unit
+    }
+}
 
 /** [LabSwitch] adapter delegating Quick Settings tile & widget calls to an extension's Lua hooks. */
 class ExtensionLabSwitch(

@@ -3,14 +3,31 @@ local t = require("strings")
 
 local function refresh()
   kiri.spawn(function()
-    local status = kiri.value(kiri.accessibility.status())
-    local services = kiri.value(kiri.collect(kiri.accessibility.services), {})
+    local services = kiri.value(kiri.collect(kiri.accessibility.get_any), {})
+    local kept = kiri.value(kiri.accessibility.kept_on())
     local s = kiri.state()
     s.loading = false
-    if status then s.auto_boot = status.auto_boot end
+    if kept then s.auto_boot = kept.on_boot end
     s.services = services
     kiri.commit(s)
   end)
+end
+
+--- Adds the service `added` to those that are kept on, or changes whether they are after a restart.
+---@param change { added?: string, on_boot?: boolean }
+local function keep_on(change)
+  local kept = kiri.value(kiri.accessibility.kept_on())
+  if not kept then return end
+  local on_boot = change.on_boot
+  if on_boot == nil then on_boot = kept.on_boot end
+  local services = kept.services
+  if #services == 0 and kept.keeping then
+    -- It may not read which ones it keeps on, so it keeps on every one that is on.
+    kiri.accessibility.keep_any_on { on_boot = on_boot }
+    return
+  end
+  if change.added then services[#services + 1] = change.added end
+  kiri.accessibility.keep_any_on { services = services, on_boot = on_boot }
 end
 
 local function shown_services(state)
@@ -36,8 +53,8 @@ end
 
 return {
   is_active = function()
-    local status = kiri.value(kiri.accessibility.status())
-    return status ~= nil and status.keep_alive and status.pinned_count > 0
+    local kept = kiri.value(kiri.accessibility.kept_on())
+    return kept ~= nil and kept.keeping
   end,
 
   init = function()
@@ -63,7 +80,7 @@ return {
         local wanted = event.value == true
         state.auto_boot = wanted
         kiri.spawn(function()
-          kiri.accessibility.set_auto_boot { enabled = wanted }
+          keep_on { on_boot = wanted }
         end)
       elseif id == "search" then
         state.query = tostring(event.value or "")
@@ -74,9 +91,11 @@ return {
           if svc.id == comp then svc.enabled = wanted end
         end
         kiri.spawn(function()
-          if not kiri.accessibility.set_enabled({ id = comp, enabled = wanted }).ok then
+          if not kiri.accessibility.set_any_enabled({ id = comp, enabled = wanted }).ok then
             kiri.toast(t("accessibility_write_failed"))
             refresh()
+          elseif wanted then
+            keep_on { added = comp }
           end
         end)
       end

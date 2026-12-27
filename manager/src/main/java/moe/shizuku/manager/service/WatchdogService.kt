@@ -14,6 +14,7 @@ import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.work.WorkManager
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -168,14 +169,18 @@ class WatchdogService : Service() {
             when (ShizukuStateMachine.get()) {
                 // Waited on rather than skipped: a state stuck there would otherwise disable this check forever.
                 STARTING,
-                STOPPING -> {
+                STOPPING,
+                EXITING,
+                PORT_CLOSING -> {
                     delay(IN_FLIGHT_GRACE_MS)
                     if (ShizukuSettings.getManuallyStopped()) return@launch
                 }
                 else -> Unit
             }
+            val before = ShizukuStateMachine.get()
             val seen = ShizukuStateMachine.update()
-            if (seen != RUNNING) {
+            // A death that this look found went to the state listener.
+            if (seen != RUNNING && !(before == RUNNING && seen == CRASHED)) {
                 val record = Watchdog(trigger, seen = seen.logged())
                 Log.work(record) { id -> attemptRestart(record, id) }
             }
@@ -403,6 +408,7 @@ class WatchdogService : Service() {
     override fun onCreate() {
         super.onCreate()
         isRunning.set(true)
+        currentBreaker.set(breaker)
         sendWatchdogChangedBroadcast(applicationContext, true)
         Log.event(
             Watchdog(
@@ -457,6 +463,7 @@ class WatchdogService : Service() {
         val _ = runCatching { unregisterReceiver(screenOnReceiver) }
         val _ = runCatching { unregisterReceiver(shutdownReceiver) }
         isRunning.set(false)
+        currentBreaker.set(null)
         sendWatchdogChangedBroadcast(applicationContext, false)
         // Not persisted here: a manual stop of Shizuku also lands here and is temporary.
         super.onDestroy()
@@ -610,6 +617,7 @@ class WatchdogService : Service() {
         private const val EXTRA_WATCHDOG_STATUS = "status"
 
         private val isRunning = AtomicBoolean(false)
+        private val currentBreaker = AtomicReference<StartCircuitBreaker?>(null)
 
         /** For automation apps (MacroDroid, Tasker). */
         internal fun sendWatchdogChangedBroadcast(context: Context, enabled: Boolean) {
@@ -649,5 +657,12 @@ class WatchdogService : Service() {
         }
 
         fun isRunning(): Boolean = isRunning.get()
+
+        /** Whether a server that is gone now will be started again, at once or later. */
+        fun willRestart(): Boolean =
+            currentBreaker.get()?.open == false &&
+                !WatchdogGuard.isShuttingDown() &&
+                !ShizukuSettings.getManuallyStopped() &&
+                ShizukuSettings.isWatchdogStartAllowed()
     }
 }

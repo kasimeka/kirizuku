@@ -16,6 +16,8 @@
 ---| "device.info"
 ---| "monet"
 ---| "accessibility"
+---| "accessibility.any_read"
+---| "accessibility.any_write"
 ---| "activities"
 ---| "files.read"
 ---| "files.write"
@@ -28,6 +30,10 @@
 ---| "prefs"
 ---| "pins"
 ---| "screenshot"
+---| "server.events"
+---| "settings"
+---| "settings.any_read"
+---| "settings.any_write"
 ---| "shortcuts"
 ---| "foreground"
 ---| "foreground.any"
@@ -55,9 +61,24 @@
 ---@field has_ui boolean?
 ---@field default_installed boolean?
 ---@field capabilities KiriCapability[]?
----@field hooks table<string, boolean>?
+---@field hooks KiriHooks?
 ---@field app KiriManifestApp? Needs the capability `app`.
 ---@field watch_apps string[]? The package names, up to 64, that the capability `foreground` is for. The user sees them before installing.
+---@field settings table<string, KiriListedUse>? The Android settings, up to 64, that the capability `settings` is for, as `["system/screen_off_timeout"] = "change"`. The user sees them before installing.
+---@field accessibility table<string, KiriListedUse>? The accessibility services, up to 64, that the capability `accessibility` is for, as `["com.example/com.example.Service"] = "read"`. The user sees them before installing.
+
+--- `change` reads it too.
+---@alias KiriListedUse "read" | "change"
+
+--- Which hooks the extension has. One that is not named here is never run.
+---@class KiriHooks
+---@field is_supported boolean?
+---@field is_active boolean?
+---@field switch boolean? Has `switch_is_on` and `switch_apply`.
+---@field on_shortcut boolean?
+---@field on_app_changed boolean?
+---@field on_setting_changed boolean?
+---@field on_server_changed KiriServerEvent[]? The events that run it. Needs the capability `server.events`.
 
 ---@class KiriManifestText
 ---@field name string?
@@ -160,9 +181,10 @@
 ---@field is_active? fun(): boolean
 ---@field switch_is_on? fun(): boolean?
 ---@field switch_apply? fun(on: boolean): boolean?
----@field on_server_start? fun(info: { uid: integer, sdk: integer })
+---@field on_server_changed? fun(change: KiriServerChange)
 ---@field on_shortcut? fun(press: KiriShortcutPress)
 ---@field on_app_changed? fun(change: KiriAppChange)
+---@field on_setting_changed? fun(change: KiriSettingChange)
 
 ---@class KiriUiNode
 ---@field type string
@@ -315,9 +337,10 @@
 ---@field is_active? fun(): boolean
 ---@field switch_is_on? fun(): boolean?
 ---@field switch_apply? fun(on: boolean): boolean?
----@field on_server_start? fun(info: { uid: integer, sdk: integer })
+---@field on_server_changed? fun(change: KiriServerChange)
 ---@field on_shortcut? fun(press: KiriShortcutPress)
 ---@field on_app_changed? fun(change: KiriAppChange)
+---@field on_setting_changed? fun(change: KiriSettingChange)
 
 ---@class KiriUiNamespace
 ---@field tone KiriEnum<UiTone> | { primary: "primary", tertiary: "tertiary", error: "error" }
@@ -574,11 +597,13 @@ function ui.drawer(props) end
 ---| "exists"
 ---| "too_large"
 ---| "busy" The limit of what runs at once is reached, or the thing is in use.
+---| "in_use" Another extension holds it.
 ---| "failed" It was tried and did not work.
 
 ---@class KiriError
 ---@field code KiriErrorCode
 ---@field message string In English, for people.
+---@field holder string? The name of the extension that holds it, with `in_use`.
 
 ---@class KiriErr
 ---@field ok false
@@ -625,19 +650,27 @@ function ui.drawer(props) end
 ---@field state "failed"
 ---@field message string
 
----@class KiriAccessibilityStatus
----@field keep_alive boolean Pinned services are switched on again when Android stops them.
----@field auto_boot boolean
----@field pinned_count integer
----@field shizuku_running boolean
-
 ---@class KiriAccessibilityService
----@field id string
+---@field id string Such as `com.example/com.example.Service`.
 ---@field label string
 ---@field app_label string
 ---@field package_name string
+
+---@class KiriAccessibilityServiceState : KiriAccessibilityService
 ---@field enabled boolean
----@field pinned boolean Kept alive.
+
+---@class KiriAccessibilityKeepOnArgs
+---@field services string[] Up to 64.
+---@field on_boot boolean? Also after the phone restarts. True by default.
+
+---@class KiriAccessibilityKeepAnyOnArgs
+---@field services string[]? Up to 64; without it every service that is on now, and those that this extension turns on later.
+---@field on_boot boolean? Also after the phone restarts. True by default.
+
+---@class KiriAccessibilityKeptOn
+---@field keeping boolean Whether this extension keeps any service on.
+---@field on_boot boolean
+---@field services string[] The ones it keeps on, of those whose state it may read.
 
 ---@class KiriAccessibilitySetEnabledArgs
 ---@field id string
@@ -1403,6 +1436,28 @@ function ui.drawer(props) end
 ---@class KiriShortcutPress
 ---@field event KiriShortcutEvent
 
+---@alias KiriServerEvent
+---| "starting" A start has begun.
+---| "started" The server runs, whoever started it. Not again when only kirizuku itself restarted.
+---| "start_failed" A start ended without a server.
+---| "stopping" The server is about to stop, and waits for this hook: up to 3 seconds for all extensions together.
+---| "stopped" The server was stopped, and is gone.
+---| "crashed" The server died by itself. What was not cleaned up can be, in the next `started`.
+
+--- What an extension is told is what happens from now on: an event that kirizuku was not running for is not repeated.
+--- When kirizuku is back, the hook runs once if the server is not as this extension last heard.
+---@class KiriServerChange
+---@field event KiriServerEvent
+---@field state KiriServerState What the server is now.
+---@field previous KiriServerState
+---@field can_use_shizuku boolean Whether calls that need Shizuku work now. In `stopping` they still do.
+---@field by_user boolean The user pressed start or stop in kirizuku.
+---@field will_restart boolean The watchdog will start the server again.
+---@field uid integer? 2000 for adb and 0 for root, while the server runs.
+---@field sdk integer? The version of Android, while the server runs.
+
+---@alias KiriServerState "starting" | "running" | "stopping" | "stopped" | "crashed"
+
 ---@class KiriFrontApp
 ---@field package_name string
 ---@field user_id integer
@@ -1417,6 +1472,16 @@ function ui.drawer(props) end
 ---@field listening boolean
 ---@field apps string[] The apps it listens for; empty for every app.
 ---@field grace_s integer
+---@field shizuku_running boolean
+
+---@class KiriSettingChange
+---@field name string Such as `system/screen_off_timeout`.
+---@field value string? Nil when the setting is gone.
+---@field previous string? Nil when it was not there.
+
+---@class KiriSettingsStatus
+---@field held string[] What this extension has changed for as long as it is on.
+---@field watched string[] What `on_setting_changed` runs for.
 ---@field shizuku_running boolean
 
 ---@class KiriShortcutStatus
@@ -1579,29 +1644,55 @@ function ui.drawer(props) end
 ---@class KiriAccessibilityNamespace
 local accessibility = {}
 
---- Needs `accessibility`.
----@return KiriOk<KiriAccessibilityStatus> | KiriErr
-function accessibility.status() end
-
---- Needs `accessibility`.
+--- Every installed service, without its state.
+--- Needs `accessibility`, `accessibility.any_read` or `accessibility.any_write`.
 ---@param args? KiriPageArgs
 ---@return KiriOk<KiriPage<KiriAccessibilityService>> | KiriErr
 function accessibility.services(args) end
 
+--- The installed services among those that the manifest lists, with their state.
+--- Needs `accessibility`, and asks the user.
+---@return KiriOk<KiriAccessibilityServiceState[]> | KiriErr
+function accessibility.get() end
+
+--- Every installed service with its state.
+--- Needs `accessibility.any_read`, and asks the user.
+---@param args? KiriPageArgs
+---@return KiriOk<KiriPage<KiriAccessibilityServiceState>> | KiriErr
+function accessibility.get_any(args) end
+
+--- For a service that the manifest lists as `change`. One that is turned off here is no longer kept on by anyone.
 --- Needs `accessibility`, and asks the user.
 ---@param args KiriAccessibilitySetEnabledArgs
 ---@return KiriOk<nil> | KiriErr
 function accessibility.set_enabled(args) end
 
---- Needs `accessibility`, and asks the user.
----@param args KiriEnabledArgs
+--- `set_enabled` for any service.
+--- Needs `accessibility.any_write`, and asks the user.
+---@param args KiriAccessibilitySetEnabledArgs
 ---@return KiriOk<nil> | KiriErr
-function accessibility.set_keep_alive(args) end
+function accessibility.set_any_enabled(args) end
 
+--- Turns services that the manifest lists as `change` back on whenever something turns them off, for as long as this
+--- extension is on and has the permission. One that is off now is skipped. It replaces what this extension kept on.
 --- Needs `accessibility`, and asks the user.
----@param args KiriEnabledArgs
+---@param args KiriAccessibilityKeepOnArgs
 ---@return KiriOk<nil> | KiriErr
-function accessibility.set_auto_boot(args) end
+function accessibility.keep_on(args) end
+
+--- `keep_on` for any services.
+--- Needs `accessibility.any_write`, and asks the user.
+---@param args? KiriAccessibilityKeepAnyOnArgs
+---@return KiriOk<nil> | KiriErr
+function accessibility.keep_any_on(args) end
+
+--- Needs `accessibility` or `accessibility.any_write`.
+---@return KiriOk<nil> | KiriErr
+function accessibility.stop_keeping_on() end
+
+--- Needs `accessibility`, `accessibility.any_read` or `accessibility.any_write`.
+---@return KiriOk<KiriAccessibilityKeptOn> | KiriErr
+function accessibility.kept_on() end
 
 ---@class KiriActivitiesNamespace
 ---@field extra_type KiriEnum<KiriIntentExtraType> | { string: "string", int: "int", long: "long", float: "float", double: "double", boolean: "boolean" }
@@ -2387,6 +2478,83 @@ local gallery = {}
 ---@return KiriOk<KiriGalleryPicture> | KiriErr
 function gallery.save(args) end
 
+---@class KiriServerNamespace
+---@field event KiriEnum<KiriServerEvent> | { starting: "starting", started: "started", start_failed: "start_failed", stopping: "stopping", stopped: "stopped", crashed: "crashed" }
+local server = {}
+
+--- Android's own settings. Each is named by its table and its name, as `system/screen_off_timeout`; the tables are
+--- `system`, `secure` and `global`. Values are always text. No extension can change what gives a computer or another
+--- app more power, such as USB debugging, the accessibility services or the keyboard, whatever the user allowed.
+---@class KiriSettingsNamespace
+local settings = {}
+
+--- The names of every setting there is, without their values.
+--- Needs `settings`, `settings.any_read` or `settings.any_write`.
+---@param args? KiriPageArgs
+---@return KiriOk<KiriPage<string>> | KiriErr
+function settings.names(args) end
+
+--- Needs `settings`, `settings.any_read` or `settings.any_write`.
+---@return KiriOk<KiriSettingsStatus> | KiriErr
+function settings.status() end
+
+--- The values of up to 64 settings that the manifest lists, by name. One that does not exist is left out.
+--- Needs `settings`, and asks the user.
+---@param args { names: string[] }
+---@return KiriOk<table<string, string>> | KiriErr
+function settings.get(args) end
+
+--- `get` for any setting.
+--- Needs `settings.any_read`, and asks the user.
+---@param args { names: string[] }
+---@return KiriOk<table<string, string>> | KiriErr
+function settings.get_any(args) end
+
+--- Changes up to 64 settings that the manifest lists as `change`: all of them, or none when one does not work. They
+--- stay this extension's until `reset`, and get back the value they had before when it resets them, is turned off or is
+--- removed, unless something else has changed them since. Another extension gets `in_use` meanwhile.
+--- Needs `settings`, and asks the user.
+---@param args { values: table<string, string> }
+---@return KiriOk<nil> | KiriErr
+function settings.set(args) end
+
+--- `set` for any setting.
+--- Needs `settings.any_write`, and asks the user.
+---@param args { values: table<string, string> }
+---@return KiriOk<nil> | KiriErr
+function settings.set_any(args) end
+
+--- Puts back what this extension changed with `set`: `names`, or all of it.
+--- Needs `settings` or `settings.any_write`.
+---@param args? { names?: string[] }
+---@return KiriOk<nil> | KiriErr
+function settings.reset(args) end
+
+--- Changes up to 64 settings for good. The user always sees the whole list first, and can leave some out. `kept` are
+--- those that went through; `denied` is the answer when none did. It needs this extension's screen to be open: from a
+--- hook, show a notification that opens it.
+--- Needs `settings` or `settings.any_write`.
+---@param args { values: table<string, string> }
+---@return KiriOk<{ kept: string[] }> | KiriErr
+function settings.keep(args) end
+
+--- Runs the `on_setting_changed` hook when something else changes a setting that the manifest lists, with or without a
+--- screen of this extension. It lasts as long as the user's permission does. The manifest needs
+--- `hooks.on_setting_changed`.
+--- Needs `settings`, and asks the user.
+---@return KiriOk<nil> | KiriErr
+function settings.watch() end
+
+--- `watch` for any settings, up to 64, in place of those it was called with before.
+--- Needs `settings.any_read`, and asks the user.
+---@param args { names: string[] }
+---@return KiriOk<nil> | KiriErr
+function settings.watch_any(args) end
+
+--- Needs `settings` or `settings.any_read`.
+---@return KiriOk<nil> | KiriErr
+function settings.unwatch() end
+
 ---@class KiriShellNamespace
 local shell = {}
 
@@ -2571,6 +2739,8 @@ function wifi.import_backup(args) end
 ---@field ringer KiriRingerNamespace
 ---@field rotation KiriRotationNamespace
 ---@field screenshot KiriScreenshotNamespace
+---@field server KiriServerNamespace
+---@field settings KiriSettingsNamespace
 ---@field shell KiriShellNamespace
 ---@field foreground KiriForegroundNamespace
 ---@field shortcuts KiriShortcutsNamespace

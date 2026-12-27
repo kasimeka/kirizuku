@@ -1,12 +1,12 @@
 package moe.shizuku.manager.toolbox.accessibility
 
 import android.accessibilityservice.AccessibilityService
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import moe.shizuku.manager.ext.manifest.AccessibilityServiceId
 import moe.shizuku.manager.log.AccessibilityListEvent
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
@@ -16,10 +16,9 @@ import moe.shizuku.manager.utils.newShellProcess
 
 /** One service the accessibility list can offer, with the labels the row shows. */
 data class AccessibilityServiceEntry(
-    val id: String,
+    val id: AccessibilityServiceId,
     val label: String,
     val appLabel: String,
-    val packageName: String,
 )
 
 /**
@@ -54,26 +53,24 @@ object AccessibilitySettings {
 
         return resolved
             .mapNotNull { it.serviceInfo }
-            .map { info ->
+            .mapNotNull { info ->
+                val id = AccessibilityServiceId.parse("${info.packageName}/${info.name}") ?: return@mapNotNull null
                 AccessibilityServiceEntry(
-                    id = ComponentName(info.packageName, info.name).flattenToString(),
+                    id,
                     label = info.loadLabel(pm).toString(),
                     appLabel = info.applicationInfo?.loadLabel(pm)?.toString() ?: info.packageName,
-                    packageName = info.packageName,
                 )
             }
             .distinctBy { it.id }
             .sortedBy { it.label.lowercase() }
     }
 
-    /** The flattened names that are on right now. */
-    fun enabled(context: Context): Set<String> {
-        val raw = Settings.Secure.getString(context.contentResolver, SERVICES) ?: return emptySet()
-        return raw.split(':').filter { it.isNotBlank() }.toSet()
-    }
+    /** Those that are on right now. */
+    fun enabled(context: Context): Set<AccessibilityServiceId> =
+        serviceIds(Settings.Secure.getString(context.contentResolver, SERVICES))
 
     /** Adds or removes one service, leaving the rest of the list as it was. */
-    fun setEnabled(context: Context, id: String, enabled: Boolean): Boolean {
+    fun setEnabled(context: Context, id: AccessibilityServiceId, enabled: Boolean): Boolean {
         val current = enabled(context)
         if (enabled == (id in current)) return true
         val next = if (enabled) current + id else current - id
@@ -90,7 +87,7 @@ object AccessibilitySettings {
         if (HidingWatchService.isRunning() && Hiding.isHeld(ACCESSIBILITY)) return false
 
         val current = enabled(context)
-        val missing = AccessibilityKeepAlive.pinned(context) - current
+        val missing = AccessibilityKeepAlive.wanted(context) - current
         return missing.isNotEmpty() && write(context, current + missing)
     }
 
@@ -100,7 +97,7 @@ object AccessibilitySettings {
      * The direct write is tried first because it is atomic; the shell fallback is one `settings` command on the same
      * device, which is what the accessibility screen itself does.
      */
-    private fun write(context: Context, ids: Set<String>): Boolean {
+    private fun write(context: Context, ids: Set<AccessibilityServiceId>): Boolean {
         val value = ids.joinToString(":")
         return writeDirect(context, value) || writeThroughShell(value)
     }

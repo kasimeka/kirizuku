@@ -44,6 +44,7 @@ internal fun publicApi(app: Context): List<ApiNamespace> =
         ringerApi(app),
         rotationApi(app),
         screenshotApi(app),
+        settingsApi(app),
         shellApi(app),
         shortcutsApi(app),
         storageApi(app),

@@ -28,8 +28,10 @@ import moe.shizuku.manager.start.logged
 import moe.shizuku.manager.start.writeGlobalSetting
 import moe.shizuku.manager.starter.Starter
 import moe.shizuku.manager.utils.EnvironmentUtils
+import moe.shizuku.manager.utils.ServerInput
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.runShellCommand
+import rikka.shizuku.Shizuku
 
 private const val LOCALHOST = "127.0.0.1"
 
@@ -54,9 +56,10 @@ object AdbStarter {
         openTcpPort: Boolean = false,
         progress: StartProgress? = null,
         connectAttempts: Int = CONNECT_ATTEMPTS,
+        byUser: Boolean = false,
     ) {
         // adb_wifi_enabled is left alone: wireless debugging on lets Shizuku restart without USB or Wi-Fi.
-        ShizukuStateMachine.set(STARTING)
+        ShizukuStateMachine.tell(ServerInput.StartBegan(byUser))
 
         withContext(Dispatchers.IO) {
             val key = loadKey()
@@ -167,8 +170,7 @@ object AdbStarter {
         withContext(Dispatchers.IO) {
             val tcpPort = Port.of(port) ?: return@withContext CloseOutcome.NOT_LISTENING
 
-            // Resolved by update() below; a STOPPING left behind would suppress the watchdog's dead-check.
-            ShizukuStateMachine.set(STOPPING)
+            ShizukuStateMachine.tell(ServerInput.PortClosing)
 
             val result = runCatching {
                 val key = appAdbKey()
@@ -183,7 +185,7 @@ object AdbStarter {
                     else -> CloseOutcome.FAILED
                 }
 
-            ShizukuStateMachine.update()
+            ShizukuStateMachine.tell(ServerInput.PortClosed(Shizuku.pingBinder()))
             Log.event(TcpPortClose(port, outcome.logged(), failure?.let(ErrorClass::of)))
             outcome
         }

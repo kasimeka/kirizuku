@@ -365,6 +365,16 @@
         </service>
 
         <service
+            android:name=".ext.settings.SettingsWatchService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Tells an extension that one of Android's settings changed. It runs only while an extension that the user allowed this listens." />
+        </service>
+
+        <service
             android:name=".ext.shortcuts.ShortcutService"
             android:enabled="true"
             android:exported="false"

@@ -33,7 +33,7 @@ return {
   has_ui = true,
   capabilities = { "power.actions" },
   hooks = {
-    on_server_start = false,
+    on_app_changed = false,
   },
 }
 ```
@@ -73,9 +73,30 @@ Android reads both from installed apps only, so kirizuku builds a small one with
 - `*/*` and `application/octet-stream` match files of any kind, so `extensions` decides for those.
 - `kiri.app.opened()` answers once with the files the extension was opened with. Their `uri`s count as picked by the user.
 
-### Headless Server-Start Modules
+### Following the Server
 
-To replace ADB module boot/server-start scripts without adding a Toolbox screen, set `has_ui = false` and `hooks = { on_server_start = true }`, then return an `on_server_start(info)` function from `init.lua`. `info` provides `{ uid, sdk }`.
+An extension can run when Shizuku's server starts, stops or crashes, also without a Toolbox screen (`has_ui = false`):
+
+```lua
+capabilities = { "server.events" },
+hooks = { on_server_changed = { "started", "stopping" } },
+```
+
+`init.lua` then returns `on_server_changed(change)`, which runs for the events in the list:
+
+| `kiri.server.event` | When |
+| --- | --- |
+| `starting` | A start began. |
+| `started` | The server runs. |
+| `start_failed` | A start came to nothing. |
+| `stopping` | The server is about to stop, and still works. |
+| `stopped` | It is gone, as asked. |
+| `crashed` | It is gone, and nobody asked. |
+
+- `change` has `event`, `state`, `previous`, `can_use_shizuku`, `by_user` and `will_restart`, and while the server works its `uid` and `sdk`.
+- `stopping` is the place to clean up: kirizuku waits up to 3 seconds in all for the extensions that listen for it. A crash cannot wait.
+- Each extension hears its events in order. What it missed while kirizuku was not running is not repeated: it gets one event for how things are now, if that is news to it.
+- An extension that is installed or turned on while the server runs gets `started`.
 
 ## Runtime, Sandbox & Permissions
 
@@ -285,7 +306,9 @@ Closed sets of values are enums of their namespace, such as `kiri.files.sort.mod
 
 | namespace | capability (risk) | declared | asks |
 | --- | --- | --- | --- |
-| `accessibility` | `accessibility` (elevated) | `status`, `services` | `set_enabled`, `set_keep_alive`, `set_auto_boot` |
+| `accessibility` | `accessibility` (high) | `services`, `kept_on`, `stop_keeping_on` | `get`, `set_enabled`, `keep_on` |
+| `accessibility` | `accessibility.any_read` (high) | `services`, `kept_on` | `get_any` |
+| `accessibility` | `accessibility.any_write` (high) | `services`, `kept_on`, `stop_keeping_on` | `set_any_enabled`, `keep_any_on` |
 | `activities` | `activities` (elevated) | `apps`, `list`, `favorites`, `toggle_favorite`, `remove_favorite`, `flags`, `parse_uri`, `targets` | `launch`, `start`, `broadcast` |
 | `apks` | `mergesplits` (standard) | `open`, `merge`, `job`, `cancel` | – |
 | `app` | `app` (elevated) | `status`, `opened` | `add`, `remove` |
@@ -312,6 +335,9 @@ Closed sets of values are enums of their namespace, such as `kiri.files.sort.mod
 | `ringer` | `ringer` (elevated) | `status` | `set_enabled` |
 | `rotation` | `rotation` (elevated) | `status` | `set_enabled`, `set_mode` |
 | `screenshot` | `screenshot` (elevated) | `status` | `check`, `take` |
+| `settings` | `settings` (high) | `names`, `status`, `reset`, `keep`, `unwatch` | `get`, `set`, `watch` |
+| `settings` | `settings.any_read` (high) | `names`, `status`, `unwatch` | `get_any`, `watch_any` |
+| `settings` | `settings.any_write` (high) | `names`, `status`, `reset`, `keep` | `set_any` |
 | `shell` | `shell` (high) | `open`, `output`, `clear`, `suggestions`, `complete`, `library` | `run`, `stop` |
 | `shortcuts` | `shortcuts` (elevated) | `status`, `clear` | `set` |
 | `storage` | `storage` (standard) | `write`, `open`, `list`, `share`, `delete` | – |
@@ -325,11 +351,22 @@ These run inside `kiri.spawn`.
 #### `kiri.accessibility`
 
 ```lua
-local services = kiri.value(kiri.collect(kiri.accessibility.services), {})
-if services[1] then
-  kiri.accessibility.set_enabled({ id = services[1].id, enabled = true })
-end
+-- manifest.lua
+capabilities = { "accessibility" },
+accessibility = {
+  ["com.example.reader/.ReaderService"] = "change",
+  ["com.example.macro/.MacroService"] = "read",
+},
+
+-- init.lua
+local reader = "com.example.reader/com.example.reader.ReaderService"
+kiri.accessibility.set_enabled({ id = reader, enabled = true })
+kiri.accessibility.keep_on({ services = { reader } })
 ```
+
+The user sees the listed services, up to 64, before installing the extension, and again when an update adds one or turns a `read` into a `change`. For services that the manifest cannot know there are two more permissions: `accessibility.any_read` for `get_any`, and `accessibility.any_write` for `set_any_enabled` and `keep_any_on`. The second alone never tells an extension which services are on.
+
+`keep_on` turns services back on when something turns them off, the user in Android's settings included. It never turns on one that is off when it is called. It lasts until `stop_keeping_on`, or for as long as the extension is on and has the permission, and after a restart too unless `on_boot = false`. A service that an extension turns off stays off, whoever keeps it on.
 
 #### `kiri.activities`
 
@@ -586,6 +623,29 @@ kiri.foreground.set_any({ apps = picked, grace_s = 60 })
 It takes up to 256 apps, or every app without `apps`, and names both apps of each change. Prefer `foreground` where a list in the manifest will do.
 
 An extension has one of the two at a time. It listens for as long as the user's permission lasts, so "Allow once" is not offered.
+
+#### `kiri.settings`
+
+```lua
+-- manifest.lua
+capabilities = { "settings" },
+settings = {
+  ["system/screen_off_timeout"] = "change",
+  ["global/zen_mode"] = "read",
+},
+hooks = { on_setting_changed = true },
+
+-- init.lua
+kiri.settings.set({ values = { ["system/screen_off_timeout"] = "600000" } })
+kiri.settings.watch()
+```
+
+Android's own settings, each named by its table (`system`, `secure` or `global`) and its name. Values are text. The user sees the listed ones, up to 64, before installing the extension, and again when an update adds one or turns a `read` into a `change`. `settings.any_read` and `settings.any_write` cover the rest, with functions of their own; the second alone never gives a value away.
+
+- `set` changes all of `values`, or none when one does not work. The extension holds them from then on: they get their old values back with `reset`, or when it is turned off or removed, unless something else changed them since. Another extension that wants one gets `in_use`, with the `holder`.
+- `keep` changes settings for good. The user always sees the whole list first, with the old and new values, and can untick some; `kept` says which went through. It needs the extension's screen to be open.
+- `watch` runs `on_setting_changed(change)` when something else changes a setting, with its `name`, `value` and `previous`.
+- No extension can change what gives a computer or another app more power, such as USB debugging, accessibility services, the keyboard, or which apps read notifications.
 
 #### `kiri.shell`
 

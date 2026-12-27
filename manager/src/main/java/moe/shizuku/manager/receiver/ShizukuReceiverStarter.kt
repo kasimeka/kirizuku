@@ -30,6 +30,7 @@ import moe.shizuku.manager.start.needsWriteSecureSettingsFor
 import moe.shizuku.manager.start.startMethodLabelRes
 import moe.shizuku.manager.start.startMethodOf
 import moe.shizuku.manager.utils.EnvironmentUtils
+import moe.shizuku.manager.utils.STARTING_GRACE_MS
 import moe.shizuku.manager.utils.SettingsPage
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.UserHandleCompat
@@ -99,8 +100,7 @@ object ShizukuReceiverStarter {
 
         // The binder, not this process's belief; and before anything is marked, so a joining request changes nothing.
         val inFlightAgeMs =
-            AdbStartRun.inFlightAgeMs()
-                ?: ShizukuStateMachine.startingAgeMs()?.takeIf { it < ShizukuStateMachine.STARTING_GRACE_MS }
+            AdbStartRun.inFlightAgeMs() ?: ShizukuStateMachine.startingAgeMs()?.takeIf { it < STARTING_GRACE_MS }
         val decision =
             decideStart(
                 binderAlive = UserHandleCompat.myUserId() > 0 || ShizukuStateMachine.update() == RUNNING,

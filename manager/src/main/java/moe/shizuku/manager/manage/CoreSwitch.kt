@@ -62,8 +62,9 @@ enum class CoreSwitch(
 
     override fun isOn(): Boolean? =
         when (this) {
-            // The binder first: a fresh process has not heard about the server yet.
-            SERVICE -> Shizuku.pingBinder() || ShizukuStateMachine.get() == STARTING
+            // The binder too: a fresh process has not heard about the server yet.
+            SERVICE ->
+                ShizukuStateMachine.get() == STARTING || (Shizuku.pingBinder() && !ShizukuStateMachine.isStopping())
 
             HIDING -> HidingLists.isActive()
 
@@ -80,10 +81,9 @@ enum class CoreSwitch(
                 if (on) {
                     ShizukuReceiverStarter.start(context, userInitiated = true, trigger = SWITCH)
                     true
-                } else if (stopShizuku(context)) {
-                    false
                 } else {
-                    isOn()
+                    stopShizuku(context, byUser = true)
+                    false
                 }
 
             // Pauses rather than empties: the lists say which apps object, and that has not changed.

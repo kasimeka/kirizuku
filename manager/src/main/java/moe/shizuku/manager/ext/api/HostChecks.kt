@@ -1,5 +1,7 @@
 package moe.shizuku.manager.ext.api
 
+import moe.shizuku.manager.ext.manifest.ExtensionManifest
+import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
@@ -21,6 +23,9 @@ internal fun requireShizuku() {
 /** The answer of a change that has nothing to say but whether it took. */
 internal fun changed(done: Boolean, failure: String): LuaValue =
     if (done) LuaValue.Nil else refuse(ApiErrorCode.FAILED, failure)
+
+internal fun ApiCall.ownManifest(): ExtensionManifest =
+    ExtensionHost.find(context.extensionId)?.manifest ?: refuse(ApiErrorCode.NOT_FOUND, "the extension is gone")
 
 internal fun ApiArgs.user(): UserId = intOrNull("user_id", 0..Int.MAX_VALUE)?.let(::UserId) ?: UserId.self()
 

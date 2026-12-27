@@ -1,8 +1,6 @@
 package moe.shizuku.manager.ext.store
 
 import android.content.Context
-import android.os.Build
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
 import moe.shizuku.manager.R
@@ -22,6 +20,11 @@ import moe.shizuku.manager.ext.runtime.ExtensionHeadlessRunner
 import moe.shizuku.manager.ext.runtime.ExtensionLogEvent
 import moe.shizuku.manager.ext.runtime.ExtensionLogger
 import moe.shizuku.manager.ext.runtime.ExtensionSession
+import moe.shizuku.manager.ext.server.ServerEvents
+import moe.shizuku.manager.ext.settings.ExtensionSettings
+import moe.shizuku.manager.ext.settings.SettingWatchers
+import moe.shizuku.manager.ext.settings.SettingsReviews
+import moe.shizuku.manager.ext.settings.SettingsWatchService
 import moe.shizuku.manager.ext.shortcuts.Shortcuts
 import moe.shizuku.manager.ext.vm.LuaError
 import moe.shizuku.manager.ext.vm.LuaResult
@@ -49,7 +52,6 @@ import moe.shizuku.manager.toolbox.forcedark.ForceDarkHold
 import moe.shizuku.manager.toolbox.ringerlock.RingerLock
 import moe.shizuku.manager.toolbox.ringerlock.RingerLockService
 import moe.shizuku.manager.utils.ShizukuStateMachine
-import rikka.shizuku.Shizuku
 
 interface ExtensionLifecycle {
     fun wantsTheUnlock(): Boolean = false
@@ -93,7 +95,6 @@ object ExtensionHost {
     }
 
     @Volatile private var builtInsInitialized = false
-    private val serverStartDispatched = AtomicBoolean(false)
     @Volatile private var storeRef: ExtensionStore? = null
     @Volatile private var permissionsRef: ExtensionPermissions? = null
     @Volatile private var registryRef: CapabilityRegistry? = null
@@ -121,6 +122,7 @@ object ExtensionHost {
             restoredRegistry.add(AccessibilityKeepAliveService::refresh)
             restoredRegistry.add(Shortcuts::refresh)
             restoredRegistry.add(ForegroundService::refresh)
+            restoredRegistry.add(SettingsWatchService::refresh)
             foregroundHoldRegistry.add(
                 requireNotNull(ExtensionId.parse("forcedark")) to
                     object : ForegroundHold {
@@ -163,23 +165,11 @@ object ExtensionHost {
                     }
             )
             ShizukuStateMachine.addListener { state ->
-                when (state) {
-                    ShizukuStateMachine.State.RUNNING -> {
-                        if (serverStartDispatched.compareAndSet(false, true)) {
-                            val uid = runCatching { Shizuku.requireServer().uid }.getOrDefault(-1)
-                            thread(name = "kiri-ext-server-start") { onServerStarted(app, uid) }
-                        }
-                    }
-                    ShizukuStateMachine.State.STOPPED,
-                    ShizukuStateMachine.State.CRASHED -> serverStartDispatched.set(false)
-                    ShizukuStateMachine.State.STARTING,
-                    ShizukuStateMachine.State.STOPPING -> Unit
+                if (state == ShizukuStateMachine.State.RUNNING) {
+                    thread(name = "kiri-ext-server-start") { onServerStarted(app) }
                 }
             }
-            if (ShizukuStateMachine.isRunning() && serverStartDispatched.compareAndSet(false, true)) {
-                val uid = runCatching { Shizuku.requireServer().uid }.getOrDefault(-1)
-                thread(name = "kiri-ext-server-start") { onServerStarted(app, uid) }
-            }
+            ServerEvents.start(app)
             builtInsInitialized = true
         }
     }
@@ -234,6 +224,8 @@ object ExtensionHost {
         hooks.forEach { (id, hook) -> if (extStore.isEnabled(id)) hook.start(context, cause) }
         Shortcuts.refresh(context)
         ForegroundService.refresh(context)
+        SettingsWatchService.refresh(context)
+        AccessibilityKeepAliveService.refresh(context)
     }
 
     fun isExtensionEnabled(id: String): Boolean = isExtensionEnabled(ShizukuApplication.appContext, id)
@@ -276,20 +268,19 @@ object ExtensionHost {
                 HidingWatchService.refresh(appContext)
             }
             "ringerlock" -> RingerLock.setEnabled(appContext, enabled)
-            "accessibility" -> {
-                AccessibilityKeepAlive.setEnabled(appContext, enabled)
-                AccessibilityKeepAliveService.refresh(appContext)
-            }
         }
         if (extension.manifest.hooks.onShortcut) Shortcuts.refresh(appContext)
         if (extension.manifest.hooks.onAppChanged) ForegroundService.refresh(appContext)
-        if (enabled && extension.manifest.hooks.onServerStart && ShizukuStateMachine.isRunning()) {
-            val live = extension.copy(enabled = true)
-            val uid = runCatching { Shizuku.requireServer().uid }.getOrDefault(-1)
-            val payload = serverStartPayload(uid)
-            thread(name = "kiri-ext-server-start-${id.value}") {
-                val _ = runCatching { callHook(live, "on_server_start", payload, appContext) }
-            }
+        if (extension.manifest.hooks.onSettingChanged) SettingsWatchService.refresh(appContext)
+        AccessibilityKeepAlive.extensionSwitched(appContext, id, enabled)
+        if (enabled) {
+            ServerEvents.turnedOn(id)
+        } else {
+            ServerEvents.turnedOff(appContext, id)
+            SettingsReviews.cancel(id)
+            ExtensionSettings.forget(id)
+            ExtensionSettings.release(id)
+            thread(name = "kiri-ext-settings-undo") { ExtensionSettings.putBack() }
         }
     }
 
@@ -314,6 +305,8 @@ object ExtensionHost {
         ExtensionPrefs.clearData(appContext, id)
         Shortcuts.clear(appContext, id)
         ForegroundListeners.clear(appContext, id)
+        SettingWatchers.clear(appContext, id)
+        AccessibilityKeepAlive.clear(appContext, id)
         ExtensionNotifications.remove(appContext, id.value)
         val extStore = store(appContext)
         if (!extension.builtIn) {
@@ -367,24 +360,14 @@ object ExtensionHost {
                         .also { runnerRef = it }
             }
 
-    private fun serverStartPayload(uid: Int): LuaValue =
-        LuaValue.map(
-            "uid" to LuaValue.of(uid),
-            "sdk" to LuaValue.of(Build.VERSION.SDK_INT),
-        )
-
-    fun onServerStarted(context: Context = ShizukuApplication.appContext, uid: Int) {
+    private fun onServerStarted(context: Context) {
         val extStore = store(context)
         thread(name = "kiri-ext-apps") {
             runBlocking { ExtensionApps.tidy(context, extStore.listEffective().map { it.manifest }) }
         }
         Shortcuts.refresh(context)
         ForegroundService.refresh(context)
-        val payload = serverStartPayload(uid)
-        extStore.listEffective().forEach { ext ->
-            if (!ext.enabled || ext.hidden || !ext.manifest.hooks.onServerStart) return@forEach
-            val _ = runCatching { callHook(ext, "on_server_start", payload, context) }
-        }
+        ExtensionSettings.putBack()
     }
 
     fun listToolboxItems(context: Context = ShizukuApplication.appContext): List<ExtensionToolboxItem> =
@@ -422,6 +405,7 @@ object ExtensionHost {
     }
 
     fun onSessionClosed(id: ExtensionId, session: ExtensionSession) {
+        SettingsReviews.cancel(id)
         synchronized(this) {
             if (activeSessions[id] === session) activeSessions.remove(id)
         }

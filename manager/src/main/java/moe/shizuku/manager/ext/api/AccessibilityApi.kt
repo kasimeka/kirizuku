@@ -1,61 +1,122 @@
 package moe.shizuku.manager.ext.api
 
 import android.content.Context
+import moe.shizuku.manager.ext.cap.Capability
+import moe.shizuku.manager.ext.manifest.AccessibilityServiceId
+import moe.shizuku.manager.ext.manifest.ListedUse
+import moe.shizuku.manager.ext.store.ExtensionHost
+import moe.shizuku.manager.ext.vm.LuaValue
+import moe.shizuku.manager.ext.vm.asArrayOrNull
+import moe.shizuku.manager.ext.vm.asStrOrNull
 import moe.shizuku.manager.toolbox.accessibility.AccessibilityKeepAlive
-import moe.shizuku.manager.toolbox.accessibility.AccessibilityKeepAliveService
+import moe.shizuku.manager.toolbox.accessibility.AccessibilityServiceEntry
 import moe.shizuku.manager.toolbox.accessibility.AccessibilitySettings
+import moe.shizuku.manager.toolbox.accessibility.KeptScope
 
+private const val SERVICES_MAX = 64
+
+/** `accessibility.any_write` does not let an extension read, so nothing here may say what state a service was in. */
 internal fun accessibilityApi(app: Context): ApiNamespace =
     apiNamespace("accessibility") {
-        on("status") {
-            record(
-                "keep_alive" to AccessibilityKeepAlive.isEnabled(app).lua(),
-                "auto_boot" to AccessibilityKeepAlive.isAutoBoot(app).lua(),
-                "pinned_count" to AccessibilityKeepAlive.pinned(app).size.lua(),
-                "shizuku_running" to isShizukuRunning().lua(),
-            )
+        on("services") { AccessibilitySettings.installed(app).pageOf(args.page(LIST_ROWS_MAX)) { it.lua() } }
+        on("get") {
+            val listed = ownManifest().accessibilityServices
+            val on = AccessibilitySettings.enabled(app)
+            AccessibilitySettings.installed(app).filter { it.id in listed }.lua { it.lua(isOn = it.id in on) }
         }
-        on("services") {
-            val enabled = AccessibilitySettings.enabled(app)
-            val pinned = AccessibilityKeepAlive.pinned(app)
-            AccessibilitySettings.installed(app).pageOf(args.page(LIST_ROWS_MAX)) { service ->
-                record(
-                    "id" to service.id.lua(),
-                    "label" to service.label.lua(),
-                    "app_label" to service.appLabel.lua(),
-                    "package_name" to service.packageName.lua(),
-                    "enabled" to (service.id in enabled).lua(),
-                    "pinned" to (service.id in pinned).lua(),
-                )
-            }
+        on("get_any") {
+            val on = AccessibilitySettings.enabled(app)
+            AccessibilitySettings.installed(app).pageOf(args.page(LIST_ROWS_MAX)) { it.lua(isOn = it.id in on) }
         }
         on("set_enabled") {
-            val id = args.text("id")
-            val enabled = args.flag("enabled")
-            if (AccessibilitySettings.installed(app).none { it.id == id }) {
-                refuse(ApiErrorCode.NOT_FOUND, "no accessibility service is named $id")
-            }
-            val done = AccessibilitySettings.setEnabled(app, id, enabled)
-            if (done && AccessibilityKeepAlive.isEnabled(app)) {
-                if (enabled) AccessibilityKeepAlive.pin(app, id) else AccessibilityKeepAlive.unpin(app, id)
-                AccessibilityKeepAliveService.refresh(app)
-            }
-            changed(done, "Android kept the service as it was")
+            requireListed(setOf(service()))
+            switch(app)
         }
-        on("set_keep_alive") {
-            val enabled = args.flag("enabled")
-            AccessibilityKeepAlive.setEnabled(app, enabled)
-            if (enabled) {
-                AccessibilityKeepAlive.pinAll(app, AccessibilitySettings.enabled(app))
-            } else {
-                AccessibilityKeepAlive.clearPinned(app)
-            }
-            AccessibilityKeepAliveService.refresh(app)
-            changed(AccessibilityKeepAlive.isEnabled(app) == enabled, "keep alive did not change")
+        on("set_any_enabled") { switch(app) }
+        on("keep_on") {
+            val services = args.services() ?: refuse(ApiErrorCode.INVALID, "'services' is required")
+            requireListed(services)
+            keep(app, KeptScope.LISTED, services)
         }
-        on("set_auto_boot") {
-            val enabled = args.flag("enabled")
-            AccessibilityKeepAlive.setAutoBoot(app, enabled)
-            changed(AccessibilityKeepAlive.isAutoBoot(app) == enabled, "start on boot did not change")
+        on("keep_any_on") {
+            val services = args.services()
+            if (services == null) keep(app, KeptScope.EVERYTHING, AccessibilitySettings.enabled(app))
+            else keep(app, KeptScope.CHOSEN, services)
+        }
+        on("stop_keeping_on") {
+            AccessibilityKeepAlive.clear(app, context.extensionId)
+            LuaValue.Nil
+        }
+        on("kept_on") {
+            val kept = AccessibilityKeepAlive.of(app, context.extensionId)
+            record(
+                "keeping" to AccessibilityKeepAlive.inForce(app, context.extensionId).isNotEmpty().lua(),
+                "on_boot" to (kept?.onBoot ?: true).lua(),
+                "services" to kept?.services.orEmpty().filter(mayRead(app)).sorted().lua { it.toString().lua() },
+            )
         }
     }
+
+private fun AccessibilityServiceEntry.lua(isOn: Boolean? = null): LuaValue =
+    record(
+        "id" to id.toString().lua(),
+        "label" to label.lua(),
+        "app_label" to appLabel.lua(),
+        "package_name" to id.packageName.value.lua(),
+        "enabled" to isOn?.lua(),
+    )
+
+private fun ApiCall.service(): AccessibilityServiceId =
+    AccessibilityServiceId.parse(args.text("id"))
+        ?: refuse(ApiErrorCode.INVALID, "'id' must be a service, as 'package/class'")
+
+/** Null when absent. An empty list is none. */
+private fun ApiArgs.services(): Set<AccessibilityServiceId>? =
+    raw("services")?.let { value ->
+        value
+            .asArrayOrNull()
+            ?.takeIf { it.size <= SERVICES_MAX }
+            ?.map { it.asStrOrNull()?.let(AccessibilityServiceId::parse) }
+            ?.takeIf { null !in it }
+            ?.filterNotNull()
+            ?.toSet() ?: refuse(ApiErrorCode.INVALID, "'services' must be up to $SERVICES_MAX, as 'package/class'")
+    }
+
+private fun ApiCall.requireListed(services: Set<AccessibilityServiceId>) {
+    val listed = ownManifest().accessibilityServices
+    services
+        .firstOrNull { listed[it] != ListedUse.CHANGE }
+        ?.let { refuse(ApiErrorCode.DENIED, "'manifest.accessibility' does not list $it as \"change\"") }
+}
+
+private fun ApiCall.switch(app: Context): LuaValue {
+    val id = service()
+    val isOn = args.flag("enabled")
+    if (AccessibilitySettings.installed(app).none { it.id == id }) {
+        refuse(ApiErrorCode.NOT_FOUND, "no accessibility service is named $id")
+    }
+    // Before a service goes off: whoever keeps it on would turn it back on at once.
+    if (!isOn) AccessibilityKeepAlive.switched(app, context.extensionId, id, isOn = false)
+    if (!AccessibilitySettings.setEnabled(app, id, isOn)) {
+        refuse(ApiErrorCode.FAILED, "Android did not take the change")
+    }
+    if (isOn) AccessibilityKeepAlive.switched(app, context.extensionId, id, isOn = true)
+    return LuaValue.Nil
+}
+
+private fun ApiCall.keep(app: Context, scope: KeptScope, services: Set<AccessibilityServiceId>): LuaValue {
+    if (!ExtensionHost.permissions(app).check(context.extensionId, scope.capability)) {
+        refuse(ApiErrorCode.DENIED, "allowed only once, and keeping services on needs a permission that lasts")
+    }
+    AccessibilityKeepAlive.keep(app, context.extensionId, scope, services, args.flagOrNull("on_boot") ?: true)
+    return LuaValue.Nil
+}
+
+private fun ApiCall.mayRead(app: Context): (AccessibilityServiceId) -> Boolean {
+    val manifest = ownManifest()
+    fun has(capability: Capability) =
+        capability in manifest.capabilities && ExtensionHost.permissions(app).check(context.extensionId, capability)
+    val readsAny = has(Capability.ACCESSIBILITY_ANY_READ)
+    val readsListed = has(Capability.ACCESSIBILITY)
+    return { readsAny || (readsListed && it in manifest.accessibilityServices) }
+}
