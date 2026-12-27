@@ -34,3 +34,5 @@ wildcards = "deny"
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+# The log crate that the app shares with its API.
+allow-git = ["https://github.com/kasimeka/kirizuku-api.git"]
