@@ -1,7 +1,9 @@
 package moe.shizuku.manager.ext.app
 
 import android.app.ActivityManager
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -95,18 +97,23 @@ class ExtensionOpenActivity : ComponentActivity() {
                 ?.let(ExtensionId::parse)
                 ?.let(ExtensionHost::find)
                 ?.let(::ExtensionToolboxItem)
-        val app = item?.extension?.takeIf { it.enabled }?.manifest?.app
-        if (item == null || app == null) {
+        val manifest = item?.extension?.takeIf { it.enabled }?.manifest
+        // Its own notification opens it too, which needs no app on the home screen.
+        val isAllowed = manifest?.app != null || intent.action == ACTION_SHOW_OWN
+        if (item == null || manifest == null || !isAllowed) {
             shown = Shown.Unavailable
             return
         }
-        nameTask(app.name)
+        nameTask(manifest.app?.name ?: manifest.name)
         // The extension asks for its files when it starts, so they are there before its screen is.
         shown = Shown.Loading
         lifecycleScope.launch {
             if (isNew) {
-                withContext(Dispatchers.IO) { readOpened(applicationContext, intent, app.opens) }
-                    ?.let { OpenedInbox.put(item.extension.manifest.id, it) }
+                withContext(Dispatchers.IO) {
+                        if (intent.action == ACTION_SHOW_OWN) readOwn(applicationContext, intent, manifest.id)
+                        else readOpened(applicationContext, intent, manifest.app?.opens.orEmpty())
+                    }
+                    ?.let { OpenedInbox.put(manifest.id, it) }
             }
             shown = Shown.Extension(item, below = null)
         }
@@ -121,7 +128,14 @@ class ExtensionOpenActivity : ComponentActivity() {
         }
     }
 
-    private companion object {
-        const val EXTRA_EXTENSION = "moe.shizuku.manager.extra.EXTENSION"
+    companion object {
+        private const val EXTRA_EXTENSION = "moe.shizuku.manager.extra.EXTENSION"
+        private const val ACTION_SHOW_OWN = "moe.shizuku.manager.action.SHOW_OWN"
+
+        /** Opens [extension] with one of the private screenshots it took. */
+        internal fun showing(context: Context, extension: ExtensionId, screenshot: Uri): Intent =
+            Intent(ACTION_SHOW_OWN, screenshot, context, ExtensionOpenActivity::class.java)
+                .putExtra(EXTRA_EXTENSION, extension.value)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }

@@ -25,6 +25,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ext.api.ApiContract
@@ -90,6 +91,10 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
             session.dispatchResume()
         }
+        LifecycleStartEffect(session) {
+            session.setShown(true)
+            onStopOrDispose { session.setShown(false) }
+        }
         val state by session.state.collectAsState()
         val pickerRequest by session.pickerRequest.collectAsState()
         val permissionRequest by session.permissionRequest.collectAsState()
@@ -149,6 +154,7 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
             title = title,
             state = state,
             showsFiles = Capability.FILES_READ in extension.manifest.capabilities,
+            isPicked = session::isPicked,
             onBack = session::dispatchBack,
             onClick = session::dispatchClick,
             onLongClick = { id ->

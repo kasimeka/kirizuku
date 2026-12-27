@@ -22,7 +22,7 @@ class ExtensionUnloadTest {
                       version = "1.2.3",
                       description = "desc",
                       icon = "outlined.widgets",
-                      api = 4,
+                      api = 5,
                       min_sdk = 1,
                       capabilities = { "prefs" },
                       hooks = { is_active = true },

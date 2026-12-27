@@ -52,7 +52,7 @@ internal fun appLogApi(app: Context): ApiNamespace =
 
 internal fun logcatApi(app: Context): ApiNamespace =
     apiNamespace("logcat") {
-        on("status") {
+        onFollowed("capture", { Logcat.followed }) {
             val state = Logcat.state.value
             record(
                 "running" to state.running.lua(),
@@ -60,14 +60,13 @@ internal fun logcatApi(app: Context): ApiNamespace =
                 "bytes" to state.bytes.lua(),
                 "file_name" to state.file?.name?.lua(),
                 "stopped_by" to state.stoppedBy?.name?.lowercase()?.lua(),
-                "line_count" to state.lines.size.lua(),
+                "lines" to
+                    Logcat.lines(
+                            after = args.longOrNull("after"),
+                            limit = args.intOrNull("limit", 1..Logcat.MAX_LINES) ?: Logcat.MAX_LINES,
+                        )
+                        .lua(::lineRecord),
             )
-        }
-        on("lines") {
-            val after = args.longOrNull("after")
-            val limit = args.intOrNull("limit", 1..Logcat.MAX_LINES) ?: Logcat.MAX_LINES
-            val lines = Logcat.state.value.lines
-            (if (after == null) lines else lines.filter { it.id > after }).take(limit).lua(::lineRecord)
         }
         on("dismiss_stop") {
             Logcat.clearStopReason()
@@ -84,12 +83,9 @@ internal fun logcatApi(app: Context): ApiNamespace =
             LuaValue.Nil
         }
         on("apps") {
-            sharedApps(UserApps.installed(app, 0), UserId.self())
-                .map { it.info.packageName to appLabel(app.packageManager, it.info) }
-                .sortedWith(compareBy({ (_, label) -> label.lowercase() }, { (packageName, _) -> packageName }))
-                .pageOf(args.page(LIST_ROWS_MAX)) { (packageName, label) ->
-                    record("package_name" to packageName.lua(), "label" to label.lua())
-                }
+            paged("logcat.apps", LIST_ROWS_MAX, { labelledApps(app) }) { (packageName, label) ->
+                record("package_name" to packageName.lua(), "label" to label.lua())
+            }
         }
         on("sessions") {
             val current = Logcat.state.value.takeIf { it.running }?.file
@@ -103,7 +99,10 @@ internal fun logcatApi(app: Context): ApiNamespace =
                 )
             }
         }
-        on("read") { Logcat.read(args.session(app)).pageOf(args.page(Logcat.MAX_LINES), ::lineRecord) }
+        on("read") {
+            val session = args.session(app)
+            paged("logcat.read ${session.name}", Logcat.MAX_LINES, { Logcat.read(session) }, ::lineRecord)
+        }
         on("share") { changed(shareFile(app, args.session(app).file), "no app takes it") }
         on("delete") { changed(Logcat.delete(args.session(app)), "it is still being written") }
     }
@@ -134,3 +133,8 @@ private fun lineRecord(line: Logcat.Line): LuaValue =
         "message" to line.message.lua(),
         "crash" to line.crash.lua(),
     )
+
+private fun labelledApps(app: Context): List<Pair<String, String>> =
+    sharedApps(UserApps.installed(app, 0), UserId.self())
+        .map { it.info.packageName to appLabel(app.packageManager, it.info) }
+        .sortedWith(compareBy({ (_, label) -> label.lowercase() }, { (packageName, _) -> packageName }))

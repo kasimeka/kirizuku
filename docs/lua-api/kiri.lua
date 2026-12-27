@@ -2,6 +2,8 @@
 
 ---@alias KiriCapability
 ---| "apps.read"
+---| "storage"
+---| "gallery"
 ---| "clipboard.read"
 ---| "appops"
 ---| "firewall"
@@ -44,7 +46,7 @@
 ---@field description string?
 ---@field translations table<string, KiriManifestText>? By language tag, such as `zh-Hans`. The name and description above count as English.
 ---@field icon string?
----@field api 4
+---@field api 5
 ---@field repo string? The GitHub repository that updates come from, as `owner/name`. Without it the extension gets none.
 ---@field min_sdk integer?
 ---@field entry string?
@@ -367,7 +369,7 @@ function ui.segmented_card(props) end
 ---@return KiriUiNode
 function ui.segmented_column(props) end
 
---- `thumbnail` takes that of a `files.read` entry; the row shows its `icon` until, or unless, there is a picture.
+--- `thumbnail` takes what a picture's `source` in `ui.image_viewer` does; the row shows its `icon` until, or unless, there is a picture.
 ---@param props table
 ---@return KiriUiNode
 function ui.list_item(props) end
@@ -516,6 +518,13 @@ function ui.bottom_sheet(props) end
 ---@return KiriUiNode
 function ui.bottom_bar(props) end
 
+--- Pictures over the whole screen, to swipe between and zoom: the `viewer` of a `ui.screen`. A `source` is the `thumbnail` of
+--- a `files.read` entry that is an image, the `uri` of a private screenshot, or that of a file the user picked. `index`
+--- counts from 1. Swiping sends a "change" with the new index, and closing a "click" on `<id>:close`.
+---@param props { id: string, pictures: { source: string, title?: string }[], index?: integer, actions?: { id: string, label: string, icon?: string, enabled?: boolean }[] }
+---@return KiriUiNode
+function ui.image_viewer(props) end
+
 ---@param props { items: { id: string, label: string }[] }
 ---@return KiriUiNode
 function ui.breadcrumbs(props) end
@@ -537,14 +546,16 @@ function ui.drawer(props) end
 ---@alias KiriArchiveFormat "zip" | "tar" | "tar_gz"
 ---@alias KiriConflictAction "skip" | "replace" | "keep_both" | "merge"
 ---@alias KiriConflictScope "this_item" | "apply_all"
----@alias KiriFileOperation "copy" | "move" | "delete" | "archive" | "extract"
+---@alias KiriFileOperation "copy" | "move" | "delete" | "archive" | "extract" | "save"
 ---@alias KiriSortOrder "ascending" | "descending"
 ---@alias KiriFileSort "name" | "modified" | "size" | "extension"
 ---@alias KiriInstallLocation "auto" | "internal" | "shared"
 ---@alias KiriMonetStyle "TONAL_SPOT" | "VIBRANT" | "EXPRESSIVE" | "SPRITZ" | "RAINBOW" | "FRUIT_SALAD" | "CONTENT" | "MONOCHROMATIC" | "FIDELITY"
 ---@alias KiriRebootMode "normal" | "recovery" | "bootloader"
 ---@alias KiriRotationMode "off" | "auto" | "portrait" | "landscape"
----@alias KiriShortcutEvent "power_volume_down" | "volume_up_down"
+--- A button alone counts as it comes up within half a second, with no other pressed meanwhile; two together as the second
+--- goes down.
+---@alias KiriShortcutEvent "power" | "volume_up" | "volume_down" | "power_volume_down" | "volume_up_down"
 ---@alias KiriPowerMode "saver" | "balanced" | "performance" | "fixed"
 ---@alias KiriWifiSecurity "open" | "owe" | "wep" | "wpa2" | "wpa3"
 
@@ -753,6 +764,11 @@ function ui.drawer(props) end
 ---@class KiriAppOpSetModeArgs : KiriAppArgs
 ---@field op string
 ---@field mode KiriAppOpMode
+
+---@class KiriAppOpSetModesArgs
+---@field op string
+---@field mode KiriAppOpMode
+---@field apps KiriAppArgs[] At most 64, which take one command together.
 
 ---@class KiriAppOpSetBlockedArgs : KiriAppArgs
 ---@field op string
@@ -992,6 +1008,9 @@ function ui.drawer(props) end
 ---@field chooser boolean? Let the user pick the app.
 ---@field mime_type string? Open it as a file of this kind, like `text/plain` or `image/*`, whatever its name says.
 
+---@class KiriShareFilesArgs
+---@field paths string[]
+
 ---@class KiriCanInstallArgs
 ---@field name string
 
@@ -1035,7 +1054,17 @@ function ui.drawer(props) end
 ---@field path string
 ---@field target string The folder to put its files in.
 
----@alias KiriFileJobRequest KiriTransferRequest | KiriDeleteRequest | KiriArchiveRequest | KiriExtractRequest
+---@class KiriIncomingFile
+---@field uri string From `kiri.app.opened`, or picked by the user.
+---@field name string What to call it.
+
+--- Saves files that another app handed over in the folder `target`.
+---@class KiriSaveRequest
+---@field op "save"
+---@field files KiriIncomingFile[]
+---@field target string
+
+---@alias KiriFileJobRequest KiriTransferRequest | KiriDeleteRequest | KiriArchiveRequest | KiriExtractRequest | KiriSaveRequest
 
 ---@class KiriFileJobRunning
 ---@field state "running"
@@ -1194,13 +1223,13 @@ function ui.drawer(props) end
 ---@field state "running" | "done" | "cancelled"
 ---@field results (KiriInstallSucceeded | KiriInstallFailed)[] In order, as far as it got.
 
----@class KiriLogcatStatus
+---@class KiriLogcatCapture
 ---@field running boolean
 ---@field scope string? The app whose lines are captured; absent for all.
 ---@field bytes integer
 ---@field file_name string?
 ---@field stopped_by ("size" | "time" | "ended")? Why the capture ended by itself.
----@field line_count integer
+---@field lines KiriLogcatLine[]
 
 ---@class KiriLogcatLine
 ---@field id integer
@@ -1212,7 +1241,7 @@ function ui.drawer(props) end
 ---@field message string
 ---@field crash boolean
 
----@class KiriLogcatLinesArgs
+---@class KiriLogcatCaptureArgs
 ---@field after integer? The id of the last line you have.
 ---@field limit integer?
 
@@ -1310,11 +1339,59 @@ function ui.drawer(props) end
 ---@field sound boolean? Play the shutter sound, unless the phone is on silent or vibrate. Off by default.
 
 ---@class KiriScreenshot
+---@field stream KiriStream The picture, a lossless PNG. Read or closed within 10 seconds, or it is cut off.
+---@field name string A file name for it that no other screenshot has.
+---@field width_px integer
+---@field height_px integer
+
+---@class KiriStorageWriteArgs
+---@field name string A file name. One that is there is replaced once the new one is whole.
+---@field stream KiriStream? Either this or `bytes`.
+---@field bytes string?
+
+---@class KiriStorageNameArgs
+---@field name string
+
+---@class KiriStorageNamesArgs
+---@field names string[]
+
+---@class KiriStorageListArgs
+---@field offset integer?
+---@field limit integer?
+
+---@class KiriStoredFile
+---@field uri string For a picture or a notification of this extension.
+---@field name string
+---@field size_bytes integer
+---@field modified integer Milliseconds since 1970.
+
+---@class KiriStoragePage
+---@field items KiriStoredFile[] By name, from Z to A.
+---@field offset integer
+---@field total integer
+
+---@class KiriGallerySaveArgs
+---@field name string A file name, whose ending says what kind of picture or video it is.
+---@field folder string In `DCIM` or `Pictures`, such as `DCIM/Screenshots`.
+---@field stream KiriStream? Either this or `bytes`.
+---@field bytes string?
+
+---@class KiriGalleryPicture
 ---@field uri string
 ---@field path string
 ---@field name string
----@field width_px integer
----@field height_px integer
+---@field size_bytes integer
+
+---@class KiriOpenedStream
+---@field stream KiriStream
+
+---@class KiriFilesWriteArgs
+---@field path string
+---@field stream KiriStream? Either this or `bytes`.
+---@field bytes string?
+---@field append boolean? Add to the end of a file that is there, which is emptied first otherwise.
+
+---@class KiriBytesWritten
 ---@field size_bytes integer
 
 ---@class KiriShortcutPress
@@ -1355,10 +1432,10 @@ function ui.drawer(props) end
 ---@field running boolean
 ---@field shizuku_running boolean
 ---@field cwd string
----@field next integer Pass it to `poll` for the lines after these.
+---@field next integer Pass it to `output` for the lines after these.
 ---@field lines KiriShellLine[]
 
----@class KiriShellPollArgs
+---@class KiriShellOutputArgs
 ---@field next integer
 
 ---@class KiriShellRunArgs
@@ -1578,6 +1655,7 @@ function apks.open(args) end
 ---@return KiriOk<KiriJobStarted> | KiriErr
 function apks.merge(args) end
 
+--- `kiri.follow` takes it, until the job is over.
 --- Needs `mergesplits`.
 ---@param args KiriJobArgs
 ---@return KiriOk<KiriApkMergeJob> | KiriErr
@@ -1666,6 +1744,12 @@ function appops.denied(args) end
 ---@param args KiriAppOpSetModeArgs
 ---@return KiriOk<nil> | KiriErr
 function appops.set_mode(args) end
+
+--- Answers the mode that each app has afterwards, as Android can keep one as it was.
+--- Needs `appops`, and asks the user.
+---@param args KiriAppOpSetModesArgs
+---@return KiriOk<KiriAppOpApp[]> | KiriErr
+function appops.set_modes(args) end
 
 --- Needs `appops`, and asks the user.
 ---@param args KiriAppOpSetBlockedArgs
@@ -1787,7 +1871,7 @@ function files.names(args) end
 ---@return KiriOk<KiriSearchStarted> | KiriErr
 function files.search(args) end
 
---- What the search has found so far, in the order it was found. Call it again until its `state` is no longer `running`.
+--- What the search has found so far, in the order it was found. `kiri.follow` takes it, until the search is over.
 --- Needs `files.read`.
 ---@param args KiriFoundArgs
 ---@return KiriOk<KiriFoundPage<KiriFoundFile>> | KiriErr
@@ -1833,6 +1917,18 @@ function files.archive_entries(args) end
 ---@return KiriOk<nil> | KiriErr
 function files.open_with(args) end
 
+--- Lets the user pick an app to send the files to, which may read them.
+--- Needs `files.read`, and asks the user.
+---@param args KiriShareFilesArgs
+---@return KiriOk<nil> | KiriErr
+function files.share(args) end
+
+--- A file of any size, to be read in pieces or sent on.
+--- Needs `files.read`, and asks the user.
+---@param args KiriPathArgs
+---@return KiriOk<KiriOpenedStream> | KiriErr
+function files.open(args) end
+
 --- Needs `files.read`.
 ---@param args KiriCanInstallArgs
 ---@return KiriOk<boolean> | KiriErr
@@ -1869,6 +1965,12 @@ function files.chmod(args) end
 ---@return KiriOk<nil> | KiriErr
 function files.chown(args) end
 
+--- Of any size: the bytes go from the stream to the file without passing through Lua.
+--- Needs `files.write`, and asks the user.
+---@param args KiriFilesWriteArgs
+---@return KiriOk<KiriBytesWritten> | KiriErr
+function files.write(args) end
+
 --- Needs `files.write`, and asks the user.
 ---@param args KiriWriteTextArgs
 ---@return KiriOk<nil> | KiriErr
@@ -1879,6 +1981,7 @@ function files.write_text(args) end
 ---@return KiriOk<KiriJobStarted> | KiriErr
 function files.start(args) end
 
+--- `kiri.follow` takes it, until the job is over.
 --- Needs `files.write`.
 ---@param args KiriJobArgs
 ---@return KiriOk<KiriFileJob> | KiriErr
@@ -1990,6 +2093,7 @@ function installer.start_server() end
 ---@return KiriOk<KiriJobStarted> | KiriErr
 function installer.start(args) end
 
+--- `kiri.follow` takes it, until the job is over.
 --- Needs `installer`.
 ---@param args KiriJobArgs
 ---@return KiriOk<KiriInstallJob> | KiriErr
@@ -2009,15 +2113,11 @@ function installer.open_app(args) end
 ---@class KiriLogcatNamespace
 local logcat = {}
 
+--- The capture that runs or ran last, with its newest lines, oldest first. `kiri.follow` takes it, until the capture is over.
 --- Needs `logcat`.
----@return KiriOk<KiriLogcatStatus> | KiriErr
-function logcat.status() end
-
---- The newest lines of the capture, oldest first.
---- Needs `logcat`.
----@param args? KiriLogcatLinesArgs
----@return KiriOk<KiriLogcatLine[]> | KiriErr
-function logcat.lines(args) end
+---@param args? KiriLogcatCaptureArgs
+---@return KiriOk<KiriLogcatCapture> | KiriErr
+function logcat.capture(args) end
 
 --- Needs `logcat`.
 ---@return KiriOk<nil> | KiriErr
@@ -2218,11 +2318,52 @@ function screenshot.status() end
 ---@return KiriOk<nil> | KiriErr
 function screenshot.check() end
 
---- Saves the screen as a lossless PNG in `DCIM/Screenshots`. Protected windows are black in it.
+--- Takes one and hands it over; where it goes is up to the extension. The screen lights up each time, which nothing
+--- can turn off, and protected windows are black in it.
 --- Needs `screenshot`, and asks the user.
 ---@param args? KiriScreenshotTakeArgs
 ---@return KiriOk<KiriScreenshot> | KiriErr
 function screenshot.take(args) end
+
+--- The extension's own files, which no other app can see. They stay when the extension is uninstalled.
+---@class KiriStorageNamespace
+local storage = {}
+
+--- Needs `storage`.
+---@param args KiriStorageWriteArgs
+---@return KiriOk<KiriStoredFile> | KiriErr
+function storage.write(args) end
+
+--- Needs `storage`.
+---@param args KiriStorageNameArgs
+---@return KiriOk<KiriOpenedStream> | KiriErr
+function storage.open(args) end
+
+--- Needs `storage`.
+---@param args? KiriStorageListArgs
+---@return KiriOk<KiriStoragePage> | KiriErr
+function storage.list(args) end
+
+--- Lets the user pick an app to send the files to, which may read them.
+--- Needs `storage`.
+---@param args KiriStorageNamesArgs
+---@return KiriOk<nil> | KiriErr
+function storage.share(args) end
+
+--- Deletes them for good.
+--- Needs `storage`.
+---@param args KiriStorageNamesArgs
+---@return KiriOk<nil> | KiriErr
+function storage.delete(args) end
+
+---@class KiriGalleryNamespace
+local gallery = {}
+
+--- Adds a picture or a video, which every app that reads pictures can then see.
+--- Needs `gallery`.
+---@param args KiriGallerySaveArgs
+---@return KiriOk<KiriGalleryPicture> | KiriErr
+function gallery.save(args) end
 
 ---@class KiriShellNamespace
 local shell = {}
@@ -2232,10 +2373,11 @@ local shell = {}
 ---@return KiriOk<KiriShellReading> | KiriErr
 function shell.open() end
 
+--- The lines from number `next` on. `kiri.follow` takes it, until no command runs.
 --- Needs `shell`.
----@param args KiriShellPollArgs
+---@param args KiriShellOutputArgs
 ---@return KiriOk<KiriShellReading> | KiriErr
-function shell.poll(args) end
+function shell.output(args) end
 
 --- Runs with the identity of the server: `adb` or root.
 --- Needs `shell`, and asks the user.
@@ -2267,7 +2409,7 @@ function shell.complete(args) end
 function shell.library(args) end
 
 ---@class KiriShortcutsNamespace
----@field event KiriEnum<KiriShortcutEvent> | { power_volume_down: "power_volume_down", volume_up_down: "volume_up_down" }
+---@field event KiriEnum<KiriShortcutEvent> | { power: "power", volume_up: "volume_up", volume_down: "volume_down", power_volume_down: "power_volume_down", volume_up_down: "volume_up_down" }
 local shortcuts = {}
 
 --- Needs `shortcuts`.
@@ -2369,6 +2511,8 @@ function wifi.import_backup(args) end
 ---@field logcat KiriLogcatNamespace
 ---@field monet KiriMonetNamespace
 ---@field notifications KiriNotificationsNamespace
+---@field storage KiriStorageNamespace
+---@field gallery KiriGalleryNamespace
 ---@field pins KiriPinsNamespace
 ---@field power KiriPowerNamespace
 ---@field prefs KiriPrefsNamespace
@@ -2424,6 +2568,13 @@ function kiri.spawn(fn) end
 ---@param fallback D?
 ---@return T | D
 function kiri.value(result, fallback) end
+
+--- The result of `call`, and a new one after each change of what it reads, until that is over or it fails: `for result in kiri.follow(kiri.files.job, { job = id }) do`. Changes in quick succession come as one, and while the screen is not shown only the last one comes. After 5 minutes without a change it answers where things stand. An extension follows up to 16 things at once. Only inside `kiri.spawn`.
+---@generic T, A
+---@param call fun(args: A): (KiriOk<T> | KiriErr) One that says that `kiri.follow` takes it.
+---@param args (table | fun(): table)? A function is asked again for each result.
+---@return fun(): (KiriOk<T> | KiriErr)?
+function kiri.follow(call, args) end
 
 --- All rows of a function that answers in pages, asked for page by page.
 ---@generic T, A
@@ -2492,6 +2643,26 @@ function kiri.read_uri(uri) end
 ---@param text string
 ---@return boolean
 function kiri.write_uri(uri, text) end
+
+--- Bytes that the app holds for the extension, which pass from where they come from to where they are sent without
+--- filling the memory. Send it on whole, as with `kiri.files.write { path = path, stream = stream }`, or read it in
+--- pieces. It is read once; up to 4 can be open.
+---@alias KiriStream integer
+
+--- Only for a document the user picked in this session.
+---@param uri string
+---@return KiriOk<KiriOpenedStream> | KiriErr
+function kiri.open_uri(uri) end
+
+--- The next piece, as a string of bytes; nil at the end, where the stream closes by itself.
+---@param stream KiriStream
+---@param bytes_max integer? At most 1048576; 65536 if left out.
+---@return KiriOk<string?> | KiriErr
+function kiri.read_stream(stream, bytes_max) end
+
+--- For one that is not read to its end or sent on.
+---@param stream KiriStream
+function kiri.close_stream(stream) end
 
 ---@param value any
 ---@return string

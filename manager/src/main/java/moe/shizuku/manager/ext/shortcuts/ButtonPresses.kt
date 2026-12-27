@@ -10,8 +10,11 @@ internal enum class Button(val code: Int) {
     POWER(0x74),
 }
 
-/** What an extension can listen for: two buttons pressed together. */
-internal enum class ShortcutEvent(val pair: Set<Button>, @StringRes val label: Int) {
+/** What an extension can listen for: a button pressed alone, or two together. */
+internal enum class ShortcutEvent(val buttons: Set<Button>, @StringRes val label: Int) {
+    POWER(setOf(Button.POWER), R.string.shortcut_power),
+    VOLUME_UP(setOf(Button.VOLUME_UP), R.string.shortcut_volume_up),
+    VOLUME_DOWN(setOf(Button.VOLUME_DOWN), R.string.shortcut_volume_down),
     POWER_VOLUME_DOWN(setOf(Button.POWER, Button.VOLUME_DOWN), R.string.shortcut_power_volume_down),
     VOLUME_UP_DOWN(setOf(Button.VOLUME_UP, Button.VOLUME_DOWN), R.string.shortcut_volume_up_down);
 
@@ -45,32 +48,57 @@ internal data class ButtonEvent(val button: Button, val isDown: Boolean, val atM
     }
 }
 
-/** The buttons that are down, and since when. */
-internal data class HeldButtons(private val downSinceMs: Map<Button, Long> = emptyMap()) {
+/** The buttons that are down, and since when. [alone] is the one that no other has joined since it went down. */
+internal data class HeldButtons(
+    private val downSinceMs: Map<Button, Long> = emptyMap(),
+    private val alone: Button? = null,
+) {
     data class Step(val held: HeldButtons, val pressed: ShortcutEvent?)
 
-    /** [Step.pressed] once, as the second button of a pair goes down soon enough after the first. */
+    /**
+     * [Step.pressed] once: for a pair as its second button goes down soon enough after the first, and for a button
+     * alone as it comes up again, since only then no other can join it.
+     */
     fun after(event: ButtonEvent): Step {
-        if (!event.isDown) return Step(HeldButtons(downSinceMs - event.button), pressed = null)
+        if (!event.isDown) {
+            val heldMs = downSinceMs[event.button]?.let { event.atMs - it }
+            val isPress = alone == event.button && heldMs != null && heldMs <= ALONE_MS_MAX
+            val pressed = if (isPress) eventOf(setOf(event.button)) else null
+            return Step(HeldButtons(downSinceMs - event.button), pressed)
+        }
         // Some phones report one press on two devices.
         if (event.button in downSinceMs) return Step(this, pressed = null)
         val now = downSinceMs + (event.button to event.atMs)
         val isTogether = now.values.max() - now.values.min() <= TOGETHER_MS_MAX
-        return Step(HeldButtons(now), ShortcutEvent.entries.firstOrNull { isTogether && it.pair == now.keys })
+        val isAlone = now.size == 1
+        return Step(
+            HeldButtons(now, alone = event.button.takeIf { isAlone }),
+            pressed = if (isTogether && !isAlone) eventOf(now.keys) else null,
+        )
     }
+
+    private fun eventOf(buttons: Set<Button>): ShortcutEvent? =
+        ShortcutEvent.entries.firstOrNull { it.buttons == buttons }
 
     companion object {
         /** Android's own `COMBINE_KEY_DELAY_MILLIS`. */
         const val TOGETHER_MS_MAX = 150L
+
+        /** Android's own long press on power, after which the phone does something else with the button. */
+        const val ALONE_MS_MAX = 500L
     }
 }
+
+/** To tell a button alone from one of a pair, the others have to be read too. */
+private fun buttonsToRead(events: Set<ShortcutEvent>): Set<Button> =
+    if (events.any { it.buttons.size == 1 }) Button.entries.toSet() else events.flatMap { it.buttons }.toSet()
 
 /**
  * The devices in the output of `getevent -p` that have a button of one of the events. One that also reports positions
  * is a touch screen: its power key is a tap that wakes the phone, and reading it would mean reading every touch.
  */
 internal fun buttonDevices(listing: String, events: Set<ShortcutEvent>): List<String> {
-    val wanted = events.flatMap { it.pair }.map { it.code }.toSet()
+    val wanted = buttonsToRead(events).map { it.code }.toSet()
     return listing
         .split("add device ")
         .mapNotNull { device ->

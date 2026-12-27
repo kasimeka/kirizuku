@@ -126,16 +126,14 @@ local function pick_packages(append)
   end)
 end
 
-local function poll_install(job_id)
+local function follow_install(job_id)
   kiri.spawn(function()
-    while true do
-      local job = kiri.value(kiri.installer.job { job = job_id })
+    for result in kiri.follow(kiri.installer.job, { job = job_id }) do
+      local job = kiri.value(result)
       local st = kiri.state()
       st.running = job ~= nil and job.state == "running"
       st.results = job and job.results or st.results
       kiri.commit(st)
-      if not st.running then break end
-      if not kiri.sleep_ms(250) then break end
     end
   end)
 end
@@ -568,7 +566,7 @@ return {
               local st = kiri.state()
               st.job_id = result.value.job
               kiri.commit(st)
-              poll_install(result.value.job)
+              follow_install(result.value.job)
             else
               kiri.toast(result.error.message)
               local st = kiri.state()

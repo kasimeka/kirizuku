@@ -2,6 +2,8 @@ package moe.shizuku.manager.files
 
 import java.io.IOException
 import kotlin.concurrent.thread
+import moe.shizuku.manager.ext.api.Changes
+import moe.shizuku.manager.ext.api.Followed
 
 /** Searches that run in the background, one for each owner: the next one of an owner ends the one before. */
 class FileSearches(private val files: FileStore) {
@@ -22,15 +24,16 @@ class FileSearches(private val files: FileStore) {
         private var state: State = State.Running
 
         @Volatile var isWanted = true
+        val changes = Changes()
 
-        @Synchronized
         fun add(file: FoundFile) {
-            found += file
+            synchronized(this) { found += file }
+            changes.mark()
         }
 
-        @Synchronized
         fun end(how: State) {
-            state = how
+            synchronized(this) { state = how }
+            changes.mark()
         }
 
         @Synchronized fun <T> read(read: (Snapshot) -> T): T = read(Snapshot(state, found))
@@ -55,6 +58,10 @@ class FileSearches(private val files: FileStore) {
 
     /** Null for a search that is not this owner's latest. [read] keeps nothing of what it is given. */
     fun <T> read(owner: String, id: Int, read: (Snapshot) -> T): T? = find(owner, id)?.read(read)
+
+    /** Null for a search that is not this owner's latest. */
+    fun followed(owner: String, id: Int): Followed? =
+        find(owner, id)?.let { search -> Followed(search.changes) { search.read { it.state } != State.Running } }
 
     @Synchronized
     fun stop(owner: String, id: Int): Boolean {

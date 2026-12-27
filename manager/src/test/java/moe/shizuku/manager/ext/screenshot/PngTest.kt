@@ -1,7 +1,7 @@
 package moe.shizuku.manager.ext.screenshot
 
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.util.Base64
@@ -33,22 +33,35 @@ class PngTest {
         assertNull(Png.size(png.copyOf(10)))
     }
 
+    private fun whole(bytes: ByteArray, step: Int = 7, bytesMax: Long = 1_000, onClosed: () -> Unit = {}): WholePng {
+        val source = Slow(bytes, step)
+        val head = ByteArray(Png.HEAD_BYTES).also { DataInputStream(source).readFully(it) }
+        return WholePng(head, source, bytesMax, onClosed)
+    }
+
     @Test
-    fun `copies a whole picture, however it arrives`() {
-        listOf(1, 7, 12, 4_096).forEach { step ->
-            val out = ByteArrayOutputStream()
-            assertEquals(png.size.toLong(), copyToEnd(Slow(png, step), out))
-            assertArrayEquals(png, out.toByteArray())
+    fun `gives the whole picture, however it arrives`() {
+        listOf(1, 7, 12, 4_096).forEach { step -> assertArrayEquals(png, whole(png, step).readBytes()) }
+    }
+
+    @Test
+    fun `fails at the end of one that was cut off, and on one that is too large`() {
+        assertThrows(IOException::class.java) {
+            val _ = whole(png.copyOf(png.size - 1)).readBytes()
+        }
+        assertThrows(IOException::class.java) {
+            val _ = whole(png, bytesMax = 30).readBytes()
         }
     }
 
     @Test
-    fun `refuses one that was cut off or is too large`() {
-        assertThrows(IOException::class.java) {
-            copyToEnd(ByteArrayInputStream(png.copyOf(png.size - 1)), ByteArrayOutputStream())
-        }
-        assertThrows(IOException::class.java) {
-            copyToEnd(ByteArrayInputStream(png), ByteArrayOutputStream(), bytesMax = 20)
-        }
+    fun `tells once that it was closed`() {
+        var closed = 0
+        whole(png) { closed++ }
+            .apply {
+                close()
+                close()
+            }
+        assertEquals(1, closed)
     }
 }

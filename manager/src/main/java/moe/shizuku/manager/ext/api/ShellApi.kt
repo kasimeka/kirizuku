@@ -17,7 +17,9 @@ internal fun shellApi(app: Context): ApiNamespace =
             terminal.open()
             terminal.reading(from = 0)
         }
-        on("poll") { ShellTerminal.of(app, owner).reading(from = args.int("next", 0..Int.MAX_VALUE)) }
+        onFollowed("output", { ShellTerminal.of(app, owner).followed }) {
+            ShellTerminal.of(app, owner).reading(from = args.int("next", 0..Int.MAX_VALUE))
+        }
         on("run") {
             val command = args.text("command", COMMAND_LENGTH_MAX)
             val terminal = ShellTerminal.of(app, owner)

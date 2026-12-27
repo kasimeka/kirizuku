@@ -105,7 +105,8 @@ object FilesBackend : FileStore {
 
     override fun read(path: String): InputStream = ParcelFileDescriptor.AutoCloseInputStream(openRead(path))
 
-    override fun write(path: String): OutputStream = ParcelFileDescriptor.AutoCloseOutputStream(openWrite(path))
+    override fun write(path: String, isAdded: Boolean): OutputStream =
+        ParcelFileDescriptor.AutoCloseOutputStream(openWrite(path, isAdded))
 
     @Throws(IOException::class)
     fun openRead(path: String): ParcelFileDescriptor {
@@ -114,8 +115,9 @@ object FilesBackend : FileStore {
     }
 
     @Throws(IOException::class)
-    fun openWrite(path: String): ParcelFileDescriptor {
+    fun openWrite(path: String, isAdded: Boolean): ParcelFileDescriptor {
         PrivatePaths.requireOutside(path)
-        return if (PrivilegedFiles.isAvailable()) PrivilegedFiles.openWrite(path) else LocalFilesBackend.openWrite(path)
+        return if (PrivilegedFiles.isAvailable()) PrivilegedFiles.openWrite(path, isAdded)
+        else LocalFilesBackend.openWrite(path, isAdded)
     }
 }

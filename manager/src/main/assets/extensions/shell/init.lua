@@ -83,12 +83,16 @@ local function apply_reading(st, reading)
   st.cursor = reading.next
 end
 
-local function poll_once()
-  local reading = kiri.value(kiri.shell.poll { next = kiri.state().cursor })
-  if not reading then return false end
+local function next_lines()
+  return { next = kiri.state().cursor }
+end
+
+local function show_output(result)
+  if not result.ok then return end
+  local reading = result.value
   local st = kiri.state()
   -- Two readings can overlap, and the one that asked first may answer last.
-  if reading.next < st.cursor then return st.running end
+  if reading.next < st.cursor then return end
   for _, line in ipairs(reading.lines) do
     if line.id >= st.cursor then st.lines[#st.lines + 1] = line end
   end
@@ -96,22 +100,19 @@ local function poll_once()
   local excess = #st.lines - LINES_MAX
   if excess > 0 then st.lines = table.move(st.lines, excess + 1, #st.lines, 1, {}) end
   kiri.commit(st)
-  return st.running
 end
 
-local function start_poll()
+local function follow_output()
   local st0 = kiri.state()
-  if st0.polling then return end
-  st0.polling = true
+  if st0.following then return end
+  st0.following = true
   kiri.commit(st0)
   kiri.spawn(function()
-    while true do
-      local running = poll_once()
-      if not running then break end
-      if not kiri.sleep_ms(200) then break end
+    for result in kiri.follow(kiri.shell.output, next_lines) do
+      show_output(result)
     end
     local st = kiri.state()
-    st.polling = false
+    st.following = false
     kiri.commit(st)
   end)
 end
@@ -132,8 +133,7 @@ local function submit_command(cmd)
     st.history_idx = nil
     if result.value.cleared then st.lines = {} end
     kiri.commit(st)
-    poll_once()
-    start_poll()
+    follow_output()
   end)
 end
 
@@ -176,7 +176,7 @@ local function init_shell()
     end
     st.history = hist
     kiri.commit(st)
-    if st.running then start_poll() end
+    if st.running then follow_output() end
   end)
 end
 
@@ -217,7 +217,7 @@ return {
       vars_item = nil,
       vars_values = {},
       undo_bookmark = nil,
-      polling = false,
+      following = false,
     }
   end,
 
@@ -289,7 +289,6 @@ return {
       elseif id == "stop_cmd" then
         kiri.spawn(function()
           kiri.shell.stop()
-          poll_once()
         end)
       elseif id == "paste" then
         kiri.spawn(function()

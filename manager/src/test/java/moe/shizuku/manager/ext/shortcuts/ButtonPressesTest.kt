@@ -38,14 +38,32 @@ class ButtonPressesTest {
     }
 
     @Test
-    fun `one button alone, or the second one late, is no press`() {
-        assertEquals(emptyList<ShortcutEvent>(), pressed(down(Button.VOLUME_DOWN, 0), up(Button.VOLUME_DOWN, 90)))
+    fun `the second one late is no pair`() {
         assertEquals(emptyList<ShortcutEvent>(), pressed(down(Button.VOLUME_DOWN, 0), down(Button.POWER, 151)))
         assertEquals(
             emptyList<ShortcutEvent>(),
-            pressed(down(Button.VOLUME_DOWN, 0), up(Button.VOLUME_DOWN, 50), down(Button.POWER, 60)),
+            pressed(down(Button.VOLUME_DOWN, 0), down(Button.POWER, 200), up(Button.VOLUME_DOWN, 250)),
         )
     }
+
+    @Test
+    fun `a button alone counts as it comes up`() {
+        assertEquals(emptyList<ShortcutEvent>(), pressed(down(Button.VOLUME_DOWN, 0)))
+        assertEquals(
+            listOf(ShortcutEvent.VOLUME_DOWN, ShortcutEvent.POWER),
+            pressed(
+                down(Button.VOLUME_DOWN, 0),
+                up(Button.VOLUME_DOWN, 90),
+                down(Button.POWER, 100),
+                up(Button.POWER, 180),
+                up(Button.POWER, 180),
+            ),
+        )
+    }
+
+    @Test
+    fun `a button held long is no press`() =
+        assertEquals(emptyList<ShortcutEvent>(), pressed(down(Button.POWER, 0), up(Button.POWER, 501)))
 
     @Test
     fun `power held while volume down is tapped again is no second press`() {
@@ -103,6 +121,10 @@ class ButtonPressesTest {
         assertEquals(
             listOf("/dev/input/event2", "/dev/input/event1"),
             buttonDevices(listing, ShortcutEvent.entries.toSet()),
+        )
+        assertEquals(
+            listOf("/dev/input/event2", "/dev/input/event1"),
+            buttonDevices(listing, setOf(ShortcutEvent.VOLUME_UP)),
         )
         assertEquals(listOf("/dev/input/event1"), buttonDevices(listing, setOf(ShortcutEvent.VOLUME_UP_DOWN)))
     }

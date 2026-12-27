@@ -12,11 +12,18 @@ import android.os.Looper
 import android.os.PersistableBundle
 import android.widget.Toast
 import androidx.core.net.toUri
+import java.io.FileNotFoundException
+import moe.shizuku.manager.ext.api.ApiArgs
+import moe.shizuku.manager.ext.api.ApiCall
+import moe.shizuku.manager.ext.api.ApiErrorCode
+import moe.shizuku.manager.ext.api.ApiResult
 import moe.shizuku.manager.ext.api.lua
 import moe.shizuku.manager.ext.api.record
+import moe.shizuku.manager.ext.api.refuse
 import moe.shizuku.manager.ext.store.ExtensionStore
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.ext.vm.asBoolOrNull
+import moe.shizuku.manager.ext.vm.asIntOrNull
 import moe.shizuku.manager.ext.vm.asLongOrNull
 import moe.shizuku.manager.ext.vm.asMapOrNull
 import moe.shizuku.manager.ext.vm.asStrOrNull
@@ -27,6 +34,20 @@ import rikka.shizuku.Shizuku
 
 class AppCoreFunctions(private val context: Context) : CoreFunctions {
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun argsOf(args: LuaValue): ApiArgs =
+        ApiArgs.parse(args) ?: refuse(ApiErrorCode.INVALID, "the arguments must be in one table")
+
+    private fun openUri(call: ApiCall): LuaValue {
+        val uri = call.pickedUri("uri").toUri()
+        val stream = context.contentResolver.openInputStream(uri) ?: throw FileNotFoundException("the document is gone")
+        return record("stream" to call.handOver(stream).lua())
+    }
+
+    private fun readStream(ctx: CallContext, args: ApiArgs): LuaValue {
+        val bytesMax = args.intOrNull("bytes_max", 1..PIECE_BYTES_MAX) ?: PIECE_BYTES_DEFAULT
+        return ctx.streams.read(args.int("stream", 1..Int.MAX_VALUE), bytesMax)?.let(LuaValue::Bytes) ?: LuaValue.Nil
+    }
 
     override fun invoke(ctx: CallContext, method: String, args: LuaValue): LuaValue {
         val map = args.asMapOrNull().orEmpty()
@@ -82,6 +103,12 @@ class AppCoreFunctions(private val context: Context) : CoreFunctions {
                         .getOrDefault(false)
                 LuaValue.Bool(wrote)
             }
+            "open_uri" -> ApiResult.of { openUri(ApiCall(ctx, argsOf(args))) }
+            "read_stream" -> ApiResult.of { readStream(ctx, argsOf(args)) }
+            "close_stream" -> {
+                map["stream"].asIntOrNull()?.let(ctx.streams::take)?.close()
+                LuaValue.Nil
+            }
             "json_encode" -> {
                 val encoded = LuaJson.toJson(map["value"] ?: LuaValue.Nil)
                 when (encoded) {
@@ -125,5 +152,7 @@ class AppCoreFunctions(private val context: Context) : CoreFunctions {
     private companion object {
         const val SLEEP_MS_MAX = 10_000L
         const val URI_BYTES_MAX = 512 * 1024
+        private const val PIECE_BYTES_DEFAULT = 64 * 1024
+        private const val PIECE_BYTES_MAX = 1024 * 1024
     }
 }

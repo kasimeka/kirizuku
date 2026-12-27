@@ -50,7 +50,7 @@ internal fun appsApi(app: Context): ApiNamespace =
             }
         }
         on("launchable") {
-            UserApps.launchablePerPackage(app).pageOf(args.page(LIST_ROWS_MAX)) { shared ->
+            paged("apps.launchable", LIST_ROWS_MAX, { UserApps.launchablePerPackage(app) }) { shared ->
                 record(
                     "package_name" to shared.info.packageName.lua(),
                     "label" to appLabel(app.packageManager, shared.info).lua(),

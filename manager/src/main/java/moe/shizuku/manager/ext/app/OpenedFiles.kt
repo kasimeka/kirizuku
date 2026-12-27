@@ -9,6 +9,7 @@ import java.util.concurrent.ConcurrentHashMap
 import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.manifest.FileHandler
 import moe.shizuku.manager.ext.manifest.OpenAction
+import moe.shizuku.manager.ext.stored.ExtensionFiles
 import moe.shizuku.manager.toolbox.files.handedOut
 import moe.shizuku.manager.toolbox.install.displayName
 
@@ -52,6 +53,16 @@ internal fun readOpened(context: Context, intent: Intent, handlers: List<FileHan
                 )
             }
     return sortOpened(action, files, handlers)
+}
+
+/** Null when [intent] names no file of [extension]'s own. */
+internal fun readOwn(context: Context, intent: Intent, extension: ExtensionId): OpenedFiles? {
+    val found = ExtensionFiles.find(context, extension, intent.dataString.orEmpty()) ?: return null
+    val file =
+        ExtensionFiles.uriOf(context, found).let {
+            OpenedFile(it.toString(), found.name, context.contentResolver.getType(it))
+        }
+    return OpenedFiles(OpenAction.VIEW, listOf(file), refused = emptyList())
 }
 
 /** Another app that names one of this app's own documents would have this app read it out. */

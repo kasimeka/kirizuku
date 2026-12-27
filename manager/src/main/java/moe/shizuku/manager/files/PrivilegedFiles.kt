@@ -158,7 +158,7 @@ object PrivilegedFiles {
     }
 
     @Throws(IOException::class)
-    fun openWrite(path: String): ParcelFileDescriptor {
+    fun openWrite(path: String, isAdded: Boolean = false): ParcelFileDescriptor {
         File(path).parent?.let { parent ->
             if (!exists(parent)) {
                 val _ = runCatching { mkdir(parent) }
@@ -168,7 +168,7 @@ object PrivilegedFiles {
             path,
             ParcelFileDescriptor.MODE_WRITE_ONLY or
                 ParcelFileDescriptor.MODE_CREATE or
-                ParcelFileDescriptor.MODE_TRUNCATE,
+                (if (isAdded) ParcelFileDescriptor.MODE_APPEND else ParcelFileDescriptor.MODE_TRUNCATE),
         )
     }
 

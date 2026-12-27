@@ -2,7 +2,7 @@
 return {
   id = "firewall",
   name = "Firewall",
-  version = "1.2.2",
+  version = "1.3.0",
   repo = "kasimeka/kirizuku-extensions",
   description = "Block mobile data or all network access per app and user",
   translations = {
@@ -12,7 +12,7 @@ return {
     },
   },
   icon = "outlined.shield",
-  api = 4,
+  api = 5,
   capabilities = { "apps.read", "firewall", "pins", "prefs", "switch" },
   hooks = {
     is_supported = true,

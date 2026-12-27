@@ -40,9 +40,16 @@ private class Merge(
 
     @Volatile private var cancelled = false
 
+    private val changes = Changes()
+
     @Volatile
     var state: State = State.Running(MergeStage.Extracting)
-        private set
+        private set(value) {
+            field = value
+            changes.mark()
+        }
+
+    val followed = Followed(changes) { state !is State.Running }
 
     /** Taken note of between two stages. */
     fun cancel() {
@@ -154,7 +161,7 @@ internal fun apksApi(app: Context): ApiNamespace {
             thread(name = "kiri-merge-$id", isDaemon = true) { merge.run() }
             record("job" to id.lua())
         }
-        on("job") {
+        onFollowed("job", { merges.find(owner, args.jobId())?.followed }) {
             val merge = merges.find(owner, args.jobId()) ?: refuse(ApiErrorCode.NOT_FOUND, "no such job")
             when (val state = merge.state) {
                 is Merge.State.Running ->

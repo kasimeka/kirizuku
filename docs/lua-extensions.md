@@ -27,7 +27,7 @@ return {
     ["zh-Hans"] = { name = "我的工具", description = "在工具箱和扩展管理中显示的简介。" },
   },
   icon = "outlined.extension",
-  api = 4,
+  api = 5,
   min_sdk = 24,
   entry = "init.lua",
   has_ui = true,
@@ -42,7 +42,7 @@ return {
 
 `repo` is the GitHub repository that updates come from, as `owner/name`, however the extension was installed. Without it the extension gets no updates.
 
-`api` is the extension API the extension is written for. kirizuku 2.5.0 runs `api = 4` and refuses any other.
+`api` is the extension API the extension is written for. kirizuku 2.7.0 runs `api = 5` and refuses any other.
 
 ### An App of Its Own
 
@@ -252,25 +252,28 @@ local started = kiri.files.start({
   paths = { "/sdcard/DCIM" },
   target = "/sdcard/Backup",
 })
-while started.ok do
-  local status = kiri.files.job({ job = started.value.job })
-  if not status.ok then
-    break
-  end
-  local job = status.value
-  if job.state == "running" then
-    kiri.sleep_ms(250)
-  elseif job.state == "conflict" then
+if not started.ok then return end
+for result in kiri.follow(kiri.files.job, { job = started.value.job }) do
+  local job = result.value
+  if result.ok and job.state == "conflict" then
     kiri.files.resolve({
       job = started.value.job,
       action = kiri.files.conflict_action.keep_both,
       scope = kiri.files.conflict_scope.apply_all,
     })
-  else -- "done", "cancelled" or "failed"
-    break
   end
 end
 ```
+
+### Following
+
+`kiri.follow(call, args)` goes round once for each change and ends with the last one, so nothing asks again and again. `args` may be a function, which is asked before each call. It only works inside `kiri.spawn`, and takes `apks.job`, `files.job`, `files.found`, `files.found_paths`, `installer.job`, `logcat.capture` and `shell.output`.
+
+Changes that come within 100 ms are answered together. While the screen is not shown only the end comes through, and `kiri.sleep_ms` waits too, so a screen in the background costs nothing. Without a change for 5 minutes it answers where things stand. An extension follows up to 16 things at once.
+
+### Bytes
+
+What can be large is a stream, a number: `screenshot.take` and `files.open` answer one, `kiri.open_uri` opens a picked or shared file, and `gallery.save`, `storage.write` and `files.write` take one. The bytes go from one to the other without passing through Lua. `kiri.read_stream(stream, bytes_max)` reads a part of it, at most 1 MiB, and `kiri.close_stream(stream)` closes one that is not handed on.
 
 ### Enums
 
@@ -287,18 +290,19 @@ Closed sets of values are enums of their namespace, such as `kiri.files.sort.mod
 | `apks` | `mergesplits` (standard) | `open`, `merge`, `job`, `cancel` | – |
 | `app` | `app` (elevated) | `status`, `opened` | `add`, `remove` |
 | `app_log` | `logcat` (elevated) | `entries`, `export`, `share`, `clear` | `collect` |
-| `appops` | `appops` (elevated) | `modes`, `denied` | `set_mode`, `set_blocked` |
+| `appops` | `appops` (elevated) | `modes`, `denied` | `set_mode`, `set_modes`, `set_blocked` |
 | `apps` | `apps.read` (standard) | `installed`, `copies`, `launchable` | – |
 | `autostart` | `appops` (elevated) | `status` | `set_gate` |
 | `clipboard` | `clipboard.read` (elevated) | – | `read` |
 | `device` | `device.info` (standard) | `snapshot` | – |
 | `display` | `display` (elevated) | `status` | `set_size`, `set_density`, `set_min_refresh`, `set_max_refresh`, `reset` |
-| `files` | `files.read` (high) | `status`, `storages`, `found`, `found_paths`, `stop_search`, `can_install` | `list`, `names`, `search`, `stat`, `preview`, `read_text`, `archive_entries`, `open_with`, `install` |
-| `files` | `files.write` (high) | `job`, `resolve`, `cancel` | `mkdir`, `create_file`, `rename`, `chmod`, `chown`, `write_text`, `start` |
+| `files` | `files.read` (high) | `status`, `storages`, `found`, `found_paths`, `stop_search`, `can_install` | `list`, `names`, `search`, `stat`, `preview`, `read_text`, `open`, `archive_entries`, `open_with`, `install` |
+| `files` | `files.write` (high) | `job`, `resolve`, `cancel` | `mkdir`, `create_file`, `rename`, `chmod`, `chown`, `write_text`, `write`, `start` |
+| `gallery` | `gallery` (standard) | `save` | – |
 | `firewall` | `firewall` (elevated) | `status`, `rules` | `set_blocked`, `set_mobile_only`, `set_chain`, `set_gate` |
 | `force_dark` | `forcedark` (elevated) | `status` | `set_enabled`, `set_forced`, `restart` |
 | `installer` | `installer` (high) | `options`, `save_options`, `users`, `take_inbox`, `stage`, `inspect`, `job`, `cancel`, `open_app` | `start_server`, `start` |
-| `logcat` | `logcat` (elevated) | `status`, `lines`, `dismiss_stop`, `apps`, `sessions`, `read`, `share`, `delete` | `start`, `stop` |
+| `logcat` | `logcat` (elevated) | `capture`, `dismiss_stop`, `apps`, `sessions`, `read`, `share`, `delete` | `start`, `stop` |
 | `monet` | `monet` (elevated) | `theme`, `styles`, `wallpaper_seed` | `apply_preset`, `apply_wallpaper` |
 | `notifications` | `notifications` (standard) | `status`, `show`, `cancel` | – |
 | `pins` | `pins` (standard) | `list`, `toggle`, `clear` | – |
@@ -308,8 +312,9 @@ Closed sets of values are enums of their namespace, such as `kiri.files.sort.mod
 | `ringer` | `ringer` (elevated) | `status` | `set_enabled` |
 | `rotation` | `rotation` (elevated) | `status` | `set_enabled`, `set_mode` |
 | `screenshot` | `screenshot` (elevated) | `status` | `check`, `take` |
-| `shell` | `shell` (high) | `open`, `poll`, `clear`, `suggestions`, `complete`, `library` | `run`, `stop` |
+| `shell` | `shell` (high) | `open`, `output`, `clear`, `suggestions`, `complete`, `library` | `run`, `stop` |
 | `shortcuts` | `shortcuts` (elevated) | `status`, `clear` | `set` |
+| `storage` | `storage` (standard) | `write`, `open`, `list`, `share`, `delete` | – |
 | `thermal` | `power.thermal` (elevated) | `telemetry` | `set_mode`, `set_profile` |
 | `wifi` | `wifi` (high) | `backup_name` | `status`, `networks`, `connect`, `forget`, `forget_all`, `export_backup`, `import_backup` |
 
@@ -451,6 +456,15 @@ end
 kiri.force_dark.set_forced({ package_name = "com.example", forced = true, restart = true })
 ```
 
+#### `kiri.gallery`
+
+```lua
+local opened = kiri.files.open({ path = "/data/local/tmp/chart.png" })
+if opened.ok then
+  kiri.gallery.save({ stream = opened.value.stream, name = "chart.png", folder = "Pictures/Charts" })
+end
+```
+
 #### `kiri.installer`
 
 ```lua
@@ -464,9 +478,9 @@ end
 
 ```lua
 kiri.logcat.start({ package_name = "com.example" })
-kiri.sleep_ms(1000)
-local lines = kiri.value(kiri.logcat.lines({ limit = 100 }), {})
-kiri.logcat.stop()
+for result in kiri.follow(kiri.logcat.capture, { limit = 100 }) do
+  if result.ok and #result.value.lines == 100 then kiri.logcat.stop() end
+end
 ```
 
 #### `kiri.monet`
@@ -481,7 +495,7 @@ kiri.monet.apply_preset({ hex = "3F51B5", style = kiri.monet.style.VIBRANT })
 kiri.notifications.show({ id = "done", title = "Backup finished", text = "12 files" })
 ```
 
-`image_uri`, `open_uri`, `share_uri`, `edit_uri` and `delete_uri` take a picture from `kiri.screenshot.take` or a file the user picked. A tap opens `open_uri`; `edit_uri`, `share_uri` and `delete_uri` each add a button, and Delete does not ask again.
+`image_uri`, `open_uri`, `share_uri`, `edit_uri` and `delete_uri` take what `kiri.gallery.save` or `kiri.storage.write` answers, or a file the user picked. A tap opens `open_uri`, one of `kiri.storage` in the extension itself, which gets it from `kiri.app.opened()` with the capability `app`; `edit_uri`, `share_uri` and `delete_uri` each add a button, and Delete does not ask again.
 
 #### `kiri.pins`
 
@@ -529,9 +543,11 @@ kiri.rotation.set_mode({ package_name = "com.example", mode = kiri.rotation.mode
 ```lua
 local shot = kiri.screenshot.take({ sound = true })
 if shot.ok then
-  kiri.toast(shot.value.path)
+  kiri.gallery.save({ stream = shot.value.stream, name = shot.value.name, folder = "DCIM/Screenshots" })
 end
 ```
+
+It hands over the picture as a [stream](#bytes), so where it goes is up to the extension: `kiri.gallery.save` for one that every app sees, `kiri.storage.write` for one that no other app does.
 
 Every screenshot lights the screen up for a moment, so that the user knows of each one; an extension cannot switch that off. `sound`, off by default, also plays the shutter sound, unless the phone is on silent or vibrate. The light is not in the picture.
 
@@ -542,9 +558,9 @@ A hook has no screen to ask the user on: call `kiri.screenshot.check()` while th
 ```lua
 local opened = kiri.shell.open()
 kiri.shell.run({ command = "getprop ro.product.model" })
-kiri.sleep_ms(500)
-if opened.ok then
-  local output = kiri.shell.poll({ next = opened.value.next })
+local next_line = opened.ok and opened.value.next or 0
+for result in kiri.follow(kiri.shell.output, function() return { next = next_line } end) do
+  if result.ok then next_line = result.value.next end
 end
 ```
 
@@ -554,7 +570,18 @@ end
 kiri.shortcuts.set({ events = { kiri.shortcuts.event.power_volume_down } })
 ```
 
-Pressing both buttons of a named event then runs `on_shortcut(press)` from `init.lua` with that `press.event`, also while the extension is closed. kirizuku filters the presses: it only reads the devices that have those buttons, and an extension never hears of an event it did not name. The manifest needs `hooks = { on_shortcut = true }`. The buttons are only listened to, so they keep what they do. The exception is the phone's own screenshot on power and volume down: until `kiri.shortcuts.clear()` it only runs when the buttons are held for 3 seconds. Newer Android versions only let root change that; `system_action_waits` in `kiri.shortcuts.status()` says whether it worked.
+The events are `power`, `volume_up` and `volume_down` for a button pressed alone, which counts as it comes up within half a second, and `power_volume_down` and `volume_up_down` for two pressed together. A named event then runs `on_shortcut(press)` from `init.lua` with that `press.event`, also while the extension is closed. kirizuku filters the presses: it only reads the devices that have those buttons, and an extension never hears of an event it did not name. The manifest needs `hooks = { on_shortcut = true }`. The buttons are only listened to, so they keep what they do. The exception is the phone's own screenshot on power and volume down: until `kiri.shortcuts.clear()` it only runs when the buttons are held for 3 seconds. Newer Android versions only let root change that; `system_action_waits` in `kiri.shortcuts.status()` says whether it worked.
+
+#### `kiri.storage`
+
+```lua
+local shot = kiri.screenshot.take()
+if shot.ok then
+  kiri.storage.write({ name = shot.value.name, stream = shot.value.stream })
+end
+```
+
+The extension's own files, which no other app sees until the user shares one with `kiri.storage.share`. They stay when the extension is uninstalled, and are in the app's backups. `ui.image_viewer` shows pictures of it full screen.
 
 #### `kiri.thermal`
 

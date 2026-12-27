@@ -2,7 +2,7 @@
 return {
   id = "power",
   name = "Power",
-  version = "1.1.2",
+  version = "1.2.0",
   repo = "kasimeka/kirizuku-extensions",
   description = "Reboot, recovery, bootloader, shut down, or turn off the screen",
   translations = {
@@ -12,6 +12,6 @@ return {
     },
   },
   icon = "outlined.power_settings_new",
-  api = 4,
+  api = 5,
   capabilities = { "power.actions" },
 }

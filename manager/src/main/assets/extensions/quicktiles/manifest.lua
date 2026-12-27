@@ -2,7 +2,7 @@
 return {
   id = "quicktiles",
   name = "Quick tiles",
-  version = "1.1.3",
+  version = "1.2.0",
   repo = "kasimeka/kirizuku-extensions",
   description = "Choose which kiri Quick Settings tiles appear in the system picker",
   translations = {
@@ -12,6 +12,6 @@ return {
     },
   },
   icon = "outlined.tune",
-  api = 4,
+  api = 5,
   capabilities = { "quicktiles" },
 }

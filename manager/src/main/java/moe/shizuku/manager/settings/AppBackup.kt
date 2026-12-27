@@ -24,6 +24,7 @@ import moe.shizuku.manager.ext.store.STORED_EXTENSIONS
 import moe.shizuku.manager.ext.store.STORED_EXTENSION_GRANTS
 import moe.shizuku.manager.ext.store.STORED_EXTENSION_LIST
 import moe.shizuku.manager.ext.store.STORED_UPDATE_OFFERS
+import moe.shizuku.manager.ext.stored.STORED_EXTENSION_FILES
 import moe.shizuku.manager.log.STORED_LOG
 import moe.shizuku.manager.log.STORED_LOG_FILES
 import moe.shizuku.manager.manage.AppFirewall
@@ -72,6 +73,7 @@ internal enum class BackupPart(@StringRes val label: Int, val items: List<Stored
             STORED_EXTENSION_LIST,
             STORED_EXTENSIONS,
             STORED_EXTENSION_DATA,
+            STORED_EXTENSION_FILES,
             STORED_EXTENSION_GRANTS,
             STORED_SHORTCUTS,
             STORED_SYSTEM_ACTIONS,

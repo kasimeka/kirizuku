@@ -3,7 +3,6 @@ package moe.shizuku.manager.ext.notifications
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -11,7 +10,10 @@ import android.net.Uri
 import android.util.Size
 import androidx.core.app.NotificationCompat
 import moe.shizuku.manager.R
+import moe.shizuku.manager.ext.app.ExtensionOpenActivity
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
+import moe.shizuku.manager.ext.stored.ExtensionFiles
+import moe.shizuku.manager.toolbox.files.shareChooser
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
 import moe.shizuku.manager.utils.pendingBroadcast
@@ -67,14 +69,19 @@ internal object ExtensionNotifications {
                 .setAutoCancel(true)
                 .apply {
                     notification.opens?.let {
-                        setContentIntent(context.pendingActivity(tag.hashCode(), view(context, it)))
+                        // A private one is for the extension to show, not for a gallery that may remember it.
+                        val isPrivate = ExtensionFiles.owns(context, manifest.id, it.toString())
+                        val viewer =
+                            if (isPrivate) ExtensionOpenActivity.showing(context, manifest.id, it)
+                            else view(context, it)
+                        setContentIntent(context.pendingActivity(tag.hashCode(), viewer))
                     }
                     notification.edits?.let {
                         val editor = context.pendingActivity(tag.hashCode(), edit(context, it))
                         addAction(0, context.getString(R.string.ext_notification_edit), editor)
                     }
                     notification.shares?.let {
-                        val chooser = context.pendingActivity(tag.hashCode(), share(context, it))
+                        val chooser = context.pendingActivity(tag.hashCode(), shareChooser(context, listOf(it)))
                         addAction(0, context.getString(R.string.ext_notification_share), chooser)
                     }
                     notification.deletes?.let {
@@ -131,18 +138,6 @@ internal object ExtensionNotifications {
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or
                     Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             )
-
-    private fun share(context: Context, uri: Uri): Intent =
-        Intent.createChooser(
-                Intent(Intent.ACTION_SEND)
-                    .setType(context.contentResolver.getType(uri))
-                    .putExtra(Intent.EXTRA_STREAM, uri)
-                    // The chooser passes on the right to read only what is in the clip.
-                    .apply { clipData = ClipData.newRawUri(null, uri) }
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                null,
-            )
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     private fun channelOf(extensionId: String) = "extension:$extensionId"
 

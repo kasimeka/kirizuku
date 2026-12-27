@@ -1,7 +1,7 @@
 return {
   id = "shell",
   name = "Shell",
-  version = "1.4.1",
+  version = "1.5.0",
   repo = "kasimeka/kirizuku-extensions",
   description = "Interactive Shizuku shell with history, bookmarks, library, and autocomplete",
   translations = {
@@ -11,7 +11,7 @@ return {
     },
   },
   icon = "outlined.terminal",
-  api = 4,
+  api = 5,
   min_sdk = 24,
   entry = "init.lua",
   app = {

@@ -1,7 +1,7 @@
 return {
   id = "install",
   name = "Install",
-  version = "1.4.1",
+  version = "1.5.0",
   repo = "kasimeka/kirizuku-extensions",
   description = "Inspect and install APK and split APK bundles with custom pm options",
   translations = {
@@ -11,7 +11,7 @@ return {
     },
   },
   icon = "outlined.android",
-  api = 4,
+  api = 5,
   min_sdk = 24,
   entry = "init.lua",
   app = {

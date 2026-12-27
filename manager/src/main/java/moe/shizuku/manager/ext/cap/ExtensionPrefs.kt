@@ -16,10 +16,18 @@ internal val STORED_EXTENSION_DATA = StoredFiles("extension_data", Area.CREDENTI
 
 /** Each extension's own settings, in `<filesDir>/extension_data/<id>/prefs.json`. */
 class ExtensionPrefs(private val context: Context) {
-    fun <T> use(id: ExtensionId, work: (JSONObject) -> T): T = synchronized(lock) { work(load(id)) }
+    fun <T> use(id: ExtensionId, work: (JSONObject) -> T): T = synchronized(lock) { work(known(id) ?: load(id)) }
+
+    /** What was read before, unless the file is another one since, as after a restored backup. */
+    private fun known(id: ExtensionId): JSONObject? =
+        read[id]?.takeIf { it.of == prefsFile(context, id)?.let { file -> Stamp(file) } }?.json
 
     private fun load(id: ExtensionId): JSONObject {
         val file = prefsFile(context, id) ?: return JSONObject()
+        return parse(id, file).also { read[id] = Read(Stamp(file), it) }
+    }
+
+    private fun parse(id: ExtensionId, file: File): JSONObject {
         if (file.isFile && file.length() <= PREFS_BYTES_MAX) {
             return runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrElse { JSONObject() }
         }
@@ -36,6 +44,14 @@ class ExtensionPrefs(private val context: Context) {
 
     /** Inside [use]. False when it would grow past what one extension may keep. */
     fun save(id: ExtensionId, json: JSONObject): Boolean {
+        val isSaved = write(id, json)
+        // The caller changed the very object that is kept.
+        val file = if (isSaved) prefsFile(context, id) else null
+        if (file == null) read.remove(id) else read[id] = Read(Stamp(file), json)
+        return isSaved
+    }
+
+    private fun write(id: ExtensionId, json: JSONObject): Boolean {
         val file = prefsFile(context, id) ?: return false
         val dir = file.parentFile ?: return false
         if (!dir.exists() && !dir.mkdirs()) return false
@@ -56,6 +72,15 @@ class ExtensionPrefs(private val context: Context) {
         private const val PREFS_BYTES_MAX = 256 * 1024
         private val lock = Any()
 
+        private data class Stamp(val modifiedMs: Long, val sizeBytes: Long) {
+            constructor(file: File) : this(file.lastModified(), file.length())
+        }
+
+        private class Read(val of: Stamp, val json: JSONObject)
+
+        /** One per installed extension, each of at most [PREFS_BYTES_MAX]. */
+        private val read = HashMap<ExtensionId, Read>()
+
         /** Read into the file above before every backup, so no backup has one. */
         private fun legacy(id: ExtensionId) = StoredPreferences(LEGACY_PREFIX + id.value, Area.CREDENTIAL)
 
@@ -68,6 +93,7 @@ class ExtensionPrefs(private val context: Context) {
 
         fun clearData(context: Context, id: ExtensionId) {
             synchronized(lock) {
+                read.remove(id)
                 dataDir(context, id)?.deleteRecursively()
                 legacy(id).open(context).edit { clear() }
             }

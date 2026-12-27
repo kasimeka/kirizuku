@@ -46,9 +46,16 @@ private class InstallJob(private val chosen: List<ChosenPackage>, private val op
 
     @Volatile private var cancelled = false
 
+    private val changes = Changes()
+
     @Volatile
     var state: State = State.Running(emptyList())
-        private set
+        private set(value) {
+            field = value
+            changes.mark()
+        }
+
+    val followed = Followed(changes) { state !is State.Running }
 
     fun cancel() {
         cancelled = true
@@ -139,7 +146,7 @@ internal fun installerApi(app: Context): ApiNamespace {
             thread(name = "kiri-install-$id", isDaemon = true) { job.run() }
             record("job" to id.lua())
         }
-        on("job") {
+        onFollowed("job", { jobs.find(owner, args.jobId())?.followed }) {
             val job = jobs.find(owner, args.jobId()) ?: refuse(ApiErrorCode.NOT_FOUND, "no such job")
             val state = job.state
             record(

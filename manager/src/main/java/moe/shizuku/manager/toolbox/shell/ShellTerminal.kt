@@ -7,6 +7,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import moe.shizuku.manager.R
+import moe.shizuku.manager.ext.api.Changes
+import moe.shizuku.manager.ext.api.Followed
 import moe.shizuku.manager.shell.ShellLine
 import moe.shizuku.manager.shell.ShellSession
 
@@ -19,8 +21,15 @@ class ShellTranscript {
     private val lines = ArrayDeque<Numbered>()
     private var next = 0
 
-    @Synchronized
+    val changes = Changes()
+
     fun add(line: ShellLine) {
+        keep(line)
+        changes.mark()
+    }
+
+    @Synchronized
+    private fun keep(line: ShellLine) {
         lines.addLast(Numbered(next, line))
         next += 1
         if (lines.size > LINES_MAX) lines.removeFirst()
@@ -29,7 +38,7 @@ class ShellTranscript {
     @Synchronized fun clear() = lines.clear()
 
     /** Lines [from] and later that are still held. */
-    @Synchronized fun read(from: Int): Reading = Reading(lines.filter { it.id >= from }, next)
+    @Synchronized fun read(from: Int): Reading = Reading(lines.takeLastWhile { it.id >= from }, next)
 
     companion object {
         const val LINES_MAX = 2_000
@@ -52,6 +61,9 @@ class ShellTerminal(private val context: Context) {
 
     val cwd: String
         get() = session.cwd
+
+    /** Until no command runs. */
+    val followed = Followed(transcript.changes) { !running }
 
     val running: Boolean
         get() = activeRuns.get() > 0
@@ -117,6 +129,7 @@ class ShellTerminal(private val context: Context) {
                 work()
             } finally {
                 activeRuns.decrementAndGet()
+                transcript.changes.mark()
             }
         }
     }

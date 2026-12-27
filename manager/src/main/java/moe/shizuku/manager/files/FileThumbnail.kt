@@ -16,6 +16,12 @@ data class FileThumbnail(val source: Source, val modified: Long, val size: Long,
     companion object {
         private const val FIELDS = 4
 
+        /** 64 MB once decoded. */
+        private const val LARGE_PX_MAX = 16_000_000L
+
+        /** The largest texture that every phone draws. */
+        private const val LARGE_SIDE_PX_MAX = 8_192
+
         /** Null for anything but what [encode] makes. */
         fun parse(encoded: String): FileThumbnail? {
             val fields = encoded.split(':', limit = FIELDS)
@@ -34,6 +40,16 @@ data class FileThumbnail(val source: Source, val modified: Long, val size: Long,
         fun sampleSize(width: Int, height: Int, side: Int): Int {
             var sample = 1
             while (minOf(width, height) / (sample * 2) >= side) sample *= 2
+            return sample
+        }
+
+        /** By how much to divide [width] and [height] to stay within what a phone can hold and draw. */
+        fun sampleSizeWithin(width: Int, height: Int): Int {
+            var sample = 1
+            while (
+                maxOf(width, height) / sample > LARGE_SIDE_PX_MAX ||
+                    (width / sample).toLong() * (height / sample) > LARGE_PX_MAX
+            ) sample *= 2
             return sample
         }
     }

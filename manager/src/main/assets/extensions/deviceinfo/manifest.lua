@@ -1,7 +1,7 @@
 return {
   id = "deviceinfo",
   name = "Device info",
-  version = "1.2.2",
+  version = "1.3.0",
   repo = "kasimeka/kirizuku-extensions",
   description = "Battery, health, history charts, thermal zones, CPU, and Shizuku diagnostics",
   translations = {
@@ -11,7 +11,7 @@ return {
     },
   },
   icon = "outlined.phone_android",
-  api = 4,
+  api = 5,
   entry = "init.lua",
   capabilities = { "device.info" },
 }

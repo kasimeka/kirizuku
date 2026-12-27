@@ -5,4 +5,6 @@
          app being cleared and a file manager can reach them. Shared from where they are rather
          than copied somewhere first. -->
     <external-files-path name="logcat" path="logcat/" />
+    <!-- Extensions' own files, one at a time, to the app that the user shares it with. -->
+    <files-path name="extension_files" path="extension_files/" />
 </paths>

@@ -4,7 +4,6 @@ import android.content.Context
 import java.io.IOException
 import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.cap.ExtensionGrant
-import moe.shizuku.manager.ext.screenshot.Screenshot
 import moe.shizuku.manager.ext.screenshot.Screenshots
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ext.vm.LuaValue
@@ -24,23 +23,17 @@ internal fun screenshotApi(app: Context): ApiNamespace =
         }
         on("take") {
             requireShizuku()
-            val taken =
+            val shot =
                 try {
                     Screenshots.take(app, hasSound = args.flagOrNull("sound") == true)
                 } catch (e: IOException) {
                     refuse(ApiErrorCode.FAILED, e.message ?: "the screenshot failed")
                 }
-            context.pickedUris.add(listOf(taken.uri.toString()))
-            taken.lua()
+            record(
+                "stream" to handOver(shot.png).lua(),
+                "name" to shot.name.lua(),
+                "width_px" to shot.size.widthPx.lua(),
+                "height_px" to shot.size.heightPx.lua(),
+            )
         }
     }
-
-private fun Screenshot.lua(): LuaValue =
-    record(
-        "uri" to uri.toString().lua(),
-        "path" to path.lua(),
-        "name" to name.lua(),
-        "width_px" to size.widthPx.lua(),
-        "height_px" to size.heightPx.lua(),
-        "size_bytes" to sizeBytes.lua(),
-    )

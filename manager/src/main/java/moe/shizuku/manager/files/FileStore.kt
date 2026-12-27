@@ -33,6 +33,6 @@ interface FileStore {
 
     @Throws(IOException::class) fun read(path: String): InputStream
 
-    /** Empties a file that is there. */
-    @Throws(IOException::class) fun write(path: String): OutputStream
+    /** Unless it [isAdded] to its end, a file that is there is emptied. */
+    @Throws(IOException::class) fun write(path: String, isAdded: Boolean = false): OutputStream
 }

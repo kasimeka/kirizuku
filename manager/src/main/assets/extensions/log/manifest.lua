@@ -1,7 +1,7 @@
 return {
   id = "log",
   name = "Log",
-  version = "1.1.2",
+  version = "1.2.0",
   repo = "kasimeka/kirizuku-extensions",
   description = "View app logs, stream live logcat capture, and share saved sessions",
   translations = {
@@ -11,7 +11,7 @@ return {
     },
   },
   icon = "outlined.receipt_long",
-  api = 4,
+  api = 5,
   min_sdk = 24,
   entry = "init.lua",
   capabilities = {

@@ -1,7 +1,7 @@
 return {
   id = "accessibility",
   name = "Accessibility",
-  version = "1.1.2",
+  version = "1.2.0",
   repo = "kasimeka/kirizuku-extensions",
   description = "Toggle accessibility services and keep locked ones enabled",
   translations = {
@@ -11,7 +11,7 @@ return {
     },
   },
   icon = "outlined.accessibility_new",
-  api = 4,
+  api = 5,
   entry = "init.lua",
   capabilities = { "accessibility" },
   hooks = {

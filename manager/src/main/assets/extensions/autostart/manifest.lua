@@ -1,7 +1,7 @@
 return {
   id = "autostart",
   name = "Block autostart",
-  version = "1.2.2",
+  version = "1.3.0",
   repo = "kasimeka/kirizuku-extensions",
   description = "Deny RUN_ANY_IN_BACKGROUND for selected apps",
   translations = {
@@ -11,7 +11,7 @@ return {
     },
   },
   icon = "outlined.restart_alt",
-  api = 4,
+  api = 5,
   entry = "init.lua",
   capabilities = { "appops", "apps.read", "pins", "prefs", "switch" },
   hooks = {

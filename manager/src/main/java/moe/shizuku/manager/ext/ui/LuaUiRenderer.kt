@@ -115,6 +115,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -140,6 +141,7 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ext.runtime.UiScreenState
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.files.FileThumbnail
+import moe.shizuku.manager.files.PictureSource
 import moe.shizuku.manager.files.Thumbnails
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.AppIcon
@@ -235,14 +237,24 @@ private val LocalOnWindow =
 /** How wide the start of a row is. The rows of a paged list are alike, whether they have a picture or an icon. */
 private val LocalRowStart = compositionLocalOf<Dp> { Dp.Unspecified }
 
-private val LocalShowsFiles = staticCompositionLocalOf { false }
+/** What the `thumbnail` of a row or the `source` of a picture names; null for what this extension may not show. */
+internal val LocalPictureSource = staticCompositionLocalOf<(String) -> PictureSource?> { { null } }
 
-/** [showsFiles] when the extension may read files, whose pictures its rows can then have. */
+internal fun pictureSource(named: String, showsFiles: Boolean, isPicked: (String) -> Boolean): PictureSource? {
+    val file = if (showsFiles) FileThumbnail.parse(named) else null
+    return if (file != null) PictureSource.OfFile(file) else PictureSource.At(named).takeIf { isPicked(named) }
+}
+
+/**
+ * [showsFiles] when the extension may read files, whose pictures it can then show, and [isPicked] for a uri that it was
+ * given.
+ */
 @Composable
 fun LuaExtensionScreen(
     title: String,
     state: UiScreenState,
     showsFiles: Boolean,
+    isPicked: (String) -> Boolean,
     onBack: () -> Unit,
     onClick: (String) -> Unit,
     onLongClick: (String) -> Unit,
@@ -269,7 +281,7 @@ fun LuaExtensionScreen(
         is UiScreenState.Ready ->
             CompositionLocalProvider(
                 LocalOnWindow provides onWindow,
-                LocalShowsFiles provides showsFiles,
+                LocalPictureSource provides { pictureSource(it, showsFiles, isPicked) },
                 LocalListStates provides rememberSaveableStateHolder(),
             ) {
                 RenderScreen(
@@ -479,6 +491,8 @@ private fun RenderScreen(
     } else {
         screenContent()
     }
+
+    screen.viewer?.let { ImageViewer(it, onClick, onChange) }
 
     screen.dialog?.let { dialog ->
         RenderDialog(dialog, onClick, onLongClick, onChange)
@@ -1428,7 +1442,7 @@ private fun RenderListItem(
             }
             else -> null
         }
-    val thumbnail = item.thumbnail.takeIf { LocalShowsFiles.current }?.let(FileThumbnail::parse)
+    val thumbnail = item.thumbnail?.let { LocalPictureSource.current(it) }
     val leading: (@Composable () -> Unit)? =
         if (thumbnail == null) icon?.let { { RowStart(it) } }
         else {
@@ -1520,11 +1534,12 @@ private fun RowStart(content: @Composable () -> Unit) {
 
 /** The small picture of a file. [content], its icon, stays until there is one, and where there is none. */
 @Composable
-private fun FilePicture(thumbnail: FileThumbnail, content: (@Composable () -> Unit)?) {
+private fun FilePicture(thumbnail: PictureSource, content: (@Composable () -> Unit)?) {
+    val resolver = LocalContext.current.contentResolver
     val result by
         produceState(initialValue = Thumbnails.known(thumbnail), thumbnail) {
             value = Thumbnails.known(thumbnail)
-            value = Thumbnails.load(thumbnail)
+            value = Thumbnails.load(resolver, thumbnail)
         }
     when (val shown = result) {
         is Thumbnails.Result.Picture ->

@@ -23,6 +23,9 @@ local function tone_for_level(level, crash)
   return "default"
 end
 
+-- As many as the app keeps of a capture.
+local LINES_MAX = 3000
+
 local function read_app_entries()
   return kiri.value(kiri.collect(kiri.app_log.entries), {})
 end
@@ -45,43 +48,56 @@ local function load_sessions()
   end)
 end
 
-local function sync_capture_once()
-  local snap = kiri.value(kiri.logcat.status())
-  if not snap then return false end
-  local lines = kiri.value(kiri.logcat.lines(), {})
+local function with_new_lines(known, new)
+  if #new == 0 then return known end
+  local lines = table.move(new, 1, #new, #known + 1, table.move(known, 1, #known, 1, {}))
+  local excess = #lines - LINES_MAX
+  return excess > 0 and table.move(lines, excess + 1, #lines, 1, {}) or lines
+end
+
+local STOPPED = {
+  size = "log_capture_stopped_size",
+  time = "log_capture_stopped_time",
+  ended = "log_capture_stopped_ended",
+}
+
+local function last_id()
+  local lines = kiri.state().capture_lines
+  return lines[#lines] and lines[#lines].id
+end
+
+local function show_capture(result, after)
+  if not result.ok then return end
+  local capture = result.value
   local st = kiri.state()
-  st.capture_running = snap.running
-  st.capture_scope_label = snap.scope
-  st.capture_bytes = snap.bytes
-  st.capture_lines = lines
-  if snap.stopped_by then
-    if snap.stopped_by == "size" then
-      kiri.toast(t("log_capture_stopped_size"))
-    elseif snap.stopped_by == "time" then
-      kiri.toast(t("log_capture_stopped_time"))
-    else
-      kiri.toast(t("log_capture_stopped_ended"))
-    end
+  st.capture_running = capture.running
+  st.capture_scope_label = capture.scope
+  st.capture_bytes = capture.bytes
+  -- Another reading may have come first, or a new capture started over.
+  if last_id() == after then st.capture_lines = with_new_lines(st.capture_lines, capture.lines) end
+  if capture.stopped_by then
+    kiri.toast(t(STOPPED[capture.stopped_by]))
     kiri.logcat.dismiss_stop()
   end
   kiri.commit(st)
-  return st.capture_running
 end
 
-local function start_poll_loop()
+local function follow_capture()
   kiri.spawn(function()
     local st0 = kiri.state()
-    if not st0 or st0.polling then return end
-    st0.polling = true
+    if st0.following then return end
+    st0.following = true
     kiri.commit(st0)
-    while true do
-      local running = sync_capture_once()
-      if not running then break end
-      local alive = kiri.sleep_ms(350)
-      if not alive then break end
+    local after = nil
+    local function newer()
+      after = last_id()
+      return { after = after }
+    end
+    for result in kiri.follow(kiri.logcat.capture, newer) do
+      show_capture(result, after)
     end
     local st = kiri.state()
-    st.polling = false
+    st.following = false
     kiri.commit(st)
   end)
 end
@@ -254,7 +270,7 @@ return {
   init = function()
     load_app_entries()
     load_sessions()
-    start_poll_loop()
+    follow_capture()
     return {
       tab = 0,
       app_entries = {},
@@ -272,7 +288,7 @@ return {
       sessions = {},
       open_session = nil,
       open_session_lines = {},
-      polling = false,
+      following = false,
       scroll_to_crash = nil,
       scroll_token = 0,
     }
@@ -282,7 +298,7 @@ return {
     if ev.type == "resume" then
       load_app_entries()
       load_sessions()
-      start_poll_loop()
+      follow_capture()
       return state
     end
 
@@ -342,13 +358,12 @@ return {
           kiri.spawn(function()
             local result = kiri.logcat.start { package_name = app and app.package_name }
             if not result.ok then kiri.toast(result.error.message) end
-            start_poll_loop()
+            follow_capture()
           end)
         end
       elseif id == "cap_stop" then
         kiri.spawn(function()
           kiri.logcat.stop()
-          sync_capture_once()
         end)
       elseif id == "cap_scope" then
         state.picker_open = true

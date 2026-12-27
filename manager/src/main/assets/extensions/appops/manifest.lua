@@ -1,7 +1,7 @@
 return {
   id = "appops",
   name = "App ops",
-  version = "1.2.2",
+  version = "1.3.0",
   repo = "kasimeka/kirizuku-extensions",
   description = "Inspect and change per-app and per-permission operation modes",
   translations = {
@@ -11,7 +11,7 @@ return {
     },
   },
   icon = "outlined.admin_panel_settings",
-  api = 4,
+  api = 5,
   min_sdk = 24,
   entry = "init.lua",
   capabilities = {

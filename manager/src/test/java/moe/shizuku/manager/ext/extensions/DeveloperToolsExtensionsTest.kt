@@ -54,8 +54,12 @@ class DeveloperToolsExtensionsTest {
                 fakeApi("app_log") { _, _ -> page() },
                 fakeApi("logcat") { method, _ ->
                     when (method) {
-                        "status" -> LuaValue.map("running" to LuaValue.Bool(false), "bytes" to LuaValue.of(0))
-                        "lines" -> LuaValue.array()
+                        "capture" ->
+                            LuaValue.map(
+                                "running" to LuaValue.Bool(false),
+                                "bytes" to LuaValue.of(0),
+                                "lines" to LuaValue.array(),
+                            )
                         else -> page()
                     }
                 },

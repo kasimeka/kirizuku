@@ -88,7 +88,7 @@ object LocalFilesBackend {
         ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY)
 
     @Throws(IOException::class)
-    fun openWrite(path: String): ParcelFileDescriptor {
+    fun openWrite(path: String, isAdded: Boolean): ParcelFileDescriptor {
         File(path).parentFile?.let { parent ->
             if (!parent.exists()) {
                 val _ = parent.mkdirs()
@@ -98,7 +98,7 @@ object LocalFilesBackend {
             File(path),
             ParcelFileDescriptor.MODE_WRITE_ONLY or
                 ParcelFileDescriptor.MODE_CREATE or
-                ParcelFileDescriptor.MODE_TRUNCATE,
+                (if (isAdded) ParcelFileDescriptor.MODE_APPEND else ParcelFileDescriptor.MODE_TRUNCATE),
         )
     }
 

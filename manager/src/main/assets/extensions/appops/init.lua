@@ -14,6 +14,9 @@ local app_key = apps_lib.app_key
 local is_pinned = apps_lib.is_pinned
 local matches_query = apps_lib.matches_query
 
+-- As many as `appops.set_modes` takes.
+local APPS_AT_ONCE = 64
+
 local function sort_apps(list, order, pins)
   local out = {}
   for _, a in ipairs(list) do
@@ -405,22 +408,20 @@ return {
           state.bulk.done = 0
           kiri.spawn(function()
             local changed = 0
-            local failed = 0
             local results = {}
-            for _, k in ipairs(targets) do
-              local uid, pkg = split_key(k)
-              local ok = kiri.appops.set_mode({
-                user_id = uid,
-                package_name = pkg,
-                op = op,
-                mode = mode,
-              }).ok
-              if ok then
-                changed = changed + 1
-              else
-                failed = failed + 1
+            for first = 1, #targets, APPS_AT_ONCE do
+              local apps = {}
+              for i = first, math.min(first + APPS_AT_ONCE - 1, #targets) do
+                local uid, pkg = split_key(targets[i])
+                apps[#apps + 1] = { user_id = uid, package_name = pkg }
               end
-              results[#results + 1] = { key = k, ok = ok }
+              local after =
+                kiri.value(kiri.appops.set_modes { op = op, mode = mode, apps = apps }, {})
+              for i = 1, #apps do
+                local ok = after[i] ~= nil and after[i].mode == mode
+                if ok then changed = changed + 1 end
+                results[#results + 1] = { key = targets[first + i - 1], ok = ok }
+              end
               local st = kiri.state()
               if st.bulk then
                 st.bulk.done = #results
@@ -431,7 +432,7 @@ return {
             if st.bulk then
               st.bulk.stage = "result"
               st.bulk.changed = changed
-              st.bulk.failed = failed
+              st.bulk.failed = #results - changed
               st.bulk.results = results
               kiri.commit(st)
             end

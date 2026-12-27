@@ -1,7 +1,7 @@
 return {
   id = "wifipasswords",
   name = "Wi-Fi passwords",
-  version = "1.1.2",
+  version = "1.2.0",
   repo = "kasimeka/kirizuku-extensions",
   description = "View saved Wi-Fi passwords, connect, forget, and back up/restore networks",
   translations = {
@@ -11,7 +11,7 @@ return {
     },
   },
   icon = "outlined.wifi",
-  api = 4,
+  api = 5,
   entry = "init.lua",
   capabilities = { "wifi" },
 }

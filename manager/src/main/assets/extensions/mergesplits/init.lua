@@ -9,8 +9,6 @@ local function count_selected(selected)
   return n
 end
 
-local POLL_MS = 250
-
 local function select_for_mode(state)
   local out = {}
   if state.mode == "universal" then
@@ -26,15 +24,11 @@ local function select_for_mode(state)
 end
 
 local function await_merge(job)
-  while true do
-    local result = kiri.apks.job { job = job }
-    if not result.ok then
-      return { state = "failed", message = result.error.message }
-    elseif result.value.state ~= "running" then
-      return result.value
-    end
-    if not kiri.sleep_ms(POLL_MS) then return result.value end
+  local last = nil
+  for result in kiri.follow(kiri.apks.job, { job = job }) do
+    last = result.ok and result.value or { state = "failed", message = result.error.message }
   end
+  return last
 end
 
 local function merge_to(target_uri, bundle, entries)

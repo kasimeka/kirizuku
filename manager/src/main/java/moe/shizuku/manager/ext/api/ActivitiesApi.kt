@@ -25,9 +25,10 @@ private const val TARGETS_MAX = 256
 
 internal fun activitiesApi(app: Context): ApiNamespace =
     apiNamespace("activities") {
-        on("apps") { listApps(app).pageOf(args.page(LIST_ROWS_MAX)) { it.lua() } }
+        on("apps") { paged("activities.apps", LIST_ROWS_MAX, { listApps(app) }) { it.lua() } }
         on("list") {
-            Activities.of(app, args.app()).pageOf(args.page(LIST_ROWS_MAX)) { activity ->
+            val of = args.app()
+            paged("activities.list $of", LIST_ROWS_MAX, { Activities.of(app, of) }) { activity ->
                 record(
                     "package_name" to activity.packageName.lua(),
                     "name" to activity.name.lua(),

@@ -50,6 +50,10 @@ class SampleExtensionTest {
 
         override fun openWith(path: String, name: String, mimeType: String?, chooser: Boolean) = false
 
+        override fun share(paths: List<String>) = Unit
+
+        override fun open(uri: String) = error("nothing was handed over")
+
         override fun hasInstaller() = false
     }
 

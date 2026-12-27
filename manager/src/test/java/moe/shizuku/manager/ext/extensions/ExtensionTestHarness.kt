@@ -4,6 +4,8 @@ import java.io.File
 import moe.shizuku.manager.ext.api.ApiArgs
 import moe.shizuku.manager.ext.api.ApiContract
 import moe.shizuku.manager.ext.api.ApiNamespace
+import moe.shizuku.manager.ext.api.Changes
+import moe.shizuku.manager.ext.api.Followed
 import moe.shizuku.manager.ext.api.apiNamespace
 import moe.shizuku.manager.ext.cap.CoreFunctions
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
@@ -50,12 +52,18 @@ internal object ExtensionTestHarness {
         if (file.isFile) file.readText() else null
     }
 
-    /** Every function of `kiri.<name>`, answered by [handler] with its value. */
+    /** Every function of `kiri.<name>`, answered by [handler] with its value, which stays as it is. */
     fun fakeApi(name: String, handler: (String, ApiArgs) -> LuaValue): ApiNamespace =
         apiNamespace(name) {
             ApiContract.methods.values
                 .filter { it.namespace == name }
-                .forEach { method -> on(method.name) { handler(method.name, args) } }
+                .forEach { method ->
+                    if (method.isFollowed) {
+                        onFollowed(method.name, { Followed(Changes()) { true } }) { handler(method.name, args) }
+                    } else {
+                        on(method.name) { handler(method.name, args) }
+                    }
+                }
         }
 
     fun page(vararg items: LuaValue): LuaValue =

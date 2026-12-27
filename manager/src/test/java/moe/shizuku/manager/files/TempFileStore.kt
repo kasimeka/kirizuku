@@ -2,6 +2,7 @@ package moe.shizuku.manager.files
 
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -69,5 +70,5 @@ internal class TempFileStore : FileStore {
 
     override fun read(path: String): InputStream = File(path).inputStream()
 
-    override fun write(path: String): OutputStream = File(path).outputStream()
+    override fun write(path: String, isAdded: Boolean): OutputStream = FileOutputStream(path, isAdded)
 }

@@ -16,7 +16,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import moe.shizuku.manager.ext.api.Changes
+import moe.shizuku.manager.ext.api.Followed
 import moe.shizuku.manager.log.CaptureEvent
 import moe.shizuku.manager.log.CaptureWhat
 import moe.shizuku.manager.log.ErrorClass
@@ -36,8 +39,6 @@ internal val STORED_RECORDINGS = StoredFiles("logcat", Area.EXTERNAL, Keeping.KE
 object Logcat {
 
     internal const val MAX_LINES = 3000
-
-    private const val PUBLISH_MILLIS = 250L
 
     private const val MAX_MILLIS = 60 * 60 * 1000L
     private const val MAX_BYTES = 24L * 1024 * 1024
@@ -88,7 +89,6 @@ object Logcat {
     data class State(
         val running: Boolean = false,
         val scopeLabel: String = "",
-        val lines: List<Line> = emptyList(),
         val bytes: Long = 0L,
         val file: File? = null,
         val stoppedBy: StopReason? = null,
@@ -111,13 +111,21 @@ object Logcat {
     private val ring = ArrayDeque<Line>()
     private var startedAt = 0L
     private var written = 0L
-    private var lastPublish = 0L
     private var outFile: File? = null
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
 
     fun isRunning(): Boolean = job != null
+
+    private val changes = Changes()
+
+    /** Until the capture is over. */
+    val followed = Followed(changes) { !_state.value.running }
+
+    /** The newest [limit] of the lines after the one with id [after], or of all. */
+    fun lines(after: Long?, limit: Int): List<Line> =
+        synchronized(ring) { ring.takeLastWhile { after == null || it.id > after } }.takeLast(limit)
 
     /** False when one is already running or there is no shell. */
     fun start(context: Context, scope: Scope): Boolean {
@@ -139,9 +147,8 @@ object Logcat {
         this.outFile = file
         startedAt = started
         written = 0
-        lastPublish = 0
-        ring.clear()
-        _state.value = State(running = true, scopeLabel = scope.label, file = file)
+        synchronized(ring) { ring.clear() }
+        show { State(running = true, scopeLabel = scope.label, file = file) }
 
         Log.event(CaptureEvent(STARTED))
 
@@ -178,12 +185,7 @@ object Logcat {
         val _ = runCatching { process?.destroy() }
         process = null
 
-        _state.value =
-            _state.value.copy(
-                running = false,
-                bytes = written,
-                stoppedBy = reason,
-            )
+        show { it.copy(running = false, bytes = written, stoppedBy = reason) }
         val what =
             when (reason) {
                 SIZE -> CaptureWhat.STOPPED_SIZE
@@ -198,7 +200,7 @@ object Logcat {
     }
 
     fun clearStopReason() {
-        _state.value = _state.value.copy(stoppedBy = null)
+        show { it.copy(stoppedBy = null) }
     }
 
     // `MM-DD HH:MM:SS.mmm PID TID LEVEL TAG: message`; other lines (buffer separators, crash output) are kept unparsed.
@@ -271,8 +273,10 @@ object Logcat {
     private val STAMP = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
 
     private fun append(line: Line, writer: Writer?) {
-        ring.addLast(line)
-        while (ring.size > MAX_LINES) ring.removeFirst()
+        synchronized(ring) {
+            ring.addLast(line)
+            if (ring.size > MAX_LINES) ring.removeFirst()
+        }
 
         val text = (line.raw.ifEmpty { line.text }) + "\n"
         written += text.length
@@ -281,17 +285,12 @@ object Logcat {
             writer?.flush()
         }
 
-        val now = System.currentTimeMillis()
-        if (now - lastPublish >= PUBLISH_MILLIS) publish(now)
+        show { it.copy(bytes = written) }
     }
 
-    private fun publish(now: Long) {
-        lastPublish = now
-        _state.value =
-            _state.value.copy(
-                lines = ring.toList(),
-                bytes = written,
-            )
+    private fun show(change: (State) -> State) {
+        _state.update(change)
+        changes.mark()
     }
 
     private fun directory(context: Context): File = STORED_RECORDINGS.file(context)

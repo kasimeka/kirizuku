@@ -7,6 +7,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+import moe.shizuku.manager.ext.api.Changes
+import moe.shizuku.manager.ext.api.Followed
 import moe.shizuku.manager.utils.OwnedJobs
 
 /**
@@ -20,6 +22,7 @@ class FileJobRunner(private val files: FileStore) {
         DELETE("delete"),
         ARCHIVE("archive"),
         EXTRACT("extract"),
+        SAVE("save"),
     }
 
     sealed interface Request {
@@ -44,7 +47,14 @@ class FileJobRunner(private val files: FileStore) {
         data class Extract(val archive: String, val into: String, val format: ArchiveCodec.Format) : Request {
             override val op = Op.EXTRACT
         }
+
+        data class Save(val files: List<Incoming>, val into: String) : Request {
+            override val op = Op.SAVE
+        }
     }
+
+    /** A file that another app hands over, to be called [name]. */
+    class Incoming(val name: String, val open: () -> InputStream)
 
     sealed interface JobState {
         /** Not a job of the one who asks, or one forgotten since it ended. */
@@ -85,7 +95,15 @@ class FileJobRunner(private val files: FileStore) {
     private class Job(val request: Request) {
         val cancelled = AtomicBoolean(false)
 
-        @Volatile var state: JobState = JobState.Running(request.op, 0, 0, 0L, "")
+        val changes = Changes()
+
+        @Volatile
+        var state: JobState = JobState.Running(request.op, 0, 0, 0L, "")
+            set(value) {
+                field = value
+                changes.mark()
+            }
+
         val pendingConflict = AtomicReference<ConflictWaiter?>(null)
         val buffer = ByteArray(ConflictPlan.COPY_BUFFER_BYTES)
         var changed = 0
@@ -125,6 +143,9 @@ class FileJobRunner(private val files: FileStore) {
 
     fun status(owner: String, id: Int): JobState = jobs.find(owner, id)?.state ?: JobState.Unknown
 
+    /** Null for what [status] calls unknown. */
+    fun followed(owner: String, id: Int): Followed? = jobs.find(owner, id)?.let { Followed(it.changes) { it.isOver } }
+
     /** False when the job waits for no decision. */
     fun resolveConflict(owner: String, id: Int, decision: ConflictPlan.Decision): Boolean {
         val waiter = jobs.find(owner, id)?.pendingConflict?.getAndSet(null) ?: return false
@@ -155,6 +176,7 @@ class FileJobRunner(private val files: FileStore) {
                     is Request.Move -> job.eachOf(request.sources) { job.transfer(it, request.into, move = true) }
                     is Request.Archive -> job.archive(request)
                     is Request.Extract -> job.extract(request)
+                    is Request.Save -> job.eachOf(request.files, { it.name }) { job.save(it, request.into) }
                 }
                 if (job.cancelled.get()) {
                     JobState.Cancelled(op, job.changed, job.skipped)
@@ -170,13 +192,41 @@ class FileJobRunner(private val files: FileStore) {
         state = JobState.Running(request.op, done, total, bytesDone, name)
     }
 
-    private fun Job.eachOf(sources: List<String>, change: (String) -> Boolean) {
-        for ((index, source) in sources.withIndex()) {
+    private fun Job.eachOf(sources: List<String>, change: (String) -> Boolean) =
+        eachOf(sources, { File(it).name }, change)
+
+    private fun <T> Job.eachOf(items: List<T>, nameOf: (T) -> String, change: (T) -> Boolean) {
+        for ((index, item) in items.withIndex()) {
             if (cancelled.get()) return
-            progress(index, sources.size, File(source).name)
-            if (change(source)) changed++ else if (!cancelled.get()) skipped++
+            progress(index, items.size, nameOf(item))
+            if (change(item)) changed++ else if (!cancelled.get()) skipped++
         }
     }
+
+    /** Opened before anything is replaced: what is in the way may be the very file that was handed over. */
+    private fun Job.save(incoming: Incoming, into: String): Boolean =
+        incoming.open().use { content ->
+            val wanted = FsPath.join(into, incoming.name)
+            val existing = files.statRich(wanted)
+            val action =
+                if (existing == null) ConflictPlan.Action.REPLACE
+                else decide(incoming.name, wanted, ConflictPlan.classify(false, existing.opensAsDirectory))
+            val dest =
+                when (action) {
+                    null,
+                    ConflictPlan.Action.SKIP -> return false
+                    ConflictPlan.Action.KEEP_BOTH,
+                    ConflictPlan.Action.MERGE -> freeName(into, incoming.name)
+                    ConflictPlan.Action.REPLACE -> wanted
+                }
+            if (dest == wanted && existing != null) files.delete(wanted, recursive = true)
+            val whole = runCatching { files.write(dest).use { pump(content, it) } }
+            if (whole.isFailure || cancelled.get()) {
+                val _ = runCatching { files.delete(dest, recursive = false) }
+            }
+            whole.getOrThrow()
+            !cancelled.get()
+        }
 
     /** False when [source] stayed where it was. */
     private fun Job.transfer(source: String, into: String, move: Boolean): Boolean {

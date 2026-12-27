@@ -77,6 +77,17 @@ object AppOps {
         return readOp(app, op, shell) == mode
     }
 
+    /** One command for all of [apps], then one that reads them back. An app that is absent has the default mode. */
+    fun setOpModes(
+        op: String,
+        apps: Collection<UserPackage>,
+        mode: OpMode,
+        shell: Shell = ShizukuShell,
+    ): Map<UserPackage, OpMode> {
+        val _ = shell.ok(apps.joinToString("; ") { "cmd appops set ${it.shellArgs()} $op ${mode.id}" })
+        return readOpModes(op, apps, shell)
+    }
+
     fun setOpBlocked(
         app: UserPackage,
         op: String,

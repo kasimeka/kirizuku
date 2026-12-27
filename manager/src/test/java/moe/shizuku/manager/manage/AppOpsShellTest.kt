@@ -36,6 +36,27 @@ class AppOpsShellTest {
     }
 
     @Test
+    fun `many apps are set in one command and read back in another`() {
+        val kept = UserPackage(owner, "com.kept")
+        val bank = UserPackage(island, "com.bank")
+        val dump =
+            """
+            Current AppOps Service state:
+              Uid u13a7:
+                Package com.bank:
+                  $op (deny):
+            """
+                .trimIndent()
+        val shell = RecordingShell { if (it == "dumpsys appops --op $op") dump else null }
+
+        val modes = AppOps.setOpModes(op, listOf(kept, bank), OpMode.DENY, shell = shell)
+
+        assertEquals(mapOf(bank to OpMode.DENY), modes)
+        val both = "cmd appops set --user 0 com.kept $op deny; cmd appops set --user 13 com.bank $op deny"
+        assertEquals(listOf(both, "dumpsys appops --op $op"), shell.commands)
+    }
+
+    @Test
     fun `autostart off for Island's copy is set and read in Island`() {
         val islandGet = "cmd appops get --user 13 com.bank $op"
         val shell = RecordingShell { if (it == islandGet) "$op: deny" else null }

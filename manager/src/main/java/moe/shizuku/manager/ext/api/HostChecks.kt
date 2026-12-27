@@ -6,6 +6,7 @@ import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.utils.ShizukuStateMachine
 
 internal const val LIST_ROWS_MAX = 1_024
+
 internal const val BYTES_PER_KIB = 1_024
 
 internal fun isShizukuRunning(): Boolean {

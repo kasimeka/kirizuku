@@ -87,6 +87,37 @@ class FileJobRunnerTest {
         assertTrue(runner.cancel(OWNER, id))
     }
 
+    private fun save(name: String, onConflict: ConflictPlan.Action, open: () -> InputStream) =
+        runner.perform(
+            FileJobRunner.Request.Save(listOf(FileJobRunner.Incoming(name, open)), folder.root.path),
+            onConflict,
+        )
+
+    @Test
+    fun `a file from another app is saved under the name it was given`() {
+        val state = save("new.txt", ConflictPlan.Action.SKIP) { "hello".byteInputStream() }
+        assertEquals(FileJobRunner.JobState.Done(FileJobRunner.Op.SAVE, 1, 0), state)
+        assertEquals("hello", File(path("new.txt")).readText())
+    }
+
+    @Test
+    fun `a file saved over itself keeps its content`() {
+        val same = file("a.txt", "mine")
+        val _ = save("a.txt", ConflictPlan.Action.REPLACE) { same.inputStream() }
+        assertEquals("mine", same.readText())
+    }
+
+    @Test
+    fun `a file that stops coming leaves nothing behind`() {
+        val broken =
+            object : InputStream() {
+                override fun read(): Int = throw java.io.IOException("gone")
+            }
+        val state = save("half.bin", ConflictPlan.Action.SKIP) { broken }
+        assertEquals(FileJobRunner.JobState.Failed(FileJobRunner.Op.SAVE, "gone"), state)
+        assertFalse(File(path("half.bin")).exists())
+    }
+
     /** Files whose content does not come before [open] says so. */
     private class SlowStore(val open: CountDownLatch) : FileStore by TempFileStore() {
         override fun read(path: String): InputStream {
