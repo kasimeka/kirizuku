@@ -1,6 +1,5 @@
 package moe.shizuku.manager.files
 
-import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.system.Os
 import android.system.OsConstants
@@ -137,23 +136,14 @@ object LocalFilesBackend {
                 null
             }
         val selinux =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                runCatching {
-                        Os.getxattr(fullPath, SELINUX_XATTR)?.let { bytes ->
-                            val end = bytes.indexOf(0.toByte()).let { if (it >= 0) it else bytes.size }
-                            String(bytes, 0, end, Charsets.UTF_8).ifEmpty { null }
-                        }
+            runCatching {
+                    Os.getxattr(fullPath, SELINUX_XATTR)?.let { bytes ->
+                        val end = bytes.indexOf(0.toByte()).let { if (it >= 0) it else bytes.size }
+                        String(bytes, 0, end, Charsets.UTF_8).ifEmpty { null }
                     }
-                    .getOrNull()
-            } else {
-                null
-            }
-        val mtimeMs =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                st.st_mtim.tv_sec * 1000L + st.st_mtim.tv_nsec / 1_000_000L
-            } else {
-                st.st_mtime * 1000L
-            }
+                }
+                .getOrNull()
+        val mtimeMs = st.st_mtim.tv_sec * 1000L + st.st_mtim.tv_nsec / 1_000_000L
         return PrivilegedFiles.RichEntry(
             name = rawName,
             kind = kind,

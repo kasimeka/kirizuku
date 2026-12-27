@@ -6,3 +6,7 @@ global_usage = "deny"
 manual_table_clone = "allow"
 shadowing = "allow"
 unused_variable = "warn"
+
+[config]
+# stylua writes a guard clause on one line.
+multiple_statements = { one_line_if = "allow" }

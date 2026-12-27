@@ -1,3 +1,5 @@
+lua_versions:
+  - lua54
 globals:
   kiri:
     any: true

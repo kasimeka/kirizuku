@@ -1514,13 +1514,13 @@ private fun RenderListItem(
 }
 
 @Composable
-private fun RowStart(icon: @Composable () -> Unit) {
-    Box(modifier = Modifier.width(LocalRowStart.current), contentAlignment = Alignment.Center) { icon() }
+private fun RowStart(content: @Composable () -> Unit) {
+    Box(modifier = Modifier.width(LocalRowStart.current), contentAlignment = Alignment.Center) { content() }
 }
 
-/** The small picture of a file. Its icon stays until there is one, and where there is none. */
+/** The small picture of a file. [content], its icon, stays until there is one, and where there is none. */
 @Composable
-private fun FilePicture(thumbnail: FileThumbnail, icon: (@Composable () -> Unit)?) {
+private fun FilePicture(thumbnail: FileThumbnail, content: (@Composable () -> Unit)?) {
     val result by
         produceState(initialValue = Thumbnails.known(thumbnail), thumbnail) {
             value = Thumbnails.known(thumbnail)
@@ -1535,7 +1535,7 @@ private fun FilePicture(thumbnail: FileThumbnail, icon: (@Composable () -> Unit)
                 modifier = Modifier.size(THUMBNAIL_SIZE).clip(MaterialTheme.shapes.small),
             )
         Thumbnails.Result.None,
-        null -> icon?.let { RowStart(it) }
+        null -> content?.let { RowStart(it) }
     }
 }
 

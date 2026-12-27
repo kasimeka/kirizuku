@@ -98,7 +98,7 @@ sealed interface ExtensionPlace {
     }
 }
 
-private fun isShipped(path: String): Boolean =
+internal fun isShipped(path: String): Boolean =
     path.endsWith(".lua") && !path.endsWith("_test.lua") && path.substringAfterLast('/') != "test.lua"
 
 /** The package of the extension in [place], from GitHub's archive of its repository. */

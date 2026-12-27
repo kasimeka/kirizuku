@@ -1,7 +1,6 @@
 package moe.shizuku.manager.files
 
 import android.content.Context
-import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.system.Os
 import android.system.OsConstants
@@ -192,24 +191,15 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
                 ""
             }
         val selinux =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                runCatching {
-                        val raw = Os.getxattr(fullPath, SELINUX_XATTR)
-                        raw?.let { bytes ->
-                            val end = bytes.indexOf(0.toByte()).let { if (it >= 0) it else bytes.size }
-                            bytes.copyOf(end)
-                        }
+            runCatching {
+                    val raw = Os.getxattr(fullPath, SELINUX_XATTR)
+                    raw?.let { bytes ->
+                        val end = bytes.indexOf(0.toByte()).let { if (it >= 0) it else bytes.size }
+                        bytes.copyOf(end)
                     }
-                    .getOrNull()
-            } else {
-                null
-            }
-        val mtimeMs =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                st.st_mtim.tv_sec * 1000L + st.st_mtim.tv_nsec / 1_000_000L
-            } else {
-                st.st_mtime * 1000L
-            }
+                }
+                .getOrNull()
+        val mtimeMs = st.st_mtim.tv_sec * 1000L + st.st_mtim.tv_nsec / 1_000_000L
         val nameB64 = b64(name.toByteArray(Charsets.UTF_8))
         val targetB64 = if (target.isEmpty()) "" else b64(target.toByteArray(Charsets.UTF_8))
         val selinuxB64 = if (selinux == null || selinux.isEmpty()) "" else b64(selinux)

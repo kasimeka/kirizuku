@@ -1,5 +1,6 @@
 package moe.shizuku.manager.ext.app
 
+import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
@@ -138,6 +139,8 @@ internal object ExtensionApps {
         }
     }
 
+    // The manifest's <queries> name EXTENSION_APP_ACTION, so every app built here is in the list.
+    @SuppressLint("QueryPermissionsNeeded")
     private fun orphans(context: Context): List<String> =
         context.packageManager
             .getInstalledApplications(PackageManager.GET_META_DATA)
@@ -177,6 +180,8 @@ internal object ExtensionApps {
             null
         }
 
+    // The colours are only ids here; the app's resources use them from Android 12 on.
+    @SuppressLint("InlinedApi")
     private fun signed(context: Context, build: ExtensionAppBuild, folder: File): File {
         val unsigned = File(folder, "unsigned.apk")
         val signed = File(folder, "extension.apk")

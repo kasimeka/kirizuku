@@ -86,7 +86,7 @@ local function count_selected(sel)
   return n
 end
 
-local function build_mode_chips(prefix, current_mode, _enabled)
+local function build_mode_chips(prefix, current_mode)
   local options = {}
   for _, m in ipairs(MODES) do
     options[#options + 1] = { value = m.value, label = t(m.key) }
@@ -193,7 +193,7 @@ local function render_op_apps(state)
       pinned = is_pinned(state.pins, app.user_id, app.package_name),
       pin_id = "pin:" .. k,
       show_pin = true,
-      footer = build_mode_chips("setmode|" .. op.name .. "|" .. k, mode, state.op_shizuku),
+      footer = build_mode_chips("setmode|" .. op.name .. "|" .. k, mode),
     }
   end
   return ui.list { items = items }
@@ -216,7 +216,7 @@ local function render_bulk_dialog(state)
       }
     end
     children[#children + 1] = ui.section_title { text = t("manage_bulk_mode") }
-    children[#children + 1] = build_mode_chips("bulk_mode", b.mode or "", true)
+    children[#children + 1] = build_mode_chips("bulk_mode", b.mode or "")
     return ui.alert_dialog {
       id = "bulk_choose",
       title = t("set_app_op"),
