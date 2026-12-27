@@ -5,7 +5,6 @@ import java.io.IOException
 import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.cap.ExtensionGrant
 import moe.shizuku.manager.ext.screenshot.Screenshot
-import moe.shizuku.manager.ext.screenshot.ScreenshotCues
 import moe.shizuku.manager.ext.screenshot.Screenshots
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ext.vm.LuaValue
@@ -27,13 +26,7 @@ internal fun screenshotApi(app: Context): ApiNamespace =
             requireShizuku()
             val taken =
                 try {
-                    Screenshots.take(
-                        app,
-                        ScreenshotCues(
-                            sound = args.flagOrNull("sound") == true,
-                            flash = args.flagOrNull("flash") == true,
-                        ),
-                    )
+                    Screenshots.take(app, hasSound = args.flagOrNull("sound") == true)
                 } catch (e: IOException) {
                     refuse(ApiErrorCode.FAILED, e.message ?: "the screenshot failed")
                 }

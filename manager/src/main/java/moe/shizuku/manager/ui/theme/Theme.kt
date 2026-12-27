@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import android.content.res.Configuration
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.ripple.RippleAlpha
@@ -58,6 +59,8 @@ val LocalTelevision = staticCompositionLocalOf { false }
 val LocalWatch = staticCompositionLocalOf { false }
 
 private const val WATCH_TARGET_WIDTH_DP = 350f
+
+private const val VEIL_ALPHA = 0.4f
 
 /** Below this, text stops being readable on the smallest watch. */
 private const val WATCH_MIN_SCALE = 0.65f
@@ -207,22 +210,38 @@ private fun SharedPreferences.paletteStyle(): PaletteStyle =
 
 private fun SharedPreferences.usesSystemColor(): Boolean = getBoolean(ShizukuSettings.Keys.KEY_USE_SYSTEM_COLOR, true)
 
-/** The theme's main colour in its light form, for what is drawn on white with no screen of the app around it. */
-internal fun primaryOnWhite(context: Context): Int {
+/** What is drawn over other apps, with no screen of the app around it, as ARGB. */
+internal data class OverlayColors(val veil: Int, val text: Int, val textEdge: Int)
+
+/** The app's own colours as its screens have them now. */
+internal fun overlayColors(context: Context): OverlayColors {
     val prefs = ShizukuSettings.getPreferences()
+    val isDark =
+        when (ShizukuSettings.getNightMode()) {
+            ShizukuSettings.NIGHT_MODE_NO -> false
+            ShizukuSettings.NIGHT_MODE_YES -> true
+            else ->
+                context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+                    Configuration.UI_MODE_NIGHT_YES
+        }
     val scheme =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && prefs.usesSystemColor()) {
-            dynamicLightColorScheme(context)
+            if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         } else {
             dynamicColorScheme(
                 seedColor = prefs.accentColor(),
-                isDark = false,
+                isDark = isDark,
                 isAmoled = false,
                 style = prefs.paletteStyle(),
                 specVersion = ColorSpec.SpecVersion.SPEC_2021,
             )
         }
-    return scheme.primary.toArgb()
+    return OverlayColors(
+        // The outline is a grey of middling lightness, so it shows on black and on white.
+        veil = scheme.outline.copy(alpha = VEIL_ALPHA).toArgb(),
+        text = scheme.primary.toArgb(),
+        textEdge = scheme.onPrimary.toArgb(),
+    )
 }
 
 /**

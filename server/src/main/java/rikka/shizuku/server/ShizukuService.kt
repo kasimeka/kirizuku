@@ -561,7 +561,7 @@ private constructor(
         data.enforceInterface(Protocol.DESCRIPTOR)
         if (!isManagerAppId(Binder.getCallingUid())) return false
         val out = checkNotNull(reply) { "a reply is expected" }
-        val layer = LightLayer.create(widthPx = data.readInt(), heightPx = data.readInt())
+        val layer = LightLayer.create(widthPx = data.readInt(), heightPx = data.readInt(), order = data.readInt())
         out.writeNoException()
         layer.writeTo(out)
         return true

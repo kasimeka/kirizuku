@@ -9,6 +9,9 @@ import android.view.SurfaceControl
 /**
  * A layer above everything on the main display, which the shell user may add with no permission to draw over apps. It
  * is still empty and hidden: whoever gets it draws, shows, moves and removes it.
+ *
+ * What is set here reaches the display in no fixed order with what its owner sets, so the two set different things:
+ * visibility is only the owner's to change.
  */
 internal class LightLayer private constructor(private val layer: SurfaceControl, private val isInPictures: Boolean) {
     /** Hands the layer over: it goes away with the last process that holds it. */
@@ -19,7 +22,10 @@ internal class LightLayer private constructor(private val layer: SurfaceControl,
 
     @SuppressLint("PrivateApi", "BlockedPrivateApi") // The server runs outside an app's hidden API policy.
     companion object {
-        fun create(widthPx: Int, heightPx: Int): LightLayer {
+        /** Of two layers the one with the higher [order] is on top. */
+        @SuppressLint("NewApi") // setHidden is public since Android 13, and there before it.
+        fun create(widthPx: Int, heightPx: Int, order: Int): LightLayer {
+            require(order in 0..ORDER_MAX) { "a layer at $order" }
             require(widthPx in 1..SIDE_PX_MAX) { "a layer $widthPx px wide" }
             require(heightPx in 1..SIDE_PX_MAX) { "a layer $heightPx px high" }
             val layer =
@@ -27,10 +33,11 @@ internal class LightLayer private constructor(private val layer: SurfaceControl,
                     .setName("kiri-light")
                     .setBufferSize(widthPx, heightPx)
                     .setFormat(PixelFormat.RGBA_8888)
+                    .setHidden(true)
                     .build()
             val isLeftOut =
                 SurfaceControl.Transaction().use { transaction ->
-                    transaction.onMainDisplay(layer).setLayer(layer, Int.MAX_VALUE - 1).setVisibility(layer, false)
+                    transaction.onMainDisplay(layer).setLayer(layer, Int.MAX_VALUE - 1 - ORDER_MAX + order)
                     transaction.leaveOutOfPictures(layer).also { transaction.apply() }
                 }
             return LightLayer(layer, isInPictures = !isLeftOut)
@@ -57,5 +64,6 @@ internal class LightLayer private constructor(private val layer: SurfaceControl,
             }
 
         private const val SIDE_PX_MAX = 16_384
+        private const val ORDER_MAX = 1
     }
 }

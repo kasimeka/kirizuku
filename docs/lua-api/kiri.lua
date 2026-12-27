@@ -1308,7 +1308,6 @@ function ui.drawer(props) end
 
 ---@class KiriScreenshotTakeArgs
 ---@field sound boolean? Play the shutter sound, unless the phone is on silent or vibrate. Off by default.
----@field flash boolean? Flash the screen white as the picture is taken. Off by default.
 
 ---@class KiriScreenshot
 ---@field uri string

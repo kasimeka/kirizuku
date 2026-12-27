@@ -15,23 +15,22 @@ import android.view.SurfaceControl
 import android.view.WindowManager
 import java.io.Closeable
 import java.io.IOException
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import kotlin.concurrent.thread
+import java.util.EnumSet
 import moe.shizuku.manager.R
 import moe.shizuku.manager.authorization.serverTransact
-import moe.shizuku.manager.ui.theme.primaryOnWhite
+import moe.shizuku.manager.ui.theme.OverlayColors
+import moe.shizuku.manager.ui.theme.overlayColors
 import rikka.shizuku.server.ServerConstants
 
-private const val FLASH_MS = 100L
-private const val SHOWN_MS_MAX = 300L
 /** One colour looks the same at any size, so a few pixels of it are stretched over the screen. */
 private const val LIGHT_SIDE_PX = 16
+/** The rest is for the edge around the letters. */
+private const val NAME_WIDTH_SHARE = 0.94f
 
-/** Where the name goes: the middle of the screen, a bit over half as wide as its narrow side. */
+/** Where the name goes: the middle of the screen, two thirds as wide as its narrow side. */
 internal fun nameBounds(screenWidthPx: Int, screenHeightPx: Int): NameBounds {
-    val widthPx = (minOf(screenWidthPx, screenHeightPx) * 3 / 5).coerceAtLeast(1)
-    val heightPx = (widthPx / 4).coerceAtLeast(1)
+    val widthPx = (minOf(screenWidthPx, screenHeightPx) * 2 / 3).coerceAtLeast(1)
+    val heightPx = (widthPx / 3).coerceAtLeast(1)
     return NameBounds(
         leftPx = (screenWidthPx - widthPx) / 2,
         topPx = (screenHeightPx - heightPx) / 2,
@@ -42,38 +41,50 @@ internal fun nameBounds(screenWidthPx: Int, screenHeightPx: Int): NameBounds {
 
 internal data class NameBounds(val leftPx: Int, val topPx: Int, val widthPx: Int, val heightPx: Int)
 
-/** The whole screen turns white once, with the app's name in the middle. */
+/**
+ * Lights the whole screen up once, with the app's name in the middle, from [play] until the display has shown it and
+ * the screen has been captured, whichever comes last.
+ */
 internal class LightFlash private constructor(private val layers: List<Layer>) : Closeable {
-    private class Layer(val control: SurfaceControl, val bounds: Rect, val isInPictures: Boolean)
+    /** [picture] is what was drawn, which [bounds] on the screen may be larger than. */
+    private class Layer(
+        val control: SurfaceControl,
+        val picture: Rect,
+        val bounds: Rect,
+        val isInPictures: Boolean,
+    )
 
-    private var player: Thread? = null
+    private enum class Awaited {
+        SHOWN,
+        CAPTURED,
+    }
 
-    /** A screenshot taken while it plays would show it. */
+    private val awaited: MutableSet<Awaited> = EnumSet.allOf(Awaited::class.java)
+    private var isGone = false
+
+    /** A screenshot taken while it is on would show it. */
     val isInPictures: Boolean = layers.any { it.isInPictures }
 
     fun play() {
-        check(player == null) { "a flash plays once" }
-        player = thread(name = "light-flash") { flash() }
-    }
-
-    /** One that plays goes on to its end. */
-    override fun close() {
-        if (player == null) release()
-    }
-
-    private fun flash() {
-        try {
-            SurfaceControl.Transaction().use { transaction ->
-                layers.forEach { transaction.place(it).setVisibility(it.control, true) }
-                transaction.applyAndWait()
-            }
-            Thread.sleep(FLASH_MS)
-        } finally {
-            release()
+        SurfaceControl.Transaction().use { transaction ->
+            layers.forEach { transaction.place(it).setVisibility(it.control, true) }
+            transaction.applyThen { onDone(Awaited.SHOWN) }
         }
     }
 
-    private fun release() {
+    fun onCaptured() = onDone(Awaited.CAPTURED)
+
+    @Synchronized
+    private fun onDone(what: Awaited) {
+        awaited -= what
+        if (awaited.isEmpty()) close()
+    }
+
+    /** Also for a light that was never shown, as with the screen off. */
+    @Synchronized
+    override fun close() {
+        if (isGone) return
+        isGone = true
         SurfaceControl.Transaction().use { transaction ->
             layers.forEach { transaction.reparent(it.control, null) }
             transaction.apply()
@@ -81,48 +92,55 @@ internal class LightFlash private constructor(private val layers: List<Layer>) :
         layers.forEach { it.control.release() }
     }
 
+    /** Without the size of the picture, Android does not stretch it. */
     @Suppress("DEPRECATION") // What replaces it is only there since Android 13.
     private fun SurfaceControl.Transaction.place(layer: Layer): SurfaceControl.Transaction =
-        setGeometry(layer.control, null, layer.bounds, Surface.ROTATION_0)
+        setGeometry(layer.control, layer.picture, layer.bounds, Surface.ROTATION_0)
 
-    /** Returns once the display has taken the change, which it can be late to do while the screen is read. */
-    private fun SurfaceControl.Transaction.applyAndWait() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val shown = CountDownLatch(1)
-            addTransactionCommittedListener(Runnable::run) { shown.countDown() }.apply()
-            val _ = shown.await(SHOWN_MS_MAX, TimeUnit.MILLISECONDS)
-        } else {
-            apply()
+    /** Android 15 tells when the display has shown a change, Android 13 when it was handed to the display. */
+    private fun SurfaceControl.Transaction.applyThen(onShown: () -> Unit) {
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM ->
+                addTransactionCompletedListener(Runnable::run) { onShown() }.apply()
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
+                addTransactionCommittedListener(Runnable::run) { onShown() }.apply()
+            else -> {
+                apply()
+                onShown()
+            }
         }
     }
 
     companion object {
-        /** Null when the light cannot be shown: a screenshot does without it. */
-        fun prepare(context: Context): LightFlash? = runCatching { create(context) }.getOrNull()
+        @Throws(IOException::class)
+        fun prepare(context: Context): LightFlash =
+            runCatching { create(context) }
+                .getOrElse { throw IOException("the screen cannot light up to show that a screenshot is taken", it) }
 
         private fun create(context: Context): LightFlash {
             val screen = screenBounds(context)
+            val colors = overlayColors(context)
             val light =
-                layer(LIGHT_SIDE_PX, LIGHT_SIDE_PX, Rect(0, 0, screen.width(), screen.height())) {
-                    drawColor(Color.WHITE, PorterDuff.Mode.SRC)
+                layer(order = 0, LIGHT_SIDE_PX, LIGHT_SIDE_PX, Rect(0, 0, screen.width(), screen.height())) {
+                    drawColor(colors.veil, PorterDuff.Mode.SRC)
                 }
             val at = nameBounds(screen.width(), screen.height())
             val bounds = Rect(at.leftPx, at.topPx, at.leftPx + at.widthPx, at.topPx + at.heightPx)
-            // Of two layers of the same height the later one is on top.
             val name =
-                layer(at.widthPx, at.heightPx, bounds) {
+                layer(order = 1, at.widthPx, at.heightPx, bounds) {
                     drawColor(Color.TRANSPARENT, PorterDuff.Mode.SRC)
-                    drawName(context.getString(R.string.app_name), at, primaryOnWhite(context))
+                    drawName(context.getString(R.string.app_name), at, colors)
                 }
             return LightFlash(listOf(light, name))
         }
 
-        private fun layer(widthPx: Int, heightPx: Int, bounds: Rect, draw: Canvas.() -> Unit): Layer =
+        private fun layer(order: Int, widthPx: Int, heightPx: Int, bounds: Rect, draw: Canvas.() -> Unit): Layer =
             serverTransact(
                 ServerConstants.BINDER_TRANSACTION_CREATE_LIGHT_LAYER,
                 {
                     writeInt(widthPx)
                     writeInt(heightPx)
+                    writeInt(order)
                 },
             ) { reply ->
                 // A server from before an update of the app does not know the call.
@@ -138,7 +156,7 @@ internal class LightFlash private constructor(private val layers: List<Layer>) :
                 } finally {
                     surface.release()
                 }
-                Layer(control, bounds, isInPictures)
+                Layer(control, Rect(0, 0, widthPx, heightPx), bounds, isInPictures)
             }
 
         private fun screenBounds(context: Context): Rect {
@@ -151,16 +169,24 @@ internal class LightFlash private constructor(private val layers: List<Layer>) :
                 .bounds
         }
 
-        private fun Canvas.drawName(name: String, at: NameBounds, nameColor: Int) {
+        private fun Canvas.drawName(name: String, at: NameBounds, colors: OverlayColors) {
             val text =
                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = nameColor
                     typeface = Typeface.DEFAULT_BOLD
                     textAlign = Paint.Align.CENTER
-                    textSize = at.heightPx / 2f
-                    textSize *= (at.widthPx / measureText(name)).coerceAtMost(1f)
+                    textSize = at.heightPx.toFloat()
+                    textSize *= (at.widthPx * NAME_WIDTH_SHARE / measureText(name)).coerceAtMost(1f)
+                    strokeWidth = textSize / 8
+                    strokeJoin = Paint.Join.ROUND
                 }
-            drawText(name, at.widthPx / 2f, (at.heightPx - text.ascent() - text.descent()) / 2, text)
+            val baselinePx = (at.heightPx - text.ascent() - text.descent()) / 2
+            // The edge keeps the name readable on a screen of its own colour.
+            text.color = colors.textEdge
+            text.style = Paint.Style.STROKE
+            drawText(name, at.widthPx / 2f, baselinePx, text)
+            text.color = colors.text
+            text.style = Paint.Style.FILL
+            drawText(name, at.widthPx / 2f, baselinePx, text)
         }
     }
 }

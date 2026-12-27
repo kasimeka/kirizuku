@@ -527,13 +527,13 @@ kiri.rotation.set_mode({ package_name = "com.example", mode = kiri.rotation.mode
 #### `kiri.screenshot`
 
 ```lua
-local shot = kiri.screenshot.take({ sound = true, flash = true })
+local shot = kiri.screenshot.take({ sound = true })
 if shot.ok then
   kiri.toast(shot.value.path)
 end
 ```
 
-Both arguments are off by default. `sound` plays the shutter sound unless the phone is on silent or vibrate, and `flash` turns the screen white for a moment. Neither is in the picture.
+Every screenshot lights the screen up for a moment, so that the user knows of each one; an extension cannot switch that off. `sound`, off by default, also plays the shutter sound, unless the phone is on silent or vibrate. The light is not in the picture.
 
 A hook has no screen to ask the user on: call `kiri.screenshot.check()` while the extension is open, and `status().value.always_allowed` says whether a hook may take one.
 

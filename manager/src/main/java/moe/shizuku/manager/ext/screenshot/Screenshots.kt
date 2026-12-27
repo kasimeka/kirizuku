@@ -25,26 +25,26 @@ internal data class Screenshot(
     val sizeBytes: Long,
 )
 
-/** What tells the user, besides a notification, that a screenshot was taken. */
-internal data class ScreenshotCues(val sound: Boolean, val flash: Boolean)
-
 internal object Screenshots {
     private const val TIMEOUT_S = 10L
     private val FOLDER = "${Environment.DIRECTORY_DCIM}/${Environment.DIRECTORY_SCREENSHOTS}"
     private val STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd-HH-mm-ss-SSS", Locale.ROOT)
 
-    /** Takes one and saves it, with no cue in the picture. Blocking. */
+    /**
+     * Takes one and saves it, with neither the light nor the sound in the picture. Blocking.
+     *
+     * Every screenshot lights the screen up, and none is taken without: the user is to know of each one.
+     */
     @Throws(IOException::class)
-    fun take(context: Context, cues: ScreenshotCues): Screenshot {
-        val light = if (cues.flash) LightFlash.prepare(context) else null
-        return light.use {
-            if (light?.isInPictures == false) light.play()
+    fun take(context: Context, hasSound: Boolean): Screenshot =
+        LightFlash.prepare(context).use { light ->
+            if (!light.isInPictures) light.play()
             take(context) {
-                if (light?.isInPictures == true) light.play()
-                if (cues.sound) ShutterSound.play(context)
+                if (light.isInPictures) light.play()
+                light.onCaptured()
+                if (hasSound) ShutterSound.play(context)
             }
         }
-    }
 
     private fun take(context: Context, onCaptured: () -> Unit): Screenshot {
         val name = "Screenshot_${STAMP.format(LocalDateTime.now())}.png"
