@@ -25,6 +25,9 @@
 ---| "shell"
 ---| "prefs"
 ---| "pins"
+---| "screenshot"
+---| "shortcuts"
+---| "notifications"
 ---| "switch"
 ---| "app"
 
@@ -41,7 +44,7 @@
 ---@field description string?
 ---@field translations table<string, KiriManifestText>? By language tag, such as `zh-Hans`. The name and description above count as English.
 ---@field icon string?
----@field api 3
+---@field api 4
 ---@field min_sdk integer?
 ---@field entry string?
 ---@field has_ui boolean?
@@ -152,6 +155,7 @@
 ---@field switch_is_on? fun(): boolean?
 ---@field switch_apply? fun(on: boolean): boolean?
 ---@field on_server_start? fun(info: { uid: integer, sdk: integer })
+---@field on_shortcut? fun(press: KiriShortcutPress)
 
 ---@class KiriUiNode
 ---@field type string
@@ -305,6 +309,7 @@
 ---@field switch_is_on? fun(): boolean?
 ---@field switch_apply? fun(on: boolean): boolean?
 ---@field on_server_start? fun(info: { uid: integer, sdk: integer })
+---@field on_shortcut? fun(press: KiriShortcutPress)
 
 ---@class KiriUiNamespace
 ---@field tone KiriEnum<UiTone> | { primary: "primary", tertiary: "tertiary", error: "error" }
@@ -538,6 +543,7 @@ function ui.drawer(props) end
 ---@alias KiriMonetStyle "TONAL_SPOT" | "VIBRANT" | "EXPRESSIVE" | "SPRITZ" | "RAINBOW" | "FRUIT_SALAD" | "CONTENT" | "MONOCHROMATIC" | "FIDELITY"
 ---@alias KiriRebootMode "normal" | "recovery" | "bootloader"
 ---@alias KiriRotationMode "off" | "auto" | "portrait" | "landscape"
+---@alias KiriShortcutEvent "power_volume_down" | "volume_up_down"
 ---@alias KiriPowerMode "saver" | "balanced" | "performance" | "fixed"
 ---@alias KiriWifiSecurity "open" | "owe" | "wep" | "wpa2" | "wpa3"
 
@@ -1281,6 +1287,42 @@ function ui.drawer(props) end
 ---@class KiriQuickTileSetEnabledArgs
 ---@field component string
 ---@field enabled boolean
+
+---@class KiriNotificationsStatus
+---@field allowed boolean Whether Android lets this app show notifications.
+
+---@class KiriNotification
+---@field id string A second one with the same id replaces the first.
+---@field title string
+---@field text string?
+---@field image_uri string? A picture this extension took or the user picked.
+---@field open_uri string? What a tap opens: a picture this extension took or a file the user picked.
+---@field share_uri string? What the Share button hands to another app, likewise.
+---@field edit_uri string? What the Edit button opens in an editor, which may write to it, likewise.
+
+---@class KiriScreenshotStatus
+---@field shizuku_running boolean
+---@field always_allowed boolean Whether a hook, which cannot ask, may take one.
+
+---@class KiriScreenshotTakeArgs
+---@field sound boolean? Play the shutter sound, unless the phone is on silent or vibrate. Off by default.
+---@field flash boolean? Sweep a band of light down the screen once the picture is taken. Off by default.
+
+---@class KiriScreenshot
+---@field uri string
+---@field path string
+---@field name string
+---@field width_px integer
+---@field height_px integer
+---@field size_bytes integer
+
+---@class KiriShortcutPress
+---@field event KiriShortcutEvent
+
+---@class KiriShortcutStatus
+---@field events KiriShortcutEvent[] What this extension listens for; empty when it does not.
+---@field shizuku_running boolean
+---@field system_action_waits boolean Whether the phone's own screenshot only comes when its buttons are held for 3 seconds.
 
 ---@class KiriRingerStatus
 ---@field supported boolean
@@ -2041,6 +2083,24 @@ function monet.apply_preset(args) end
 ---@return KiriOk<KiriMonetApplied> | KiriErr
 function monet.apply_wallpaper() end
 
+---@class KiriNotificationsNamespace
+local notifications = {}
+
+--- Needs `notifications`.
+---@return KiriOk<KiriNotificationsStatus> | KiriErr
+function notifications.status() end
+
+--- Shows one without a sound, under this extension's name.
+--- Needs `notifications`.
+---@param args KiriNotification
+---@return KiriOk<nil> | KiriErr
+function notifications.show(args) end
+
+--- Needs `notifications`.
+---@param args { id: string }
+---@return KiriOk<nil> | KiriErr
+function notifications.cancel(args) end
+
 ---@class KiriPinsNamespace
 local pins = {}
 
@@ -2145,6 +2205,24 @@ function rotation.set_enabled(args) end
 ---@return KiriOk<nil> | KiriErr
 function rotation.set_mode(args) end
 
+---@class KiriScreenshotNamespace
+local screenshot = {}
+
+--- Needs `screenshot`.
+---@return KiriOk<KiriScreenshotStatus> | KiriErr
+function screenshot.status() end
+
+--- Asks for the permission without taking a screenshot, for a hook that takes them later.
+--- Needs `screenshot`, and asks the user.
+---@return KiriOk<nil> | KiriErr
+function screenshot.check() end
+
+--- Saves the screen as a lossless PNG in `DCIM/Screenshots`. Protected windows are black in it.
+--- Needs `screenshot`, and asks the user.
+---@param args? KiriScreenshotTakeArgs
+---@return KiriOk<KiriScreenshot> | KiriErr
+function screenshot.take(args) end
+
 ---@class KiriShellNamespace
 local shell = {}
 
@@ -2186,6 +2264,27 @@ function shell.complete(args) end
 ---@param args? KiriShellLibraryArgs
 ---@return KiriOk<KiriPage<KiriShellCommand>> | KiriErr
 function shell.library(args) end
+
+---@class KiriShortcutsNamespace
+---@field event KiriEnum<KiriShortcutEvent> | { power_volume_down: "power_volume_down", volume_up_down: "volume_up_down" }
+local shortcuts = {}
+
+--- Needs `shortcuts`.
+---@return KiriOk<KiriShortcutStatus> | KiriErr
+function shortcuts.status() end
+
+--- Runs the `on_shortcut` hook for each of `events`, and for nothing else that is pressed, with or without a screen of
+--- this extension. An event is two buttons pressed together. It replaces what this extension listened for before. The
+--- buttons keep what they do, but until `clear` the phone's own screenshot on power and volume down only runs when they
+--- are held for 3 seconds. The manifest needs `hooks.on_shortcut`.
+--- Needs `shortcuts`, and asks the user.
+---@param args { events: KiriShortcutEvent[] }
+---@return KiriOk<nil> | KiriErr
+function shortcuts.set(args) end
+
+--- Needs `shortcuts`.
+---@return KiriOk<nil> | KiriErr
+function shortcuts.clear() end
 
 ---@class KiriThermalNamespace
 ---@field mode KiriEnum<KiriPowerMode> | { saver: "saver", balanced: "balanced", performance: "performance", fixed: "fixed" }
@@ -2268,13 +2367,16 @@ function wifi.import_backup(args) end
 ---@field installer KiriInstallerNamespace
 ---@field logcat KiriLogcatNamespace
 ---@field monet KiriMonetNamespace
+---@field notifications KiriNotificationsNamespace
 ---@field pins KiriPinsNamespace
 ---@field power KiriPowerNamespace
 ---@field prefs KiriPrefsNamespace
 ---@field quick_tiles KiriQuickTilesNamespace
 ---@field ringer KiriRingerNamespace
 ---@field rotation KiriRotationNamespace
+---@field screenshot KiriScreenshotNamespace
 ---@field shell KiriShellNamespace
+---@field shortcuts KiriShortcutsNamespace
 ---@field thermal KiriThermalNamespace
 ---@field wifi KiriWifiNamespace
 kiri = {}

@@ -432,6 +432,7 @@
                     "permission_granted",
                     "permission_denied",
                     "hook_failed",
+                    "shortcuts_failed",
                     "installed",
                     "removed"
                 ],

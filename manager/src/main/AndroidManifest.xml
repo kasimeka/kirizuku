@@ -349,6 +349,16 @@
                 android:value="Watches which app is in the foreground so that the settings a listed app objects to are hidden while it is open, and restored when it leaves. The user turns this on by adding an app to a hiding list, and the ongoing notification it posts is where the settings can be restored." />
         </service>
 
+        <service
+            android:name=".ext.shortcuts.ShortcutService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Waits for the two buttons that the user chose to run an extension with, such as one that takes a screenshot. It runs only while such a shortcut is on." />
+        </service>
+
         <!-- One tile per whole-feature switch. They call the same code the screens do, so a
              switch here cannot mean something else than the switch inside the app; the ones
              that need the server say Unavailable when it is not there rather than guessing.

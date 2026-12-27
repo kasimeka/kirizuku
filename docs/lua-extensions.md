@@ -10,7 +10,7 @@ my-extension/
   init.lua       -- Returns a KiriExtension table { init, update, view, ... }
 ```
 
-A package is these files in a zip, named `.kiri` or `.zip`. A single-file `.lua` extension is also accepted if it defines a minimal table or pairs with a `manifest.lua`.
+A package is these files in a `.zip`. A single-file `.lua` extension is also accepted if it defines a minimal table or pairs with a `manifest.lua`.
 
 ## Manifest (`manifest.lua`)
 
@@ -297,13 +297,16 @@ Closed sets of values are enums of their namespace, such as `kiri.files.sort.mod
 | `installer` | `installer` (high) | `options`, `save_options`, `users`, `take_inbox`, `stage`, `inspect`, `job`, `cancel`, `open_app` | `start_server`, `start` |
 | `logcat` | `logcat` (elevated) | `status`, `lines`, `dismiss_stop`, `apps`, `sessions`, `read`, `share`, `delete` | `start`, `stop` |
 | `monet` | `monet` (elevated) | `theme`, `styles`, `wallpaper_seed` | `apply_preset`, `apply_wallpaper` |
+| `notifications` | `notifications` (standard) | `status`, `show`, `cancel` | – |
 | `pins` | `pins` (standard) | `list`, `toggle`, `clear` | – |
 | `power` | `power.actions` (high) | – | `reboot`, `shutdown`, `screen_off` |
 | `prefs` | `prefs` (standard) | `get`, `set`, `delete`, `keys` | – |
 | `quick_tiles` | `quicktiles` (standard) | `list`, `set_enabled` | – |
 | `ringer` | `ringer` (elevated) | `status` | `set_enabled` |
 | `rotation` | `rotation` (elevated) | `status` | `set_enabled`, `set_mode` |
+| `screenshot` | `screenshot` (elevated) | `status` | `check`, `take` |
 | `shell` | `shell` (high) | `open`, `poll`, `clear`, `suggestions`, `complete`, `library` | `run`, `stop` |
+| `shortcuts` | `shortcuts` (elevated) | `status`, `clear` | `set` |
 | `thermal` | `power.thermal` (elevated) | `telemetry` | `set_mode`, `set_profile` |
 | `wifi` | `wifi` (high) | `backup_name` | `status`, `networks`, `connect`, `forget`, `forget_all`, `export_backup`, `import_backup` |
 
@@ -469,6 +472,14 @@ kiri.logcat.stop()
 kiri.monet.apply_preset({ hex = "3F51B5", style = kiri.monet.style.VIBRANT })
 ```
 
+#### `kiri.notifications`
+
+```lua
+kiri.notifications.show({ id = "done", title = "Backup finished", text = "12 files" })
+```
+
+`image_uri`, `open_uri`, `share_uri` and `edit_uri` take a picture from `kiri.screenshot.take` or a file the user picked. A tap opens `open_uri`; `share_uri` and `edit_uri` each add a button.
+
 #### `kiri.pins`
 
 ```lua
@@ -510,6 +521,19 @@ kiri.ringer.set_enabled({ enabled = true })
 kiri.rotation.set_mode({ package_name = "com.example", mode = kiri.rotation.mode.landscape })
 ```
 
+#### `kiri.screenshot`
+
+```lua
+local shot = kiri.screenshot.take({ sound = true, flash = true })
+if shot.ok then
+  kiri.toast(shot.value.path)
+end
+```
+
+Both arguments are off by default. `sound` plays the shutter sound unless the phone is on silent or vibrate, and `flash` sweeps a band of light down the screen. Neither is in the picture.
+
+A hook has no screen to ask the user on: call `kiri.screenshot.check()` while the extension is open, and `status().value.always_allowed` says whether a hook may take one.
+
 #### `kiri.shell`
 
 ```lua
@@ -520,6 +544,14 @@ if opened.ok then
   local output = kiri.shell.poll({ next = opened.value.next })
 end
 ```
+
+#### `kiri.shortcuts`
+
+```lua
+kiri.shortcuts.set({ events = { kiri.shortcuts.event.power_volume_down } })
+```
+
+Pressing both buttons of a named event then runs `on_shortcut(press)` from `init.lua` with that `press.event`, also while the extension is closed. Kirizuku filters the presses: it only reads the devices that have those buttons, and an extension never hears of an event it did not name. The manifest needs `hooks = { on_shortcut = true }`. The buttons are only listened to, so they keep what they do. The exception is the phone's own screenshot on power and volume down: until `kiri.shortcuts.clear()` it only runs when the buttons are held for 3 seconds. Newer Android versions only let root change that; `system_action_waits` in `kiri.shortcuts.status()` says whether it worked.
 
 #### `kiri.thermal`
 
@@ -551,7 +583,7 @@ A whole extension on `kiri.files`, with its tests, is in [`samples/folder_notes`
 
 Tag your GitHub repository with **`kirizuku-extensions`** (or `kiri-extensions`) so it appears automatically in **Manage extensions -> Discover extensions**.
 
-- **Single-module repo:** Place `manifest.lua` and `init.lua` at the repository root and attach a `.kiri`, `.zip` or `.lua` release asset to the latest GitHub release. The release's tag is the `version` of the manifest, with or without a `v`.
+- **Single-module repo:** Place `manifest.lua` and `init.lua` at the repository root and attach a `.zip` or `.lua` release asset to the latest GitHub release. The release's tag is the `version` of the manifest, with or without a `v`.
 - **Multi-module repo:** Place each module in `extensions/<id>/` and add an `index.json` at the root listing all modules (see [`kasimeka/kirizuku-extensions`](https://github.com/kasimeka/kirizuku-extensions)):
 
 ```json
@@ -564,14 +596,14 @@ Tag your GitHub repository with **`kirizuku-extensions`** (or `kiri-extensions`)
       "api": 4,
       "description": "Short summary shown in Discover.",
       "translations": { "zh-Hans": { "name": "我的工具", "description": "在“发现”中显示的简介。" } },
-      "asset": "my_tool.kiri",
+      "asset": "my_tool.zip",
       "default_installed": true
     }
   ]
 }
 ```
 
-`api` is the one in the module's manifest; the app leaves out modules for any other, and those that do not say. `asset` is the package's name among the assets of the latest release, `<id>.kiri` when left out. Name it `.kiri` when the module had releases for Kirizuku before 2.3.0: those apps look for a `.zip` or `.lua` and would offer a package they cannot run.
+`api` is the one in the module's manifest; the app leaves out modules for any other, and those that do not say. `asset` is the package's name among the assets of the latest release, `<id>.zip` when left out.
 
 Extensions update independently of Kirizuku itself via **Manage extensions -> Check for updates**, which fetches each repository's latest GitHub release and displays its release notes as the changelog. The app also looks by itself when it is opened, at most once an hour, and offers each new version once; turning off the app's own update checks turns this off too.
 

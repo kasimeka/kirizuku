@@ -37,6 +37,11 @@
     public static void main(java.lang.String[]);
 }
 
+# Entrance of the light sweep, which app_process runs from this APK by name
+-keep class moe.shizuku.manager.ext.screenshot.LightSweepProcess {
+    public static void main(java.lang.String[]);
+}
+
 # Entrance of kish, which app_process runs from this APK by name
 -keep class kish {
     public static void main(java.lang.String[]);

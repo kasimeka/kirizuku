@@ -159,6 +159,7 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="apply">应用</string>
     <string name="done">完成</string>
     <string name="labs_pinned_note">置顶应用会保持在顶部，批量更改时会被跳过。</string>
+    <string name="pinned">已置顶</string>
     <string name="pin_app">置顶应用</string>
     <string name="unpin_app">取消固定应用</string>
     <string name="labs_clear_pins">清除置顶应用</string>
@@ -832,14 +833,14 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="ext_manage">管理扩展</string>
     <string name="ext_guide_title">Lua 扩展</string>
     <string name="ext_guide_summary">工具箱中的工具运行在 Kirizuku 的沙盒 Lua 扩展 API 上。你可以安装或开发自己的扩展。</string>
-    <string name="ext_guide_body">每个扩展都是包含 manifest.lua 和 init.lua 的 .kiri、.zip 或 .lua 文件。\n\nmanifest.lua 声明 id、name、version、api = 4 以及所需权限。init.lua 使用 kiri.ui.* Material 3 Expressive 组件返回 { init, update, view }。\n\n给 GitHub 仓库添加 kirizuku-extensions 标签即可被发现。</string>
+    <string name="ext_guide_body">每个扩展都是包含 manifest.lua 和 init.lua 的 .zip 或 .lua 文件。\n\nmanifest.lua 声明 id、name、version、api = 4 以及所需权限。init.lua 使用 kiri.ui.* Material 3 Expressive 组件返回 { init, update, view }。\n\n给 GitHub 仓库添加 kirizuku-extensions 标签即可被发现。</string>
     <string name="ext_doc_guide">扩展 API 指南</string>
     <string name="ext_doc_types">LuaLS 类型定义</string>
     <string name="ext_doc_library">可嵌入库说明</string>
     <string name="ext_discover_title">发现扩展</string>
     <string name="ext_discover_note">搜索带有 %1$s 标签且根目录包含 manifest.lua 的 GitHub 仓库。</string>
     <string name="ext_discover_error">无法加载扩展：%1$s</string>
-    <string name="ext_discover_empty">暂未找到扩展。给 GitHub 仓库添加 %1$s 标签并发布 .kiri、.zip 或 .lua 资产即可。</string>
+    <string name="ext_discover_empty">暂未找到扩展。给 GitHub 仓库添加 %1$s 标签并发布 .zip 或 .lua 资产即可。</string>
     <string name="ext_discover_open_repo">打开仓库</string>
     <string name="ext_discover_no_asset">最新版本中没有适用于此应用的扩展包。</string>
     <string name="ext_discover_downloading">下载中…</string>
@@ -866,13 +867,6 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="force_dark_notification_watching">正在等待列表中的应用打开。</string>
     <string name="accessibility_notification_title">无障碍服务保持开启</string>
     <string name="accessibility_notification_text">当 Android 关闭被锁定的服务时，kirizuku 会将其重新开启。</string>
-    <string name="monet_applied_preset">#%1$s，%2$s</string>
-    <string name="monet_applied_preset_no_style">#%1$s，默认样式</string>
-    <string name="monet_applied_wallpaper">壁纸颜色，%1$s</string>
-    <string name="monet_applied_wallpaper_no_style">壁纸颜色，默认样式</string>
-    <string name="monet_applied_absent">从未设置，因此 Android 跟随壁纸</string>
-    <string name="monet_applied_unreadable">设置为本页面无法识别的值：%1$s</string>
-    <string name="monet_applied_unavailable">无法读取该设置。</string>
     <string name="monet_style_spritz">清淡</string>
     <string name="monet_style_rainbow">彩虹</string>
     <string name="monet_style_fruit_salad">水果沙拉</string>
@@ -884,9 +878,7 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="ext_module_disabled_toast">请先启用此模块再打开。</string>
     <string name="capability_apps_read">读取已安装的应用</string>
     <string name="capability_apps_read_summary">列出应用、名称和用户</string>
-    <string name="capability_appops">应用操作</string>
     <string name="capability_appops_summary">读取并更改每个应用的操作模式</string>
-    <string name="capability_firewall">防火墙</string>
     <string name="capability_firewall_summary">阻止或允许应用访问网络</string>
     <string name="capability_display">显示覆盖</string>
     <string name="capability_display_summary">更改分辨率、密度和刷新率</string>
@@ -897,6 +889,18 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="row_select">选择</string>
     <string name="menu_expanded">已展开</string>
     <string name="menu_collapsed">已收起</string>
+    <string name="capability_screenshot">截图</string>
+    <string name="capability_screenshot_summary">截取屏幕画面并保存</string>
+    <string name="capability_shortcuts">按键快捷方式</string>
+    <string name="capability_shortcuts_summary">通过组合键运行，例如电源键 + 音量减键</string>
+    <string name="capability_notifications">扩展通知</string>
+    <string name="capability_notifications_summary">以扩展的名称显示通知</string>
+    <string name="shortcut_power_volume_down">电源键 + 音量减键</string>
+    <string name="shortcut_volume_up_down">音量加键 + 音量减键</string>
+    <string name="shortcuts_notification_title">正在监听按键快捷方式</string>
+    <string name="shortcuts_notification_text">%1$s：%2$s</string>
+    <string name="ext_notification_edit">编辑</string>
+    <string name="ext_notification_share">分享</string>
     <string name="capability_clipboard_read">读取剪贴板</string>
     <string name="capability_clipboard_read_summary">查看你最近复制的内容</string>
     <string name="capability_ringer">铃声控制</string>
@@ -956,8 +960,7 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
         <item quantity="other">卸载 %d 个扩展？</item>
     </plurals>
     <string name="ext_uninstall_message">它们的设置和权限将被删除。Kirizuku 自带的扩展可在“管理扩展”中重新添加。</string>
-    <string name="ext_turn_on">启用</string>
-    <string name="ext_turn_off">停用</string>
+    <string name="ext_turn_on">开启</string>
     <string name="ext_search">搜索扩展</string>
     <string name="ext_no_match">没有匹配的扩展</string>
     <string name="ext_app_icon">应用图标</string>

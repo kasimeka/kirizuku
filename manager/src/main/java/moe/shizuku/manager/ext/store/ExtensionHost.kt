@@ -15,10 +15,12 @@ import moe.shizuku.manager.ext.cap.ExtensionPermissions
 import moe.shizuku.manager.ext.cap.ExtensionPrefs
 import moe.shizuku.manager.ext.cap.userLanguageTags
 import moe.shizuku.manager.ext.manifest.ExtensionId
+import moe.shizuku.manager.ext.notifications.ExtensionNotifications
 import moe.shizuku.manager.ext.runtime.ExtensionHeadlessRunner
 import moe.shizuku.manager.ext.runtime.ExtensionLogEvent
 import moe.shizuku.manager.ext.runtime.ExtensionLogger
 import moe.shizuku.manager.ext.runtime.ExtensionSession
+import moe.shizuku.manager.ext.shortcuts.Shortcuts
 import moe.shizuku.manager.ext.vm.LuaError
 import moe.shizuku.manager.ext.vm.LuaResult
 import moe.shizuku.manager.ext.vm.LuaValue
@@ -115,6 +117,7 @@ object ExtensionHost {
             }
             restoredRegistry.add(RingerLockService::refresh)
             restoredRegistry.add(AccessibilityKeepAliveService::refresh)
+            restoredRegistry.add(Shortcuts::refresh)
             foregroundHoldRegistry.add(
                 requireNotNull(ExtensionId.parse("forcedark")) to
                     object : ForegroundHold {
@@ -226,6 +229,7 @@ object ExtensionHost {
         val extStore = store(context)
         val hooks = synchronized(this) { lifecycleRegistry.toList() }
         hooks.forEach { (id, hook) -> if (extStore.isEnabled(id)) hook.start(context, cause) }
+        Shortcuts.refresh(context)
     }
 
     fun isExtensionEnabled(id: String): Boolean = isExtensionEnabled(ShizukuApplication.appContext, id)
@@ -273,6 +277,7 @@ object ExtensionHost {
                 AccessibilityKeepAliveService.refresh(appContext)
             }
         }
+        if (extension.manifest.hooks.onShortcut) Shortcuts.refresh(appContext)
         if (enabled && extension.manifest.hooks.onServerStart && ShizukuStateMachine.isRunning()) {
             val live = extension.copy(enabled = true)
             val uid = runCatching { Shizuku.requireServer().uid }.getOrDefault(-1)
@@ -302,6 +307,8 @@ object ExtensionHost {
         setExtensionEnabled(appContext, extension, false)
         permissions(appContext).revokeAll(id)
         ExtensionPrefs.clearData(appContext, id)
+        Shortcuts.clear(appContext, id)
+        ExtensionNotifications.remove(appContext, id.value)
         val extStore = store(appContext)
         if (!extension.builtIn) {
             val _ = extStore.uninstall(id)
@@ -365,6 +372,7 @@ object ExtensionHost {
         thread(name = "kiri-ext-apps") {
             runBlocking { ExtensionApps.tidy(context, extStore.listEffective().map { it.manifest }) }
         }
+        Shortcuts.refresh(context)
         val payload = serverStartPayload(uid)
         extStore.listEffective().forEach { ext ->
             if (!ext.enabled || ext.hidden || !ext.manifest.hooks.onServerStart) return@forEach

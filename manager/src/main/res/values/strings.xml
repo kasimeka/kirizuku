@@ -858,14 +858,14 @@
     <string name="ext_manage">Manage extensions</string>
     <string name="ext_guide_title">Lua extensions</string>
     <string name="ext_guide_summary">Toolbox tools run on Kirizuku’s sandboxed Lua Extension API. You can install or build your own extensions.</string>
-    <string name="ext_guide_body">Each extension is a .kiri, .zip or .lua file with a manifest.lua and init.lua.\n\nmanifest.lua declares id, name, version, api = 4, and only the capabilities it needs. init.lua returns { init, update, view } using kiri.ui.* Material 3 Expressive components.\n\nTag your GitHub repo with kirizuku-extensions to make it discoverable.</string>
+    <string name="ext_guide_body">Each extension is a .zip or .lua file with a manifest.lua and init.lua.\n\nmanifest.lua declares id, name, version, api = 4, and only the capabilities it needs. init.lua returns { init, update, view } using kiri.ui.* Material 3 Expressive components.\n\nTag your GitHub repo with kirizuku-extensions to make it discoverable.</string>
     <string name="ext_doc_guide">Extension API guide</string>
     <string name="ext_doc_types">LuaLS type stubs</string>
     <string name="ext_doc_library">Embeddable library README</string>
     <string name="ext_discover_title">Discover extensions</string>
     <string name="ext_discover_note">Searches GitHub repositories tagged %1$s that include a root manifest.lua.</string>
     <string name="ext_discover_error">Could not load extensions: %1$s</string>
-    <string name="ext_discover_empty">No extensions found yet. Tag a GitHub repo with %1$s and publish a .kiri, .zip or .lua release asset.</string>
+    <string name="ext_discover_empty">No extensions found yet. Tag a GitHub repo with %1$s and publish a .zip or .lua release asset.</string>
     <string name="ext_discover_open_repo">Open repository</string>
     <string name="ext_discover_no_asset">The latest release has no package for this app.</string>
     <string name="ext_discover_downloading">Downloading…</string>
@@ -892,13 +892,6 @@
     <string name="force_dark_notification_watching">Waiting for an app on the list to open.</string>
     <string name="accessibility_notification_title">Accessibility services kept on</string>
     <string name="accessibility_notification_text">kirizuku turns locked services back on when Android switches them off.</string>
-    <string name="monet_applied_preset">#%1$s, %2$s</string>
-    <string name="monet_applied_preset_no_style">#%1$s, in the default style</string>
-    <string name="monet_applied_wallpaper">Wallpaper colors, %1$s</string>
-    <string name="monet_applied_wallpaper_no_style">Wallpaper colors, in the default style</string>
-    <string name="monet_applied_absent">Never set, so Android follows the wallpaper</string>
-    <string name="monet_applied_unreadable">Set to something this page doesn’t recognize: %1$s</string>
-    <string name="monet_applied_unavailable">The setting couldn’t be read.</string>
     <string name="monet_style_spritz">Spritz</string>
     <string name="monet_style_rainbow">Rainbow</string>
     <string name="monet_style_fruit_salad">Fruit salad</string>
@@ -910,9 +903,7 @@
     <string name="ext_module_disabled_toast">Enable this module to open it.</string>
     <string name="capability_apps_read">Read installed apps</string>
     <string name="capability_apps_read_summary">List apps, labels, and users</string>
-    <string name="capability_appops">App Ops</string>
     <string name="capability_appops_summary">Read and change per-app operation modes</string>
-    <string name="capability_firewall">Firewall</string>
     <string name="capability_firewall_summary">Block or allow app network access</string>
     <string name="capability_display">Display overrides</string>
     <string name="capability_display_summary">Change resolution, density, and refresh rate</string>
@@ -923,6 +914,18 @@
     <string name="row_select">Select</string>
     <string name="menu_expanded">Expanded</string>
     <string name="menu_collapsed">Collapsed</string>
+    <string name="capability_screenshot">Screenshots</string>
+    <string name="capability_screenshot_summary">Take pictures of the screen and save them</string>
+    <string name="capability_shortcuts">Button shortcuts</string>
+    <string name="capability_shortcuts_summary">Run with a button combo, like power + volume down</string>
+    <string name="capability_notifications">Extension notifications</string>
+    <string name="capability_notifications_summary">Show them under the extension’s name</string>
+    <string name="shortcut_power_volume_down">Power + volume down</string>
+    <string name="shortcut_volume_up_down">Volume up + volume down</string>
+    <string name="shortcuts_notification_title">Listening for button shortcuts</string>
+    <string name="shortcuts_notification_text">%1$s: %2$s</string>
+    <string name="ext_notification_edit">Edit</string>
+    <string name="ext_notification_share">Share</string>
     <string name="capability_clipboard_read">Read the clipboard</string>
     <string name="capability_clipboard_read_summary">See what you copied last</string>
     <string name="capability_ringer">Ringer control</string>
@@ -984,7 +987,6 @@
     </plurals>
     <string name="ext_uninstall_message">Their settings and permissions are deleted. Those that come with Kirizuku can be added again in Manage extensions.</string>
     <string name="ext_turn_on">Turn on</string>
-    <string name="ext_turn_off">Turn off</string>
     <string name="ext_search">Search extensions</string>
     <string name="ext_no_match">No extensions match your search</string>
     <string name="ext_app_icon">App icon</string>

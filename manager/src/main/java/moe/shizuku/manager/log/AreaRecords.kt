@@ -244,6 +244,7 @@ enum class ExtensionWhat(override val text: String, override val failed: Boolean
     PERMISSION_GRANTED("an extension permission was granted"),
     PERMISSION_DENIED("an extension permission was denied", failed = true),
     HOOK_FAILED("an extension hook failed", failed = true),
+    SHORTCUTS_FAILED("listening for button shortcuts failed", failed = true),
     INSTALLED("an extension was installed"),
     REMOVED("an extension was removed"),
 }

@@ -429,7 +429,7 @@ private fun ExtensionSelectionActions(
         expanded = menuOpen,
         onExpandedChange = { menuOpen = it },
     ) {
-        listOf(R.string.ext_turn_on to true, R.string.ext_turn_off to false).forEach { (label, enabled) ->
+        listOf(R.string.ext_turn_on to true, R.string.turn_off to false).forEach { (label, enabled) ->
             MenuItem(
                 stringResource(label),
                 onClick = {

@@ -44,15 +44,17 @@ class PublicApiHostTest {
         }
 
     /** The host names what it takes when it gets something else. */
-    private fun checkEnum(enum: String, path: String, field: String, vararg rest: Pair<String, LuaValue>) {
+    private fun checkEnum(enum: String, path: String, field: String, vararg rest: Pair<String, LuaValue>) =
+        assertEquals("'$field' must be one of ${luaValues(enum).joinToString()}", refusal(path, field, *rest))
+
+    private fun refusal(path: String, field: String, vararg rest: Pair<String, LuaValue>): String? {
         val everything =
             CallContext(
                 requireNotNull(ExtensionId.parse("demo")),
                 ApiContract.methods.values.map { it.capability }.toSet(),
             )
         val answer = registry.invokeApi(everything, path, LuaValue.map(*rest, field to "no such value".lua()))
-        val message = answer.asMapOrNull()?.get("error").asMapOrNull()?.get("message").asStrOrNull()
-        assertEquals("'$field' must be one of ${luaValues(enum).joinToString()}", message)
+        return answer.asMapOrNull()?.get("error").asMapOrNull()?.get("message").asStrOrNull()
     }
 
     @Test
@@ -71,5 +73,10 @@ class PublicApiHostTest {
         checkEnum("rotation.mode", "rotation.set_mode", "mode", app)
         checkEnum("thermal.mode", "thermal.set_mode", "mode")
         checkEnum("wifi.security", "wifi.connect", "security", "ssid" to "home".lua())
+        val events = luaValues("shortcuts.event")
+        assertEquals(
+            "'events' must be 1 to ${events.size} of ${events.joinToString()}",
+            refusal("shortcuts.set", "events"),
+        )
     }
 }

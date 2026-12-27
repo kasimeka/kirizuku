@@ -10,8 +10,8 @@ internal data class CapabilityText(@param:StringRes val label: Int, @param:Strin
 internal val CAPABILITY_TEXTS: Map<Capability, CapabilityText> =
     mapOf(
         Capability.APPS_READ to CapabilityText(R.string.capability_apps_read, R.string.capability_apps_read_summary),
-        Capability.APPOPS to CapabilityText(R.string.capability_appops, R.string.capability_appops_summary),
-        Capability.FIREWALL to CapabilityText(R.string.capability_firewall, R.string.capability_firewall_summary),
+        Capability.APPOPS to CapabilityText(R.string.app_ops, R.string.capability_appops_summary),
+        Capability.FIREWALL to CapabilityText(R.string.firewall, R.string.capability_firewall_summary),
         Capability.DISPLAY to CapabilityText(R.string.capability_display, R.string.capability_display_summary),
         Capability.ROTATION to CapabilityText(R.string.capability_rotation, R.string.capability_rotation_summary),
         Capability.FORCEDARK to CapabilityText(R.string.capability_forcedark, R.string.capability_forcedark_summary),
@@ -42,6 +42,10 @@ internal val CAPABILITY_TEXTS: Map<Capability, CapabilityText> =
         Capability.PREFS to CapabilityText(R.string.capability_prefs, R.string.capability_prefs_summary),
         Capability.PINS to CapabilityText(R.string.capability_pins, R.string.capability_pins_summary),
         Capability.APP to CapabilityText(R.string.capability_app, R.string.capability_app_summary),
+        Capability.SCREENSHOT to CapabilityText(R.string.capability_screenshot, R.string.capability_screenshot_summary),
+        Capability.SHORTCUTS to CapabilityText(R.string.capability_shortcuts, R.string.capability_shortcuts_summary),
+        Capability.NOTIFICATIONS to
+            CapabilityText(R.string.capability_notifications, R.string.capability_notifications_summary),
         Capability.SWITCH to CapabilityText(R.string.capability_switch, R.string.capability_switch_summary),
     )
 

@@ -17,6 +17,8 @@ import moe.shizuku.manager.adb.STORED_ADB_KEY
 import moe.shizuku.manager.ext.app.STORED_APP_OFFERS
 import moe.shizuku.manager.ext.cap.ExtensionPrefs
 import moe.shizuku.manager.ext.cap.STORED_EXTENSION_DATA
+import moe.shizuku.manager.ext.shortcuts.STORED_SHORTCUTS
+import moe.shizuku.manager.ext.shortcuts.STORED_SYSTEM_ACTIONS
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ext.store.STORED_EXTENSIONS
 import moe.shizuku.manager.ext.store.STORED_EXTENSION_GRANTS
@@ -71,6 +73,8 @@ internal enum class BackupPart(@StringRes val label: Int, val items: List<Stored
             STORED_EXTENSIONS,
             STORED_EXTENSION_DATA,
             STORED_EXTENSION_GRANTS,
+            STORED_SHORTCUTS,
+            STORED_SYSTEM_ACTIONS,
             STORED_UPDATE_OFFERS,
             STORED_APP_OFFERS,
         ),
