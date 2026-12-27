@@ -525,6 +525,7 @@ private constructor(
             }
             ServerConstants.BINDER_TRANSACTION_SET_TEMPORARY_GRANT -> onSetTemporaryGrant(data, reply)
             ServerConstants.BINDER_TRANSACTION_GET_TEMPORARY_GRANTS -> onGetTemporaryGrants(data, reply)
+            ServerConstants.BINDER_TRANSACTION_CREATE_LIGHT_LAYER -> onCreateLightLayer(data, reply)
             else -> onAccessTransact(code, data, reply)
         }
 
@@ -552,6 +553,17 @@ private constructor(
         out.writeNoException()
         out.writeIntArray(uids.toIntArray())
         out.writeLongArray(expiries.toLongArray())
+        return true
+    }
+
+    /** The manager's alone; anyone else's call fails. */
+    private fun onCreateLightLayer(data: Parcel, reply: Parcel?): Boolean {
+        data.enforceInterface(Protocol.DESCRIPTOR)
+        if (!isManagerAppId(Binder.getCallingUid())) return false
+        val out = checkNotNull(reply) { "a reply is expected" }
+        val layer = LightLayer.create(widthPx = data.readInt(), heightPx = data.readInt())
+        out.writeNoException()
+        layer.writeTo(out)
         return true
     }
 

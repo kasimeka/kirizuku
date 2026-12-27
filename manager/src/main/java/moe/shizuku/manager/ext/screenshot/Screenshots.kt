@@ -33,19 +33,20 @@ internal object Screenshots {
     private val FOLDER = "${Environment.DIRECTORY_DCIM}/${Environment.DIRECTORY_SCREENSHOTS}"
     private val STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd-HH-mm-ss-SSS", Locale.ROOT)
 
-    /** Takes one and saves it. The cues come once the screen is read, so none is in the picture. Blocking. */
+    /** Takes one and saves it, with no cue in the picture. Blocking. */
     @Throws(IOException::class)
     fun take(context: Context, cues: ScreenshotCues): Screenshot {
-        val sweep = if (cues.flash) LightSweep.prepare(context.applicationInfo.sourceDir) else null
+        val sweep = if (cues.flash) LightSweep.prepare(context) else null
         return sweep.use {
-            take(context) { size ->
-                sweep?.play(size)
+            if (sweep?.isInPictures == false) sweep.play()
+            take(context) {
+                if (sweep?.isInPictures == true) sweep.play()
                 if (cues.sound) ShutterSound.play(context)
             }
         }
     }
 
-    private fun take(context: Context, onCaptured: (PngSize) -> Unit): Screenshot {
+    private fun take(context: Context, onCaptured: () -> Unit): Screenshot {
         val name = "Screenshot_${STAMP.format(LocalDateTime.now())}.png"
         val process = newShellProcess("exec screencap -p 2>/dev/null") ?: throw IOException("screencap did not start")
         val done = CountDownLatch(1)
@@ -60,12 +61,12 @@ internal object Screenshots {
         }
     }
 
-    private fun save(context: Context, name: String, png: InputStream, onCaptured: (PngSize) -> Unit): Screenshot {
+    private fun save(context: Context, name: String, png: InputStream, onCaptured: () -> Unit): Screenshot {
         val head = ByteArray(Png.HEAD_BYTES)
         DataInputStream(png).readFully(head)
         val size = Png.size(head) ?: throw IOException("screencap gave no picture")
         // screencap reads the screen before it writes anything, and then takes longer to compress it.
-        onCaptured(size)
+        onCaptured()
 
         val resolver = context.contentResolver
         val row =

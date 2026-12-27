@@ -42,6 +42,9 @@ object ServerConstants {
     /** Manager only: replies with active temporary grants as (IntArray uids, LongArray expiresAtWallMs). */
     const val BINDER_TRANSACTION_GET_TEMPORARY_GRANTS = 10008
 
+    /** Manager only: a width and a height in px; replies 1 when screenshots show the layer, and the layer. */
+    const val BINDER_TRANSACTION_CREATE_LIGHT_LAYER = 10009
+
     const val KEY_CLIENT_PROCESS_UID = "client_process_uid"
     const val KEY_CLIENT_PROCESS_PID = "client_process_pid"
     const val KEY_CLIENT_PROCESS_PACKAGE = "client_process_package"

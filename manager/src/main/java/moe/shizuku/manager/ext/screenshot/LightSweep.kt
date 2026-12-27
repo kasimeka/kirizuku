@@ -1,116 +1,148 @@
 package moe.shizuku.manager.ext.screenshot
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.Shader
+import android.graphics.Typeface
+import android.hardware.display.DisplayManager
+import android.view.Display
 import android.view.Surface
 import android.view.SurfaceControl
-import androidx.annotation.Keep
+import android.view.WindowManager
 import java.io.Closeable
 import java.io.IOException
-import kotlin.system.exitProcess
-import moe.shizuku.manager.utils.newShellProcess
-import moe.shizuku.manager.utils.shellQuote
+import kotlin.concurrent.thread
+import moe.shizuku.manager.R
+import moe.shizuku.manager.authorization.serverTransact
+import rikka.shizuku.server.ServerConstants
 
 private const val SWEEP_MS = 100L
 private const val FRAME_MS = 8L
+private const val NS_PER_MS = 1_000_000L
 private const val BAND_SHARE = 3
 private const val BAND_COLOR = 0x4DFFFFFF
+private const val NAME_COLOR = 0xE6FFFFFF.toInt()
+private const val NAME_SHADOW_COLOR = 0x80000000.toInt()
+private const val NAME_WIDTH_SHARE = 0.6f
+private const val NAME_HEIGHT_SHARE = 0.25f
 
 /** The top of a band that enters above the screen and leaves below it; null once it is gone. */
 internal fun bandTopPx(elapsedMs: Long, screenPx: Int, bandPx: Int): Float? =
     if (elapsedMs in 0..SWEEP_MS) elapsedMs.toFloat() / SWEEP_MS * (screenPx + bandPx) - bandPx else null
 
-/**
- * A band of light down the screen, drawn by a process of the shell user: it may add a layer to the display itself, with
- * no permission to draw over apps and without pausing the one that is open. The process takes longer to start than the
- * sweep takes, so it starts before the screenshot and waits for [play].
- */
-internal class LightSweep private constructor(private val process: Process) : Closeable {
-    fun play(size: PngSize) {
-        val _ = runCatching {
-            process.outputStream.bufferedWriter().apply {
-                write("${size.widthPx} ${size.heightPx}\n")
-                flush()
+/** A band of light with the app's name on it, down the screen once. */
+internal class LightSweep
+private constructor(
+    private val layer: SurfaceControl,
+    private val surface: Surface,
+    private val screenPx: Int,
+    private val bandPx: Int,
+    /** A screenshot taken while it plays would show it. */
+    val isInPictures: Boolean,
+) : Closeable {
+    private var player: Thread? = null
+
+    fun play() {
+        check(player == null) { "a sweep plays once" }
+        player = thread(name = "light-sweep") { sweep() }
+    }
+
+    /** One that plays goes on to its end. */
+    override fun close() {
+        if (player == null) release()
+    }
+
+    private fun sweep() {
+        try {
+            SurfaceControl.Transaction().use { transaction ->
+                transaction.setVisibility(layer, true)
+                val startNs = System.nanoTime()
+                while (true) {
+                    val topPx = bandTopPx((System.nanoTime() - startNs) / NS_PER_MS, screenPx, bandPx) ?: break
+                    transaction.moveTo(layer, topPx).apply()
+                    Thread.sleep(FRAME_MS)
+                }
             }
+        } finally {
+            release()
         }
     }
 
-    /** Without a [play] before it, nothing is drawn. The process ends by itself. */
-    override fun close() {
-        val _ = runCatching { process.outputStream.close() }
+    private fun release() {
+        SurfaceControl.Transaction().use { it.reparent(layer, null).apply() }
+        surface.release()
+        layer.release()
     }
 
     companion object {
-        fun prepare(apkPath: String): LightSweep? =
-            newShellProcess(
-                    "CLASSPATH=${shellQuote(apkPath)} exec app_process / ${LightSweepProcess::class.java.name} " +
-                        ">/dev/null 2>&1"
-                )
-                ?.let(::LightSweep)
-    }
-}
+        /** Null when the light cannot be shown: a screenshot does without it. */
+        fun prepare(context: Context): LightSweep? = runCatching { create(context) }.getOrNull()
 
-/** What app_process runs, by name (proguard-rules.pro keeps it). */
-@Keep
-internal object LightSweepProcess {
-    @JvmStatic
-    fun main(@Suppress("UNUSED_PARAMETER") args: Array<String>) {
-        val size = readlnOrNull()?.split(' ')?.mapNotNull { it.toIntOrNull()?.takeIf { px -> px > 0 } }
-        if (size?.size == 2) sweep(PngSize(size[0], size[1]))
-        // The renderer's threads would keep the process.
-        exitProcess(0)
-    }
-
-    private fun sweep(screen: PngSize) {
-        val bandPx = (screen.heightPx / BAND_SHARE).coerceAtLeast(1)
-        val layer =
-            SurfaceControl.Builder()
-                .setName("kiri-light-sweep")
-                .setBufferSize(screen.widthPx, bandPx)
-                .setFormat(PixelFormat.RGBA_8888)
-                .build()
-        val surface = Surface(layer)
-        val transaction = SurfaceControl.Transaction()
-        try {
-            draw(surface, screen.widthPx, bandPx)
-            transaction.onMainDisplay(layer).setLayer(layer, Int.MAX_VALUE - 1).setVisibility(layer, true)
-            val startNs = System.nanoTime()
-            while (true) {
-                val topPx = bandTopPx((System.nanoTime() - startNs) / NS_PER_MS, screen.heightPx, bandPx) ?: break
-                transaction.moveTo(layer, topPx).apply()
-                Thread.sleep(FRAME_MS)
+        private fun create(context: Context): LightSweep {
+            val screen = screenBounds(context)
+            val bandPx = (screen.height() / BAND_SHARE).coerceAtLeast(1)
+            return serverTransact(
+                ServerConstants.BINDER_TRANSACTION_CREATE_LIGHT_LAYER,
+                {
+                    writeInt(screen.width())
+                    writeInt(bandPx)
+                },
+            ) { reply ->
+                // A server from before an update of the app does not know the call.
+                if (reply.dataAvail() == 0) throw IOException("the server has no light")
+                val isInPictures = reply.readInt() != 0
+                val layer = SurfaceControl.CREATOR.createFromParcel(reply)
+                val surface = Surface(layer)
+                draw(surface, context.getString(R.string.app_name), screen.width(), bandPx)
+                LightSweep(layer, surface, screen.height(), bandPx, isInPictures)
             }
-        } finally {
-            transaction.reparent(layer, null).apply()
-            surface.release()
-            layer.release()
+        }
+
+        private fun screenBounds(context: Context): Rect {
+            val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+            return context
+                .createDisplayContext(display)
+                .createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+                .getSystemService(WindowManager::class.java)
+                .maximumWindowMetrics
+                .bounds
+        }
+
+        private fun draw(surface: Surface, name: String, widthPx: Int, bandPx: Int) {
+            val canvas = surface.lockHardwareCanvas() ?: throw IOException("the layer has no canvas")
+            try {
+                canvas.drawBand(name, widthPx.toFloat(), bandPx.toFloat())
+            } finally {
+                surface.unlockCanvasAndPost(canvas)
+            }
+        }
+
+        private fun Canvas.drawBand(name: String, widthPx: Float, heightPx: Float) {
+            val colors = intArrayOf(Color.TRANSPARENT, BAND_COLOR, Color.TRANSPARENT)
+            val light =
+                Paint().apply { shader = LinearGradient(0f, 0f, 0f, heightPx, colors, null, Shader.TileMode.CLAMP) }
+            drawRect(0f, 0f, widthPx, heightPx, light)
+
+            val text =
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = NAME_COLOR
+                    typeface = Typeface.DEFAULT_BOLD
+                    textAlign = Paint.Align.CENTER
+                    textSize = heightPx * NAME_HEIGHT_SHARE
+                    textSize *= (widthPx * NAME_WIDTH_SHARE / measureText(name)).coerceAtMost(1f)
+                    // Without it the name is lost on a white screen.
+                    setShadowLayer(textSize / 8, 0f, 0f, NAME_SHADOW_COLOR)
+                }
+            drawText(name, widthPx / 2, (heightPx - text.ascent() - text.descent()) / 2, text)
         }
     }
-
-    private fun draw(surface: Surface, widthPx: Int, bandPx: Int) {
-        val canvas = surface.lockHardwareCanvas() ?: throw IOException("the layer has no canvas")
-        val colors = intArrayOf(Color.TRANSPARENT, BAND_COLOR, Color.TRANSPARENT)
-        val light =
-            Paint().apply { shader = LinearGradient(0f, 0f, 0f, bandPx.toFloat(), colors, null, Shader.TileMode.CLAMP) }
-        canvas.drawRect(0f, 0f, widthPx.toFloat(), bandPx.toFloat(), light)
-        surface.unlockCanvasAndPost(canvas)
-    }
-
-    @SuppressLint("PrivateApi", "BlockedPrivateApi") // app_process runs outside an app's hidden API policy.
-    private fun SurfaceControl.Transaction.onMainDisplay(layer: SurfaceControl): SurfaceControl.Transaction = apply {
-        val _ =
-            javaClass
-                .getMethod("setLayerStack", SurfaceControl::class.java, Int::class.javaPrimitiveType)
-                .invoke(this, layer, 0)
-    }
-
-    @SuppressLint("NewApi") // Public since Android 13, and there before it: see onMainDisplay.
-    private fun SurfaceControl.Transaction.moveTo(layer: SurfaceControl, topPx: Float): SurfaceControl.Transaction =
-        setPosition(layer, 0f, topPx)
-
-    private const val NS_PER_MS = 1_000_000L
 }
+
+@SuppressLint("NewApi") // Public since Android 13, and there before it: HiddenApiExemption.kt opens it.
+internal fun SurfaceControl.Transaction.moveTo(layer: SurfaceControl, topPx: Float): SurfaceControl.Transaction =
+    setPosition(layer, 0f, topPx)
