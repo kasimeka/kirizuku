@@ -153,8 +153,8 @@ object AppOps {
         output.lineSequence().forEach { line ->
             val uidMatch = uidHeader.find(line)
             if (uidMatch != null) {
-                val userNum = uidMatch.groupValues[1].toIntOrNull()
-                    ?: uidMatch.groupValues[2].toIntOrNull()?.div(PER_USER_RANGE)
+                val userNum =
+                    uidMatch.groupValues[1].toIntOrNull() ?: uidMatch.groupValues[2].toIntOrNull()?.div(PER_USER_RANGE)
                 currentUser = userNum?.let(::UserId)
                 currentPkg = null
                 return@forEach

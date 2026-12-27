@@ -10,9 +10,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 
-/**
- * Confirms a permanent Shizuku grant with the device's own authentication via the framework [BiometricPrompt].
- */
+/** Confirms a permanent Shizuku grant with the device's own authentication via the framework [BiometricPrompt]. */
 object GrantAuthenticator {
 
     suspend fun authenticate(activity: ComponentActivity): Boolean {

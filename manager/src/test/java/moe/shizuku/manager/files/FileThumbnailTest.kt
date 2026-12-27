@@ -7,7 +7,8 @@ import org.junit.Test
 class FileThumbnailTest {
     @Test
     fun `a path with colons comes back whole`() {
-        val thumbnail = FileThumbnail(FileThumbnail.Source.IMAGE, modified = 12, size = 34, path = "/sdcard/a:b/12:30.png")
+        val thumbnail =
+            FileThumbnail(FileThumbnail.Source.IMAGE, modified = 12, size = 34, path = "/sdcard/a:b/12:30.png")
 
         assertEquals(thumbnail, FileThumbnail.parse(thumbnail.encode()))
     }

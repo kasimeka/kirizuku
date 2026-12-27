@@ -64,11 +64,11 @@ internal data class IntentSpec(
 
     companion object {
         fun parseUri(raw: String): IntentSpec? {
-            val parsed = runCatching { Intent.parseUri(raw.trim(), Intent.URI_INTENT_SCHEME) }.getOrNull() ?: return null
+            val parsed =
+                runCatching { Intent.parseUri(raw.trim(), Intent.URI_INTENT_SCHEME) }.getOrNull() ?: return null
             val bundle = parsed.extras
             var nextId = 1
-            val extras =
-                bundle?.keySet()?.mapNotNull { key -> extraOf(key, bundle.untyped(key), nextId++) }.orEmpty()
+            val extras = bundle?.keySet()?.mapNotNull { key -> extraOf(key, bundle.untyped(key), nextId++) }.orEmpty()
             return IntentSpec(
                 action = parsed.action.orEmpty(),
                 data = parsed.dataString.orEmpty(),

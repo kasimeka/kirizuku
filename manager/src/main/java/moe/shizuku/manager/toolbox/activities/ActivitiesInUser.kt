@@ -1,11 +1,11 @@
 package moe.shizuku.manager.toolbox.activities
 
-import moe.shizuku.manager.utils.shellQuote
 import moe.shizuku.manager.toolbox.activities.Activities.Activity
 import moe.shizuku.manager.toolbox.activities.Activities.Outcome
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.utils.Shell
 import moe.shizuku.manager.utils.ShizukuShell
+import moe.shizuku.manager.utils.shellQuote
 
 /**
  * Another user's activities. The shell may start that user's exported ones; this app may not start any, and the

@@ -67,9 +67,10 @@ class RingerLockService : Service() {
          * keyguard can be read.
          */
         fun startIfEnabled(context: Context, cause: WatchCause) {
-            if (!ExtensionHost.isExtensionEnabled(context, "ringerlock") ||
-                !RingerLock.hasWorkToDo() ||
-                !context.isUserUnlockedCompat()
+            if (
+                !ExtensionHost.isExtensionEnabled(context, "ringerlock") ||
+                    !RingerLock.hasWorkToDo() ||
+                    !context.isUserUnlockedCompat()
             ) {
                 return
             }

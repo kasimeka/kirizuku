@@ -36,6 +36,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.HidingEvent
@@ -61,7 +62,6 @@ import moe.shizuku.manager.manage.RotationLock
 import moe.shizuku.manager.manage.RotationOverride
 import moe.shizuku.manager.receiver.HidingRestoreReceiver
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
-import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.toolbox.ForegroundHold
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
@@ -116,8 +116,7 @@ class HidingWatchService : Service() {
             wake()
         }
 
-        internal fun holds(): List<ForegroundHold> =
-            ExtensionHost.foregroundHolds()
+        internal fun holds(): List<ForegroundHold> = ExtensionHost.foregroundHolds()
 
         fun isArmed(): Boolean = HidingLists.hasWorkToDo() || hasAuxWork()
 

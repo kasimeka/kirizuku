@@ -17,5 +17,6 @@ internal object FirewallExtensionSwitch : LabSwitch {
 
     override fun isOn(): Boolean? = ExtensionHost.switchFor("firewall")?.isOn()
 
-    override fun apply(context: Context, on: Boolean): Boolean? = ExtensionHost.switchFor("firewall")?.apply(context, on)
+    override fun apply(context: Context, on: Boolean): Boolean? =
+        ExtensionHost.switchFor("firewall")?.apply(context, on)
 }

@@ -4,8 +4,8 @@ import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 
 /**
- * Pure filesystem path helpers with lossless raw-byte preservation so non-UTF-8 filenames
- * round-trip without silent corruption across the Kotlin <-> Lua boundary.
+ * Pure filesystem path helpers with lossless raw-byte preservation so non-UTF-8 filenames round-trip without silent
+ * corruption across the Kotlin <-> Lua boundary.
  */
 object FsPath {
     const val NAME_BYTES_MAX = 255
@@ -54,7 +54,8 @@ object FsPath {
         val parts = ArrayDeque<String>()
         for (segment in path.split('/')) {
             when (segment) {
-                "", "." -> Unit
+                "",
+                "." -> Unit
                 ".." -> if (parts.isNotEmpty()) parts.removeLast()
                 else -> parts.addLast(segment)
             }

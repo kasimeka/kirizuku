@@ -157,7 +157,8 @@ class AppOpsShellTest {
               Uid u13a99:
                 Package com.shop:
                   $op (deny):
-            """.trimIndent()
+            """
+                .trimIndent()
         val shell = RecordingShell { cmd -> if (cmd == "dumpsys appops --op $op") dump else null }
         val sys = UserPackage(owner, "android")
         val bankOwner = UserPackage(owner, "com.bank")

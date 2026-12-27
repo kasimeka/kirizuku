@@ -348,7 +348,8 @@ private fun shownApps(
                 label(it).contains(trimmed, ignoreCase = true) || it.packageName.contains(trimmed, ignoreCase = true)
             }
         }
-    // Stable sorts: pinned first (snapshotted on load so toggling a pin never jumps rows), then (unless kept in place) the apps the mode applies to.
+    // Stable sorts: pinned first (snapshotted on load so toggling a pin never jumps rows), then (unless kept in place)
+    // the apps the mode applies to.
     val ordered = searched.sortedForDisplay(sort.order) { label(it) }
     val pinnedFirst = ordered.sortedBy { state.slotKey(it) !in state.loadedPinned }
     return if (sort.keepInPlace) pinnedFirst else pinnedFirst.sortedBy { state.slotKey(it) !in state.loadedBlocked }

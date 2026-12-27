@@ -1,11 +1,11 @@
 package moe.shizuku.manager.authorization
 
+import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.os.Process
-import android.app.AlertDialog
 import android.text.method.LinkMovementMethod
 import android.widget.TextView
 import androidx.core.content.IntentCompat

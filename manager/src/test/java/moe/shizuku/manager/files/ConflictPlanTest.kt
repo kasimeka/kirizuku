@@ -9,10 +9,19 @@ import org.junit.Test
 class ConflictPlanTest {
     @Test
     fun classifyAndCanMergeCoverAllFourCombinations() {
-        assertEquals(ConflictPlan.ConflictKind.FILE_ON_FILE, ConflictPlan.classify(sourceIsDir = false, destIsDir = false))
+        assertEquals(
+            ConflictPlan.ConflictKind.FILE_ON_FILE,
+            ConflictPlan.classify(sourceIsDir = false, destIsDir = false),
+        )
         assertEquals(ConflictPlan.ConflictKind.DIR_ON_DIR, ConflictPlan.classify(sourceIsDir = true, destIsDir = true))
-        assertEquals(ConflictPlan.ConflictKind.FILE_ON_DIR, ConflictPlan.classify(sourceIsDir = false, destIsDir = true))
-        assertEquals(ConflictPlan.ConflictKind.DIR_ON_FILE, ConflictPlan.classify(sourceIsDir = true, destIsDir = false))
+        assertEquals(
+            ConflictPlan.ConflictKind.FILE_ON_DIR,
+            ConflictPlan.classify(sourceIsDir = false, destIsDir = true),
+        )
+        assertEquals(
+            ConflictPlan.ConflictKind.DIR_ON_FILE,
+            ConflictPlan.classify(sourceIsDir = true, destIsDir = false),
+        )
 
         assertTrue(ConflictPlan.ConflictKind.DIR_ON_DIR.canMerge)
         assertFalse(ConflictPlan.ConflictKind.FILE_ON_FILE.canMerge)
@@ -23,8 +32,14 @@ class ConflictPlanTest {
     @Test
     fun effectiveActionDowngradesMergeOnNonDirectoryConflicts() {
         val merge = ConflictPlan.Decision(ConflictPlan.Action.MERGE, ConflictPlan.Scope.APPLY_ALL)
-        assertEquals(ConflictPlan.Action.MERGE, ConflictPlan.effectiveAction(merge, ConflictPlan.ConflictKind.DIR_ON_DIR))
-        assertEquals(ConflictPlan.Action.KEEP_BOTH, ConflictPlan.effectiveAction(merge, ConflictPlan.ConflictKind.FILE_ON_FILE))
+        assertEquals(
+            ConflictPlan.Action.MERGE,
+            ConflictPlan.effectiveAction(merge, ConflictPlan.ConflictKind.DIR_ON_DIR),
+        )
+        assertEquals(
+            ConflictPlan.Action.KEEP_BOTH,
+            ConflictPlan.effectiveAction(merge, ConflictPlan.ConflictKind.FILE_ON_FILE),
+        )
     }
 
     @Test

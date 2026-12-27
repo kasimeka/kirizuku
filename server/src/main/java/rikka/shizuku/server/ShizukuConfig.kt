@@ -108,8 +108,7 @@ class ShizukuConfig {
             cfg.version = root.optInt("version", LATEST_VERSION)
             cfg.accessPaused = root.optBoolean("access_paused", false)
             val kinds = root.optJSONArray("served_user_kinds")
-            cfg.servedUserKinds =
-                if (kinds == null) null else List(kinds.length()) { index -> kinds.getString(index) }
+            cfg.servedUserKinds = if (kinds == null) null else List(kinds.length()) { index -> kinds.getString(index) }
             val pkgs = root.optJSONArray("packages")
             cfg.packages =
                 if (pkgs == null) {
