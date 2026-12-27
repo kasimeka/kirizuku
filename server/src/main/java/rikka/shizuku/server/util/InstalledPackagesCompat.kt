@@ -59,8 +59,11 @@ object InstalledPackagesCompat {
         return packageInfos(invoke(method, packageManager, flags.toInt(), userId))
     }
 
-    private fun viaHiddenService(flags: Long, userId: Int): List<PackageInfo> {
-        val packageManager = hiddenPackageManager()
+    private fun viaHiddenService(flags: Long, userId: Int): List<PackageInfo> =
+        listThrough(hiddenPackageManager(), flags, userId)
+
+    /** The list as [packageManager], an `IPackageManager`, answers it; from any process that may ask it. */
+    fun listThrough(packageManager: Any, flags: Long, userId: Int): List<PackageInfo> {
         val owner = packageManagerInterface(packageManager)
         val result =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

@@ -1,12 +1,17 @@
 package moe.shizuku.manager.utils
 
+import android.content.pm.IPackageManager
 import android.content.pm.PackageInfo
 import android.content.pm.UserInfo
+import android.os.IUserManager
+import android.os.ServiceManager
 import rikka.hidden.compat.PackageManagerApis
 import rikka.hidden.compat.PermissionManagerApis
 import rikka.hidden.compat.UserManagerApis
 import rikka.hidden.compat.util.SystemServiceBinder
 import rikka.shizuku.ShizukuBinderWrapper
+import rikka.shizuku.server.util.InstalledPackagesCompat
+import rikka.shizuku.server.util.UsersCompat
 
 object ShizukuSystemApis {
 
@@ -16,10 +21,11 @@ object ShizukuSystemApis {
         }
     }
 
-    /**
-     * Through this object, not `UserManagerApis` directly: the first call caches the binder, wrapped only after `init`.
-     */
-    fun getUsersAsShell(): List<UserInfo> = UserManagerApis.getUsers(true, true, true)
+    /** Not through `UserManagerApis`, which does not know the call's shape on Android 17. */
+    fun getUsersAsShell(): List<UserInfo> {
+        val binder = ShizukuBinderWrapper(ServiceManager.getService("user"))
+        return checkNotNull(UsersCompat.readUsers(IUserManager.Stub.asInterface(binder))) { "no users could be read" }
+    }
 
     /** Null for a user that does not exist: the compat library says @NonNull, but IUserManager returns null. */
     fun getUserInfoAsShell(userId: Int): UserInfo? = UserManagerApis.getUserInfo(userId)
@@ -27,25 +33,19 @@ object ShizukuSystemApis {
     /**
      * Every installed package, as the shell sees it.
      *
-     * Not through `InstalledPackagesCompat`, whose first act is to try the *caller's* package manager: inside the
+     * Not through `getInstalledPackagesNoThrow`, whose first act is to try the *caller's* package manager: inside the
      * server that is the system's, and privileged; inside this app it is the app's own, and filtered, so the list would
-     * come back missing user apps.
-     *
-     * `PackageManagerApis` always goes through the service this object wrapped in `init`, so the answer is the shell's
-     * whichever process is asking.
+     * come back missing user apps. And not through `PackageManagerApis`, which does not know the type Android 17
+     * answers with.
      */
-    fun getInstalledPackagesAsShell(flags: Long, userId: Int): List<PackageInfo> {
-        if (!ShizukuStateMachine.isRunning()) return emptyList()
-        return runCatching {
-                PackageManagerApis.getInstalledPackagesNoThrow(flags, userId)
-            }
-            .getOrElse { emptyList() }
-    }
+    fun getInstalledPackagesAsShell(flags: Long, userId: Int): List<PackageInfo> =
+        getInstalledPackagesAsShellOrNull(flags, userId).orEmpty()
 
     fun getInstalledPackagesAsShellOrNull(flags: Long, userId: Int): List<PackageInfo>? {
         if (!ShizukuStateMachine.isRunning()) return null
         return runCatching {
-                PackageManagerApis.getInstalledPackages(flags, userId)?.list
+                val binder = ShizukuBinderWrapper(ServiceManager.getService("package"))
+                InstalledPackagesCompat.listThrough(IPackageManager.Stub.asInterface(binder), flags, userId)
             }
             .getOrNull()
     }
