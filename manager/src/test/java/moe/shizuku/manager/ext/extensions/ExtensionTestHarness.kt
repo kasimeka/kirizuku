@@ -15,11 +15,11 @@ import moe.shizuku.manager.ext.vm.asMapOrNull
 
 /** Shared hermetic loader and capability stubs for Lua extension tests. */
 internal object ExtensionTestHarness {
+    private const val FILES_ID = "files"
     val filesExtension: File = File(checkNotNull(System.getProperty("kirizuku.filesExtension")))
 
     /** The source of the built-in extension [id]. */
-    fun extensionDir(id: String): File =
-        if (id == filesExtension.name) filesExtension else File("src/main/assets/extensions/$id")
+    fun extensionDir(id: String): File = if (id == FILES_ID) filesExtension else File("src/main/assets/extensions/$id")
 
     val prelude: String by lazy { loadBundledAsset("_prelude.lua") }
 
@@ -38,8 +38,10 @@ internal object ExtensionTestHarness {
         return candidates.firstOrNull { it.isFile }?.readText() ?: error("Could not locate $name")
     }
 
-    fun loadManifest(id: String): ExtensionManifest =
-        (ManifestLoader.load(File(extensionDir(id), "manifest.lua").readText()) as ManifestResult.Ok).manifest
+    fun loadManifest(id: String): ExtensionManifest = loadManifest(extensionDir(id))
+
+    fun loadManifest(directory: File): ExtensionManifest =
+        (ManifestLoader.load(File(directory, "manifest.lua").readText()) as ManifestResult.Ok).manifest
 
     fun loadEntry(id: String): String = File(extensionDir(id), "init.lua").readText()
 

@@ -62,7 +62,7 @@ app = {
 },
 ```
 
-Android reads both from installed apps only, so kirizuku builds a small one with nothing but that in it, and passes on what it is opened with. It is installed when the user agrees: from the extension's switch in Manage extensions, or when the extension calls `kiri.app.add()`. Removing the extension removes it.
+Android reads both from installed apps only, so kirizuku builds a small one with nothing but that in it, and passes on what it is opened with. The user chooses the icon and the "open with" entries each by itself: when they install the extension, and later with its switches in Manage extensions. `kiri.app.add()` asks for all that `app` describes. Removing the extension removes it.
 
 - The icon is a Material icon on the user's system colour (Android 12+), and follows themed icons.
 - `name` and every `label` are shown with "kiri " before them: the user reads "kiri Notes" in both places. They have at most 30 characters and cannot be kirizuku's own name.
@@ -539,8 +539,8 @@ A whole extension on `kiri.files`, with its tests, is in [`samples/folder_notes`
 
 Tag your GitHub repository with **`kirizuku-extensions`** (or `kiri-extensions`) so it appears automatically in **Manage extensions -> Discover extensions**.
 
-- **Single-module repo:** Place `manifest.lua` and `init.lua` at the repository root and attach a `.kiri`, `.zip` or `.lua` release asset to the latest GitHub release. Its tag is its version.
-- **Multi-module repo:** Place each module in `extensions/<id>/` and add an `index.v3.json` at the root listing all modules (see [`kasimeka/kirizuku-extensions`](https://github.com/kasimeka/kirizuku-extensions)):
+- **Single-module repo:** Place `manifest.lua` and `init.lua` at the repository root and attach a `.kiri`, `.zip` or `.lua` release asset to the latest GitHub release. The release's tag is the `version` of the manifest, with or without a `v`.
+- **Multi-module repo:** Place each module in `extensions/<id>/` and add an `index.json` at the root listing all modules (see [`kasimeka/kirizuku-extensions`](https://github.com/kasimeka/kirizuku-extensions)):
 
 ```json
 {
@@ -549,6 +549,7 @@ Tag your GitHub repository with **`kirizuku-extensions`** (or `kiri-extensions`)
       "id": "my_tool",
       "name": "My Tool",
       "version": "1.0.0",
+      "api": 3,
       "description": "Short summary shown in Discover.",
       "translations": { "zh-Hans": { "name": "我的工具", "description": "在“发现”中显示的简介。" } },
       "asset": "my_tool.kiri",
@@ -558,9 +559,11 @@ Tag your GitHub repository with **`kirizuku-extensions`** (or `kiri-extensions`)
 }
 ```
 
-`asset` is the package's name among the assets of the latest release, `<id>.kiri` when left out. Name it `.kiri` when the module had releases for Kirizuku before 2.3.0: those apps look for a `.zip` or `.lua` and would offer a package they cannot run.
+`api` is the one in the module's manifest; the app leaves out modules for any other, and those that do not say. `asset` is the package's name among the assets of the latest release, `<id>.kiri` when left out. Name it `.kiri` when the module had releases for Kirizuku before 2.3.0: those apps look for a `.zip` or `.lua` and would offer a package they cannot run.
 
 Extensions update independently of Kirizuku itself via **Manage extensions -> Check for updates**, which fetches each repository's latest GitHub release and displays its release notes as the changelog. The app also looks by itself when it is opened, at most once an hour, and offers each new version once; turning off the app's own update checks turns this off too.
+
+Whoever installs an extension can choose **Pre-release (tracks HEAD)** instead of the newest release, and switch between the two in **Manage extensions**. The app then builds the package itself from the default branch: the `.lua` files of `extensions/<id>/` with the repository's `lib/`, or those at the root of a single-module repo, without `test.lua` and `*_test.lua`. A commit that changes any of these files is an update, with the commit titles as its changelog, whatever the version in the manifest says. Files that only a build step generates are missing there, so keep them in the repository.
 
 ## Embedding `:extensions`
 

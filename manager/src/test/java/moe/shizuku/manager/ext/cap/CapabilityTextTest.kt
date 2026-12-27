@@ -11,7 +11,7 @@ class CapabilityTextTest {
     fun `whatever a bundled extension asks for has a translated text`() {
         val asked =
             LuaExtensionTestRunner.listExtensions()
-                .flatMap { ExtensionTestHarness.loadManifest(it.name).capabilities }
+                .flatMap { ExtensionTestHarness.loadManifest(it).capabilities }
                 .toSet()
 
         assertEquals(emptySet<Capability>(), asked - CAPABILITY_TEXTS.keys)

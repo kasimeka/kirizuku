@@ -22,11 +22,14 @@ const val NO_HOST_META_DATA = "moe.shizuku.stub.no_host"
 /** What the APK was built from, to tell whether it still says what the extension's manifest does. */
 const val APP_DIGEST_META_DATA = "moe.shizuku.stub.app"
 
+/** The [ExtensionAppPart]s it was built with, as [encoded]. */
+const val APP_PARTS_META_DATA = "moe.shizuku.stub.parts"
+
 /** Android shows an app without a launcher icon to this one only because this one's `queries` name the action. */
 const val EXTENSION_APP_ACTION = "moe.shizuku.stub.action.EXTENSION_APP"
 
 /** Counts the ways in which [extensionAppModule] has built its APK. */
-private const val LAYOUT = 2
+private const val LAYOUT = 3
 
 private const val ATTR_LABEL = 0x01010001
 private const val ATTR_NAME = 0x01010003
@@ -107,6 +110,7 @@ fun extensionAppModule(dex: ByteArray, look: IconLook, build: ExtensionAppBuild)
             EXTENSION_META_DATA to build.extension.value,
             NO_HOST_META_DATA to build.noHostMessage,
             APP_DIGEST_META_DATA to build.digest,
+            APP_PARTS_META_DATA to build.app.parts.encoded(),
         )
         .forEach { (name, value) ->
             application.newElement("meta-data").apply {

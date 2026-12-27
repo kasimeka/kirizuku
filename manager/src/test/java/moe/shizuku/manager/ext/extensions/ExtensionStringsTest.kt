@@ -12,7 +12,13 @@ import org.junit.Test
 
 /** A missing text only shows once its screen does, so the tables are held against the code and each other here. */
 class ExtensionStringsTest {
-    private val withStrings = LuaExtensionTestRunner.listExtensions().filter { File(it, "strings/en.lua").isFile }
+    private val withStrings =
+        LuaExtensionTestRunner.listExtensions().mapNotNull { extension ->
+            listOf("strings", "src/strings")
+                .map { File(extension, it) }
+                .firstOrNull(File::isDirectory)
+                ?.let { extension to it }
+        }
     private val lookup = Regex("(?<![\\w.:])t\\(\\s*\"(\\w+)\"\\s*[,)]")
     private val placeholder = Regex("\\{\\d+\\}")
 
@@ -35,22 +41,22 @@ class ExtensionStringsTest {
     @Test
     fun `every text the code asks for by name is in the English table`() {
         assertTrue(withStrings.isNotEmpty())
-        for (extension in withStrings) {
+        for ((extension, strings) in withStrings) {
             val asked =
                 extension
                     .walkTopDown()
                     .filter { it.extension == "lua" && it.name != "test.lua" }
                     .flatMap { file -> lookup.findAll(file.readText()).map { it.groupValues[1] } }
                     .toSet()
-            assertEquals(extension.name, emptySet<String>(), asked - texts(File(extension, "strings/en.lua")).keys)
+            assertEquals(extension.name, emptySet<String>(), asked - texts(File(strings, "en.lua")).keys)
         }
     }
 
     @Test
     fun `a translation has only texts that exist, with the same places to fill in`() {
-        for (extension in withStrings) {
-            val english = texts(File(extension, "strings/en.lua"))
-            for (file in File(extension, "strings").listFiles().orEmpty()) {
+        for ((extension, strings) in withStrings) {
+            val english = texts(File(strings, "en.lua"))
+            for (file in strings.listFiles().orEmpty()) {
                 for ((key, text) in texts(file)) {
                     val original = requireNotNull(english[key]) { "${extension.name}: '$key' is only in ${file.name}" }
                     assertEquals("${extension.name}/${file.name} $key", placeholders(original), placeholders(text))

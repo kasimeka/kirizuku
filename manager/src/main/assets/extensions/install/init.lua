@@ -95,27 +95,12 @@ local function load_initial()
   kiri.spawn(function()
     local opts = kiri.value(kiri.installer.options())
     local users = kiri.value(kiri.installer.users(), {})
-    local app = kiri.value(kiri.app.status(), { state = "absent" })
     local st = kiri.state()
     st.options = opts or st.options
     st.users = users
-    st.opens_from_apps = app.state ~= "absent"
     kiri.commit(st)
   end)
   receive_packages()
-end
-
-local function open_from_apps(wanted)
-  kiri.spawn(function()
-    local result = wanted and kiri.app.add() or kiri.app.remove()
-    local app = kiri.value(kiri.app.status(), { state = "absent" })
-    local st = kiri.state()
-    st.opens_from_apps = app.state ~= "absent"
-    kiri.commit(st)
-    if not result.ok then
-      kiri.toast(result.error.message)
-    end
-  end)
 end
 
 local function pick_packages(append)
@@ -450,7 +435,6 @@ return {
       inspect = nil,
       perms_expanded = false,
       options_open = false,
-      opens_from_apps = false,
       users = {},
       options = {
         replace = true,
@@ -479,8 +463,6 @@ return {
           state.options.installer_package = ev.value ~= DEFAULT and ev.value or nil
           save_opts(state.options)
         end
-      elseif id == "open_from_apps" then
-        open_from_apps(ev.value == true)
       elseif id:sub(1, 4) == "opt_" then
         set_option(state.options, id:sub(5), ev.value)
         save_opts(state.options)
@@ -565,7 +547,7 @@ return {
     local shizuku = kiri.shizuku_status()
     local shell_ok = shizuku and shizuku.running == true
 
-    local items = { render_file_card(state), render_target_card(state) }
+    local items = { render_file_card(state) }
     if #(state.unread or {}) > 0 then
       items[#items + 1] = ui.note({ text = t("install_unread", table.concat(state.unread, ", ")), error = true })
     end
@@ -573,6 +555,7 @@ return {
     if details then
       items[#items + 1] = details
     end
+    items[#items + 1] = render_target_card(state)
     items[#items + 1] = ui.segmented_card({
       child = ui.list_item({
         id = "toggle_options",
@@ -585,14 +568,6 @@ return {
         items[#items + 1] = node
       end
     end
-    items[#items + 1] = ui.segmented_card({
-      child = ui.switch({
-        id = "open_from_apps",
-        label = t("install_from_apps"),
-        supporting = t("install_from_apps_desc"),
-        checked = state.opens_from_apps,
-      }),
-    })
     if not shell_ok then
       items[#items + 1] = ui.segmented_card({
         child = ui.column({

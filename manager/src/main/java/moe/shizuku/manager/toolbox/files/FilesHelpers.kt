@@ -3,7 +3,6 @@ package moe.shizuku.manager.toolbox.files
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import java.io.File
@@ -93,17 +92,23 @@ internal fun formatFileDetail(entry: PrivilegedFiles.Entry): String =
 internal val handedOut = PickedUris()
 
 /**
- * Opens a file in another app, the user's default for its type unless they [choose]. False when no app takes it: asking
- * first would need to see every app, where starting one does not.
+ * Opens a file in another app as a [mimeType], the user's default for that unless they [choose]. False when no app
+ * takes it: asking first would need to see every app, where starting one does not.
  */
-internal fun openFileWith(context: Context, path: String, name: String, choose: Boolean = false): Boolean {
-    val uri = Uri.Builder().scheme("content").authority("${context.packageName}.files").path(path).build()
+internal fun openFileWith(
+    context: Context,
+    path: String,
+    name: String,
+    mimeType: String,
+    choose: Boolean,
+): Boolean {
+    val uri = PrivilegedFileProvider.uriOf(context, path, mimeType)
     val view =
         Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uri, mimeOf(name))
+            .setDataAndType(uri, mimeType)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
     // Android goes by the type alone, so an extension's app may claim a file that the extension refuses for its name.
-    val refusing = ExtensionApps.refusing(context, OpenAction.VIEW, mimeOf(name), name)
+    val refusing = ExtensionApps.refusing(context, OpenAction.VIEW, mimeType, name)
     val claimed = refusing.any {
         Intent(view).setPackage(it.packageName).resolveActivity(context.packageManager) != null
     }

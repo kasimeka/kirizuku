@@ -258,6 +258,9 @@ abstract class BundleExtension extends DefaultTask {
     @PathSensitive(PathSensitivity.RELATIVE)
     abstract DirectoryProperty getSourceDir()
 
+    @Input
+    abstract Property<String> getExtensionId()
+
     @OutputDirectory
     abstract DirectoryProperty getOutputDir()
 
@@ -268,8 +271,9 @@ abstract class BundleExtension extends DefaultTask {
     void bundle() {
         fileSystem.sync {
             from(sourceDir) {
+                include "**/*.lua"
                 exclude "**/test.lua", "**/*_test.lua"
-                into "extensions"
+                into "extensions/${extensionId.get()}"
             }
             into outputDir
         }
@@ -277,7 +281,8 @@ abstract class BundleExtension extends DefaultTask {
 }
 
 def filesExtensionAsset = tasks.register("filesExtensionAsset", BundleExtension) {
-    sourceDir = new File(rootProject.ext.kiriFilesDir, "extensions")
+    sourceDir = rootProject.ext.kiriFilesDir
+    extensionId = "files"
     outputDir = layout.buildDirectory.dir("generated/filesExtensionAsset")
 }
 
@@ -286,10 +291,10 @@ tasks.withType(Test).configureEach {
     def hostNativeDir = new File(rootProject.ext.kirizukuExtensionsApiDir, "extensions/build/host-native")
     def kishRecordsFile = new File(rootProject.ext.kirizukuApiDir, "kish/src/main/rust/kish-records.jsonl")
     dependsOn gradle.includedBuild("kirizuku-extensions-api").task(":extensions:buildHostKirilua")
-    def filesExtensionDir = new File(rootProject.ext.kiriFilesDir, "extensions/files")
+    def filesExtensionDir = rootProject.ext.kiriFilesDir
     def stubDexDir = stubDex.flatMap { it.outputDir }
     inputs.dir(stubDexDir)
-    inputs.dir(filesExtensionDir)
+    inputs.files(fileTree(filesExtensionDir) { include "**/*.lua" })
     // SchemaTest compares it with the record types; KishRecordsTest, PairingNativeRecordsTest and StarterSpoolTest
     // read the natives' sample records against it.
     inputs.files(

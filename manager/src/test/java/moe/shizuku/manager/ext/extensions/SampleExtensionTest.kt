@@ -48,7 +48,7 @@ class SampleExtensionTest {
     private object NoOtherApps : FileHandover {
         override fun access() = FilesBackend.Mode.entries.first()
 
-        override fun openWith(path: String, name: String, chooser: Boolean) = false
+        override fun openWith(path: String, name: String, mimeType: String?, chooser: Boolean) = false
 
         override fun hasInstaller() = false
     }

@@ -6,6 +6,7 @@ import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.files.FileJobRunner
 import moe.shizuku.manager.files.FileSearches
 import moe.shizuku.manager.files.FilesBackend
+import moe.shizuku.manager.toolbox.files.mimeOf
 import moe.shizuku.manager.toolbox.files.openFileWith
 
 /** Everything behind `kiri.<namespace>`. A new namespace is listed here and in [ApiContract]. */
@@ -43,8 +44,8 @@ private class DeviceFileHandover(private val app: Context) : FileHandover {
 
     override fun access(): FilesBackend.Mode = FilesBackend.mode()
 
-    override fun openWith(path: String, name: String, chooser: Boolean): Boolean =
-        openFileWith(app, path, name, chooser)
+    override fun openWith(path: String, name: String, mimeType: String?, chooser: Boolean): Boolean =
+        openFileWith(app, path, name, mimeType ?: mimeOf(name), chooser)
 
     override fun hasInstaller(): Boolean = ExtensionHost.store(app).isEnabled(installer)
 }

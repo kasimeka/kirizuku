@@ -1,5 +1,6 @@
 package moe.shizuku.manager.ui.screen
 
+import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,19 +18,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
-import moe.shizuku.manager.ext.manifest.ManifestResult
 import moe.shizuku.manager.ext.store.ExtensionCatalog
-import moe.shizuku.manager.ext.store.ExtensionHost
-import moe.shizuku.manager.ext.store.ExtensionStore
+import moe.shizuku.manager.ext.store.ExtensionChannel
+import moe.shizuku.manager.ext.store.ExtensionPackage
 import moe.shizuku.manager.ext.store.ExtensionUpdate
 import moe.shizuku.manager.ext.store.InstallResult
+import moe.shizuku.manager.ext.store.InstalledExtension
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.PillButton
 import moe.shizuku.manager.ui.component.PillButtonQuiet
@@ -65,25 +63,60 @@ internal class ExtensionUpdatesState {
     fun drop(update: ExtensionUpdate) {
         offered = offered - update
     }
+
+    /** Offers what there is for [extensions], or says that there is nothing. */
+    suspend fun check(context: Context, extensions: List<InstalledExtension>) {
+        val check = ExtensionCatalog.checkUpdates(extensions)
+        if (check.updates.isNotEmpty()) {
+            offer(check.updates)
+            return
+        }
+        val text = if (check.unanswered > 0) R.string.update_check_failed else R.string.ext_updates_none
+        Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    }
 }
 
-private suspend fun install(store: ExtensionStore, update: ExtensionUpdate): UpdateOutcome {
-    val bytes = ExtensionCatalog.downloadAsset(update.asset) ?: return UpdateOutcome.Failed("download failed")
-    return withContext(Dispatchers.IO) {
-        when (val inspected = store.inspectPackage(bytes, update.asset.name)) {
-            is ManifestResult.Err -> UpdateOutcome.Failed(inspected.reason)
-            is ManifestResult.Ok -> {
-                val manifest = inspected.manifest
-                if ((manifest.capabilities - update.extension.manifest.capabilities).isNotEmpty()) {
-                    UpdateOutcome.NeedsReview(
-                        PendingExtensionInstall(update.asset.name, bytes, manifest, update.repoFullName)
-                    )
-                } else {
-                    store.installPackage(bytes, update.asset.name, update.repoFullName).asOutcome()
-                }
+/** Puts what [source] has in the place of [installed]. */
+private suspend fun replace(
+    context: Context,
+    installed: InstalledExtension,
+    source: ExtensionPackage,
+): UpdateOutcome =
+    when (val read = PendingExtensionInstall.download(context, source)) {
+        is PendingExtensionInstall.Read.Failed -> UpdateOutcome.Failed(read.reason)
+        is PendingExtensionInstall.Read.Ready ->
+            if ((read.install.manifest.capabilities - installed.manifest.capabilities).isEmpty()) {
+                read.install.install(context).asOutcome()
+            } else {
+                UpdateOutcome.NeedsReview(read.install)
             }
-        }
     }
+
+private fun say(context: Context, outcome: UpdateOutcome) {
+    val text =
+        when (outcome) {
+            is UpdateOutcome.Installed -> context.getString(R.string.ext_installed, outcome.name)
+            is UpdateOutcome.Failed -> context.getString(R.string.ext_install_failed, outcome.reason)
+            is UpdateOutcome.NeedsReview -> return
+        }
+    Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+}
+
+/** Moves [installed] to the newest that [channel] has, after a review in [state] when that asks for more. */
+internal suspend fun switchChannel(
+    context: Context,
+    installed: InstalledExtension,
+    channel: ExtensionChannel,
+    state: ExtensionUpdatesState,
+) {
+    val source = installed.sourceRepo?.let { ExtensionCatalog.find(it, installed.manifest.id.value, channel) }
+    if (source == null) {
+        Toast.makeText(context, R.string.ext_discover_no_asset, Toast.LENGTH_LONG).show()
+        return
+    }
+    val outcome = replace(context, installed, source)
+    say(context, outcome)
+    if (outcome is UpdateOutcome.NeedsReview) state.review = outcome.install
 }
 
 private fun InstallResult.asOutcome(): UpdateOutcome =
@@ -100,26 +133,14 @@ internal fun ExtensionUpdateDialogs(
     onFailed: (ExtensionUpdate) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
-    val store = remember(context) { ExtensionHost.store(context) }
-
-    fun say(outcome: UpdateOutcome) {
-        val text =
-            when (outcome) {
-                is UpdateOutcome.Installed -> resources.getString(R.string.ext_installed, outcome.name)
-                is UpdateOutcome.Failed -> resources.getString(R.string.ext_install_failed, outcome.reason)
-                is UpdateOutcome.NeedsReview -> return
-            }
-        Toast.makeText(context, text, Toast.LENGTH_LONG).show()
-    }
 
     fun update(updates: List<ExtensionUpdate>) {
         scope.launch {
             state.installing = true
             for (update in updates) {
-                val outcome = install(store, update)
-                say(outcome)
+                val outcome = replace(context, update.extension, update.source)
+                say(context, outcome)
                 when (outcome) {
                     is UpdateOutcome.Installed -> {
                         state.drop(update)
@@ -143,14 +164,11 @@ internal fun ExtensionUpdateDialogs(
         CapabilityReviewDialog(
             manifest = review.manifest,
             onDismiss = { state.review = null },
-            onConfirm = {
+            onConfirm = { parts ->
                 state.review = null
                 scope.launch {
-                    val outcome =
-                        withContext(Dispatchers.IO) {
-                            store.installPackage(review.bytes, review.fileName, review.sourceRepo).asOutcome()
-                        }
-                    say(outcome)
+                    val outcome = review.install(context, parts).asOutcome()
+                    say(context, outcome)
                     if (outcome is UpdateOutcome.Installed) onInstalled()
                 }
             },

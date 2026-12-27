@@ -2,7 +2,6 @@ package moe.shizuku.manager.ext.store
 
 import java.io.IOException
 import java.net.HttpURLConnection
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -11,6 +10,8 @@ import kotlinx.coroutines.withContext
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ext.cap.userLanguageTags
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
+import moe.shizuku.manager.ext.manifest.ManifestLoader
+import moe.shizuku.manager.ext.manifest.ManifestResult
 import moe.shizuku.manager.ext.manifest.ManifestText
 import moe.shizuku.manager.utils.SimpleHttp
 import org.json.JSONObject
@@ -27,7 +28,7 @@ data class ExtensionRepo(
         get() = fullName.substringAfter('/')
 }
 
-/** A single discoverable Lua extension module (multiple may come from one repository's `index.v3.json`). */
+/** A single discoverable Lua extension module (multiple may come from one repository's `index.json`). */
 data class CatalogEntry(
     val repoFullName: String,
     val moduleId: String,
@@ -75,8 +76,25 @@ data class ExtensionUpdate(
     val currentVersion: String,
     val latestVersion: String,
     val changelog: String,
-    val asset: ExtensionReleaseAsset,
+    val source: ExtensionPackage,
 )
+
+enum class ExtensionChannel {
+    RELEASES,
+    HEAD,
+}
+
+/** One package to download. */
+sealed interface ExtensionPackage {
+    val repoFullName: String
+
+    data class Released(override val repoFullName: String, val asset: ExtensionReleaseAsset) : ExtensionPackage
+
+    data class Head(override val repoFullName: String, val place: ExtensionPlace, val track: ExtensionTrack.Head) :
+        ExtensionPackage
+}
+
+class DownloadedPackage(val fileName: String, val bytes: ByteArray, val track: ExtensionTrack)
 
 /** What a repository says about the extensions in it. */
 internal sealed interface RepoIndex {
@@ -96,7 +114,7 @@ data class ExtensionUpdateCheck(val updates: List<ExtensionUpdate>, val asked: I
 
 /**
  * Discovers Lua extensions from GitHub repositories tagged `kirizuku-extensions` / `kiri-extensions` (supporting both
- * multi-module `index.v3.json` repos and single-module `manifest.lua` repos), and checks for independent module updates
+ * multi-module `index.json` repos and single-module `manifest.lua` repos), and checks for independent module updates
  * with GitHub release changelogs.
  */
 object ExtensionCatalog {
@@ -109,12 +127,9 @@ object ExtensionCatalog {
     private val FILE_MIRRORS = listOf(GH_PROXY, "https://ghfast.top/", "https://ghproxy.net/")
     private const val CHECKS_AT_ONCE = 6
     private const val JSON_BYTES_MAX = 1024 * 1024
-    private const val MANIFEST_CHECK_BYTES_MAX = 16 * 1024
-
-    /** One index for each extension API, so that an app never reads of extensions it cannot run. */
-    private const val INDEX = "index.v${ExtensionManifest.CURRENT_API_VERSION}.json"
-
-    private val verifiedSingleManifest = ConcurrentHashMap<String, Boolean>()
+    private const val MANIFEST_BYTES_MAX = 16 * 1024
+    private const val REPO_ARCHIVE_BYTES_MAX = 32 * 1024 * 1024
+    private const val COMMITS_SHOWN_MAX = 20
 
     suspend fun discover(topics: List<String> = TOPICS): List<CatalogEntry> =
         withContext(Dispatchers.IO) {
@@ -165,29 +180,80 @@ object ExtensionCatalog {
             )
         }
 
-    suspend fun latestRelease(fullName: String): ExtensionRelease? =
+    /** What [channel] has of the extension [id], or null when it has none or did not answer. */
+    suspend fun find(repoFullName: String, id: String, channel: ExtensionChannel): ExtensionPackage? =
         withContext(Dispatchers.IO) {
-            val body =
-                runCatching { getJson("https://api.github.com/repos/$fullName/releases/latest") }.getOrNull()
-                    ?: return@withContext null
-            parseRelease(body)
+            when (channel) {
+                ExtensionChannel.RELEASES -> {
+                    val name =
+                        when (val index = fetchIndex(ExtensionRepo(fullName = repoFullName))) {
+                            is RepoIndex.Listed ->
+                                index.entries.firstOrNull { it.moduleId == id }?.assetName ?: return@withContext null
+                            RepoIndex.Missing -> null
+                            RepoIndex.Unread -> return@withContext null
+                        }
+                    fetchRelease(repoFullName)?.assetFor(name)?.let { ExtensionPackage.Released(repoFullName, it) }
+                }
+                ExtensionChannel.HEAD -> {
+                    val commit = fetchCommits(repoFullName)?.newest ?: return@withContext null
+                    fetchTree(repoFullName, commit.sha)?.let { headPackage(repoFullName, commit, it, id) }
+                }
+            }
         }
 
-    suspend fun downloadAsset(asset: ExtensionReleaseAsset): ByteArray? =
+    suspend fun download(source: ExtensionPackage): DownloadedPackage? =
         withContext(Dispatchers.IO) {
-            val candidates = listOf(asset.url) + FILE_MIRRORS.map { it + asset.url }
-            for (url in candidates) {
-                val bytes =
-                    runCatching {
-                            SimpleHttp.get(url).use { resp ->
-                                if (!resp.isSuccessful) return@use null
-                                ExtensionStore.readBounded(resp.byteStream(), ExtensionStore.ARCHIVE_BYTES_MAX)
-                            }
-                        }
+            when (source) {
+                is ExtensionPackage.Released ->
+                    downloadFile(source.asset.url, ExtensionStore.ARCHIVE_BYTES_MAX)?.let {
+                        DownloadedPackage(source.asset.name, it, ExtensionTrack.Releases)
+                    }
+                is ExtensionPackage.Head -> {
+                    val url = "https://github.com/${source.repoFullName}/archive/${source.track.commit}.zip"
+                    val archive = downloadFile(url, REPO_ARCHIVE_BYTES_MAX) ?: return@withContext null
+                    runCatching { packageFrom(archive.inputStream(), source.place) }
                         .getOrNull()
-                if (bytes != null && bytes.isNotEmpty()) return@withContext bytes
+                        ?.let { DownloadedPackage("${source.track.shown}.kiri", it, source.track) }
+                }
             }
-            null
+        }
+
+    private fun downloadFile(address: String, bytesMax: Int): ByteArray? =
+        (listOf(address) + FILE_MIRRORS.map { it + address }).firstNotNullOfOrNull { url ->
+            runCatching {
+                    SimpleHttp.get(url).use { resp ->
+                        if (resp.isSuccessful) ExtensionStore.readBounded(resp.byteStream(), bytesMax) else null
+                    }
+                }
+                .getOrNull()
+                ?.takeIf { it.isNotEmpty() }
+        }
+
+    private fun fetchRelease(repoFullName: String): ExtensionRelease? =
+        runCatching { parseRelease(getJson("https://api.github.com/repos/$repoFullName/releases/latest")) }.getOrNull()
+
+    private fun fetchCommits(repoFullName: String): HeadCommits? =
+        runCatching {
+                HeadCommits.parse(
+                    getJson("https://api.github.com/repos/$repoFullName/commits?per_page=$COMMITS_SHOWN_MAX")
+                )
+            }
+            .getOrNull()
+
+    private fun fetchTree(repoFullName: String, commit: String): HeadTree? =
+        runCatching {
+                HeadTree.parse(getJson("https://api.github.com/repos/$repoFullName/git/trees/$commit?recursive=1"))
+            }
+            .getOrNull()
+
+    private fun headPackage(
+        repoFullName: String,
+        commit: HeadCommits.Commit,
+        tree: HeadTree,
+        id: String,
+    ): ExtensionPackage.Head? =
+        tree.placeOf(id)?.let { place ->
+            ExtensionPackage.Head(repoFullName, place, ExtensionTrack.Head(commit.sha, tree.revisionOf(place)))
         }
 
     internal fun mergeRepos(lists: List<List<ExtensionRepo>>): List<ExtensionRepo> {
@@ -226,7 +292,7 @@ object ExtensionCatalog {
         }
     }
 
-    /** Named in the closest of [languages]. */
+    /** The modules that this app can run, named in the closest of [languages]. */
     internal fun parseIndexJson(
         body: String,
         repo: ExtensionRepo,
@@ -240,6 +306,7 @@ object ExtensionCatalog {
                 val id = obj.optString("id", "").trim()
                 val name = obj.optString("name", id).trim()
                 if (id.isEmpty() || name.isEmpty()) continue
+                if (obj.optInt("api") != ExtensionManifest.CURRENT_API_VERSION) continue
                 val description = obj.optString("description", "").takeIf { it != "null" }.orEmpty()
                 val translations = ManifestText.allFromJson(obj.optJSONObject("translations"))
                 val text = ManifestText.choose(languages, ManifestText(name, description), translations)
@@ -301,12 +368,47 @@ object ExtensionCatalog {
         return cleaned.split('.').mapNotNull { it.toIntOrNull() }
     }
 
-    /** Null when the repository's release or its index could not be read. */
+    /** Null when nothing was found and something could not be read. */
     private fun checkRepoUpdates(repoFullName: String, modules: List<InstalledExtension>): List<ExtensionUpdate>? {
-        val release =
-            runCatching { getJson("https://api.github.com/repos/$repoFullName/releases/latest") }
-                .getOrNull()
-                ?.let(::parseRelease) ?: return null
+        val (onHead, released) = modules.partition { it.track is ExtensionTrack.Head }
+        val answers =
+            listOfNotNull(
+                released.takeIf { it.isNotEmpty() }?.let { runCatching { checkReleases(repoFullName, it) } },
+                onHead.takeIf { it.isNotEmpty() }?.let { runCatching { checkHead(repoFullName, it) } },
+            )
+        val found = answers.mapNotNull { it.getOrNull() }
+        return found.flatten().takeIf { it.isNotEmpty() || found.size == answers.size }
+    }
+
+    private fun checkHead(repoFullName: String, modules: List<InstalledExtension>): List<ExtensionUpdate>? {
+        val commits = fetchCommits(repoFullName) ?: return null
+        val moved = modules.filter { (it.track as? ExtensionTrack.Head)?.commit != commits.newest.sha }
+        if (moved.isEmpty()) return emptyList()
+        return fetchTree(repoFullName, commits.newest.sha)?.let { headUpdates(repoFullName, commits, it, moved) }
+    }
+
+    /** The [modules] whose own files are others in [tree] than where they were taken from. */
+    internal fun headUpdates(
+        repoFullName: String,
+        commits: HeadCommits,
+        tree: HeadTree,
+        modules: List<InstalledExtension>,
+    ): List<ExtensionUpdate> = modules.mapNotNull { ext ->
+        val installed = ext.track as? ExtensionTrack.Head ?: return@mapNotNull null
+        val newest = headPackage(repoFullName, commits.newest, tree, ext.manifest.id.value) ?: return@mapNotNull null
+        if (newest.track.revision == installed.revision) return@mapNotNull null
+        ExtensionUpdate(
+            extension = ext,
+            repoFullName = repoFullName,
+            currentVersion = installed.shown,
+            latestVersion = newest.track.shown,
+            changelog = commits.notesSince(installed.commit),
+            source = newest,
+        )
+    }
+
+    private fun checkReleases(repoFullName: String, modules: List<InstalledExtension>): List<ExtensionUpdate>? {
+        val release = fetchRelease(repoFullName) ?: return null
         val index = fetchIndex(ExtensionRepo(fullName = repoFullName))
         return if (index == RepoIndex.Unread) null else updatesIn(release, index, repoFullName, modules)
     }
@@ -339,7 +441,7 @@ object ExtensionCatalog {
                 currentVersion = ext.manifest.version,
                 latestVersion = latestVersion,
                 changelog = release.body,
-                asset = asset,
+                source = ExtensionPackage.Released(repoFullName, asset),
             )
         }
     }
@@ -347,16 +449,23 @@ object ExtensionCatalog {
     private fun expandRepo(repo: ExtensionRepo): List<CatalogEntry> =
         when (val index = fetchIndex(repo)) {
             is RepoIndex.Listed -> index.entries
-            RepoIndex.Missing -> if (hasRootManifest(repo)) listOf(onlyEntry(repo)) else emptyList()
+            RepoIndex.Missing -> listOfNotNull(fetchManifest(repo)?.let { onlyEntry(repo, it, userLanguages()) })
             RepoIndex.Unread -> emptyList()
         }
 
-    private fun onlyEntry(repo: ExtensionRepo) =
+    /** The one extension of a repository, or null when this app cannot run what [manifest] describes. */
+    internal fun onlyEntry(repo: ExtensionRepo, manifest: String, languages: List<String>): CatalogEntry? {
+        val extension = (ManifestLoader.load(manifest) as? ManifestResult.Ok)?.manifest?.inFirstOf(languages)
+        return if (extension == null) null else onlyEntry(repo, extension)
+    }
+
+    private fun onlyEntry(repo: ExtensionRepo, manifest: ExtensionManifest) =
         CatalogEntry(
             repoFullName = repo.fullName,
-            moduleId = repo.name.lowercase(),
-            name = repo.name,
-            description = repo.description,
+            moduleId = manifest.id.value,
+            name = manifest.name,
+            description = manifest.description,
+            version = manifest.version,
             stars = repo.stars,
             ownerLogin = repo.ownerLogin,
             htmlUrl = repo.htmlUrl.ifBlank { "https://github.com/${repo.fullName}" },
@@ -365,7 +474,7 @@ object ExtensionCatalog {
 
     private fun fetchIndex(repo: ExtensionRepo): RepoIndex =
         runCatching {
-                val url = "https://raw.githubusercontent.com/${repo.fullName}/${repo.defaultBranch}/$INDEX"
+                val url = "https://raw.githubusercontent.com/${repo.fullName}/${repo.defaultBranch}/index.json"
                 SimpleHttp.get(url, connectTimeoutMs = 8_000, readTimeoutMs = 10_000).use { resp ->
                     val body =
                         if (resp.isSuccessful) ExtensionStore.readBounded(resp.byteStream(), JSON_BYTES_MAX) else null
@@ -373,7 +482,7 @@ object ExtensionCatalog {
                         resp.code,
                         body?.toString(Charsets.UTF_8),
                         repo,
-                        userLanguageTags(ShizukuApplication.appContext),
+                        userLanguages(),
                     )
                 }
             }
@@ -386,16 +495,13 @@ object ExtensionCatalog {
             else -> RepoIndex.Listed(parseIndexJson(body, repo, languages))
         }
 
-    private fun hasRootManifest(repo: ExtensionRepo): Boolean {
-        val key = repo.fullName.lowercase()
-        verifiedSingleManifest[key]?.let {
-            return it
-        }
-        val url = "https://raw.githubusercontent.com/${repo.fullName}/${repo.defaultBranch}/manifest.lua"
-        val ok = fetchRaw(url, MANIFEST_CHECK_BYTES_MAX)?.isNotEmpty() == true
-        verifiedSingleManifest[key] = ok
-        return ok
-    }
+    private fun userLanguages(): List<String> = userLanguageTags(ShizukuApplication.appContext)
+
+    private fun fetchManifest(repo: ExtensionRepo): String? =
+        fetchRaw(
+            "https://raw.githubusercontent.com/${repo.fullName}/${repo.defaultBranch}/manifest.lua",
+            MANIFEST_BYTES_MAX,
+        )
 
     private fun fetchRaw(url: String, maxBytes: Int): String? =
         runCatching {

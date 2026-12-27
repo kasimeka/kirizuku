@@ -1,7 +1,7 @@
 return {
   id = "shell",
   name = "Shell",
-  version = "1.2.0",
+  version = "1.3.0",
   description = "Interactive Shizuku shell with history, bookmarks, library, and autocomplete",
   translations = {
     ["zh-Hans"] = {
@@ -13,7 +13,13 @@ return {
   api = 3,
   min_sdk = 24,
   entry = "init.lua",
+  app = {
+    name = "Shell",
+    icon = "outlined.terminal",
+    launcher = true,
+  },
   capabilities = {
+    "app",
     "apps.read",
     "prefs",
     "shell",

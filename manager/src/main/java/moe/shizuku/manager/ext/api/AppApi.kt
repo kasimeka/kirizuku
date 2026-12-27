@@ -5,6 +5,7 @@ import kotlinx.coroutines.runBlocking
 import moe.shizuku.manager.ext.app.AppChange
 import moe.shizuku.manager.ext.app.ExtensionApps
 import moe.shizuku.manager.ext.app.OpenedInbox
+import moe.shizuku.manager.ext.app.parts
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ext.vm.LuaValue
@@ -12,7 +13,7 @@ import moe.shizuku.manager.ext.vm.LuaValue
 internal fun appApi(app: Context): ApiNamespace =
     apiNamespace("app") {
         on("status") { record("state" to ExtensionApps.state(app, manifest()).name.lowercase().lua()) }
-        on("add") { runBlocking { ExtensionApps.add(app, manifest()) }.lua() }
+        on("add") { runBlocking { manifest().let { ExtensionApps.choose(app, it, it.app?.parts.orEmpty()) } }.lua() }
         on("remove") { runBlocking { ExtensionApps.remove(app, context.extensionId) }.lua() }
         on("opened") {
             OpenedInbox.take(context.extensionId)?.let { opened ->

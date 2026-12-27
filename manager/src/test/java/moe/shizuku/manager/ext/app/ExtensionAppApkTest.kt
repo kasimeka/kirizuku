@@ -149,4 +149,24 @@ class ExtensionAppApkTest {
 
         assertEquals(packages.size, packages.toSet().size)
     }
+
+    @Test
+    fun `only what the user chose is in the app, and it is remembered there`() {
+        val whole = app(launcher = true)
+        assertEquals(ExtensionAppPart.entries.toSet(), whole.parts)
+        val digests =
+            listOf(whole.parts, setOf(ExtensionAppPart.ICON), setOf(ExtensionAppPart.OPEN_WITH)).map { chosen ->
+                val build = buildOf("notes", whole.only(chosen))
+                val application = manifestOf(build).applicationElement
+                val filters = application.children("activity").single().children("intent-filter")
+                val actions = filters.flatMap { it.children("action") }.mapNotNull { it.text(name) }
+                assertEquals(ExtensionAppPart.ICON in chosen, "android.intent.action.MAIN" in actions)
+                assertEquals(ExtensionAppPart.OPEN_WITH in chosen, "android.intent.action.VIEW" in actions)
+                val remembered =
+                    application.children("meta-data").single { it.text(name) == APP_PARTS_META_DATA }.text(value)
+                assertEquals(chosen, decodeParts(checkNotNull(remembered)))
+                build.digest
+            }
+        assertEquals(digests.size, digests.toSet().size)
+    }
 }

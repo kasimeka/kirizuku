@@ -14,6 +14,10 @@ object ArchiveCodec {
     const val ARCHIVE_ENTRIES_MAX = 32_768
     const val ARCHIVE_UNPACKED_BYTES_MAX = 2L * 1024 * 1024 * 1024
     private const val TAR_BLOCK_BYTES = 512
+    const val HEAD_BYTES = TAR_BLOCK_BYTES
+    private val ZIP_MAGIC = byteArrayOf(0x50, 0x4B, 0x03, 0x04)
+    private val EMPTY_ZIP_MAGIC = byteArrayOf(0x50, 0x4B, 0x05, 0x06)
+    private val GZIP_MAGIC = byteArrayOf(0x1F, 0x8B.toByte())
     private const val BUFFER_BYTES = 64 * 1024
     private const val OCTAL = 8
     private const val BYTE_MASK = 0xFF
@@ -55,6 +59,15 @@ object ArchiveCodec {
                     else -> null
                 }
             }
+
+            /** By the first bytes of a file, whatever it is called; needs [HEAD_BYTES] of them to know a tar. */
+            fun fromContent(head: ByteArray): Format? =
+                when {
+                    head.startsWith(ZIP_MAGIC) || head.startsWith(EMPTY_ZIP_MAGIC) -> ZIP
+                    head.startsWith(GZIP_MAGIC) -> TAR_GZ
+                    head.size >= TAR_BLOCK_BYTES && isTarHeader(head) -> TAR
+                    else -> null
+                }
 
             fun fromWire(value: String): Format? = entries.firstOrNull { it.wire == value }
         }
@@ -153,13 +166,23 @@ object ArchiveCodec {
         header[TarField.TYPE.offset] = (if (source.directory) '5' else '0').code.toByte()
         writeAscii(header, TarField.MAGIC, "ustar\u0000")
         writeAscii(header, TarField.VERSION, "00")
-        // The sum counts its own field as spaces.
-        writeAscii(header, TarField.CHECKSUM, " ".repeat(TarField.CHECKSUM.length))
-        val sum = header.sumOf { it.toInt() and BYTE_MASK }
-        val digits = sum.toString(OCTAL).padStart(TarField.CHECKSUM.length - 2, '0')
+        val digits = checksumOf(header).toString(OCTAL).padStart(TarField.CHECKSUM.length - 2, '0')
         writeAscii(header, TarField.CHECKSUM, "$digits\u0000 ")
         return header
     }
+
+    /** The sum counts its own field as spaces. */
+    private fun checksumOf(header: ByteArray): Int {
+        val field = TarField.CHECKSUM.offset until TarField.CHECKSUM.offset + TarField.CHECKSUM.length
+        return header.withIndex().sumOf { (at, byte) -> if (at in field) ' '.code else byte.toInt() and BYTE_MASK }
+    }
+
+    /** Old tars have no magic number, and every one has this sum. */
+    private fun isTarHeader(header: ByteArray): Boolean =
+        parseOctal(header, TarField.CHECKSUM) == checksumOf(header).toLong()
+
+    private fun ByteArray.startsWith(prefix: ByteArray): Boolean =
+        size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
 
     /** A tar names a file's size before its bytes, so no more than that may follow. */
     private class ExactOutputStream(private val output: OutputStream, var missing: Long) : OutputStream() {
@@ -279,7 +302,9 @@ object ArchiveCodec {
         return count
     }
 
+    @Throws(IOException::class)
     private fun parseTarHeader(header: ByteArray): ArchiveEntryInfo {
+        if (!isTarHeader(header)) throw IOException("not a tar, or a damaged one")
         val name = readCString(header, TarField.NAME)
         val prefix = readCString(header, TarField.PREFIX)
         val fullName = if (prefix.isNotEmpty()) "$prefix/$name" else name

@@ -1,10 +1,14 @@
 package moe.shizuku.manager.files
 
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.OutputStream
+import java.util.zip.GZIPOutputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -64,5 +68,28 @@ class ArchiveCodecTest {
         assertEquals(ArchiveCodec.Format.XAPK, ArchiveCodec.Format.fromName("game.xapk"))
         assertEquals(ArchiveCodec.Format.TAR, ArchiveCodec.Format.fromName("logs.tar"))
         assertEquals(ArchiveCodec.Format.ZIP, ArchiveCodec.Format.fromName("files.zip"))
+    }
+
+    @Test
+    fun `an archive is known by its content, whatever it is called`() {
+        fun headOf(format: ArchiveCodec.Format): ByteArray {
+            val out = ByteArrayOutputStream()
+            write(out, format, listOf("hello.txt" to "hello".toByteArray()))
+            return out.toByteArray().copyOf(ArchiveCodec.HEAD_BYTES)
+        }
+        for (format in listOf(ArchiveCodec.Format.ZIP, ArchiveCodec.Format.TAR, ArchiveCodec.Format.TAR_GZ)) {
+            assertEquals(format, ArchiveCodec.Format.fromContent(headOf(format)))
+        }
+        assertNull(ArchiveCodec.Format.fromContent(ByteArray(ArchiveCodec.HEAD_BYTES)))
+        assertNull(ArchiveCodec.Format.fromContent("just a note".toByteArray()))
+    }
+
+    @Test
+    fun `a gzip that holds no tar is refused`() {
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { it.write(ByteArray(2 * ArchiveCodec.HEAD_BYTES) { 'a'.code.toByte() }) }
+        assertThrows(IOException::class.java) {
+            ArchiveCodec.list(out.toByteArray().inputStream(), ArchiveCodec.Format.TAR_GZ)
+        }
     }
 }

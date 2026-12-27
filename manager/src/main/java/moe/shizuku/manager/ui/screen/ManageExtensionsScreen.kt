@@ -3,7 +3,6 @@ package moe.shizuku.manager.ui.screen
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -13,9 +12,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
@@ -37,7 +39,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -46,9 +47,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
-import moe.shizuku.manager.ext.app.AppChange
-import moe.shizuku.manager.ext.app.ExtensionAppState
+import moe.shizuku.manager.ext.app.ExtensionAppPart
 import moe.shizuku.manager.ext.app.ExtensionApps
+import moe.shizuku.manager.ext.app.parts
 import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.cap.ExtensionGrant
 import moe.shizuku.manager.ext.cap.RiskLevel
@@ -56,9 +57,11 @@ import moe.shizuku.manager.ext.cap.shownLabel
 import moe.shizuku.manager.ext.cap.shownSummary
 import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
-import moe.shizuku.manager.ext.store.ExtensionCatalog
+import moe.shizuku.manager.ext.store.ExtensionChannel
 import moe.shizuku.manager.ext.store.ExtensionHost
+import moe.shizuku.manager.ext.store.ExtensionTrack
 import moe.shizuku.manager.ext.store.InstalledExtension
+import moe.shizuku.manager.ext.store.shown
 import moe.shizuku.manager.ext.ui.IconRegistry
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.BarNavigation
@@ -84,12 +87,15 @@ private enum class ExtensionFilter(val label: String) {
     AVAILABLE("Available"),
 }
 
+/** Whether its name, id or description has [query] in it, whatever the case. */
+internal fun InstalledExtension.matches(query: String): Boolean =
+    listOf(manifest.name, manifest.id.value, manifest.description).any { it.contains(query.trim(), ignoreCase = true) }
+
 /** Full-screen Material 3 Expressive manager for built-in, optional, and custom Lua extensions. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ManageExtensionsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
 
     var refresh by remember { mutableIntStateOf(0) }
@@ -98,32 +104,31 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
     var filter by remember { mutableStateOf(ExtensionFilter.INSTALLED) }
     var allExtensions by remember { mutableStateOf<List<InstalledExtension>>(emptyList()) }
     var extensionGrants by remember { mutableStateOf<Map<String, Map<Capability, ExtensionGrant>>>(emptyMap()) }
-    var installedApps by remember { mutableStateOf<Set<ExtensionId>>(emptySet()) }
+    var appParts by remember { mutableStateOf<Map<ExtensionId, Set<ExtensionAppPart>>>(emptyMap()) }
+    var adding by remember { mutableStateOf<InstalledExtension?>(null) }
     var guideDialogOpen by remember { mutableStateOf(false) }
+    var switching by remember { mutableStateOf<ExtensionId?>(null) }
     var checkingUpdates by remember { mutableStateOf(false) }
     val updates = remember { ExtensionUpdatesState() }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
     LaunchedEffect(refresh) {
-        val (loaded, grants, apps) =
+        val (loaded, grants, parts) =
             withContext(Dispatchers.IO) {
                 val items = ExtensionHost.store(context).listEffective()
                 val perms = ExtensionHost.permissions(context)
                 Triple(
                     items,
                     items.associate { ext -> ext.manifest.id.value to perms.listGrants(ext.manifest.id) },
-                    items
-                        .map { it.manifest }
-                        .filter { ExtensionApps.state(context, it) != ExtensionAppState.ABSENT }
-                        .mapTo(HashSet()) { it.id },
+                    items.associate { it.manifest.id to ExtensionApps.parts(context, it.manifest) },
                 )
             }
         allExtensions = loaded
         extensionGrants = grants
-        installedApps = apps
+        appParts = parts
     }
 
-    val query = searchQuery.trim().lowercase()
+    val query = searchQuery.trim()
     val filtered =
         remember(allExtensions, filter, query) {
             allExtensions.filter { ext ->
@@ -134,12 +139,7 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                         ExtensionFilter.CUSTOM -> !ext.builtIn && !ext.hidden
                         ExtensionFilter.AVAILABLE -> ext.hidden
                     }
-                val matchesQuery =
-                    query.isEmpty() ||
-                        ext.manifest.name.lowercase().contains(query) ||
-                        ext.manifest.id.value.lowercase().contains(query) ||
-                        ext.manifest.description.lowercase().contains(query)
-                matchesFilter && matchesQuery
+                matchesFilter && ext.matches(query)
             }
         }
 
@@ -189,21 +189,8 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                     ) {
                         checkingUpdates = true
                         scope.launch {
-                            val check = ExtensionCatalog.checkUpdates(allExtensions)
+                            updates.check(context, allExtensions)
                             checkingUpdates = false
-                            if (check.updates.isEmpty()) {
-                                Toast.makeText(
-                                        context,
-                                        resources.getString(
-                                            if (check.unanswered > 0) R.string.update_check_failed
-                                            else R.string.ext_updates_none
-                                        ),
-                                        Toast.LENGTH_SHORT,
-                                    )
-                                    .show()
-                            } else {
-                                updates.offer(check.updates)
-                            }
                         }
                     }
                     IconAction(
@@ -258,8 +245,12 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
             } else {
                 items(filtered, key = { it.manifest.id.value }) { ext ->
                     val extId = ext.manifest.id
-                    val sensitiveCaps = ext.manifest.capabilities.filter { it.risk != RiskLevel.STANDARD }
                     val grants = extensionGrants[extId.value].orEmpty()
+                    // The switches of its app are the consent that [Capability.APP] would ask for.
+                    val sensitiveCaps =
+                        ext.manifest.capabilities.filter {
+                            it.risk != RiskLevel.STANDARD && (it != Capability.APP || it in grants)
+                        }
                     SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
                         item {
                             SegmentedListItem(
@@ -269,7 +260,9 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                                 supportingContent = {
                                     val kind = if (ext.builtIn) "built-in" else "custom"
                                     val repoSuffix = ext.sourceRepo?.let { " · $it" }.orEmpty()
-                                    Text("${extId.value} · v${ext.manifest.version} · $kind$repoSuffix")
+                                    val head =
+                                        (ext.track as? ExtensionTrack.Head)?.let { " · HEAD ${it.shown}" }.orEmpty()
+                                    Text("${extId.value} · v${ext.manifest.version}$head · $kind$repoSuffix")
                                 },
                                 trailingContent =
                                     if (ext.hidden) {
@@ -278,11 +271,15 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                                                 icon = Icons.Filled.Add,
                                                 contentDescription = stringResource(R.string.ext_add),
                                             ) {
-                                                scope.launch {
-                                                    withContext(Dispatchers.IO) {
-                                                        ExtensionHost.addBuiltIn(context, ext)
+                                                if (ext.manifest.app != null) {
+                                                    adding = ext
+                                                } else {
+                                                    scope.launch {
+                                                        withContext(Dispatchers.IO) {
+                                                            ExtensionHost.addBuiltIn(context, ext)
+                                                        }
+                                                        refresh++
                                                     }
-                                                    refresh++
                                                 }
                                             }
                                         }
@@ -333,32 +330,45 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                             )
                         }
 
-                        val app = ext.manifest.app
-                        if (app != null && !ext.hidden) {
+                        if (ext.sourceRepo != null && !ext.hidden) {
                             item {
+                                val detail =
+                                    if (switching == extId) R.string.ext_discover_downloading
+                                    else R.string.ext_channel_switch_desc
                                 SegmentedListItem(
                                     centerSlots = true,
-                                    leadingContent = {
-                                        Icon(IconRegistry.resolve(app.icon), contentDescription = null)
-                                    },
-                                    headlineContent = { Text(app.name) },
-                                    supportingContent = { Text(stringResource(R.string.ext_app_desc)) },
-                                    switchState = extId in installedApps,
+                                    switchEnabled = switching == null,
+                                    leadingContent = { Icon(Icons.Outlined.Code, contentDescription = null) },
+                                    headlineContent = { Text(stringResource(R.string.ext_channel_head)) },
+                                    supportingContent = { Text(stringResource(detail)) },
+                                    switchState = ext.track is ExtensionTrack.Head,
                                     onSwitchChange = { wanted ->
+                                        switching = extId
                                         scope.launch {
-                                            val change =
-                                                if (wanted) {
-                                                    ExtensionApps.add(context, ext.manifest)
-                                                } else {
-                                                    ExtensionApps.remove(context, extId)
-                                                }
-                                            if (change is AppChange.Failed) {
-                                                Toast.makeText(context, change.reason, Toast.LENGTH_LONG).show()
-                                            }
+                                            val channel =
+                                                if (wanted) ExtensionChannel.HEAD else ExtensionChannel.RELEASES
+                                            switchChannel(context, ext, channel, updates)
+                                            switching = null
                                             refresh++
                                         }
                                     },
                                 )
+                            }
+                        }
+
+                        val app = ext.manifest.app
+                        if (app != null && !ext.hidden) {
+                            val chosen = appParts[extId].orEmpty()
+                            app.parts.forEach { part ->
+                                item {
+                                    ExtensionAppPartRow(app, part, checked = part in chosen) { wanted ->
+                                        scope.launch {
+                                            val parts = if (wanted) chosen + part else chosen - part
+                                            chooseExtensionApp(context, ext.manifest, parts)
+                                            refresh++
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -427,6 +437,22 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
     }
 
     ExtensionUpdateDialogs(updates, onInstalled = { refresh++ })
+
+    adding?.let { ext ->
+        fun add(parts: Set<ExtensionAppPart>) {
+            adding = null
+            scope.launch {
+                withContext(Dispatchers.IO) { ExtensionHost.addBuiltIn(context, ext) }
+                chooseExtensionApp(context, ext.manifest, parts)
+                refresh++
+            }
+        }
+        ExtensionAppDialog(
+            manifests = listOf(ext.manifest),
+            onDismiss = { add(emptySet()) },
+            onConfirm = { chosen -> add(chosen.getValue(ext.manifest.id)) },
+        )
+    }
 
     if (guideDialogOpen) {
         ExtensionGuideDialog(onDismiss = { guideDialogOpen = false })
@@ -505,20 +531,27 @@ internal fun ExtensionGuideDialog(onDismiss: () -> Unit) {
 internal fun CapabilityReviewDialog(
     manifest: ExtensionManifest,
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
+    onConfirm: (Set<ExtensionAppPart>) -> Unit,
 ) {
+    val context = LocalContext.current
+    val app = manifest.app
+    val capabilities = manifest.capabilities - Capability.APP
+    var parts by remember(manifest) { mutableStateOf(ExtensionApps.parts(context, manifest)) }
     ConfirmDialog(
         title = stringResource(R.string.ext_capabilities_title),
         confirmLabel = stringResource(R.string.install),
         onDismiss = onDismiss,
-        onConfirm = onConfirm,
+        onConfirm = { onConfirm(parts) },
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Text(stringResource(R.string.ext_capabilities_message, manifest.name, manifest.version))
-            if (manifest.capabilities.isEmpty()) {
+            if (capabilities.isEmpty()) {
                 Text(stringResource(R.string.ext_capabilities_none), style = MaterialTheme.typography.bodySmall)
             } else {
-                manifest.capabilities.forEach { cap ->
+                capabilities.forEach { cap ->
                     val (riskLabel, emphasis) =
                         when (cap.risk) {
                             RiskLevel.HIGH -> stringResource(R.string.ext_risk_high) to ChipEmphasis.WARN
@@ -535,6 +568,17 @@ internal fun CapabilityReviewDialog(
                             Text(cap.shownSummary(), style = MaterialTheme.typography.bodySmall)
                         }
                         StatusChip(riskLabel, emphasis = emphasis)
+                    }
+                }
+            }
+            if (app != null) {
+                SegmentedColumn(modifier = Modifier.fillMaxWidth()) {
+                    app.parts.forEach { part ->
+                        item {
+                            ExtensionAppPartRow(app, part, checked = part in parts) { wanted ->
+                                parts = if (wanted) parts + part else parts - part
+                            }
+                        }
                     }
                 }
             }

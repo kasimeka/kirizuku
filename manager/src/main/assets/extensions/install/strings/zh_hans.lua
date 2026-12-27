@@ -14,8 +14,6 @@ return {
   install_cancel = "取消",
   install_unread = "无法读取：{1}",
   install_choose_hint = "APK、APKS、APKM 或 XAPK 文件",
-  install_from_apps = "从其他应用打开 APK",
-  install_from_apps_desc = "在“打开方式”和分享菜单中显示 kiri Installer",
   install_running = "正在安装…",
   install_done = "已安装。",
   install_open = "打开应用",

@@ -1,6 +1,7 @@
 package moe.shizuku.manager.ui
 
 import android.app.Activity
+import android.content.Context
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -116,39 +117,49 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import moe.shizuku.manager.BuildConfig
-import moe.shizuku.manager.ext.store.ExtensionSessions
-import moe.shizuku.manager.ext.store.ExtensionUpdatePrompt
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.ext.api.isShizukuRunning
+import moe.shizuku.manager.ext.app.ExtensionAppPart
+import moe.shizuku.manager.ext.app.ExtensionAppPrompt
+import moe.shizuku.manager.ext.app.ExtensionApps
+import moe.shizuku.manager.ext.manifest.ExtensionId
+import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import moe.shizuku.manager.ext.store.ExtensionHost
+import moe.shizuku.manager.ext.store.ExtensionSessions
 import moe.shizuku.manager.ext.store.ExtensionToolboxItem
+import moe.shizuku.manager.ext.store.ExtensionUpdatePrompt
 import moe.shizuku.manager.ui.component.TelevisionFocusOutline
+import moe.shizuku.manager.ui.component.WatchKeyboardFirstBackHandler
 import moe.shizuku.manager.ui.component.televisionFocusShape
 import moe.shizuku.manager.ui.screen.AppDetailScreen
 import moe.shizuku.manager.ui.screen.AppToggleScreen
+import moe.shizuku.manager.ui.screen.AppsScreen
+import moe.shizuku.manager.ui.screen.DiscoverExtensionsScreen
+import moe.shizuku.manager.ui.screen.ExtensionAppDialog
 import moe.shizuku.manager.ui.screen.ExtensionUpdateDialogs
 import moe.shizuku.manager.ui.screen.ExtensionUpdatesState
-import moe.shizuku.manager.users.UserId
-import moe.shizuku.manager.users.UserPackage
-import moe.shizuku.manager.ui.screen.AppsScreen
 import moe.shizuku.manager.ui.screen.HealthCheckScreen
 import moe.shizuku.manager.ui.screen.HidingList
 import moe.shizuku.manager.ui.screen.HomeScreen
 import moe.shizuku.manager.ui.screen.IntentsScreen
+import moe.shizuku.manager.ui.screen.ManageExtensionsScreen
 import moe.shizuku.manager.ui.screen.SettingsScreen
 import moe.shizuku.manager.ui.screen.StealthScreen
 import moe.shizuku.manager.ui.screen.TerminalScreen
-import moe.shizuku.manager.ui.screen.DiscoverExtensionsScreen
-import moe.shizuku.manager.ui.screen.ManageExtensionsScreen
 import moe.shizuku.manager.ui.screen.ToolboxScreen
+import moe.shizuku.manager.ui.screen.chooseExtensionApp
 import moe.shizuku.manager.ui.theme.LocalAmoledTheme
 import moe.shizuku.manager.ui.theme.LocalTelevision
-import moe.shizuku.manager.ui.component.WatchKeyboardFirstBackHandler
 import moe.shizuku.manager.ui.theme.LocalWatch
 import moe.shizuku.manager.ui.theme.ShizukuTheme
+import moe.shizuku.manager.users.UserId
+import moe.shizuku.manager.users.UserPackage
 
 /** The app's own pages over the tabs; a Toolbox slice's page is its own (ToolboxSlice.Screen). */
 enum class Detail(
@@ -311,8 +322,7 @@ fun ShizukuApp(
                         rememberSaveable(stateSaver = DestinationsSaver) { mutableStateOf(listOf<Destination>()) }
                     val openDetail: (Destination) -> Unit = { details = details + it }
                     val closeDetail: () -> Unit = { details = details.dropLast(1) }
-                    val initialIndex =
-                        if (initialTabExtensions && Page.TOOLBOX in Tabs) Page.TOOLBOX.index else 0
+                    val initialIndex = if (initialTabExtensions && Page.TOOLBOX in Tabs) Page.TOOLBOX.index else 0
                     val pagerState = rememberPagerState(initialPage = initialIndex, pageCount = { Tabs.size })
                     val pill = remember { TabPill() }
                     // Holds the pages' scroll positions while a detail has them out of the composition.
@@ -331,8 +341,7 @@ fun ShizukuApp(
 
                     LaunchedEffect(openToolRoute) {
                         val route = openToolRoute ?: return@LaunchedEffect
-                        val ext =
-                            ExtensionHost.findByRoute("ext:$route") ?: ExtensionHost.findByRoute(route)
+                        val ext = ExtensionHost.findByRoute("ext:$route") ?: ExtensionHost.findByRoute(route)
                         if (ext != null && ext.extension.enabled) {
                             details = listOf(Destination.Extension(ext))
                         }
@@ -386,22 +395,51 @@ fun ShizukuApp(
     }
 }
 
-/** Looks for newer extensions whenever the app comes to the front, and offers them over the tabs. */
+/**
+ * Whenever the app comes to the front: offers the apps of extensions that the user was not asked about yet, over the
+ * tabs, and looks for newer extensions.
+ */
 @Composable
 private fun ExtensionUpdateOffer(visible: Boolean) {
     if (!BuildConfig.TOOLBOX_ENABLED) return
     val context = LocalContext.current
     val prompt = remember(context) { ExtensionUpdatePrompt(context) }
     val updates = remember { ExtensionUpdatesState() }
+    val scope = rememberCoroutineScope()
+    var apps by remember { mutableStateOf<List<ExtensionManifest>>(emptyList()) }
     LifecycleStartEffect(prompt) {
+        val appLook = lifecycleScope.launch { apps = unofferedApps(context) }
         val look = lifecycleScope.launch {
             val found = prompt.offer({ ExtensionHost.store(context).listEffective() }, System.currentTimeMillis())
             if (found.isNotEmpty()) updates.offer(found)
         }
-        onStopOrDispose { look.cancel() }
+        onStopOrDispose {
+            appLook.cancel()
+            look.cancel()
+        }
     }
-    if (visible) ExtensionUpdateDialogs(updates, onFailed = prompt::handBack)
+    if (!visible) return
+    if (apps.isEmpty()) {
+        ExtensionUpdateDialogs(updates, onFailed = prompt::handBack)
+    } else {
+        fun answer(chosen: Map<ExtensionId, Set<ExtensionAppPart>>) {
+            val offered = apps
+            apps = emptyList()
+            scope.launch { offered.forEach { chooseExtensionApp(context, it, chosen[it.id].orEmpty()) } }
+        }
+        ExtensionAppDialog(apps, onDismiss = { answer(emptyMap()) }, onConfirm = ::answer)
+    }
 }
+
+/** Only while Shizuku runs, which installs what is chosen without Android asking for each one again. */
+private suspend fun unofferedApps(context: Context): List<ExtensionManifest> =
+    withContext(Dispatchers.IO) {
+        if (!isShizukuRunning()) return@withContext emptyList()
+        ExtensionAppPrompt(context)
+            .unasked(ExtensionHost.store(context).listEffective())
+            .map { it.manifest }
+            .filter { ExtensionApps.parts(context, it).isEmpty() }
+    }
 
 @Composable
 private fun DetailScreen(

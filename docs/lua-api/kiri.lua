@@ -957,8 +957,14 @@ function ui.drawer(props) end
 ---@class KiriBinaryPreview
 ---@field kind "binary"
 
+---@class KiriPreviewArgs : KiriPathArgs
+---@field as_text boolean? Show as text even what is none.
+
 ---@class KiriArchiveEntriesArgs : KiriPageArgs
 ---@field path string
+
+---@class KiriArchivePage : KiriPage<KiriArchiveEntry>
+---@field format "zip" | "apks" | "xapk" | "tar" | "tar_gz" What the file turned out to be, whatever its name says.
 
 ---@class KiriArchiveEntry
 ---@field path string
@@ -970,6 +976,7 @@ function ui.drawer(props) end
 ---@field path string
 ---@field name string?
 ---@field chooser boolean? Let the user pick the app.
+---@field mime_type string? Open it as a file of this kind, like `text/plain` or `image/*`, whatever its name says.
 
 ---@class KiriCanInstallArgs
 ---@field name string
@@ -1747,7 +1754,7 @@ function files.stat(args) end
 
 --- The first 64 KiB.
 --- Needs `files.read`, and asks the user.
----@param args KiriPathArgs
+---@param args KiriPreviewArgs
 ---@return KiriOk<KiriTextPreview | KiriBinaryPreview> | KiriErr
 function files.preview(args) end
 
@@ -1759,7 +1766,7 @@ function files.read_text(args) end
 
 --- Needs `files.read`, and asks the user.
 ---@param args KiriArchiveEntriesArgs
----@return KiriOk<KiriPage<KiriArchiveEntry>> | KiriErr
+---@return KiriOk<KiriArchivePage> | KiriErr
 function files.archive_entries(args) end
 
 --- Hands the file to another app, which may read it while its screen is open.

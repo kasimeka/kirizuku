@@ -14,8 +14,6 @@ return {
   install_cancel = "Cancel",
   install_unread = "Could not read: {1}",
   install_choose_hint = "APK, APKS, APKM, or XAPK file",
-  install_from_apps = "Open APKs from other apps",
-  install_from_apps_desc = "Lists kiri Installer in “Open with” and in the share sheet",
   install_running = "Installing…",
   install_done = "Installed.",
   install_open = "Open app",

@@ -43,7 +43,7 @@ internal interface FileHandover {
     fun access(): FilesBackend.Mode
 
     /** False when no app takes it. */
-    fun openWith(path: String, name: String, chooser: Boolean): Boolean
+    fun openWith(path: String, name: String, mimeType: String?, chooser: Boolean): Boolean
 
     fun hasInstaller(): Boolean
 }
@@ -132,12 +132,12 @@ private fun FileSearches.Snapshot.lua(request: PageRequest, encode: (FoundFile) 
 private fun ApiNamespaceBuilder.contents(files: FileStore) {
     on("preview") {
         val bytes = files.head(args.path("path").value, PREVIEW_BYTES_MAX)
-        if (0.toByte() in bytes) {
+        if (0.toByte() in bytes && args.flagOrNull("as_text") != true) {
             record("kind" to "binary".lua())
         } else {
             record(
                 "kind" to "text".lua(),
-                "text" to bytes.toString(Charsets.UTF_8).lua(),
+                "text" to bytes.toString(Charsets.UTF_8).replace('\u0000', '\uFFFD').lua(),
                 "truncated" to (bytes.size == PREVIEW_BYTES_MAX).lua(),
             )
         }
@@ -154,9 +154,10 @@ private fun ApiNamespaceBuilder.contents(files: FileStore) {
     on("archive_entries") {
         val path = args.path("path")
         val request = args.page(LIST_ROWS_MAX)
-        val format = path.archiveFormat()
-        files.read(files.existing(path.value).let { path.value }).use { input ->
-            ArchiveCodec.list(input, format).pageOf(request) { entry ->
+        val format = files.archiveFormat(path)
+        val entries = files.read(path.value).use { ArchiveCodec.list(it, format) }
+        val page =
+            entries.pageOf(request) { entry ->
                 record(
                     "path" to entry.path.lua(),
                     "directory" to entry.directory.lua(),
@@ -164,7 +165,7 @@ private fun ApiNamespaceBuilder.contents(files: FileStore) {
                     "modified" to entry.modifiedMs.lua(),
                 )
             }
-        }
+        record((page.asMapOrNull().orEmpty() + ("format" to format.wire.lua())).toList())
     }
 }
 
@@ -173,7 +174,12 @@ private fun ApiNamespaceBuilder.otherApps(files: FileStore, handover: FileHandov
         val path = args.path("path")
         val _ = files.existing(path.value)
         val opened =
-            handover.openWith(path.value, args.textOrNull("name") ?: path.name, args.flagOrNull("chooser") == true)
+            handover.openWith(
+                path = path.value,
+                name = args.textOrNull("name") ?: path.name,
+                mimeType = args.mimeTypeOrNull("mime_type"),
+                chooser = args.flagOrNull("chooser") == true,
+            )
         if (opened) LuaValue.Nil else refuse(ApiErrorCode.UNSUPPORTED, "no app opens ${path.name}")
     }
     on("can_install") { (handover.hasInstaller() && isInstallerPackage(args.text("name"))).lua() }
@@ -326,8 +332,23 @@ private fun InputStream.readUpTo(bytesMax: Int): ByteArray {
     return buffer.copyOf(filled)
 }
 
-private fun AbsolutePath.archiveFormat(): ArchiveCodec.Format =
-    ArchiveCodec.Format.fromName(name) ?: refuse(ApiErrorCode.UNSUPPORTED, "$name is not an archive this app reads")
+/** The name only decides between kinds of archive that look the same inside. */
+private fun FileStore.archiveFormat(path: AbsolutePath): ArchiveCodec.Format {
+    val named = ArchiveCodec.Format.fromName(path.name)
+    return when (val found = ArchiveCodec.Format.fromContent(head(path.value, ArchiveCodec.HEAD_BYTES))) {
+        null -> refuse(ApiErrorCode.UNSUPPORTED, "${path.name} is not an archive this app reads")
+        ArchiveCodec.Format.ZIP ->
+            named.takeIf { it == ArchiveCodec.Format.APKS || it == ArchiveCodec.Format.XAPK } ?: found
+        else -> found
+    }
+}
+
+private val MIME_TYPE = Regex("""(\*/\*|[a-z]+/(\*|[a-z0-9][a-z0-9.+_-]*))""")
+
+private fun ApiArgs.mimeTypeOrNull(name: String): String? =
+    textOrNull(name)?.also {
+        if (!MIME_TYPE.matches(it)) refuse(ApiErrorCode.INVALID, "'$name' is a type like text/plain or image/*")
+    }
 
 private fun entryRecord(entry: PrivilegedFiles.RichEntry, folder: String): LuaValue = record(entryFields(entry, folder))
 
@@ -395,8 +416,7 @@ private fun ApiArgs.jobRequest(files: FileStore): FileJobRunner.Request {
             )
         FileJobRunner.Op.EXTRACT -> {
             val archive = path("path")
-            val _ = files.existing(archive.value)
-            FileJobRunner.Request.Extract(archive.value, path("target").value, archive.archiveFormat())
+            FileJobRunner.Request.Extract(archive.value, path("target").value, files.archiveFormat(archive))
         }
     }
 }

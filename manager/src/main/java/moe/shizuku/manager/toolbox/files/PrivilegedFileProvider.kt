@@ -2,6 +2,7 @@ package moe.shizuku.manager.toolbox.files
 
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.Context
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
@@ -22,8 +23,8 @@ import moe.shizuku.manager.files.FilesBackend
  *
  * So this is a provider of our own whose [openFile] does nothing but ask for that descriptor. The platform calls it in
  * our process, we ask [FilesBackend] for an fd, and the fd we hand back was opened by the shell - which is exactly the
- * point. The receiving app reads a file it has no business being able to read, through a grant that lasts as long
- * as the intent does.
+ * point. The receiving app reads a file it has no business being able to read, through a grant that lasts as long as
+ * the intent does.
  *
  * Read-only on purpose, and narrow: a caller names a path, and every path costs the shell's own permission check on the
  * way through.
@@ -58,7 +59,8 @@ class PrivilegedFileProvider : ContentProvider() {
      * is indistinguishable from "no idea", and the system's own resolver falls back to offering every app on the phone,
      * an image viewer included, for a file whose type it could not name.
      */
-    override fun getType(uri: Uri): String = mimeOf(uri.path?.substringAfterLast('/').orEmpty())
+    override fun getType(uri: Uri): String =
+        uri.getQueryParameter(TYPE_PARAMETER) ?: mimeOf(uri.path?.substringAfterLast('/').orEmpty())
 
     /** Name and size, which apps ask for before they open a file and often fail without. */
     override fun query(
@@ -70,14 +72,13 @@ class PrivilegedFileProvider : ContentProvider() {
     ): Cursor {
         val columns = projection ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
         val path = uri.path.orEmpty()
-        val row =
-            columns.map { column ->
-                when (column) {
-                    OpenableColumns.DISPLAY_NAME -> path.substringAfterLast('/')
-                    OpenableColumns.SIZE -> FilesBackend.statRich(path)?.size
-                    else -> null
-                }
+        val row = columns.map { column ->
+            when (column) {
+                OpenableColumns.DISPLAY_NAME -> path.substringAfterLast('/')
+                OpenableColumns.SIZE -> FilesBackend.statRich(path)?.size
+                else -> null
             }
+        }
         return MatrixCursor(columns, 1).apply { addRow(row) }
     }
 
@@ -92,4 +93,17 @@ class PrivilegedFileProvider : ContentProvider() {
         selection: String?,
         selectionArgs: Array<out String>?,
     ): Int = throw UnsupportedOperationException("read only")
+
+    companion object {
+        private const val TYPE_PARAMETER = "type"
+
+        /** Many apps ask the provider for the type and not the intent, so the address carries what the user chose. */
+        fun uriOf(context: Context, path: String, mimeType: String): Uri =
+            Uri.Builder()
+                .scheme("content")
+                .authority("${context.packageName}.files")
+                .path(path)
+                .appendQueryParameter(TYPE_PARAMETER, mimeType)
+                .build()
+    }
 }

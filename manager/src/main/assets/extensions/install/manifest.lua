@@ -1,7 +1,7 @@
 return {
   id = "install",
   name = "Install",
-  version = "1.2.0",
+  version = "1.3.0",
   description = "Inspect and install APK and split APK bundles with custom pm options",
   translations = {
     ["zh-Hans"] = { name = "安装", description = "使用自定义 pm 选项查看并安装 APK 和拆分 APK 包" },
@@ -13,7 +13,7 @@ return {
   app = {
     name = "Installer",
     icon = "outlined.android",
-    launcher = false,
+    launcher = true,
     opens = {
       {
         label = "Installer",

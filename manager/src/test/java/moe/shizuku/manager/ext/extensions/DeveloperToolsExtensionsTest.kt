@@ -100,7 +100,7 @@ class DeveloperToolsExtensionsTest {
                 "log" to setOf(Capability.LOGCAT),
                 "files" to setOf(Capability.APP, Capability.FILES_READ, Capability.FILES_WRITE, Capability.PREFS),
                 "install" to setOf(Capability.APP, Capability.INSTALLER),
-                "shell" to setOf(Capability.SHELL, Capability.APPS_READ, Capability.PREFS),
+                "shell" to setOf(Capability.APP, Capability.SHELL, Capability.APPS_READ, Capability.PREFS),
             )
         expected.forEach { (id, caps) ->
             val manifest = loadManifest(id)

@@ -63,6 +63,7 @@ class ExtensionCatalogTest {
                   "id": "firewall",
                   "name": "Firewall",
                   "version": "1.1.0",
+                  "api": 3,
                   "description": "Block network access",
                   "asset": "firewall.zip",
                   "default_installed": true
@@ -71,9 +72,12 @@ class ExtensionCatalogTest {
                   "id": "shell",
                   "name": "Shell",
                   "version": "1.0.2",
+                  "api": 3,
                   "description": "Interactive shell",
                   "default_installed": false
-                }
+                },
+                { "id": "later", "version": "9.0.0", "api": 4 },
+                { "id": "early", "version": "1.0.0" }
               ]
             }
             """
@@ -176,9 +180,9 @@ class ExtensionCatalogTest {
                 """
                 {
                   "modules": [
-                    { "id": "files", "version": "2.1.0" },
-                    { "id": "shell", "version": "3.0.0" },
-                    { "id": "power", "version": "1.0.0" }
+                    { "id": "files", "version": "2.1.0", "api": 3 },
+                    { "id": "shell", "version": "3.0.0", "api": 3 },
+                    { "id": "power", "version": "1.0.0", "api": 3 }
                   ]
                 }
                 """
@@ -215,7 +219,10 @@ class ExtensionCatalogTest {
                 "alice/demo",
                 listOf(installed("demo", "1.0.0")),
             )
-        assertEquals(listOf("9.9.9" to "demo.zip"), updates.map { it.latestVersion to it.asset.name })
+        assertEquals(
+            listOf("9.9.9" to "demo.zip"),
+            updates.map { it.latestVersion to (it.source as ExtensionPackage.Released).asset.name },
+        )
     }
 
     @Test
@@ -237,7 +244,7 @@ class ExtensionCatalogTest {
     @Test
     fun `a module is named in the user's language`() {
         val index =
-            """{ "modules": [ { "id": "power", "name": "Power", "description": "Reboot",
+            """{ "modules": [ { "id": "power", "api": 3, "name": "Power", "description": "Reboot",
               "translations": { "zh-Hans": { "name": "电源", "description": "重启" } } } ] }"""
         fun names(vararg languages: String) =
             ExtensionCatalog.parseIndexJson(index, ExtensionRepo(fullName = "a/b"), languages.asList()).map {
@@ -247,26 +254,33 @@ class ExtensionCatalogTest {
         assertEquals(listOf("Power" to "Reboot"), names("en-US", "en", "zh-Hans"))
     }
 
-    private fun officialIndex(name: String, languages: List<String> = emptyList()): List<CatalogEntry> {
+    private fun officialIndex(languages: List<String> = emptyList()): List<CatalogEntry> {
         val roots = listOf(File("../../kirizuku-extensions"), File("../kirizuku-extensions"))
         val root = roots.firstOrNull { it.isDirectory } ?: error("Could not locate kirizuku-extensions")
-        return indexOf(File(root, name), ExtensionCatalog.OFFICIAL_REPO, languages)
+        val repo = ExtensionRepo(fullName = ExtensionCatalog.OFFICIAL_REPO)
+        return ExtensionCatalog.parseIndexJson(File(root, "index.json").readText(), repo, languages)
     }
 
-    private fun filesIndex(languages: List<String> = emptyList()): List<CatalogEntry> =
-        indexOf(ExtensionTestHarness.filesExtension.resolve("../../index.v3.json"), FILES_REPO, languages)
+    private fun filesEntry(languages: List<String> = emptyList()): CatalogEntry {
+        val manifest = ExtensionTestHarness.filesExtension.resolve("manifest.lua").readText()
+        return checkNotNull(ExtensionCatalog.onlyEntry(ExtensionRepo(fullName = FILES_REPO), manifest, languages))
+    }
 
-    private fun indexOf(file: File, repo: String, languages: List<String>): List<CatalogEntry> =
-        ExtensionCatalog.parseIndexJson(file.readText(), ExtensionRepo(fullName = repo), languages)
+    @Test
+    fun `a repository that is one extension for another API is left out`() {
+        val manifest = ExtensionTestHarness.filesExtension.resolve("manifest.lua").readText()
+        val older = manifest.replace("api = 3", "api = 2")
+        assertNull(ExtensionCatalog.onlyEntry(ExtensionRepo(fullName = "a/b"), older, emptyList()))
+    }
 
     @Test
     fun `the built-in extensions are the ones the indexes name`() {
-        val indexed = officialIndex("index.v3.json") to filesIndex()
+        val indexed = officialIndex() to listOf(filesEntry())
         assertEquals(19, indexed.first.size)
         assertEquals(listOf("files"), indexed.second.map { it.moduleId })
+        assertEquals(indexed.first.map { "${it.moduleId}.kiri" }, indexed.first.map { it.assetName })
         for (entry in indexed.first + indexed.second) {
             val manifest = ExtensionTestHarness.loadManifest(entry.moduleId)
-            assertEquals("${entry.moduleId}.kiri", entry.assetName)
             assertEquals(entry.version, manifest.version)
             assertEquals(entry.name to entry.description, manifest.name to manifest.description)
         }
@@ -275,7 +289,7 @@ class ExtensionCatalogTest {
     @Test
     fun `an extension has the same Chinese name in its manifest and its index`() {
         val chinese = listOf("zh-Hans")
-        for (entry in officialIndex("index.v3.json", chinese) + filesIndex(chinese)) {
+        for (entry in officialIndex(chinese) + filesEntry(chinese)) {
             val manifest = ExtensionTestHarness.loadManifest(entry.moduleId)
             assertEquals(setOf("zh-Hans"), manifest.translations.keys)
             val named = manifest.inFirstOf(chinese)
