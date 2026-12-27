@@ -1,7 +1,8 @@
 return {
   id = "rotation",
   name = "Rotation",
-  version = "1.1.1",
+  version = "1.1.2",
+  repo = "kasimeka/kirizuku-extensions",
   description = "Per-app orientation override (Auto, Portrait, Landscape)",
   translations = {
     ["zh-Hans"] = {

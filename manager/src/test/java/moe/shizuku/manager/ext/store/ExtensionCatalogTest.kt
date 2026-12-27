@@ -164,7 +164,6 @@ class ExtensionCatalogTest {
                 ),
             source = ExtensionSource.BuiltIn("extensions/$id"),
             enabled = true,
-            sourceRepo = "alice/extensions",
         )
 
     private fun release(vararg assets: String) =

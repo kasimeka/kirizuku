@@ -1,7 +1,8 @@
 return {
   id = "deviceinfo",
   name = "Device info",
-  version = "1.2.1",
+  version = "1.2.2",
+  repo = "kasimeka/kirizuku-extensions",
   description = "Battery, health, history charts, thermal zones, CPU, and Shizuku diagnostics",
   translations = {
     ["zh-Hans"] = {

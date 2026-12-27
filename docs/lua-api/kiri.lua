@@ -45,6 +45,7 @@
 ---@field translations table<string, KiriManifestText>? By language tag, such as `zh-Hans`. The name and description above count as English.
 ---@field icon string?
 ---@field api 4
+---@field repo string? The GitHub repository that updates come from, as `owner/name`. Without it the extension gets none.
 ---@field min_sdk integer?
 ---@field entry string?
 ---@field has_ui boolean?

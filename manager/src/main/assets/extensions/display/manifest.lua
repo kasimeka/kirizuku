@@ -2,7 +2,8 @@
 return {
   id = "display",
   name = "Display",
-  version = "1.1.1",
+  version = "1.1.2",
+  repo = "kasimeka/kirizuku-extensions",
   description = "Override screen resolution, density, and refresh rate bounds",
   translations = {
     ["zh-Hans"] = {

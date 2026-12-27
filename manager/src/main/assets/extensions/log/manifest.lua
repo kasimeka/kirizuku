@@ -1,7 +1,8 @@
 return {
   id = "log",
   name = "Log",
-  version = "1.1.1",
+  version = "1.1.2",
+  repo = "kasimeka/kirizuku-extensions",
   description = "View app logs, stream live logcat capture, and share saved sessions",
   translations = {
     ["zh-Hans"] = {

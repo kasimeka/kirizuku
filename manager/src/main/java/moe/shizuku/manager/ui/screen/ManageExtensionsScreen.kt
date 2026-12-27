@@ -259,7 +259,7 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                                 headlineContent = { Text(ext.manifest.name) },
                                 supportingContent = {
                                     val kind = if (ext.builtIn) "built-in" else "custom"
-                                    val repoSuffix = ext.sourceRepo?.let { " · $it" }.orEmpty()
+                                    val repoSuffix = ext.manifest.repo?.let { " · $it" }.orEmpty()
                                     val head =
                                         (ext.track as? ExtensionTrack.Head)?.let { " · HEAD ${it.shown}" }.orEmpty()
                                     Text("${extId.value} · v${ext.manifest.version}$head · $kind$repoSuffix")
@@ -330,7 +330,7 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                             )
                         }
 
-                        if (ext.sourceRepo != null && !ext.hidden) {
+                        if (ext.manifest.repo != null && !ext.hidden) {
                             item {
                                 val detail =
                                     if (switching == extId) R.string.ext_discover_downloading

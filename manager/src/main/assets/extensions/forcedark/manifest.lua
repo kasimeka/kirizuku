@@ -1,7 +1,8 @@
 return {
   id = "forcedark",
   name = "Force dark mode",
-  version = "1.1.1",
+  version = "1.1.2",
+  repo = "kasimeka/kirizuku-extensions",
   description = "Hold HWUI force dark switches while selected apps are in front",
   translations = {
     ["zh-Hans"] = {

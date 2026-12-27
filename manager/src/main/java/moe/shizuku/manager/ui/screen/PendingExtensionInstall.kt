@@ -16,7 +16,6 @@ import moe.shizuku.manager.ext.store.InstallResult
 internal class PendingExtensionInstall(
     private val content: DownloadedPackage,
     val manifest: ExtensionManifest,
-    private val sourceRepo: String? = null,
 ) {
     /** Installs what the user agreed to in [CapabilityReviewDialog], with the [parts] of its app that they chose. */
     suspend fun install(context: Context, parts: Set<ExtensionAppPart>): InstallResult {
@@ -30,7 +29,7 @@ internal class PendingExtensionInstall(
     /** Installs a version that asks for no more than the installed one, whose app stays as it is. */
     suspend fun install(context: Context): InstallResult =
         withContext(Dispatchers.IO) {
-            ExtensionHost.store(context).installPackage(content.bytes, content.fileName, sourceRepo, content.track)
+            ExtensionHost.store(context).installPackage(content.bytes, content.fileName, content.track)
         }
 
     sealed interface Read {
@@ -40,10 +39,10 @@ internal class PendingExtensionInstall(
     }
 
     companion object {
-        suspend fun read(context: Context, content: DownloadedPackage, sourceRepo: String? = null): Read =
+        suspend fun read(context: Context, content: DownloadedPackage): Read =
             withContext(Dispatchers.IO) {
                 when (val inspected = ExtensionHost.store(context).inspectPackage(content.bytes, content.fileName)) {
-                    is ManifestResult.Ok -> Read.Ready(PendingExtensionInstall(content, inspected.manifest, sourceRepo))
+                    is ManifestResult.Ok -> Read.Ready(PendingExtensionInstall(content, inspected.manifest))
                     is ManifestResult.Err -> Read.Failed(inspected.reason)
                 }
             }
@@ -51,7 +50,7 @@ internal class PendingExtensionInstall(
         suspend fun download(context: Context, source: ExtensionPackage): Read =
             when (val content = ExtensionCatalog.download(source)) {
                 null -> Read.Failed("download failed")
-                else -> read(context, content, source.repoFullName)
+                else -> read(context, content)
             }
     }
 }

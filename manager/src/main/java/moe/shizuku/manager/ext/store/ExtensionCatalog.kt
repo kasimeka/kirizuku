@@ -133,11 +133,11 @@ object ExtensionCatalog {
         withContext(Dispatchers.IO) {
             val answers = topics.map { topic -> runCatching { searchTopic(topic) } }
             val seedRepos =
-                (listOf(OFFICIAL_REPO) + ExtensionStore.OWN_REPOS.values).map { fullName ->
+                ExtensionStore.OFFICIAL_REPOS.map { fullName ->
                     ExtensionRepo(
                         fullName = fullName,
                         htmlUrl = "https://github.com/$fullName",
-                        description = "Official sandboxed Lua extensions for Kirizuku",
+                        description = "Official sandboxed Lua extensions for kirizuku",
                         ownerLogin = fullName.substringBefore('/'),
                         defaultBranch = "main",
                     )
@@ -163,8 +163,8 @@ object ExtensionCatalog {
         withContext(Dispatchers.IO) {
             val byRepo =
                 installed
-                    .filter { !it.hidden && !it.sourceRepo.isNullOrBlank() }
-                    .groupBy { requireNotNull(it.sourceRepo) }
+                    .filter { !it.hidden && it.manifest.repo != null }
+                    .groupBy { requireNotNull(it.manifest.repo).value }
             val answers =
                 byRepo.entries.chunked(CHECKS_AT_ONCE).flatMap { chunk ->
                     coroutineScope {

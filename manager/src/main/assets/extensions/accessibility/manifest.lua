@@ -1,7 +1,8 @@
 return {
   id = "accessibility",
   name = "Accessibility",
-  version = "1.1.1",
+  version = "1.1.2",
+  repo = "kasimeka/kirizuku-extensions",
   description = "Toggle accessibility services and keep locked ones enabled",
   translations = {
     ["zh-Hans"] = {

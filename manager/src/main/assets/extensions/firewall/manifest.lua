@@ -2,7 +2,8 @@
 return {
   id = "firewall",
   name = "Firewall",
-  version = "1.2.1",
+  version = "1.2.2",
+  repo = "kasimeka/kirizuku-extensions",
   description = "Block mobile data or all network access per app and user",
   translations = {
     ["zh-Hans"] = {

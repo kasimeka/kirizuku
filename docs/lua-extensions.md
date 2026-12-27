@@ -1,6 +1,6 @@
-# Kirizuku Lua Extension API
+# kirizuku Lua Extension API
 
-Kirizuku replaces legacy ADB shell modules with sandboxed **Lua 5.4.9** extensions powered by the standalone `:extensions` library module. All 20 built-in Toolbox tools run on this API, and users can install custom extensions from the **Extensions** tab (or discover them from GitHub repos tagged `kirizuku-extensions`).
+kirizuku replaces legacy ADB shell modules with sandboxed **Lua 5.4.9** extensions powered by the standalone `:extensions` library module. All 20 built-in Toolbox tools run on this API, and users can install custom extensions from the **Extensions** tab (or discover them from GitHub repos tagged `kirizuku-extensions`).
 
 ## Extension Layout
 
@@ -21,6 +21,7 @@ return {
   id = "my_tool",
   name = "My Tool",
   version = "1.0.0",
+  repo = "you/my-tool",
   description = "Short summary shown in Toolbox and extension management.",
   translations = {
     ["zh-Hans"] = { name = "我的工具", description = "在工具箱和扩展管理中显示的简介。" },
@@ -37,9 +38,11 @@ return {
 }
 ```
 
-`name` cannot be kirizuku's own, in any spelling: `Kirizuku` is refused, `Kirizuku Notes` is not. `name` and `description` count as English; `translations` has them in other languages, and [`kiri.strings`](#texts-and-translations) the texts of the screens.
+`name` cannot be kirizuku's own, in any spelling: `kirizuku` is refused, `kirizuku Notes` is not. `name` and `description` count as English; `translations` has them in other languages, and [`kiri.strings`](#texts-and-translations) the texts of the screens.
 
-`api` is the extension API the extension is written for. Kirizuku 2.5.0 runs `api = 4` and refuses any other.
+`repo` is the GitHub repository that updates come from, as `owner/name`, however the extension was installed. Without it the extension gets no updates.
+
+`api` is the extension API the extension is written for. kirizuku 2.5.0 runs `api = 4` and refuses any other.
 
 ### An App of Its Own
 
@@ -85,7 +88,7 @@ To replace ADB module boot/server-start scripts without adding a Toolbox screen,
 
 ## UI & State Model (`init` / `update` / `view`)
 
-Extensions return pure declarative tables built with `kiri.ui.*` and mapped directly to Kirizuku's native Jetpack Compose Material 3 Expressive components (including Watch/TV adaptations, AMOLED borders, and enforced tooltips).
+Extensions return pure declarative tables built with `kiri.ui.*` and mapped directly to kirizuku's native Jetpack Compose Material 3 Expressive components (including Watch/TV adaptations, AMOLED borders, and enforced tooltips).
 
 Call the phone inside `kiri.spawn`: the screen stays responsive meanwhile, and only there can the user be asked for a permission. Outside of it, a function that asks answers `denied` unless the user allowed it before:
 
@@ -551,7 +554,7 @@ end
 kiri.shortcuts.set({ events = { kiri.shortcuts.event.power_volume_down } })
 ```
 
-Pressing both buttons of a named event then runs `on_shortcut(press)` from `init.lua` with that `press.event`, also while the extension is closed. Kirizuku filters the presses: it only reads the devices that have those buttons, and an extension never hears of an event it did not name. The manifest needs `hooks = { on_shortcut = true }`. The buttons are only listened to, so they keep what they do. The exception is the phone's own screenshot on power and volume down: until `kiri.shortcuts.clear()` it only runs when the buttons are held for 3 seconds. Newer Android versions only let root change that; `system_action_waits` in `kiri.shortcuts.status()` says whether it worked.
+Pressing both buttons of a named event then runs `on_shortcut(press)` from `init.lua` with that `press.event`, also while the extension is closed. kirizuku filters the presses: it only reads the devices that have those buttons, and an extension never hears of an event it did not name. The manifest needs `hooks = { on_shortcut = true }`. The buttons are only listened to, so they keep what they do. The exception is the phone's own screenshot on power and volume down: until `kiri.shortcuts.clear()` it only runs when the buttons are held for 3 seconds. Newer Android versions only let root change that; `system_action_waits` in `kiri.shortcuts.status()` says whether it worked.
 
 #### `kiri.thermal`
 
@@ -605,7 +608,7 @@ Tag your GitHub repository with **`kirizuku-extensions`** (or `kiri-extensions`)
 
 `api` is the one in the module's manifest; the app leaves out modules for any other, and those that do not say. `asset` is the package's name among the assets of the latest release, `<id>.zip` when left out.
 
-Extensions update independently of Kirizuku itself via **Manage extensions -> Check for updates**, which fetches each repository's latest GitHub release and displays its release notes as the changelog. The app also looks by itself when it is opened, at most once an hour, and offers each new version once; turning off the app's own update checks turns this off too.
+Extensions update independently of kirizuku itself via **Manage extensions -> Check for updates**, which fetches the latest GitHub release of the `repo` in each manifest and displays its release notes as the changelog. The app also looks by itself when it is opened, at most once an hour, and offers each new version once; turning off the app's own update checks turns this off too.
 
 Whoever installs an extension can choose **Pre-release (tracks HEAD)** instead of the newest release, and switch between the two in **Manage extensions**. The app then builds the package itself from the default branch: the `.lua` files of `extensions/<id>/` with the repository's `lib/`, or those at the root of a single-module repo, without `test.lua` and `*_test.lua`. A commit that changes any of these files is an update, with the commit titles as its changelog, whatever the version in the manifest says. Files that only a build step generates are missing there, so keep them in the repository.
 

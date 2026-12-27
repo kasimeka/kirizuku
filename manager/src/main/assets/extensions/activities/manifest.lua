@@ -1,7 +1,8 @@
 return {
   id = "activities",
   name = "Activities",
-  version = "1.2.1",
+  version = "1.2.2",
+  repo = "kasimeka/kirizuku-extensions",
   description = "Launch hidden activities, save favorites, and build or send intents",
   translations = {
     ["zh-Hans"] = {

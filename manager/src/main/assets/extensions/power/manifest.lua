@@ -2,7 +2,8 @@
 return {
   id = "power",
   name = "Power",
-  version = "1.1.1",
+  version = "1.1.2",
+  repo = "kasimeka/kirizuku-extensions",
   description = "Reboot, recovery, bootloader, shut down, or turn off the screen",
   translations = {
     ["zh-Hans"] = {

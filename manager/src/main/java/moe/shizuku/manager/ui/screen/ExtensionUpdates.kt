@@ -109,7 +109,7 @@ internal suspend fun switchChannel(
     channel: ExtensionChannel,
     state: ExtensionUpdatesState,
 ) {
-    val source = installed.sourceRepo?.let { ExtensionCatalog.find(it, installed.manifest.id.value, channel) }
+    val source = installed.manifest.repo?.let { ExtensionCatalog.find(it.value, installed.manifest.id.value, channel) }
     if (source == null) {
         Toast.makeText(context, R.string.ext_discover_no_asset, Toast.LENGTH_LONG).show()
         return

@@ -1,7 +1,8 @@
 return {
   id = "mergesplits",
   name = "Merge split APK",
-  version = "1.1.1",
+  version = "1.1.2",
+  repo = "kasimeka/kirizuku-extensions",
   description = "Combine APKS, APKM, or XAPK bundles into one signed APK",
   translations = {
     ["zh-Hans"] = {

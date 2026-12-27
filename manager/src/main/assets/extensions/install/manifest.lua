@@ -1,7 +1,8 @@
 return {
   id = "install",
   name = "Install",
-  version = "1.4.0",
+  version = "1.4.1",
+  repo = "kasimeka/kirizuku-extensions",
   description = "Inspect and install APK and split APK bundles with custom pm options",
   translations = {
     ["zh-Hans"] = {
