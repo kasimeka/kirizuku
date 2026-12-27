@@ -59,14 +59,12 @@ data class ExtensionRelease(
 
     /** The package that an index calls [name], or without an index the first package there is. */
     fun assetFor(name: String?): ExtensionReleaseAsset? =
-        if (name != null) {
-            assets.firstOrNull { it.name.equals(name, ignoreCase = true) }
-        } else {
-            assets.firstOrNull { asset -> PACKAGE_SUFFIXES.any { asset.name.endsWith(it, ignoreCase = true) } }
-        }
+        assets
+            .filter { asset -> PACKAGE_SUFFIXES.any { asset.name.endsWith(it, ignoreCase = true) } }
+            .firstOrNull { name == null || it.name.equals(name, ignoreCase = true) }
 
     private companion object {
-        val PACKAGE_SUFFIXES = listOf(".kiri", ".zip", ".lua")
+        val PACKAGE_SUFFIXES = listOf(".zip", ".lua")
     }
 }
 
@@ -213,7 +211,7 @@ object ExtensionCatalog {
                     val archive = downloadFile(url, REPO_ARCHIVE_BYTES_MAX) ?: return@withContext null
                     runCatching { packageFrom(archive.inputStream(), source.place) }
                         .getOrNull()
-                        ?.let { DownloadedPackage("${source.track.shown}.kiri", it, source.track) }
+                        ?.let { DownloadedPackage("${source.track.shown}.zip", it, source.track) }
                 }
             }
         }
@@ -321,7 +319,7 @@ object ExtensionCatalog {
                         ownerLogin = repo.ownerLogin.ifBlank { repo.fullName.substringBefore('/') },
                         htmlUrl = repo.htmlUrl.ifBlank { "https://github.com/${repo.fullName}" },
                         defaultBranch = repo.defaultBranch,
-                        assetName = obj.optString("asset", "").ifBlank { "$id.kiri" },
+                        assetName = obj.optString("asset", "").ifBlank { "$id.zip" },
                         defaultInstalled = obj.optBoolean("default_installed", true),
                     )
                 )

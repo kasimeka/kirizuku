@@ -88,7 +88,7 @@ class ExtensionCatalogTest {
         assertEquals("firewall.zip", entries[0].assetName)
         assertTrue(entries[0].defaultInstalled)
         assertEquals("shell", entries[1].moduleId)
-        assertEquals("shell.kiri", entries[1].assetName)
+        assertEquals("shell.zip", entries[1].assetName)
         assertFalse(entries[1].defaultInstalled)
         assertEquals(12, entries[1].stars)
     }
@@ -122,7 +122,8 @@ class ExtensionCatalogTest {
         assertEquals("- Made shell optional\n- Bug fixes", zipRelease.body)
         assertEquals("shell.zip", zipRelease.assetFor("shell.zip")?.name)
         assertEquals("firewall.zip", zipRelease.assetFor(null)?.name)
-        assertNull(zipRelease.assetFor("gone.kiri"))
+        assertNull(zipRelease.assetFor("gone.zip"))
+        assertNull(zipRelease.assetFor("demo.kiriext"))
 
         val onlyKiriext =
             ExtensionCatalog.parseRelease(
@@ -199,7 +200,7 @@ class ExtensionCatalogTest {
 
         val updates =
             ExtensionCatalog.updatesIn(
-                release("files.kiri", "power.kiri"),
+                release("files.zip", "power.zip"),
                 RepoIndex.Listed(index),
                 "alice/extensions",
                 modules,
@@ -228,7 +229,7 @@ class ExtensionCatalogTest {
     @Test
     fun `several extensions of a repository without an index are not mistaken for its one package`() {
         val modules = listOf(installed("power", "1.0.0"), installed("files", "1.0.0"))
-        val updates = ExtensionCatalog.updatesIn(release("power.kiri"), RepoIndex.Missing, "alice/extensions", modules)
+        val updates = ExtensionCatalog.updatesIn(release("power.zip"), RepoIndex.Missing, "alice/extensions", modules)
         assertEquals(emptyList<ExtensionUpdate>(), updates)
     }
 
@@ -278,7 +279,7 @@ class ExtensionCatalogTest {
         val indexed = officialIndex() to listOf(filesEntry())
         assertEquals(19, indexed.first.size)
         assertEquals(listOf("files"), indexed.second.map { it.moduleId })
-        assertEquals(indexed.first.map { "${it.moduleId}.kiri" }, indexed.first.map { it.assetName })
+        assertEquals(indexed.first.map { "${it.moduleId}.zip" }, indexed.first.map { it.assetName })
         for (entry in indexed.first + indexed.second) {
             val manifest = ExtensionTestHarness.loadManifest(entry.moduleId)
             assertEquals(entry.version, manifest.version)
