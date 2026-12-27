@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -33,6 +34,7 @@ import androidx.core.graphics.toColorInt
 import androidx.core.view.WindowInsetsControllerCompat
 import com.materialkolor.Contrast
 import com.materialkolor.PaletteStyle
+import com.materialkolor.dynamicColorScheme
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.rememberDynamicColorScheme
 import moe.shizuku.manager.ShizukuSettings
@@ -180,32 +182,47 @@ private fun baseColorScheme(
     blackness: Blackness,
     highContrast: Boolean,
 ): ColorScheme {
-    val useSystemColor =
-        prefs.getBoolean(ShizukuSettings.Keys.KEY_USE_SYSTEM_COLOR, true) &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    if (useSystemColor) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && prefs.usesSystemColor()) {
         val context = LocalContext.current
         return if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     }
-    val accentHex = prefs.getString(ShizukuSettings.Keys.KEY_ACCENT_COLOR, DEFAULT_ACCENT_COLOR) ?: DEFAULT_ACCENT_COLOR
-    val accentColor = remember(accentHex) { parseAccentColor(accentHex) }
-    val paletteStyleName =
-        prefs.getString(ShizukuSettings.Keys.KEY_PALETTE_STYLE, PaletteStyle.TonalSpot.name)
-            ?: PaletteStyle.TonalSpot.name
-    val paletteStyle =
-        remember(paletteStyleName) {
-            runCatching { PaletteStyle.valueOf(paletteStyleName) }.getOrDefault(PaletteStyle.TonalSpot)
-        }
     // A fixed seed avoids a washed-out grey palette on a desaturated wallpaper.
     return rememberDynamicColorScheme(
-        seedColor = accentColor,
+        seedColor = prefs.accentColor(),
         isDark = darkTheme,
         // material-kolor's AMOLED option blacks every surface, so background-only does not get it.
         isAmoled = blackness == Full,
-        style = paletteStyle,
+        style = prefs.paletteStyle(),
         contrastLevel = if (highContrast) Contrast.High.value else Contrast.Default.value,
         specVersion = ColorSpec.SpecVersion.SPEC_2021,
     )
+}
+
+private fun SharedPreferences.accentColor(): Color =
+    parseAccentColor(getString(ShizukuSettings.Keys.KEY_ACCENT_COLOR, DEFAULT_ACCENT_COLOR) ?: DEFAULT_ACCENT_COLOR)
+
+private fun SharedPreferences.paletteStyle(): PaletteStyle =
+    PaletteStyle.entries.firstOrNull { it.name == getString(ShizukuSettings.Keys.KEY_PALETTE_STYLE, null) }
+        ?: PaletteStyle.TonalSpot
+
+private fun SharedPreferences.usesSystemColor(): Boolean = getBoolean(ShizukuSettings.Keys.KEY_USE_SYSTEM_COLOR, true)
+
+/** The theme's main colour in its light form, for what is drawn on white with no screen of the app around it. */
+internal fun primaryOnWhite(context: Context): Int {
+    val prefs = ShizukuSettings.getPreferences()
+    val scheme =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && prefs.usesSystemColor()) {
+            dynamicLightColorScheme(context)
+        } else {
+            dynamicColorScheme(
+                seedColor = prefs.accentColor(),
+                isDark = false,
+                isAmoled = false,
+                style = prefs.paletteStyle(),
+                specVersion = ColorSpec.SpecVersion.SPEC_2021,
+            )
+        }
+    return scheme.primary.toArgb()
 }
 
 /**

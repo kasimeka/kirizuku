@@ -36,11 +36,11 @@ internal object Screenshots {
     /** Takes one and saves it, with no cue in the picture. Blocking. */
     @Throws(IOException::class)
     fun take(context: Context, cues: ScreenshotCues): Screenshot {
-        val sweep = if (cues.flash) LightSweep.prepare(context) else null
-        return sweep.use {
-            if (sweep?.isInPictures == false) sweep.play()
+        val light = if (cues.flash) LightFlash.prepare(context) else null
+        return light.use {
+            if (light?.isInPictures == false) light.play()
             take(context) {
-                if (sweep?.isInPictures == true) sweep.play()
+                if (light?.isInPictures == true) light.play()
                 if (cues.sound) ShutterSound.play(context)
             }
         }
