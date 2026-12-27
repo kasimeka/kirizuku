@@ -45,7 +45,7 @@ internal object Screenshots {
         }
     }
 
-    private fun take(context: Context, onRead: (PngSize) -> Unit): Screenshot {
+    private fun take(context: Context, onCaptured: (PngSize) -> Unit): Screenshot {
         val name = "Screenshot_${STAMP.format(LocalDateTime.now())}.png"
         val process = newShellProcess("exec screencap -p 2>/dev/null") ?: throw IOException("screencap did not start")
         val done = CountDownLatch(1)
@@ -54,16 +54,18 @@ internal object Screenshots {
             val _ = runCatching { process.destroy() }
         }
         return try {
-            save(context, name, process.inputStream, onRead)
+            save(context, name, process.inputStream, onCaptured)
         } finally {
             done.countDown()
         }
     }
 
-    private fun save(context: Context, name: String, png: InputStream, onRead: (PngSize) -> Unit): Screenshot {
+    private fun save(context: Context, name: String, png: InputStream, onCaptured: (PngSize) -> Unit): Screenshot {
         val head = ByteArray(Png.HEAD_BYTES)
         DataInputStream(png).readFully(head)
         val size = Png.size(head) ?: throw IOException("screencap gave no picture")
+        // screencap reads the screen before it writes anything, and then takes longer to compress it.
+        onCaptured(size)
 
         val resolver = context.contentResolver
         val row =
@@ -83,7 +85,6 @@ internal object Screenshots {
                     out.write(head)
                     head.size + copyToEnd(png, out)
                 }
-            onRead(size)
             resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
             val path =
                 resolver.query(uri, arrayOf(MediaStore.Images.Media.DATA), null, null, null)?.use {
