@@ -82,10 +82,10 @@ class BootCompleteReceiver : BroadcastReceiver() {
         // so its presence says nothing about this setting; ask the setting itself.
         if (ShizukuSettings.startsOnBoot()) ShizukuReceiverStarter.start(context, trigger = BOOT)
         if (ShizukuSettings.getWatchdog()) WatchdogService.start(context)
+        if (BuildConfig.TOOLBOX_ENABLED) ExtensionHost.initBuiltIns(context)
         // A backstop for the unlock hook: a process woken before the unlock may have missed it.
         // Starting a watch that is already running only delivers it another start command.
         HidingWatchService.startIfArmed(context, BOOT_COMPLETED)
-        if (BuildConfig.TOOLBOX_ENABLED) ExtensionHost.initBuiltIns(context)
         ExtensionHost.startAll(context, BOOT_COMPLETED)
         // Alarms do not survive a reboot, so the watchdog's backstop has to be armed again here
         // or the first process death after a restart is the one nothing comes back from. The

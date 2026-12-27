@@ -86,8 +86,7 @@ internal object ServerEvents {
         catchUpSoon()
     }
 
-    /** Also after the first unlock: until then no extension can be read. */
-    fun catchUpSoon() {
+    private fun catchUpSoon() {
         val _ = scope.launch {
             delay(BINDER_GRACE_MS)
             offer(Task.CatchUp(null))

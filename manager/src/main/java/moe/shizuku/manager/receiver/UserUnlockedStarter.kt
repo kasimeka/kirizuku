@@ -12,7 +12,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.ShizukuSettings
-import moe.shizuku.manager.ext.server.ServerEvents
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ktx.ensureWorkManager
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
@@ -41,10 +40,10 @@ object UserUnlockedStarter {
 
     private var registered: BroadcastReceiver? = null
 
-    /** Waits for the unlock when there is one to wait for, and something that would want it. */
+    /** Waits for the unlock when there is one to wait for: until then nobody can say which extensions want it. */
     @Synchronized
     fun registerIfLocked(context: Context) {
-        if (registered != null || context.isUserUnlockedCompat() || !wantsTheUnlock()) return
+        if (registered != null || context.isUserUnlockedCompat()) return
 
         val app = context.applicationContext
         val receiver =
@@ -63,12 +62,6 @@ object UserUnlockedStarter {
         // Unlocked between the check above and the registration: the broadcast has already gone.
         if (app.isUserUnlockedCompat()) finish(app)
     }
-
-    private fun wantsTheUnlock(): Boolean =
-        ShizukuSettings.startsOnBoot() ||
-            ShizukuSettings.getWatchdog() ||
-            HidingWatchService.isArmed() ||
-            ExtensionHost.wantsTheUnlock()
 
     @Synchronized
     internal fun finish(context: Context) {
@@ -105,15 +98,14 @@ object UserUnlockedStarter {
         // Starting it again re-runs its probe, which joins the start above if there is one.
         if (ShizukuSettings.getWatchdog()) WatchdogService.start(context)
 
+        // First, as the hiding watch asks the extensions whether there is something to watch for.
+        if (BuildConfig.TOOLBOX_ENABLED) ExtensionHost.initBuiltIns(context)
+
         // The hiding watch could not be started before the unlock either (see
         // [HidingWatchService.startIfArmed]), and this process will not run its start-up again.
         HidingWatchService.startIfArmed(context, USER_UNLOCKED)
 
         // Nor can the slices' (the sound lock's has to be running before the first lock).
-        if (BuildConfig.TOOLBOX_ENABLED) {
-            ExtensionHost.initBuiltIns(context)
-            ServerEvents.catchUpSoon()
-        }
         ExtensionHost.startAll(context, USER_UNLOCKED)
     }
 

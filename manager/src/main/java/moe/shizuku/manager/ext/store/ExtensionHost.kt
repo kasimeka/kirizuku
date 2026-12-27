@@ -29,6 +29,7 @@ import moe.shizuku.manager.ext.shortcuts.Shortcuts
 import moe.shizuku.manager.ext.vm.LuaError
 import moe.shizuku.manager.ext.vm.LuaResult
 import moe.shizuku.manager.ext.vm.LuaValue
+import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.ExtensionEvent
 import moe.shizuku.manager.log.ExtensionWhat
 import moe.shizuku.manager.log.HidingWhat
@@ -54,9 +55,7 @@ import moe.shizuku.manager.toolbox.ringerlock.RingerLockService
 import moe.shizuku.manager.utils.ShizukuStateMachine
 
 interface ExtensionLifecycle {
-    fun wantsTheUnlock(): Boolean = false
-
-    fun start(context: Context, cause: WatchCause) = Unit
+    fun start(context: Context, cause: WatchCause)
 }
 
 /** Single host facade for loading, executing, and managing Lua extensions across UI, tiles, and widgets. */
@@ -100,8 +99,9 @@ object ExtensionHost {
     @Volatile private var registryRef: CapabilityRegistry? = null
     @Volatile private var runnerRef: ExtensionHeadlessRunner? = null
 
+    /** Nothing before the first unlock, as extensions are in storage that is encrypted until then. */
     fun initBuiltIns(context: Context) {
-        if (builtInsInitialized) return
+        if (builtInsInitialized || !context.isUserUnlockedCompat()) return
         synchronized(this) {
             if (builtInsInitialized) return
             val app = context.applicationContext
@@ -148,8 +148,6 @@ object ExtensionHost {
             lifecycleRegistry.add(
                 requireNotNull(ExtensionId.parse("ringerlock")) to
                     object : ExtensionLifecycle {
-                        override fun wantsTheUnlock() = RingerLock.hasWorkToDo()
-
                         override fun start(context: Context, cause: WatchCause) =
                             RingerLockService.startIfEnabled(context, cause)
                     }
@@ -158,7 +156,7 @@ object ExtensionHost {
                 requireNotNull(ExtensionId.parse("activities")) to
                     object : ExtensionLifecycle {
                         override fun start(context: Context, cause: WatchCause) {
-                            if (cause == WatchCause.PROCESS_START) {
+                            if (cause != WatchCause.BOOT_COMPLETED) {
                                 thread(name = "activities-assistant-restore") { Activities.restorePending() }
                             }
                         }
@@ -212,13 +210,8 @@ object ExtensionHost {
         synchronized(this) { lifecycleRegistry.add(extensionId to hook) }
     }
 
-    fun wantsTheUnlock(): Boolean {
-        val extStore = store()
-        return synchronized(this) { lifecycleRegistry.toList() }
-            .any { (id, hook) -> extStore.isEnabled(id) && hook.wantsTheUnlock() }
-    }
-
     fun startAll(context: Context, cause: WatchCause) {
+        if (!context.isUserUnlockedCompat()) return
         val extStore = store(context)
         val hooks = synchronized(this) { lifecycleRegistry.toList() }
         hooks.forEach { (id, hook) -> if (extStore.isEnabled(id)) hook.start(context, cause) }
