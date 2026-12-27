@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +25,7 @@ import moe.shizuku.manager.ui.component.BarNavigation
 import moe.shizuku.manager.ui.component.BarTitle
 import moe.shizuku.manager.ui.component.IconAction
 import moe.shizuku.manager.ui.component.IconMenu
+import moe.shizuku.manager.ui.component.LocalOnSelectedCard
 import moe.shizuku.manager.ui.component.MenuItem
 import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.ui.component.ScreenTopBar
@@ -71,12 +73,13 @@ fun <K> SelectionTopBar(
     selection: SelectionState<K>,
     shown: List<K>,
     modifier: Modifier = Modifier,
+    title: String = stringResource(R.string.batch_selected_count, selection.value.keys.size),
     content: @Composable RowScope.() -> Unit = {},
 ) {
     BackHandler(onBack = selection::clear)
     val allShown = shown.isNotEmpty() && selection.value.keys.containsAll(shown)
     ScreenTopBar(
-        title = BarTitle.Text(stringResource(R.string.batch_selected_count, selection.value.keys.size)),
+        title = BarTitle.Text(title),
         modifier = modifier,
         navigation = BarNavigation.Close(stringResource(R.string.manage_selection_close), selection::clear),
         actions = {
@@ -147,6 +150,7 @@ fun SelectionCard(selected: Boolean, modifier: Modifier = Modifier, content: @Co
         color =
             if (selected) MaterialTheme.colorScheme.secondaryContainer
             else MaterialTheme.colorScheme.surfaceContainerHigh,
-        content = content,
-    )
+    ) {
+        CompositionLocalProvider(LocalOnSelectedCard provides selected, content = content)
+    }
 }

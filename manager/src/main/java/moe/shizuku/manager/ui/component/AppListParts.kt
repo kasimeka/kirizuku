@@ -3,6 +3,7 @@ package moe.shizuku.manager.ui.component
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -97,6 +99,8 @@ internal data class ChipTint(val surface: Color, val label: Color)
 
 private const val HALF_LUMINANCE = 0.5f
 
+private const val SELECTED_CHIP_ALPHA = 0.45f
+
 /** Alpha in a surface tints whatever is behind; the label is dark on a light theme and pale on a dark one. */
 internal fun factTint(chip: FactChip, dark: Boolean): ChipTint =
     when (chip) {
@@ -111,6 +115,11 @@ private val UserTintDark = ChipTint(Color(0x4D2E7D32), Color(0xFFD7F5D9))
 private val UserTintLight = ChipTint(Color(0x332E7D32), Color(0xFF1B5E20))
 private val HiddenTintDark = ChipTint(Color(0x4DD7A87E), Color(0xFFF2DCC8))
 private val HiddenTintLight = ChipTint(Color(0x33D7A87E), Color(0xFF5D4037))
+
+/**
+ * On a selected row, whose card has the colour of a [ChipEmphasis.SOFT] chip: chips are tinted by the surface there.
+ */
+internal val LocalOnSelectedCard = staticCompositionLocalOf { false }
 
 enum class ChipEmphasis {
     NONE,
@@ -132,8 +141,12 @@ fun StatusChip(
     val colors = MaterialTheme.colorScheme
     // Covers light, dark and black themes alike, whichever the setting or the system chose.
     val dark = colors.background.luminance() < HALF_LUMINANCE
+    val onSelected = LocalOnSelectedCard.current
+    val surfaceTint = colors.surface.copy(alpha = SELECTED_CHIP_ALPHA)
     val (container, content) =
         when (emphasis) {
+            NONE if onSelected -> surfaceTint to colors.onSurfaceVariant
+            SOFT if onSelected -> surfaceTint to colors.onSurface
             NONE -> colors.surfaceContainerHighest to colors.onSurfaceVariant
             SOFT -> colors.secondaryContainer to colors.onSecondaryContainer
             WARN -> colors.errorContainer to colors.onErrorContainer
@@ -141,10 +154,13 @@ fun StatusChip(
             USER -> factTint(FactChip.USER, dark).let { it.surface to it.label }
             HIDDEN -> factTint(FactChip.HIDDEN, dark).let { it.surface to it.label }
         }
+    // A plain chip is as black as the card on the black theme, so it wears the card's outline.
+    val outline = if (emphasis == NONE && !onSelected) blackThemeOutline() else null
     Text(
         text = text,
         style = MaterialTheme.typography.labelSmall,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         textAlign = TextAlign.Center,
         color = content,
         modifier =
@@ -152,6 +168,7 @@ fun StatusChip(
                 .then(if (minWidth != null) Modifier.widthIn(min = minWidth) else Modifier)
                 .clip(MaterialTheme.shapes.small)
                 .background(container)
+                .then(outline?.let { Modifier.border(it, MaterialTheme.shapes.small) } ?: Modifier)
                 .padding(horizontal = ChipPadding, vertical = 3.dp),
     )
 }
