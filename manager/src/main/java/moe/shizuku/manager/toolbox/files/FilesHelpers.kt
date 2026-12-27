@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import java.io.File
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.text.DateFormat
@@ -70,13 +71,16 @@ internal fun fileKindIconName(kind: FileKind): String =
         FileKind.OTHER -> "outlined.insert_drive_file"
     }
 
-internal fun sizeText(bytes: Long): String =
-    when {
-        bytes >= 1_000_000_000L -> String.format(Locale.US, "%.1f GB", bytes / 1_000_000_000.0)
-        bytes >= 1_000_000L -> String.format(Locale.US, "%.1f MB", bytes / 1_000_000.0)
-        bytes >= 1_000L -> String.format(Locale.US, "%.1f KB", bytes / 1_000.0)
-        else -> "$bytes B"
-    }
+private enum class SizeUnit(val label: String, val bytes: Long) {
+    GIGABYTE("GB", 1_000_000_000L),
+    MEGABYTE("MB", 1_000_000L),
+    KILOBYTE("KB", 1_000L),
+}
+
+internal fun sizeText(bytes: Long): String {
+    val unit = SizeUnit.entries.firstOrNull { bytes >= it.bytes } ?: return "$bytes B"
+    return String.format(Locale.US, "%.1f %s", bytes.toDouble() / unit.bytes, unit.label)
+}
 
 internal fun formatFileDetail(entry: PrivilegedFiles.Entry): String =
     if (entry.directory) {
@@ -143,25 +147,27 @@ internal sealed interface FilePreview {
 
 internal fun loadPreview(path: String): FilePreview =
     try {
-        val descriptor = FilesBackend.openRead(path)
-        ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
-            val buf = ByteArray(PREVIEW_LIMIT)
-            var filled = 0
-            while (filled < buf.size) {
-                val n = input.read(buf, filled, buf.size - filled)
-                if (n <= 0) break
-                filled += n
-            }
-            if (buf.take(filled).any { it == 0.toByte() }) {
-                FilePreview.Binary
-            } else {
-                FilePreview.Shown(String(buf, 0, filled, Charsets.UTF_8), truncated = filled == buf.size)
-            }
-        }
+        ParcelFileDescriptor.AutoCloseInputStream(FilesBackend.openRead(path)).use(::previewOf)
     } catch (_: Exception) {
         Log.event(FilesEvent(FilesWhat.NO_PREVIEW))
         FilePreview.Unreadable
     }
+
+private fun previewOf(input: InputStream): FilePreview {
+    val buffer = ByteArray(PREVIEW_LIMIT)
+    var filled = 0
+    while (filled < buffer.size) {
+        val read = input.read(buffer, filled, buffer.size - filled)
+        if (read <= 0) break
+        filled += read
+    }
+    val head = buffer.copyOf(filled)
+    return if (0.toByte() in head) {
+        FilePreview.Binary
+    } else {
+        FilePreview.Shown(head.toString(Charsets.UTF_8), truncated = head.size == PREVIEW_LIMIT)
+    }
+}
 
 internal data class FileOpStatus(
     val running: Boolean,

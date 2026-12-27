@@ -35,7 +35,6 @@ class AdbPairingTutorialActivity : AppActivity() {
 
     companion object {
         private const val EXTRA_PAIR_IN_APP = "moe.shizuku.manager.extra.PAIR_IN_APP"
-        private const val PAIR_DIALOG_TAG = "in_app_pair_dialog"
 
         /** The manual choice with legacy pairing on: the code is typed in a dialog here. */
         fun inAppPairingIntent(context: Context): Intent =

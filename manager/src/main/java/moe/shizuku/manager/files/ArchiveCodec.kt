@@ -15,7 +15,26 @@ object ArchiveCodec {
     const val ARCHIVE_UNPACKED_BYTES_MAX = 2L * 1024 * 1024 * 1024
     private const val TAR_BLOCK_BYTES = 512
     private const val BUFFER_BYTES = 64 * 1024
-    private const val TAR_NAME_BYTES_MAX = 100
+    private const val OCTAL = 8
+    private const val BYTE_MASK = 0xFF
+    private const val MS_PER_SECOND = 1000L
+    private const val TAR_FOLDER_MODE = 0x1EDL
+    private const val TAR_FILE_MODE = 0x1A4L
+
+    /** Where a ustar header keeps what, in bytes. */
+    private enum class TarField(val offset: Int, val length: Int) {
+        NAME(0, 100),
+        MODE(100, 8),
+        UID(108, 8),
+        GID(116, 8),
+        SIZE(124, 12),
+        MODIFIED(136, 12),
+        CHECKSUM(148, 8),
+        TYPE(156, 1),
+        MAGIC(257, 6),
+        VERSION(263, 2),
+        PREFIX(345, 155),
+    }
 
     enum class Format(val wire: String) {
         ZIP("zip"),
@@ -122,23 +141,23 @@ object ArchiveCodec {
     private fun tarHeader(source: Source): ByteArray {
         val header = ByteArray(TAR_BLOCK_BYTES)
         val name = source.path.toByteArray(Charsets.UTF_8)
-        if (name.size > TAR_NAME_BYTES_MAX) {
+        if (name.size > TarField.NAME.length) {
             throw IOException("a tar cannot hold a name this long: ${source.path}")
         }
         name.copyInto(header)
-        writeOctal(header, 100, 8, if (source.directory) 0x1EDL else 0x1A4L)
-        writeOctal(header, 108, 8, 0L)
-        writeOctal(header, 116, 8, 0L)
-        writeOctal(header, 124, 12, source.size)
-        writeOctal(header, 136, 12, source.modifiedMs / 1000L)
-        for (i in 148 until 156) header[i] = ' '.code.toByte()
-        header[156] = if (source.directory) '5'.code.toByte() else '0'.code.toByte()
-        "ustar\u0000".toByteArray(Charsets.US_ASCII).copyInto(header, 257)
-        "00".toByteArray(Charsets.US_ASCII).copyInto(header, 263)
-        val sum = header.sumOf { it.toInt() and 0xFF }
-        sum.toString(8).padStart(6, '0').toByteArray(Charsets.US_ASCII).copyInto(header, 148)
-        header[154] = 0
-        header[155] = ' '.code.toByte()
+        writeOctal(header, TarField.MODE, if (source.directory) TAR_FOLDER_MODE else TAR_FILE_MODE)
+        writeOctal(header, TarField.UID, 0L)
+        writeOctal(header, TarField.GID, 0L)
+        writeOctal(header, TarField.SIZE, source.size)
+        writeOctal(header, TarField.MODIFIED, source.modifiedMs / MS_PER_SECOND)
+        header[TarField.TYPE.offset] = (if (source.directory) '5' else '0').code.toByte()
+        writeAscii(header, TarField.MAGIC, "ustar\u0000")
+        writeAscii(header, TarField.VERSION, "00")
+        // The sum counts its own field as spaces.
+        writeAscii(header, TarField.CHECKSUM, " ".repeat(TarField.CHECKSUM.length))
+        val sum = header.sumOf { it.toInt() and BYTE_MASK }
+        val digits = sum.toString(OCTAL).padStart(TarField.CHECKSUM.length - 2, '0')
+        writeAscii(header, TarField.CHECKSUM, "$digits\u0000 ")
         return header
     }
 
@@ -261,38 +280,37 @@ object ArchiveCodec {
     }
 
     private fun parseTarHeader(header: ByteArray): ArchiveEntryInfo {
-        val name = readCString(header, 0, 100)
-        val prefix = readCString(header, 345, 155)
+        val name = readCString(header, TarField.NAME)
+        val prefix = readCString(header, TarField.PREFIX)
         val fullName = if (prefix.isNotEmpty()) "$prefix/$name" else name
-        val size = parseOctal(header, 124, 12)
-        val mtimeSec = parseOctal(header, 136, 12)
-        val typeFlag = header[156].toInt().toChar()
+        val size = parseOctal(header, TarField.SIZE)
+        val mtimeSec = parseOctal(header, TarField.MODIFIED)
+        val typeFlag = header[TarField.TYPE.offset].toInt().toChar()
         val isDir = typeFlag == '5' || fullName.endsWith("/")
         return ArchiveEntryInfo(
             path = fullName,
             directory = isDir,
             size = if (isDir) 0L else size,
-            modifiedMs = mtimeSec * 1000L,
+            modifiedMs = mtimeSec * MS_PER_SECOND,
         )
     }
 
-    private fun readCString(buf: ByteArray, offset: Int, length: Int): String {
-        var end = offset
-        val limit = minOf(buf.size, offset + length)
+    private fun readCString(buf: ByteArray, field: TarField): String {
+        var end = field.offset
+        val limit = field.offset + field.length
         while (end < limit && buf[end] != 0.toByte()) end++
-        return String(buf, offset, end - offset, Charsets.UTF_8)
+        return String(buf, field.offset, end - field.offset, Charsets.UTF_8)
     }
 
-    private fun parseOctal(buf: ByteArray, offset: Int, length: Int): Long {
-        val text = readCString(buf, offset, length).trim()
-        if (text.isEmpty()) return 0L
-        return text.toLongOrNull(8) ?: 0L
+    private fun parseOctal(buf: ByteArray, field: TarField): Long =
+        readCString(buf, field).trim().toLongOrNull(OCTAL) ?: 0L
+
+    private fun writeAscii(buf: ByteArray, field: TarField, text: String) {
+        text.toByteArray(Charsets.US_ASCII).copyInto(buf, field.offset)
     }
 
-    private fun writeOctal(buf: ByteArray, offset: Int, length: Int, value: Long) {
-        val text = value.toString(8).padStart(length - 1, '0')
-        text.toByteArray(Charsets.US_ASCII).copyInto(buf, offset, 0, minOf(text.length, length - 1))
-        buf[offset + length - 1] = 0
+    private fun writeOctal(buf: ByteArray, field: TarField, value: Long) {
+        writeAscii(buf, field, value.toString(OCTAL).padStart(field.length - 1, '0').take(field.length - 1))
     }
 
     private fun isZeroBlock(block: ByteArray): Boolean = block.all { it == 0.toByte() }
@@ -321,7 +339,7 @@ object ArchiveCodec {
     private class EntryInputStream(private val input: InputStream, var remaining: Long) : InputStream() {
         override fun read(): Int {
             val one = ByteArray(1)
-            return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 0xFF
+            return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and BYTE_MASK
         }
 
         override fun read(b: ByteArray, off: Int, len: Int): Int {

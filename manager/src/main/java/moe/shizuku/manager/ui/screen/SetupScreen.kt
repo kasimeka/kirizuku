@@ -93,7 +93,7 @@ fun SetupScreen(onFinish: () -> Unit, onOpenExtensions: () -> Unit = onFinish) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val pager = rememberPagerState(pageCount = { PAGES })
+    val pager = rememberPagerState(pageCount = { SetupStep.entries.size })
 
     val wireless = remember { ShizukuSettings.getStartMethod() != ShizukuSettings.StartMethod.USB }
 
@@ -151,7 +151,7 @@ fun SetupScreen(onFinish: () -> Unit, onOpenExtensions: () -> Unit = onFinish) {
                         stringResource(
                             R.string.setup_step,
                             pager.currentPage + 1,
-                            PAGES,
+                            SetupStep.entries.size,
                         ),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -166,9 +166,9 @@ fun SetupScreen(onFinish: () -> Unit, onOpenExtensions: () -> Unit = onFinish) {
                 state = pager,
                 modifier = Modifier.weight(1f),
             ) { page ->
-                when (page) {
-                    0 -> WelcomePage()
-                    1 ->
+                when (SetupStep.entries[page]) {
+                    SetupStep.WELCOME -> WelcomePage()
+                    SetupStep.PERMISSIONS ->
                         PermissionsPage(
                             wireless = wireless,
                             notifications = notifications,
@@ -186,15 +186,15 @@ fun SetupScreen(onFinish: () -> Unit, onOpenExtensions: () -> Unit = onFinish) {
                                 localNetworkPermission()?.let { ask(it) }
                             },
                         )
-                    2 -> LoopbackPage()
-                    3 -> ExtensionsPage()
+                    SetupStep.LOOPBACK -> LoopbackPage()
+                    SetupStep.EXTENSIONS -> ExtensionsPage()
                 }
             }
 
             PageDots(pager.currentPage)
 
             NextButton(
-                last = pager.currentPage >= PAGES - 1,
+                last = pager.currentPage >= SetupStep.entries.size - 1,
                 onNext = { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
                 onFinish = onFinish,
                 onOpenExtensions = onOpenExtensions,
@@ -238,7 +238,7 @@ private fun PageDots(current: Int) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.Center,
     ) {
-        repeat(PAGES) { index ->
+        repeat(SetupStep.entries.size) { index ->
             val selected = index == current
             Box(
                 modifier =
@@ -255,7 +255,12 @@ private fun PageDots(current: Int) {
     }
 }
 
-private const val PAGES = 4
+private enum class SetupStep {
+    WELCOME,
+    PERMISSIONS,
+    LOOPBACK,
+    EXTENSIONS,
+}
 
 @Composable
 private fun ExtensionsPage() {
@@ -268,7 +273,11 @@ private fun ExtensionsPage() {
                 SegmentedListItem(
                     centerSlots = true,
                     leadingContent = {
-                        Icon(Icons.Outlined.Widgets, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Icon(
+                            Icons.Outlined.Widgets,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
                     },
                     headlineContent = { Text(stringResource(R.string.setup_extensions_builtin_title)) },
                     supportingContent = { Text(stringResource(R.string.setup_extensions_builtin_body)) },

@@ -126,7 +126,7 @@ private fun FileSearches.Snapshot.lua(request: PageRequest, encode: (FoundFile) 
             is FileSearches.State.Done -> mapOf("state" to "done".lua(), "truncated" to how.truncated.lua())
             is FileSearches.State.Failed -> mapOf("state" to "failed".lua(), "message" to how.message.lua())
         }
-    return record(*(page + ending).toList().toTypedArray())
+    return record((page + ending).toList())
 }
 
 private fun ApiNamespaceBuilder.contents(files: FileStore) {
@@ -329,17 +329,16 @@ private fun InputStream.readUpTo(bytesMax: Int): ByteArray {
 private fun AbsolutePath.archiveFormat(): ArchiveCodec.Format =
     ArchiveCodec.Format.fromName(name) ?: refuse(ApiErrorCode.UNSUPPORTED, "$name is not an archive this app reads")
 
-private fun entryRecord(entry: PrivilegedFiles.RichEntry, folder: String): LuaValue =
-    record(*entryFields(entry, folder))
+private fun entryRecord(entry: PrivilegedFiles.RichEntry, folder: String): LuaValue = record(entryFields(entry, folder))
 
 private fun foundRecord(file: FoundFile): LuaValue =
-    record("folder" to file.folder.lua(), *entryFields(file.entry, file.folder))
+    record(entryFields(file.entry, file.folder) + ("folder" to file.folder.lua()))
 
-private fun entryFields(entry: PrivilegedFiles.RichEntry, folder: String): Array<Pair<String, LuaValue?>> {
+private fun entryFields(entry: PrivilegedFiles.RichEntry, folder: String): List<Pair<String, LuaValue?>> {
     val name = entry.name.display
     val directory = entry.opensAsDirectory
     val kind = kindOf(name, directory)
-    return arrayOf(
+    return listOf(
         "name" to name.lua(),
         "raw_hex" to entry.name.raw.toHexString(HEX).lua(),
         "ext" to FsPath.extensionOf(name).lua(),

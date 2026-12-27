@@ -410,21 +410,21 @@ object ExtensionCatalog {
         parseSearchResponse(getJson("https://api.github.com/search/repositories?q=topic:$topic&sort=stars&per_page=50"))
 
     private fun getJson(url: String): String {
-        val headers = mapOf("Accept" to "application/vnd.github+json")
-        var lastError: Throwable? = null
+        var failure = IOException("failed to fetch $url")
         for (candidate in listOf(url) + API_MIRRORS.map { it + url }) {
             try {
-                SimpleHttp.get(candidate, headers = headers).use { resp ->
-                    if (!resp.isSuccessful) throw IOException("HTTP ${resp.code} for $candidate")
-                    val bytes =
-                        ExtensionStore.readBounded(resp.byteStream(), JSON_BYTES_MAX)
-                            ?: throw IOException("response exceeds $JSON_BYTES_MAX bytes")
-                    return bytes.toString(Charsets.UTF_8)
-                }
+                return getOnce(candidate)
             } catch (e: IOException) {
-                lastError = e
+                failure = e
             }
         }
-        throw lastError ?: IOException("failed to fetch $url")
+        throw failure
     }
+
+    private fun getOnce(url: String): String =
+        SimpleHttp.get(url, headers = mapOf("Accept" to "application/vnd.github+json")).use { resp ->
+            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code} for $url")
+            ExtensionStore.readBounded(resp.byteStream(), JSON_BYTES_MAX)?.toString(Charsets.UTF_8)
+                ?: throw IOException("response exceeds $JSON_BYTES_MAX bytes")
+        }
 }

@@ -8,21 +8,19 @@ import org.json.JSONObject
 internal object LuaJson {
     private const val DEPTH_MAX = 16
 
-    fun toJson(value: LuaValue, depth: Int = 0): Any? =
-        if (depth > DEPTH_MAX) {
-            null
-        } else {
-            when (value) {
-                LuaValue.Nil -> JSONObject.NULL
-                is LuaValue.Bool -> value.value
-                is LuaValue.IntVal -> value.value
-                is LuaValue.DoubleVal -> value.value
-                is LuaValue.Str -> value.value
-                is LuaValue.Bytes -> value.value.decodeToString()
-                is LuaValue.Array -> JSONArray().apply { value.items.forEach { put(toJson(it, depth + 1)) } }
-                is LuaValue.MapVal ->
-                    JSONObject().apply { value.entries.forEach { (key, item) -> put(key, toJson(item, depth + 1)) } }
-            }
+    fun toJson(value: LuaValue, depth: Int = 0): Any? = if (depth > DEPTH_MAX) null else encode(value, depth + 1)
+
+    private fun encode(value: LuaValue, depthInside: Int): Any =
+        when (value) {
+            LuaValue.Nil -> JSONObject.NULL
+            is LuaValue.Bool -> value.value
+            is LuaValue.IntVal -> value.value
+            is LuaValue.DoubleVal -> value.value
+            is LuaValue.Str -> value.value
+            is LuaValue.Bytes -> value.value.decodeToString()
+            is LuaValue.Array -> JSONArray().apply { value.items.forEach { put(toJson(it, depthInside)) } }
+            is LuaValue.MapVal ->
+                JSONObject().apply { value.entries.forEach { (key, item) -> put(key, toJson(item, depthInside)) } }
         }
 
     fun fromJson(value: Any?, depth: Int = 0): LuaValue =

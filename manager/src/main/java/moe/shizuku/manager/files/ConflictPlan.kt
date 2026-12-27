@@ -4,13 +4,13 @@ package moe.shizuku.manager.files
 object ConflictPlan {
     const val COPY_BUFFER_BYTES = 64 * 1024
     const val KEEP_BOTH_MAX_ATTEMPTS = 1_000
+    private const val TAR_GZ = ".tar.gz"
 
     enum class Action(val wire: String) {
         SKIP("skip"),
         REPLACE("replace"),
         KEEP_BOTH("keep_both"),
-        MERGE("merge"),
-        ;
+        MERGE("merge");
 
         companion object {
             fun fromWire(value: String): Action? = entries.firstOrNull { it.wire == value }
@@ -19,8 +19,7 @@ object ConflictPlan {
 
     enum class Scope(val wire: String) {
         THIS_ITEM("this_item"),
-        APPLY_ALL("apply_all"),
-        ;
+        APPLY_ALL("apply_all");
 
         companion object {
             fun fromWire(value: String): Scope = if (value == APPLY_ALL.wire) APPLY_ALL else THIS_ITEM
@@ -31,10 +30,10 @@ object ConflictPlan {
         FILE_ON_FILE("file_on_file"),
         DIR_ON_DIR("dir_on_dir"),
         FILE_ON_DIR("file_on_dir"),
-        DIR_ON_FILE("dir_on_file"),
-        ;
+        DIR_ON_FILE("dir_on_file");
 
-        val canMerge: Boolean get() = this == DIR_ON_DIR
+        val canMerge: Boolean
+            get() = this == DIR_ON_DIR
     }
 
     data class Decision(val action: Action, val scope: Scope)
@@ -76,9 +75,8 @@ object ConflictPlan {
     }
 
     private fun splitStemExt(name: String): Pair<String, String> {
-        val lower = name.lowercase()
-        if (lower.endsWith(".tar.gz") && name.length > 7) {
-            return name.substring(0, name.length - 7) to name.substring(name.length - 6)
+        if (name.endsWith(TAR_GZ, ignoreCase = true) && name.length > TAR_GZ.length) {
+            return name.dropLast(TAR_GZ.length) to name.takeLast(TAR_GZ.length - 1)
         }
         val dot = name.lastIndexOf('.')
         return if (dot > 0 && dot < name.length - 1) {

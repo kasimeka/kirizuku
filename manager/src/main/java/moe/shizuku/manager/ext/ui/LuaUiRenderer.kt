@@ -39,6 +39,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -181,6 +182,7 @@ import moe.shizuku.manager.ui.component.televisionTextInput
 import moe.shizuku.manager.ui.theme.LocalWatch
 import moe.shizuku.manager.users.UserId
 
+private const val PROGRESS_HEIGHT_DP = 6
 private const val DIMMED_ALPHA = 0.45f
 private val SCREEN_PADDING_DP = 16.dp
 private val TILE_ICON_SIZE = 40.dp
@@ -531,14 +533,14 @@ private fun RenderBreadcrumbs(
                 )
             }
             Surface(
-                shape = RoundedCornerShape(50),
+                shape = CircleShape,
                 color =
                     if (isLast) {
                         MaterialTheme.colorScheme.secondaryContainer
                     } else {
                         MaterialTheme.colorScheme.surfaceContainerHigh
                     },
-                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { onClick(item.id) },
+                modifier = Modifier.clip(CircleShape).clickable { onClick(item.id) },
             ) {
                 Text(
                     text = item.label,
@@ -1291,7 +1293,7 @@ private fun RenderNode(
                 } else {
                     LinearProgressIndicator(
                         progress = { fraction.coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth().height((node.heightDp ?: 6).dp),
+                        modifier = Modifier.fillMaxWidth().height((node.heightDp ?: PROGRESS_HEIGHT_DP).dp),
                         color = resolveToneColor(node.tone),
                         strokeCap = StrokeCap.Round,
                     )
@@ -1494,7 +1496,8 @@ private fun RenderAppRow(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         val pinId = row.pinId
-                        if (row.showPin && !isWatch && !row.selecting && pinId != null) {
+                        val pinnable = row.showPin && !isWatch && !row.selecting
+                        if (pinnable && pinId != null) {
                             PinAppButton(pinned = row.pinned, onClick = { onClick(pinId) })
                         }
                         AppIcon(row.packageName)
@@ -1506,7 +1509,8 @@ private fun RenderAppRow(
                 supportingContent = {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         AppRowLine(row.subtitle ?: row.packageName) {
-                            if (!isWatch && (row.userId != 0 || row.pinned || row.chips.isNotEmpty())) {
+                            val hasChips = row.userId != 0 || row.pinned || row.chips.isNotEmpty()
+                            if (hasChips && !isWatch) {
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp),

@@ -20,7 +20,8 @@ data class FileThumbnail(val source: Source, val modified: Long, val size: Long,
         fun parse(encoded: String): FileThumbnail? {
             val fields = encoded.split(':', limit = FIELDS)
             if (fields.size != FIELDS) return null
-            val (wire, modified, size, path) = fields
+            val (wire, modified, size) = fields
+            val path = fields.last()
             return FileThumbnail(
                 source = Source.entries.firstOrNull { it.wire == wire } ?: return null,
                 modified = modified.toLongOrNull() ?: return null,

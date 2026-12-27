@@ -77,13 +77,6 @@ import moe.shizuku.manager.ui.component.SegmentedListItem
 import moe.shizuku.manager.ui.component.StatusChip
 import moe.shizuku.manager.utils.CustomTabsHelper
 
-internal data class PendingExtensionInstall(
-    val fileName: String,
-    val bytes: ByteArray,
-    val manifest: ExtensionManifest,
-    val sourceRepo: String? = null,
-)
-
 private enum class ExtensionFilter(val label: String) {
     INSTALLED("Installed"),
     BUILT_IN("Built-in"),

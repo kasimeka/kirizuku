@@ -26,14 +26,15 @@ private const val ISSUES_NEW = "https://github.com/kasimeka/kirizuku/issues/new/
 fun showBugReportDialog(activity: ComponentActivity, onDismiss: () -> Unit): Dialog {
     val binding = BugReportDialogBinding.inflate(activity.layoutInflater)
     val updateLink =
-        activity.getString(R.string.bug_report_dialog_link_update)
+        activity
+            .getString(R.string.bug_report_dialog_link_update)
             .asLink("https://github.com/kasimeka/kirizuku/releases/latest")
     val wikiLink =
-        activity.getString(R.string.bug_report_dialog_link_wiki)
+        activity
+            .getString(R.string.bug_report_dialog_link_wiki)
             .asLink("https://github.com/kasimeka/kirizuku/wiki/Troubleshooting")
     val issuesLink =
-        activity.getString(R.string.bug_report_dialog_link_issues)
-            .asLink("https://github.com/kasimeka/kirizuku/issues")
+        activity.getString(R.string.bug_report_dialog_link_issues).asLink("https://github.com/kasimeka/kirizuku/issues")
 
     binding.apply {
         updateText.applyTemplateArgs(updateLink)
@@ -46,10 +47,11 @@ fun showBugReportDialog(activity: ComponentActivity, onDismiss: () -> Unit): Dia
     val builder = AlertDialog.Builder(activity)
     lateinit var dialog: AlertDialog
     if (EnvironmentUtils.isWatch()) {
-        val root = buildWatchBugReportView(activity, binding, onCancel = { dialog.dismiss() }) {
-            CustomTabsHelper.launchUrlOrCopy(activity, ISSUES_NEW)
-            dialog.dismiss()
-        }
+        val root =
+            buildWatchBugReportView(activity, binding, onCancel = { dialog.dismiss() }) {
+                CustomTabsHelper.launchUrlOrCopy(activity, ISSUES_NEW)
+                dialog.dismiss()
+            }
         dialog = builder.setView(root).create()
         dialog.setOnShowListener {
             val metrics = activity.resources.displayMetrics
@@ -74,6 +76,14 @@ fun showBugReportDialog(activity: ComponentActivity, onDismiss: () -> Unit): Dia
     return dialog
 }
 
+private const val EDGE_DP = 32
+private const val TOP_DP = 24
+private const val TITLE_GAP_DP = 8
+private const val BUTTON_TEXT_SP = 14f
+private const val BUTTON_PADDING_DP = 12
+private const val BUTTON_HEIGHT_DP = 40
+private const val BUTTON_GAP_DP = 4
+
 private fun buildWatchBugReportView(
     context: Context,
     binding: BugReportDialogBinding,
@@ -84,7 +94,7 @@ private fun buildWatchBugReportView(
     val root =
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(32), dp(24), dp(32), dp(32))
+            setPadding(dp(EDGE_DP), dp(TOP_DP), dp(EDGE_DP), dp(EDGE_DP))
         }
     val titleView =
         TextView(context).apply {
@@ -97,7 +107,7 @@ private fun buildWatchBugReportView(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             )
-            .apply { bottomMargin = dp(8) },
+            .apply { bottomMargin = dp(TITLE_GAP_DP) },
     )
     binding.root.setPadding(0, 0, 0, 0)
     (binding.root.getChildAt(0) as LinearLayout).setPadding(0, 0, 0, 0)
@@ -110,15 +120,16 @@ private fun buildWatchBugReportView(
     fun actionButton(label: CharSequence, onClick: () -> Unit) =
         MaterialButton(context).apply {
             text = label
-            textSize = 14f
+            textSize = BUTTON_TEXT_SP
             minWidth = 0
             minimumWidth = 0
             minHeight = 0
             minimumHeight = 0
-            setPadding(dp(12), 0, dp(12), 0)
+            setPadding(dp(BUTTON_PADDING_DP), 0, dp(BUTTON_PADDING_DP), 0)
             layoutParams =
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40))
-                    .apply { marginStart = dp(4) }
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(BUTTON_HEIGHT_DP)).apply {
+                    marginStart = dp(BUTTON_GAP_DP)
+                }
             setOnClickListener { onClick() }
         }
     actions.addView(actionButton(context.getString(android.R.string.cancel), onCancel))

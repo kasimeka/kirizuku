@@ -6,8 +6,6 @@ import android.provider.OpenableColumns
 import java.io.File
 import moe.shizuku.manager.files.PrivatePaths
 
-internal data class IncomingPackages(val paths: List<String>, val unread: List<String>)
-
 internal const val MAX_OPEN_COPIES = 16
 
 internal fun copyToCache(context: Context, uri: Uri, name: String): String? =

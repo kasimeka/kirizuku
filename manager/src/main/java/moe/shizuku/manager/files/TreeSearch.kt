@@ -57,18 +57,16 @@ object TreeSearch {
             val folder = waiting.removeFirst()
             val names = tree.names(folder)
             if (names == null && folder == query.root) throw IOException("cannot read the folder $folder")
-            for (name in names.orEmpty().filter(query::shows)) {
-                val path = FsPath.join(folder, name)
-                if (isOffLimits(path)) continue
-                if (query.matches(name)) {
-                    if (foundCount == FOUND_MAX) return End.LIMIT
-                    foundCount++
-                    onFound(folder, name)
-                }
-                if (path !in UNSEARCHED && tree.isFolder(path)) {
-                    if (waiting.size < FOLDERS_WAITING_MAX) waiting.addLast(path) else leftOut = true
-                }
+            val paths = names.orEmpty().filter(query::shows).associateWith { FsPath.join(folder, it) }
+            val allowed = paths.filterValues { !isOffLimits(it) }
+            for (name in allowed.keys.filter(query::matches)) {
+                if (foundCount++ == FOUND_MAX) return End.LIMIT
+                onFound(folder, name)
             }
+            val inside = allowed.values.filter { it !in UNSEARCHED && tree.isFolder(it) }
+            val room = FOLDERS_WAITING_MAX - waiting.size
+            waiting.addAll(inside.take(room))
+            leftOut = leftOut || inside.size > room
         }
         return if (leftOut) End.LIMIT else End.WHOLE_TREE
     }

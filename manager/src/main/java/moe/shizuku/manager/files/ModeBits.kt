@@ -26,6 +26,8 @@ object ModeBits {
     private const val S_IXOTH = 0x0001
 
     private const val PERM_MASK = 0x0FFF
+    private const val OCTAL = 8
+    private const val OCTAL_DIGITS = 4
 
     enum class EntryKind(val wire: String, val typeChar: Char) {
         REGULAR_FILE("regular_file", '-'),
@@ -35,8 +37,7 @@ object ModeBits {
         FIFO("fifo", 'p'),
         BLOCK_DEVICE("block_device", 'b'),
         CHAR_DEVICE("char_device", 'c'),
-        UNKNOWN("unknown", '?'),
-        ;
+        UNKNOWN("unknown", '?');
 
         companion object {
             fun fromWire(value: String): EntryKind = entries.firstOrNull { it.wire == value } ?: UNKNOWN
@@ -103,46 +104,31 @@ object ModeBits {
             sticky = (mode and S_ISVTX) != 0,
         )
 
-    fun toOctalString(mode: Int): String = (mode and PERM_MASK).toString(8).padStart(4, '0')
+    fun toOctalString(mode: Int): String = (mode and PERM_MASK).toString(OCTAL).padStart(OCTAL_DIGITS, '0')
 
     fun toSymbolic(mode: Int): String {
         val m = matrixOf(mode)
-        val out = CharArray(10)
-        out[0] = kindOf(mode).typeChar
-        out[1] = if (m.ownerRead) 'r' else '-'
-        out[2] = if (m.ownerWrite) 'w' else '-'
-        out[3] =
-            when {
-                m.setuid && m.ownerExec -> 's'
-                m.setuid -> 'S'
-                m.ownerExec -> 'x'
-                else -> '-'
-            }
-        out[4] = if (m.groupRead) 'r' else '-'
-        out[5] = if (m.groupWrite) 'w' else '-'
-        out[6] =
-            when {
-                m.setgid && m.groupExec -> 's'
-                m.setgid -> 'S'
-                m.groupExec -> 'x'
-                else -> '-'
-            }
-        out[7] = if (m.otherRead) 'r' else '-'
-        out[8] = if (m.otherWrite) 'w' else '-'
-        out[9] =
-            when {
-                m.sticky && m.otherExec -> 't'
-                m.sticky -> 'T'
-                m.otherExec -> 'x'
-                else -> '-'
-            }
-        return String(out)
+        return kindOf(mode).typeChar +
+            triplet(m.ownerRead, m.ownerWrite, execute(m.ownerExec, m.setuid, 's')) +
+            triplet(m.groupRead, m.groupWrite, execute(m.groupExec, m.setgid, 's')) +
+            triplet(m.otherRead, m.otherWrite, execute(m.otherExec, m.sticky, 't'))
     }
+
+    private fun triplet(read: Boolean, write: Boolean, execute: Char): String =
+        "${if (read) 'r' else '-'}${if (write) 'w' else '-'}$execute"
+
+    /** The special bit takes the place of the execute bit, in upper case where that is not set. */
+    private fun execute(set: Boolean, special: Boolean, letter: Char): Char =
+        when {
+            special -> if (set) letter else letter.uppercaseChar()
+            set -> 'x'
+            else -> '-'
+        }
 
     fun parseOctal(value: String): Int? {
         val trimmed = value.trim()
-        if (trimmed.isEmpty() || trimmed.length > 4) return null
+        if (trimmed.isEmpty() || trimmed.length > OCTAL_DIGITS) return null
         if (!trimmed.all { it in '0'..'7' }) return null
-        return trimmed.toIntOrNull(8)?.takeIf { it in 0..PERM_MASK }
+        return trimmed.toIntOrNull(OCTAL)?.takeIf { it in 0..PERM_MASK }
     }
 }
