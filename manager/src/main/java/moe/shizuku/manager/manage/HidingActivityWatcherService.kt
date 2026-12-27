@@ -12,7 +12,6 @@ import java.lang.reflect.Proxy
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.system.exitProcess
 import moe.shizuku.manager.utils.HiddenApiExemption
-import org.lsposed.hiddenapibypass.HiddenApiBypass
 
 /**
  * Shizuku UserService (uid 2000) that registers a synchronous [android.app.IActivityController] via
@@ -27,42 +26,10 @@ class HidingActivityWatcherService() : IHidingActivityWatcher.Stub() {
     private val packages = AtomicReference<Set<String>>(emptySet())
     private val callbackRef = AtomicReference<IHidingActivityCallback?>(null)
     private var registered = false
-    private var observing = false
 
-    private val foregroundActivitiesCode: Int? = foregroundActivitiesTransaction()
-
-    /** Looked up, not hard-coded: Android 14 put `onProcessStarted` first and moved every other code by one. */
-    @SuppressLint("PrivateApi") // IProcessObserver is hidden; this runs as the shell, which may implement it.
-    private fun foregroundActivitiesTransaction(): Int? =
-        runCatching {
-                HiddenApiBypass.getStaticFields(Class.forName("$OBSERVER_DESCRIPTOR\$Stub"))
-                    .firstOrNull { it.name == "TRANSACTION_onForegroundActivitiesChanged" }
-                    ?.apply { isAccessible = true }
-                    ?.getInt(null)
-            }
-            .getOrNull()
-
-    private val observerBinder =
-        object : Binder() {
-            override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean =
-                when (code) {
-                    INTERFACE_TRANSACTION -> {
-                        reply?.writeString(OBSERVER_DESCRIPTOR)
-                        true
-                    }
-
-                    foregroundActivitiesCode -> {
-                        data.enforceInterface(OBSERVER_DESCRIPTOR)
-                        val _ = data.readInt() // pid
-                        val uid = data.readInt()
-                        val _ = runCatching { callbackRef.get()?.onForegroundActivitiesChanged(uid) }
-                        true
-                    }
-
-                    // The observer's other calls are oneway notices nothing here needs.
-                    else -> super.onTransact(code, data, reply, flags)
-                }
-        }
+    private val observer = ForegroundProcessObserver { uid ->
+        val _ = runCatching { callbackRef.get()?.onForegroundActivitiesChanged(uid) }
+    }
 
     private val controllerBinder =
         object : Binder() {
@@ -119,13 +86,13 @@ class HidingActivityWatcherService() : IHidingActivityWatcher.Stub() {
     override fun start(packages: Array<out String>?, callback: IHidingActivityCallback?): Boolean {
         this.packages.set(packages?.toSet().orEmpty())
         callbackRef.set(callback)
-        if (!observing) observing = foregroundActivitiesCode != null && callManager("registerProcessObserver")
+        val _ = observer.register()
         if (registered) return true
         registered = setActivityController(proxyFor(CONTROLLER_DESCRIPTOR, controllerBinder))
         return registered
     }
 
-    override fun reportsLeaving(): Boolean = observing
+    override fun reportsLeaving(): Boolean = observer.isRegistered
 
     override fun updatePackages(packages: Array<out String>?) {
         this.packages.set(packages?.toSet().orEmpty())
@@ -134,10 +101,7 @@ class HidingActivityWatcherService() : IHidingActivityWatcher.Stub() {
     override fun stop() {
         packages.set(emptySet())
         callbackRef.set(null)
-        if (observing) {
-            val _ = callManager("unregisterProcessObserver")
-            observing = false
-        }
+        observer.unregister()
         if (registered) {
             setActivityController(null)
             registered = false
@@ -149,7 +113,7 @@ class HidingActivityWatcherService() : IHidingActivityWatcher.Stub() {
         exitProcess(0)
     }
 
-    // IActivityController and IProcessObserver are hidden; this runs as the shell, which may implement them.
+    // IActivityController is hidden; this runs as the shell, which may implement it.
     @SuppressLint("PrivateApi")
     private fun proxyFor(descriptor: String, binder: Binder): Any {
         val iface = Class.forName(descriptor)
@@ -163,18 +127,6 @@ class HidingActivityWatcherService() : IHidingActivityWatcher.Stub() {
             }
         }
     }
-
-    /** `registerProcessObserver` or `unregisterProcessObserver` with this service's observer. */
-    @SuppressLint("PrivateApi") // as above
-    private fun callManager(name: String): Boolean =
-        runCatching {
-                val _ = HiddenApiExemption.ensureExempted()
-                val am = ActivityManager::class.java.getMethod("getService").invoke(null) ?: return false
-                val iface = Class.forName(OBSERVER_DESCRIPTOR)
-                am.javaClass.getMethod(name, iface).invoke(am, proxyFor(OBSERVER_DESCRIPTOR, observerBinder))
-                true
-            }
-            .getOrDefault(false)
 
     @SuppressLint("PrivateApi") // as above
     private fun setActivityController(controller: Any?): Boolean =
@@ -190,7 +142,6 @@ class HidingActivityWatcherService() : IHidingActivityWatcher.Stub() {
 
     companion object {
         private const val CONTROLLER_DESCRIPTOR = "android.app.IActivityController"
-        private const val OBSERVER_DESCRIPTOR = "android.app.IProcessObserver"
         private const val TRANSACTION_ACTIVITY_STARTING = IBinder.FIRST_CALL_TRANSACTION
         private const val TRANSACTION_ACTIVITY_RESUMING = IBinder.FIRST_CALL_TRANSACTION + 1
         private const val TRANSACTION_APP_CRASHED = IBinder.FIRST_CALL_TRANSACTION + 2

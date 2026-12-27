@@ -920,6 +920,15 @@
     <string name="capability_gallery_summary">Add pictures and videos to your gallery</string>
     <string name="capability_screenshot">Screenshots</string>
     <string name="capability_screenshot_summary">Take pictures of the screen</string>
+    <string name="capability_foreground">Watch listed apps</string>
+    <string name="capability_foreground_summary">See when you open or leave these apps</string>
+    <string name="capability_foreground_any">Watch any app</string>
+    <string name="capability_foreground_any_summary">See every app you open, and when</string>
+    <string name="foreground_notification_title">Watching which app is open</string>
+    <string name="foreground_grace_channel">App grace periods</string>
+    <string name="foreground_grace_text">Grace period for %1$s ends at %2$s.</string>
+    <string name="foreground_grace_end_now">End now</string>
+    <string name="foreground_app_missing">Not installed</string>
     <string name="capability_shortcuts">Button shortcuts</string>
     <string name="capability_shortcuts_summary">Run when you press a button, or a combo like power + volume down</string>
     <string name="capability_notifications">Extension notifications</string>

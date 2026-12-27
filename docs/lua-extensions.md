@@ -553,6 +553,40 @@ Every screenshot lights the screen up for a moment, so that the user knows of ea
 
 A hook has no screen to ask the user on: call `kiri.screenshot.check()` while the extension is open, and `status().value.always_allowed` says whether a hook may take one.
 
+#### `kiri.foreground`
+
+```lua
+-- manifest.lua
+capabilities = { "foreground" },
+watch_apps = { "com.example.bank" },
+hooks = { on_app_changed = true },
+
+-- init.lua
+kiri.foreground.set({ grace_s = 60 })
+```
+
+Runs `on_app_changed(change)` from `init.lua` when an app of `watch_apps` comes to the front or leaves it, also while the extension is closed. The user sees those apps, up to 64, before installing the extension, and again when an update adds one.
+
+`change.app` is what is in front and `change.previous` what was before, each with `package_name`, `user_id` and `is_home`. Either is nil when nothing is in front, as on the lock screen, and for an app that `watch_apps` does not list. `change.event` says what happened:
+
+| `kiri.foreground.event` | When |
+| --- | --- |
+| `changed` | Another app is in front. It comes at once, also when a grace starts. |
+| `grace_ended` | `previous` has been away for `grace_s`. |
+| `grace_skipped` | The user ended the grace of `previous` early. |
+
+A grace is off unless `grace_s`, up to 1800, asks for it. Each app that is left gets its own, and coming back ends it without another event. Meanwhile a notification shows the time left, with buttons to end it now or add a minute. With the screen off a grace may end late.
+
+For apps that the manifest cannot know, such as those that the user picks in the extension, there is another permission, `foreground.any`:
+
+```lua
+kiri.foreground.set_any({ apps = picked, grace_s = 60 })
+```
+
+It takes up to 256 apps, or every app without `apps`, and names both apps of each change. Prefer `foreground` where a list in the manifest will do.
+
+An extension has one of the two at a time. It listens for as long as the user's permission lasts, so "Allow once" is not offered.
+
 #### `kiri.shell`
 
 ```lua

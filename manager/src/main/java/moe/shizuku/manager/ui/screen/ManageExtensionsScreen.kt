@@ -55,6 +55,8 @@ import moe.shizuku.manager.ext.cap.ExtensionGrant
 import moe.shizuku.manager.ext.cap.RiskLevel
 import moe.shizuku.manager.ext.cap.shownLabel
 import moe.shizuku.manager.ext.cap.shownSummary
+import moe.shizuku.manager.ext.foreground.ForegroundService
+import moe.shizuku.manager.ext.foreground.WatchedApps
 import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import moe.shizuku.manager.ext.store.ExtensionChannel
@@ -424,6 +426,7 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                                             } else {
                                                 perms.revoke(extId, cap)
                                             }
+                                            if (ext.manifest.hooks.onAppChanged) ForegroundService.refresh(context)
                                             refresh++
                                         },
                                     )
@@ -569,6 +572,7 @@ internal fun CapabilityReviewDialog(
                         }
                         StatusChip(riskLabel, emphasis = emphasis)
                     }
+                    if (cap == Capability.FOREGROUND) WatchedApps(manifest.watchedApps)
                 }
             }
             if (app != null) {

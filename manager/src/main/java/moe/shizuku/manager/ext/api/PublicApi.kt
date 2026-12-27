@@ -31,6 +31,7 @@ internal fun publicApi(app: Context): List<ApiNamespace> =
         filesApi(FilesBackend, FileJobRunner.onDevice, FileSearches.onDevice, DeviceFileHandover(app)),
         firewallApi(app),
         forceDarkApi(app),
+        foregroundApi(app),
         galleryApi(app),
         installerApi(app),
         logcatApi(app),

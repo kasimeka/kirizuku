@@ -895,6 +895,15 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="capability_gallery_summary">向图库添加图片和视频</string>
     <string name="capability_screenshot">截图</string>
     <string name="capability_screenshot_summary">截取屏幕画面</string>
+    <string name="capability_foreground">监听列出的应用</string>
+    <string name="capability_foreground_summary">查看你何时打开或离开这些应用</string>
+    <string name="capability_foreground_any">监听任意应用</string>
+    <string name="capability_foreground_any_summary">查看你打开的每个应用以及打开的时间</string>
+    <string name="foreground_notification_title">正在监听打开的应用</string>
+    <string name="foreground_grace_channel">应用宽限期</string>
+    <string name="foreground_grace_text">%1$s 的宽限期将于 %2$s 结束。</string>
+    <string name="foreground_grace_end_now">立即结束</string>
+    <string name="foreground_app_missing">未安装</string>
     <string name="capability_shortcuts">按键快捷方式</string>
     <string name="capability_shortcuts_summary">通过组合键运行，例如电源键 + 音量减键</string>
     <string name="capability_notifications">扩展通知</string>

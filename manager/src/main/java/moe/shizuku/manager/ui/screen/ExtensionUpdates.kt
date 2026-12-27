@@ -85,11 +85,8 @@ private suspend fun replace(
     when (val read = PendingExtensionInstall.download(context, source)) {
         is PendingExtensionInstall.Read.Failed -> UpdateOutcome.Failed(read.reason)
         is PendingExtensionInstall.Read.Ready ->
-            if ((read.install.manifest.capabilities - installed.manifest.capabilities).isEmpty()) {
-                read.install.install(context).asOutcome()
-            } else {
-                UpdateOutcome.NeedsReview(read.install)
-            }
+            if (read.install.manifest.asksForMoreThan(installed.manifest)) UpdateOutcome.NeedsReview(read.install)
+            else read.install.install(context).asOutcome()
     }
 
 private fun say(context: Context, outcome: UpdateOutcome) {

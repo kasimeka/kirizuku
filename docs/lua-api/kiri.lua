@@ -29,6 +29,8 @@
 ---| "pins"
 ---| "screenshot"
 ---| "shortcuts"
+---| "foreground"
+---| "foreground.any"
 ---| "notifications"
 ---| "switch"
 ---| "app"
@@ -55,6 +57,7 @@
 ---@field capabilities KiriCapability[]?
 ---@field hooks table<string, boolean>?
 ---@field app KiriManifestApp? Needs the capability `app`.
+---@field watch_apps string[]? The package names, up to 64, that the capability `foreground` is for. The user sees them before installing.
 
 ---@class KiriManifestText
 ---@field name string?
@@ -159,6 +162,7 @@
 ---@field switch_apply? fun(on: boolean): boolean?
 ---@field on_server_start? fun(info: { uid: integer, sdk: integer })
 ---@field on_shortcut? fun(press: KiriShortcutPress)
+---@field on_app_changed? fun(change: KiriAppChange)
 
 ---@class KiriUiNode
 ---@field type string
@@ -313,6 +317,7 @@
 ---@field switch_apply? fun(on: boolean): boolean?
 ---@field on_server_start? fun(info: { uid: integer, sdk: integer })
 ---@field on_shortcut? fun(press: KiriShortcutPress)
+---@field on_app_changed? fun(change: KiriAppChange)
 
 ---@class KiriUiNamespace
 ---@field tone KiriEnum<UiTone> | { primary: "primary", tertiary: "tertiary", error: "error" }
@@ -555,6 +560,7 @@ function ui.drawer(props) end
 ---@alias KiriRotationMode "off" | "auto" | "portrait" | "landscape"
 --- A button alone counts as it comes up within half a second, with no other pressed meanwhile; two together as the second
 --- goes down.
+---@alias KiriAppChangeEvent "changed" | "grace_ended" | "grace_skipped"
 ---@alias KiriShortcutEvent "power" | "volume_up" | "volume_down" | "power_volume_down" | "volume_up_down"
 ---@alias KiriPowerMode "saver" | "balanced" | "performance" | "fixed"
 ---@alias KiriWifiSecurity "open" | "owe" | "wep" | "wpa2" | "wpa3"
@@ -1396,6 +1402,22 @@ function ui.drawer(props) end
 
 ---@class KiriShortcutPress
 ---@field event KiriShortcutEvent
+
+---@class KiriFrontApp
+---@field package_name string
+---@field user_id integer
+---@field is_home boolean Whether it is the home screen.
+
+---@class KiriAppChange
+---@field event KiriAppChangeEvent `changed` as soon as another app is in front, whether or not a grace starts. `grace_ended` when `previous` has been away for its whole grace, `grace_skipped` when the user ended that early.
+---@field app KiriFrontApp? What is in front now; nil when nothing is, as on the lock screen, or an app that `watch_apps` does not list.
+---@field previous KiriFrontApp? What was in front before, or the app whose grace is over; nil like `app`.
+
+---@class KiriForegroundStatus
+---@field listening boolean
+---@field apps string[] The apps it listens for; empty for every app.
+---@field grace_s integer
+---@field shizuku_running boolean
 
 ---@class KiriShortcutStatus
 ---@field events KiriShortcutEvent[] What this extension listens for; empty when it does not.
@@ -2408,6 +2430,35 @@ function shell.complete(args) end
 ---@return KiriOk<KiriPage<KiriShellCommand>> | KiriErr
 function shell.library(args) end
 
+---@class KiriForegroundNamespace
+---@field event KiriEnum<KiriAppChangeEvent> | { changed: "changed", grace_ended: "grace_ended", grace_skipped: "grace_skipped" }
+local foreground = {}
+
+--- Needs `foreground` or `foreground.any`.
+---@return KiriOk<KiriForegroundStatus> | KiriErr
+function foreground.status() end
+
+--- Runs the `on_app_changed` hook when an app of the manifest's `watch_apps` comes to the front or leaves it, with or
+--- without a screen of this extension. Any other app is nil in the change. With `grace_s`, 1 to 1800, the hook also runs
+--- once an app has been away that long, and kirizuku shows the wait with buttons to end it or add a minute.
+--- It replaces what this extension listened for before, and lasts as long as the user's permission does.
+--- The manifest needs `hooks.on_app_changed`.
+--- Needs `foreground`, and asks the user.
+---@param args? { grace_s?: integer }
+---@return KiriOk<nil> | KiriErr
+function foreground.set(args) end
+
+--- `set` for apps that the manifest cannot know, such as those that the user picks: `apps`, up to 256, or every app
+--- without it. Each change names both apps. `grace_s` needs `apps`.
+--- Needs `foreground.any`, and asks the user.
+---@param args? { apps?: string[], grace_s?: integer }
+---@return KiriOk<nil> | KiriErr
+function foreground.set_any(args) end
+
+--- Needs `foreground` or `foreground.any`.
+---@return KiriOk<nil> | KiriErr
+function foreground.clear() end
+
 ---@class KiriShortcutsNamespace
 ---@field event KiriEnum<KiriShortcutEvent> | { power: "power", volume_up: "volume_up", volume_down: "volume_down", power_volume_down: "power_volume_down", volume_up_down: "volume_up_down" }
 local shortcuts = {}
@@ -2521,6 +2572,7 @@ function wifi.import_backup(args) end
 ---@field rotation KiriRotationNamespace
 ---@field screenshot KiriScreenshotNamespace
 ---@field shell KiriShellNamespace
+---@field foreground KiriForegroundNamespace
 ---@field shortcuts KiriShortcutsNamespace
 ---@field thermal KiriThermalNamespace
 ---@field wifi KiriWifiNamespace

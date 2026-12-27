@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +38,7 @@ import moe.shizuku.manager.ext.cap.ExtensionPermissions
 import moe.shizuku.manager.ext.cap.RiskLevel
 import moe.shizuku.manager.ext.cap.shownLabel
 import moe.shizuku.manager.ext.cap.shownSummary
+import moe.shizuku.manager.ext.foreground.WatchedApps
 import moe.shizuku.manager.ext.runtime.UiNavRequest
 import moe.shizuku.manager.ext.runtime.UiPermissionRequest
 import moe.shizuku.manager.ext.runtime.UiPickerRequest
@@ -197,6 +201,12 @@ internal fun ExtensionPermissionDialog(
                     StatusChip(riskLabel, emphasis = emphasis)
                 }
                 Text(request.capability.shownSummary(), style = MaterialTheme.typography.bodyMedium)
+                if (request.capability == Capability.FOREGROUND) {
+                    WatchedApps(
+                        remember(request) { ExtensionHost.find(request.extensionId)?.manifest?.watchedApps.orEmpty() },
+                        Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                    )
+                }
                 Text(
                     stringResource(R.string.ext_perm_action, requestedCall(request)),
                     style = MaterialTheme.typography.bodySmall,
@@ -213,11 +223,13 @@ internal fun ExtensionPermissionDialog(
                     Text(stringResource(R.string.grant_dialog_button_allow_always))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PillButtonQuiet(
-                        onClick = { onDecision(ExtensionGrant.Once) },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(stringResource(R.string.grant_dialog_button_allow_once))
+                    if (request.capability !in LASTING_CAPABILITIES) {
+                        PillButtonQuiet(
+                            onClick = { onDecision(ExtensionGrant.Once) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.grant_dialog_button_allow_once))
+                        }
                     }
                     PillButtonQuiet(
                         onClick = {
@@ -240,6 +252,9 @@ internal fun ExtensionPermissionDialog(
         },
     )
 }
+
+/** What these start goes on after the call, so allowing one call allows nothing. */
+private val LASTING_CAPABILITIES = setOf(Capability.FOREGROUND, Capability.FOREGROUND_ANY)
 
 /** [LabSwitch] adapter delegating Quick Settings tile & widget calls to an extension's Lua hooks. */
 class ExtensionLabSwitch(

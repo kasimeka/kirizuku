@@ -45,6 +45,9 @@ internal val CAPABILITY_TEXTS: Map<Capability, CapabilityText> =
         Capability.STORAGE to CapabilityText(R.string.capability_storage, R.string.capability_storage_summary),
         Capability.GALLERY to CapabilityText(R.string.capability_gallery, R.string.capability_gallery_summary),
         Capability.SCREENSHOT to CapabilityText(R.string.capability_screenshot, R.string.capability_screenshot_summary),
+        Capability.FOREGROUND to CapabilityText(R.string.capability_foreground, R.string.capability_foreground_summary),
+        Capability.FOREGROUND_ANY to
+            CapabilityText(R.string.capability_foreground_any, R.string.capability_foreground_any_summary),
         Capability.SHORTCUTS to CapabilityText(R.string.capability_shortcuts, R.string.capability_shortcuts_summary),
         Capability.NOTIFICATIONS to
             CapabilityText(R.string.capability_notifications, R.string.capability_notifications_summary),

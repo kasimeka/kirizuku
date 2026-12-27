@@ -63,11 +63,8 @@ import moe.shizuku.manager.manage.RotationOverride
 import moe.shizuku.manager.receiver.HidingRestoreReceiver
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.toolbox.ForegroundHold
-import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
-import moe.shizuku.manager.users.Users
-import moe.shizuku.manager.users.ui.userName
-import moe.shizuku.manager.users.ui.withUserOf
+import moe.shizuku.manager.users.labelOf
 import moe.shizuku.manager.utils.createChannelCompat
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
@@ -411,7 +408,7 @@ class HidingWatchService : Service() {
 
     private fun holdNotification(notice: HoldNotice): Notification {
         val remaining = remainingMs(notice.endsAt)
-        val names = notice.apps.joinToString(", ") { app -> label(app) }
+        val names = notice.apps.joinToString(", ") { app -> labelOf(app) }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_system_icon)
             .setContentTitle(getString(R.string.hiding_hold_notification_title))
@@ -434,16 +431,6 @@ class HidingWatchService : Service() {
                 broadcast(Hiding.ACTION_ADD_MINUTE, ADD_MINUTE_REQUEST),
             )
             .build()
-    }
-
-    /** Another user's copy carries its user's name, so the main copy and the work copy read apart. */
-    private fun label(app: UserPackage): String {
-        val name =
-            runCatching { packageManager.getApplicationInfo(app.packageName, 0).loadLabel(packageManager).toString() }
-                .getOrNull()
-                ?.takeIf { it.isNotBlank() } ?: app.packageName
-        val known = Users.known.value
-        return withUserOf(app, name, UserId.self()) { userName(resources, it, known[it]?.name) }
     }
 
     /**

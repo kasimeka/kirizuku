@@ -121,6 +121,11 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
         </intent>
+        <!-- A launcher need not be a launcher entry itself. While it is hidden, the system names Settings as home. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
         <!-- The apps of extensions, of which some have no launcher entry. -->
         <intent>
             <action android:name="moe.shizuku.stub.action.EXTENSION_APP" />
@@ -347,6 +352,16 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Watches which app is in the foreground so that the settings a listed app objects to are hidden while it is open, and restored when it leaves. The user turns this on by adding an app to a hiding list, and the ongoing notification it posts is where the settings can be restored." />
+        </service>
+
+        <service
+            android:name=".ext.foreground.ForegroundService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Tells an extension which app came to the front, such as one that keeps settings per app. It runs only while an extension that the user allowed this listens." />
         </service>
 
         <service

@@ -433,6 +433,7 @@
                     "permission_denied",
                     "hook_failed",
                     "shortcuts_failed",
+                    "foreground_failed",
                     "installed",
                     "removed"
                 ],

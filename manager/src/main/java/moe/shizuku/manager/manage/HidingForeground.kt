@@ -141,7 +141,7 @@ object HidingForeground {
     }
 
     /** Filtered on the device: ~20 ms. */
-    private fun readDump(): UserPackage? =
+    internal fun readDump(): UserPackage? =
         foregroundOfDump(
             runShellCommand(
                 "dumpsys activity activities 2>/dev/null | " + "grep -m1 -E 'topResumedActivity|mResumedActivity'"
