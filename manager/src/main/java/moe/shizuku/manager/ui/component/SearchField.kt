@@ -9,7 +9,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -19,8 +18,8 @@ import androidx.compose.ui.unit.dp
 import moe.shizuku.manager.ui.theme.LocalWatch
 
 /**
- * The search box every list uses: fully rounded with a quieter outline, so it reads as "search" at a glance, and a
- * clear button once there is something to clear. Width and outer padding come from [modifier].
+ * The search box every list uses: fully rounded, so it reads as "search" at a glance, and a clear button once there is
+ * something to clear. Width and outer padding come from [modifier].
  */
 @Composable
 internal fun SearchField(
@@ -48,11 +47,6 @@ internal fun SearchField(
         singleLine = true,
         textStyle = textStyle,
         shape = MaterialTheme.shapes.extraLarge,
-        colors =
-            OutlinedTextFieldDefaults.colors(
-                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                focusedBorderColor = MaterialTheme.colorScheme.primary,
-            ),
     )
 }
 

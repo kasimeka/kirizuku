@@ -217,8 +217,7 @@ local function render_details_card(state)
   end
   local perms = d.permissions
   local children = {
-    ui.text({ text = d.title }),
-    ui.note({ text = d.package_name }),
+    ui.list_item({ headline = d.title, supporting = d.package_name }),
     ui.list_item({
       headline = t("version"),
       trailing_text = (d.version_name or "-") .. " (" .. tostring(d.version_code) .. ")",
@@ -413,6 +412,59 @@ local function render_options(state)
   }
 end
 
+local function render_results(results)
+  local cards = {}
+  for _, res in ipairs(results) do
+    local installed = res.state == "installed"
+    local children = {
+      ui.text({ text = res.name }),
+      ui.note({
+        text = installed and t("install_done") or t("install_failed", res.message),
+        error = not installed,
+      }),
+    }
+    if res.output ~= "" then
+      children[#children + 1] = ui.text({ text = res.output, monospace = true, scrollable = true })
+    end
+    if res.can_open and res.package_name then
+      children[#children + 1] = ui.button({ id = "open:" .. res.package_name, label = t("install_open"), quiet = true })
+    end
+    cards[#cards + 1] = ui.segmented_card({ child = ui.column({ children = children }) })
+  end
+  return cards
+end
+
+-- What became of the last install, in the bar's one line: the first failure if there is one.
+local function outcome_note(results)
+  for _, res in ipairs(results) do
+    if res.state ~= "installed" then
+      return ui.note({ text = t("install_failed", res.message), error = true })
+    end
+  end
+  return #results > 0 and ui.note({ text = t("install_done") }) or nil
+end
+
+local function render_bottom_bar(state, shell_ok)
+  if state.running then
+    return ui.bottom_bar({
+      child = ui.progress({ caption = t("install_running") }),
+      buttons = { ui.button({ id = "install_cancel", label = t("install_cancel"), quiet = true }) },
+    })
+  end
+  local results = state.results or {}
+  local buttons = {
+    ui.button({ id = "install_go", label = t("install"), enabled = #state.packages > 0 and shell_ok }),
+  }
+  if #results == 1 and results[1].can_open and results[1].package_name then
+    table.insert(
+      buttons,
+      1,
+      ui.button({ id = "open:" .. results[1].package_name, label = t("install_open"), quiet = true })
+    )
+  end
+  return ui.bottom_bar({ child = outcome_note(results), buttons = buttons })
+end
+
 local function set_option(options, key, value)
   if key == "user" then
     options.user = user_of(value)
@@ -547,7 +599,8 @@ return {
     local shizuku = kiri.shizuku_status()
     local shell_ok = shizuku and shizuku.running == true
 
-    local items = { render_file_card(state) }
+    local items = render_results(state.results or {})
+    items[#items + 1] = render_file_card(state)
     if #(state.unread or {}) > 0 then
       items[#items + 1] = ui.note({ text = t("install_unread", table.concat(state.unread, ", ")), error = true })
     end
@@ -578,42 +631,10 @@ return {
         }),
       })
     end
-    items[#items + 1] = ui.button({
-      id = "install_go",
-      label = t("install"),
-      enabled = #state.packages > 0 and not state.running and shell_ok,
-    })
-    if state.running then
-      items[#items + 1] = ui.segmented_card({
-        child = ui.column({
-          children = {
-            ui.progress({ caption = t("install_running") }),
-            ui.button({ id = "install_cancel", label = t("install_cancel"), quiet = true }),
-          },
-        }),
-      })
-    end
-    for _, res in ipairs(state.results or {}) do
-      local installed = res.state == "installed"
-      local children = {
-        ui.text({ text = res.name }),
-        ui.note({
-          text = installed and t("install_done") or t("install_failed", res.message),
-          error = not installed,
-        }),
-      }
-      if res.can_open and res.package_name then
-        children[#children + 1] = ui.button({ id = "open:" .. res.package_name, label = t("install_open") })
-      end
-      if res.output ~= "" then
-        children[#children + 1] = ui.text({ text = res.output, monospace = true, scrollable = true })
-      end
-      items[#items + 1] = ui.segmented_card({ child = ui.column({ children = children }) })
-    end
-
     return ui.screen({
       top_bar = ui.top_bar({ title = t("tab_install"), back = true }),
       body = ui.list({ items = items, spacing_dp = 13 }),
+      bottom_bar = render_bottom_bar(state, shell_ok),
     })
   end,
 }

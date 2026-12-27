@@ -1,7 +1,7 @@
 return {
   id = "activities",
   name = "Activities",
-  version = "1.2.0",
+  version = "1.2.1",
   description = "Launch hidden activities, save favorites, and build or send intents",
   translations = {
     ["zh-Hans"] = {
@@ -10,7 +10,7 @@ return {
     },
   },
   icon = "outlined.widgets",
-  api = 3,
+  api = 4,
   min_sdk = 24,
   entry = "init.lua",
   capabilities = {

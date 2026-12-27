@@ -1,7 +1,7 @@
 return {
   id = "deviceinfo",
   name = "Device info",
-  version = "1.2.0",
+  version = "1.2.1",
   description = "Battery, health, history charts, thermal zones, CPU, and Shizuku diagnostics",
   translations = {
     ["zh-Hans"] = {
@@ -10,7 +10,7 @@ return {
     },
   },
   icon = "outlined.phone_android",
-  api = 3,
+  api = 4,
   entry = "init.lua",
   capabilities = { "device.info" },
 }

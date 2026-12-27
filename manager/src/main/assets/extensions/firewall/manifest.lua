@@ -2,13 +2,13 @@
 return {
   id = "firewall",
   name = "Firewall",
-  version = "1.2.0",
+  version = "1.2.1",
   description = "Block mobile data or all network access per app and user",
   translations = {
     ["zh-Hans"] = { name = "防火墙", description = "按应用和用户阻止移动数据或所有网络访问" },
   },
   icon = "outlined.shield",
-  api = 3,
+  api = 4,
   capabilities = { "apps.read", "firewall", "pins", "prefs", "switch" },
   hooks = {
     is_supported = true,

@@ -26,7 +26,7 @@ return {
     ["zh-Hans"] = { name = "我的工具", description = "在工具箱和扩展管理中显示的简介。" },
   },
   icon = "outlined.extension",
-  api = 3,
+  api = 4,
   min_sdk = 24,
   entry = "init.lua",
   has_ui = true,
@@ -39,7 +39,7 @@ return {
 
 `name` cannot be kirizuku's own, in any spelling: `Kirizuku` is refused, `Kirizuku Notes` is not. `name` and `description` count as English; `translations` has them in other languages, and [`kiri.strings`](#texts-and-translations) the texts of the screens.
 
-`api` is the extension API the extension is written for. Kirizuku 2.3.0 runs `api = 3` and refuses any other.
+`api` is the extension API the extension is written for. Kirizuku 2.5.0 runs `api = 4` and refuses any other.
 
 ### An App of Its Own
 
@@ -131,6 +131,8 @@ return {
 ```
 
 ### Back
+
+`bottom_bar = ui.bottom_bar({ buttons = { ... } })` on a screen keeps its main actions in reach below what scrolls, up to three `ui.button`s side by side; a `child` stands above them, such as a `ui.progress`.
 
 The host decides what Back does, in one place for every extension: it closes what lies in front (a dialog, sheet, drawer, create menu, selection or search), then sends a click on the top bar's `back_id`, and leaves the extension only when there is none. Whenever a screen is a step inside your extension, give it a `back_id` and go back one step on that click; leave it out on the first screen. A screen with a drawer can show its button instead of Back with `navigation = "drawer"`; Back then stays with the system.
 
@@ -285,6 +287,7 @@ Closed sets of values are enums of their namespace, such as `kiri.files.sort.mod
 | `appops` | `appops` (elevated) | `modes`, `denied` | `set_mode`, `set_blocked` |
 | `apps` | `apps.read` (standard) | `installed`, `copies`, `launchable` | – |
 | `autostart` | `appops` (elevated) | `status` | `set_gate` |
+| `clipboard` | `clipboard.read` (elevated) | – | `read` |
 | `device` | `device.info` (standard) | `snapshot` | – |
 | `display` | `display` (elevated) | `status` | `set_size`, `set_density`, `set_min_refresh`, `set_max_refresh`, `reset` |
 | `files` | `files.read` (high) | `status`, `storages`, `found`, `found_paths`, `stop_search`, `can_install` | `list`, `names`, `search`, `stat`, `preview`, `read_text`, `archive_entries`, `open_with`, `install` |
@@ -366,6 +369,15 @@ kiri.toast(first and first.items[1] and first.items[1].label or "no apps")
 local status = kiri.value(kiri.autostart.status())
 if status and not status.gate_on then
   kiri.autostart.set_gate({ enabled = true })
+end
+```
+
+#### `kiri.clipboard`
+
+```lua
+local copied = kiri.clipboard.read()
+if copied.ok and copied.value then
+  kiri.toast(copied.value)
 end
 ```
 
@@ -549,7 +561,7 @@ Tag your GitHub repository with **`kirizuku-extensions`** (or `kiri-extensions`)
       "id": "my_tool",
       "name": "My Tool",
       "version": "1.0.0",
-      "api": 3,
+      "api": 4,
       "description": "Short summary shown in Discover.",
       "translations": { "zh-Hans": { "name": "我的工具", "description": "在“发现”中显示的简介。" } },
       "asset": "my_tool.kiri",

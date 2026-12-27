@@ -15,6 +15,8 @@ internal val CAPABILITY_TEXTS: Map<Capability, CapabilityText> =
         Capability.DISPLAY to CapabilityText(R.string.capability_display, R.string.capability_display_summary),
         Capability.ROTATION to CapabilityText(R.string.capability_rotation, R.string.capability_rotation_summary),
         Capability.FORCEDARK to CapabilityText(R.string.capability_forcedark, R.string.capability_forcedark_summary),
+        Capability.CLIPBOARD_READ to
+            CapabilityText(R.string.capability_clipboard_read, R.string.capability_clipboard_read_summary),
         Capability.RINGER to CapabilityText(R.string.capability_ringer, R.string.capability_ringer_summary),
         Capability.POWER_ACTIONS to
             CapabilityText(R.string.capability_power_actions, R.string.capability_power_actions_summary),

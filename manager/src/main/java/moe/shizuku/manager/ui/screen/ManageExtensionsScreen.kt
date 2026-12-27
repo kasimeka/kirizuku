@@ -20,10 +20,10 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -183,7 +183,7 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                         searchOpen = true
                     }
                     IconAction(
-                        icon = Icons.Outlined.SystemUpdate,
+                        icon = Icons.Outlined.Refresh,
                         contentDescription = stringResource(R.string.ext_check_updates),
                         enabled = !checkingUpdates,
                     ) {

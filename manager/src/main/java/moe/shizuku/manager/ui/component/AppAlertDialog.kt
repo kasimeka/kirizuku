@@ -1,5 +1,6 @@
 package moe.shizuku.manager.ui.component
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,7 +62,7 @@ fun AppAlertDialog(
         AlertDialog(
             onDismissRequest = onDismissRequest,
             confirmButton = confirmButton,
-            modifier = modifier,
+            modifier = blackThemeOutline()?.let { modifier.border(it, shape) } ?: modifier,
             dismissButton = dismissButton,
             icon = icon,
             title = title,

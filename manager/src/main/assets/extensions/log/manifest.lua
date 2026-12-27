@@ -1,7 +1,7 @@
 return {
   id = "log",
   name = "Log",
-  version = "1.1.0",
+  version = "1.1.1",
   description = "View app logs, stream live logcat capture, and share saved sessions",
   translations = {
     ["zh-Hans"] = {
@@ -10,7 +10,7 @@ return {
     },
   },
   icon = "outlined.receipt_long",
-  api = 3,
+  api = 4,
   min_sdk = 24,
   entry = "init.lua",
   capabilities = {

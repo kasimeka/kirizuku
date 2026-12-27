@@ -1,22 +1,17 @@
 package moe.shizuku.manager.ext.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -62,6 +57,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.DrawerDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -70,9 +66,9 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonMenu
+import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -92,11 +88,14 @@ import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleFloatingActionButton
+import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -116,9 +115,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -128,7 +135,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -165,6 +171,7 @@ import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.ui.component.PinAppButton
 import moe.shizuku.manager.ui.component.ProgressDialog
 import moe.shizuku.manager.ui.component.RefreshBox
+import moe.shizuku.manager.ui.component.RowLongPress
 import moe.shizuku.manager.ui.component.ScreenTopBar
 import moe.shizuku.manager.ui.component.ScrollingList
 import moe.shizuku.manager.ui.component.SectionHeader
@@ -178,17 +185,25 @@ import moe.shizuku.manager.ui.component.TooltipPlacement
 import moe.shizuku.manager.ui.component.UserChip
 import moe.shizuku.manager.ui.component.WatchKeyboardFirstBackHandler
 import moe.shizuku.manager.ui.component.WithTooltip
+import moe.shizuku.manager.ui.component.blackThemeOutline
+import moe.shizuku.manager.ui.component.televisionFocusShape
 import moe.shizuku.manager.ui.component.televisionTextInput
+import moe.shizuku.manager.ui.theme.LocalAmoledTheme
 import moe.shizuku.manager.ui.theme.LocalWatch
 import moe.shizuku.manager.users.UserId
 
 private const val PROGRESS_HEIGHT_DP = 6
-private const val DIMMED_ALPHA = 0.45f
+
+/** Sets back what is off yet can still be used, so its text has to stay readable. */
+private const val DIMMED_ALPHA = 0.75f
 private val SCREEN_PADDING_DP = 16.dp
 private val TILE_ICON_SIZE = 40.dp
 
 /** The room a floating button takes at a list's end, so that the last row scrolls clear of it. */
 private val FAB_CLEARANCE = 88.dp
+
+/** The same for the smaller button that scrolls a list to its top. */
+private val SCROLL_TO_TOP_CLEARANCE = 72.dp
 
 private val THUMBNAIL_SIZE = 40.dp
 
@@ -199,6 +214,17 @@ private const val SELECTION_LABELS_MAX = 2
 private const val SELECTION_ICONS_MAX = 3
 
 private val LocalListEndPadding = compositionLocalOf { SCREEN_PADDING_DP }
+
+/** Whether it brings a scroll of its own, inside which another cannot be. */
+private val UiNode.scrollsItself: Boolean
+    get() =
+        when (this) {
+            is UiNode.ListContainer,
+            is UiNode.PagedList,
+            is UiNode.CodeLog -> true
+            is UiNode.Column -> children.any { it.scrollsItself }
+            else -> false
+        }
 
 /** The scroll position of each list a screen has shown, kept while another or none is shown. */
 private val LocalListStates =
@@ -303,7 +329,7 @@ private fun RenderScreen(
             ?.let { drawer -> { onChange(drawer.id, LuaValue.Bool(true)) } }
 
     val screenContent: @Composable () -> Unit = {
-        Box(modifier = Modifier.fillMaxSize()) {
+        WithBottomBar(screen.bottomBar, onClick, onLongClick, onChange) {
             Column(modifier = Modifier.fillMaxSize()) {
                 val selBar = screen.selectionTopBar
                 val topBar = screen.topBar
@@ -363,7 +389,14 @@ private fun RenderScreen(
                 if (tabs != null && tabs.items.isNotEmpty()) {
                     RenderTabs(tabs, contentModifier, onClick, onLongClick, onChange)
                 } else if (body != null) {
-                    Box(modifier = contentModifier) {
+                    // A list brings margins of its own, inside what scrolls.
+                    val margins =
+                        if (body is UiNode.Column) {
+                            Modifier.padding(start = SCREEN_PADDING_DP, end = SCREEN_PADDING_DP, bottom = 8.dp)
+                        } else {
+                            Modifier
+                        }
+                    Box(modifier = contentModifier.then(margins)) {
                         val endPadding = if (screen.fabMenu != null) FAB_CLEARANCE else SCREEN_PADDING_DP
                         CompositionLocalProvider(LocalListEndPadding provides endPadding) {
                             RenderNode(body, onClick, onLongClick, onChange)
@@ -375,7 +408,7 @@ private fun RenderScreen(
             screen.fabMenu?.let { fabMenu ->
                 RenderFabMenu(
                     fabMenu = fabMenu,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(SCREEN_PADDING_DP),
+                    modifier = Modifier.align(Alignment.BottomEnd),
                     onClick = onClick,
                     onChange = onChange,
                 )
@@ -402,13 +435,15 @@ private fun RenderScreen(
         ModalNavigationDrawer(
             drawerState = drawerState,
             drawerContent = {
-                ModalDrawerSheet {
+                ModalDrawerSheet(
+                    modifier = blackThemeOutline()?.let { Modifier.border(it, DrawerDefaults.shape) } ?: Modifier
+                ) {
                     drawer.title?.let { title ->
                         Text(
                             text = title,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp).semantics { heading() },
                         )
                     }
                     Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
@@ -421,7 +456,8 @@ private fun RenderScreen(
                                     text = sectionTitle,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                                    modifier =
+                                        Modifier.padding(horizontal = 24.dp, vertical = 8.dp).semantics { heading() },
                                 )
                             }
                             section.items.forEach { item ->
@@ -454,10 +490,20 @@ private fun RenderScreen(
     screen.sheet?.let { sheet ->
         ModalBottomSheet(onDismissRequest = { onClick("${sheet.id}:dismiss") }) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(SCREEN_PADDING_DP),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .then(
+                            if (sheet.content.scrollsItself) Modifier
+                            else Modifier.verticalScroll(rememberScrollState())
+                        )
+                        .padding(SCREEN_PADDING_DP),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(sheet.title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    sheet.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() },
+                )
                 RenderNode(sheet.content, onClick, onLongClick, onChange)
             }
         }
@@ -470,7 +516,11 @@ private fun RenderScreen(
                 modifier = Modifier.fillMaxWidth().padding(SCREEN_PADDING_DP),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(stringResource(R.string.tab_display), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.tab_display),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() },
+                )
                 displayMenu.orders.forEach { option ->
                     ChoiceRow(
                         selected = option.value == displayMenu.selectedOrder,
@@ -515,10 +565,7 @@ private fun RenderBreadcrumbs(
         scrollState.animateScrollTo(scrollState.maxValue)
     }
     Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .horizontalScroll(scrollState)
-                .padding(horizontal = SCREEN_PADDING_DP, vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(scrollState).padding(horizontal = SCREEN_PADDING_DP),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -533,14 +580,11 @@ private fun RenderBreadcrumbs(
                 )
             }
             Surface(
+                selected = isLast,
+                onClick = { onClick(item.id) },
                 shape = CircleShape,
-                color =
-                    if (isLast) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                modifier = Modifier.clip(CircleShape).clickable { onClick(item.id) },
+                color = if (isLast) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                modifier = Modifier.semantics { role = Role.Button },
             ) {
                 Text(
                     text = item.label,
@@ -561,6 +605,51 @@ private fun RenderBreadcrumbs(
     }
 }
 
+/** [content] with [bar] below it, out of what scrolls. */
+@Composable
+private fun WithBottomBar(
+    bar: UiBottomBar?,
+    onClick: (String) -> Unit,
+    onLongClick: (String) -> Unit,
+    onChange: (String, LuaValue) -> Unit,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxWidth().weight(1f), content = content)
+        if (bar != null) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    if (LocalAmoledTheme.current) HorizontalDivider()
+                    Column(
+                        modifier = Modifier.padding(horizontal = SCREEN_PADDING_DP, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        bar.child?.let { RenderNode(it, onClick, onLongClick, onChange) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            bar.buttons.forEach { RenderButton(it, onClick, Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RenderButton(node: UiNode.Button, onClick: (String) -> Unit, modifier: Modifier = Modifier) {
+    if (node.quiet) {
+        PillButtonQuiet(onClick = { onClick(node.id) }, modifier = modifier, enabled = node.enabled) {
+            Text(node.label)
+        }
+    } else {
+        PillButton(onClick = { onClick(node.id) }, modifier = modifier, enabled = node.enabled) { Text(node.label) }
+    }
+}
+
+/** The FAB turns into the menu's close button; its icon changes when that is half done. */
+private const val HALFWAY = 0.5f
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RenderFabMenu(
     fabMenu: UiFabMenu,
@@ -568,60 +657,48 @@ private fun RenderFabMenu(
     onClick: (String) -> Unit,
     onChange: (String, LuaValue) -> Unit,
 ) {
-    Column(
+    val stateText = stringResource(if (fabMenu.expanded) R.string.menu_expanded else R.string.menu_collapsed)
+    FloatingActionButtonMenu(
+        expanded = fabMenu.expanded,
         modifier = modifier,
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        AnimatedVisibility(
-            visible = fabMenu.expanded && fabMenu.items.isNotEmpty(),
-            enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom) + scaleIn(),
-            exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom) + scaleOut(),
-        ) {
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                fabMenu.items.forEach { item ->
-                    ExtendedFloatingActionButton(
-                        onClick = {
-                            if (item.enabled) {
-                                onChange(fabMenu.id, LuaValue.Bool(false))
-                                onClick(item.id)
-                            }
+        button = {
+            WithTooltip(label = fabMenu.label) {
+                ToggleFloatingActionButton(
+                    checked = fabMenu.expanded,
+                    onCheckedChange = { onChange(fabMenu.id, LuaValue.Bool(it)) },
+                    modifier =
+                        Modifier.semantics {
+                            stateDescription = stateText
+                            contentDescription = fabMenu.label
                         },
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        // The button hides its text from screen readers: its name is the icon's description.
-                        icon = {
-                            Icon(IconRegistry.resolve(item.icon ?: "outlined.add"), contentDescription = item.label)
-                        },
-                        text = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        modifier = if (item.enabled) Modifier else Modifier.alpha(DIMMED_ALPHA),
+                ) {
+                    val icon by remember {
+                        derivedStateOf {
+                            if (checkedProgress > HALFWAY) Icons.Filled.Close else IconRegistry.resolve(fabMenu.icon)
+                        }
+                    }
+                    Icon(
+                        painter = rememberVectorPainter(icon),
+                        contentDescription = null,
+                        modifier = Modifier.animateIcon({ checkedProgress }),
                     )
                 }
             }
-        }
-        FloatingActionButton(
-            onClick = { onChange(fabMenu.id, LuaValue.Bool(!fabMenu.expanded)) },
-            containerColor =
-                if (fabMenu.expanded) {
-                    MaterialTheme.colorScheme.tertiaryContainer
-                } else {
-                    MaterialTheme.colorScheme.primaryContainer
-                },
-            contentColor =
-                if (fabMenu.expanded) {
-                    MaterialTheme.colorScheme.onTertiaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                },
-        ) {
-            Icon(
-                imageVector = if (fabMenu.expanded) Icons.Filled.Close else IconRegistry.resolve(fabMenu.icon),
-                contentDescription = fabMenu.label,
-            )
-        }
+        },
+    ) {
+        // Material's menu has no way to show an item that cannot be used.
+        fabMenu.items
+            .filter { it.enabled }
+            .forEach { item ->
+                FloatingActionButtonMenuItem(
+                    onClick = {
+                        onChange(fabMenu.id, LuaValue.Bool(false))
+                        onClick(item.id)
+                    },
+                    icon = { Icon(IconRegistry.resolve(item.icon ?: "outlined.add"), contentDescription = null) },
+                    text = { Text(item.label) },
+                )
+            }
     }
 }
 
@@ -995,7 +1072,13 @@ private fun RenderNode(
                 ScrollingList(
                     bottomPadding = SCREEN_PADDING_DP,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(SCREEN_PADDING_DP),
+                    contentPadding =
+                        PaddingValues(
+                            start = SCREEN_PADDING_DP,
+                            top = SCREEN_PADDING_DP,
+                            end = SCREEN_PADDING_DP,
+                            bottom = SCROLL_TO_TOP_CLEARANCE,
+                        ),
                     spacing = node.spacingDp.dp,
                 ) {
                     items(node.items.size) { index ->
@@ -1056,15 +1139,17 @@ private fun RenderNode(
                 node.children.forEach { RenderNode(it, onClick, onLongClick, onChange) }
             }
         is UiNode.SegmentedCard -> {
-            val base = if (node.dimmed) Modifier.alpha(DIMMED_ALPHA) else Modifier
-            val clickable =
+            val interaction =
                 if (node.onClickId != null || node.onLongClickId != null) {
-                    base.combinedClickable(
-                        onClick = { node.onClickId?.let(onClick) },
-                        onLongClick = node.onLongClickId?.let { id -> { onLongClick(id) } },
-                    )
+                    Modifier.combinedClickable(
+                            role = Role.Button,
+                            onLongClickLabel = node.onLongClickId?.let { stringResource(R.string.row_select) },
+                            onClick = { node.onClickId?.let(onClick) },
+                            onLongClick = node.onLongClickId?.let { id -> { onLongClick(id) } },
+                        )
+                        .semantics { if (node.selected) selected = true }
                 } else {
-                    base
+                    Modifier
                 }
             val color =
                 if (node.selected) {
@@ -1082,7 +1167,11 @@ private fun RenderNode(
                     node.child !is UiNode.ChoiceRow &&
                     node.child !is UiNode.AppRow &&
                     node.child !is UiNode.SegmentedColumn
-            SegmentedCard(modifier = clickable, color = color) {
+            SegmentedCard(
+                modifier = if (node.dimmed) Modifier.alpha(DIMMED_ALPHA) else Modifier,
+                color = color,
+                interaction = interaction,
+            ) {
                 if (needsPadding) {
                     Box(modifier = Modifier.fillMaxWidth().padding(18.dp)) {
                         RenderNode(node.child, onClick, onLongClick, onChange)
@@ -1100,6 +1189,7 @@ private fun RenderNode(
                             child is UiNode.Row ||
                             child is UiNode.FlowRow ||
                             child is UiNode.TextBlock ||
+                            child is UiNode.Note ||
                             child is UiNode.Progress
                     item {
                         if (needsPadding) {
@@ -1156,12 +1246,7 @@ private fun RenderNode(
             ) {
                 onClick(node.id)
             }
-        is UiNode.Button ->
-            if (node.quiet) {
-                PillButtonQuiet(onClick = { onClick(node.id) }, enabled = node.enabled) { Text(node.label) }
-            } else {
-                PillButton(onClick = { onClick(node.id) }, enabled = node.enabled) { Text(node.label) }
-            }
+        is UiNode.Button -> RenderButton(node, onClick)
         is UiNode.SwitchRow ->
             SegmentedListItem(
                 headlineContent = { Text(node.label) },
@@ -1275,6 +1360,7 @@ private fun RenderNode(
                 }
                 Slider(
                     state = sliderState,
+                    modifier = Modifier.semantics { node.label?.let { contentDescription = it } },
                     onValueChange = {
                         sliderState.value = it
                         onChange(node.id, LuaValue.DoubleVal(it.toDouble()))
@@ -1283,7 +1369,7 @@ private fun RenderNode(
             }
         is UiNode.Progress ->
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -1410,24 +1496,17 @@ private fun RenderListItem(
     val baseMod =
         Modifier.then(if (item.dimmed) Modifier.alpha(DIMMED_ALPHA) else Modifier)
             .then(if (item.selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
-    val mod =
-        if (onLongClickId != null) {
-            baseMod.combinedClickable(
-                onClick = { item.id?.let(onClick) },
-                onLongClick = { onLongClick(onLongClickId) },
-            )
-        } else {
-            baseMod
-        }
     SegmentedListItem(
-        modifier = mod,
+        modifier = baseMod,
         centerSlots = true,
         headlineContent = { Text(item.headline, maxLines = maxLines, overflow = overflow) },
         supportingContent = item.supporting?.let { s -> { Text(s, maxLines = maxLines, overflow = overflow) } },
         leadingContent = leading,
         trailingContent = trailing,
         enabled = item.enabled,
-        onClick = if (onLongClickId == null) item.id?.let { id -> { onClick(id) } } else null,
+        onClick = item.id?.let { id -> { onClick(id) } },
+        longPress = onLongClickId?.let { id -> RowLongPress(stringResource(R.string.row_select)) { onLongClick(id) } },
+        selected = checkboxChecked ?: true.takeIf { item.selected },
         switchState = item.switchChecked,
         switchEnabled = item.switchEnabled,
         onSwitchChange =
@@ -1479,12 +1558,16 @@ private fun RenderAppRow(
             MaterialTheme.colorScheme.surfaceContainerHigh
         }
     SegmentedCard(
-        modifier =
-            Modifier.combinedClickable(
-                onClick = { onClick(row.id) },
-                onLongClick = row.onLongClickId?.let { id -> { onLongClick(id) } },
-            ),
         color = cardColor,
+        interaction =
+            Modifier.televisionFocusShape(MaterialTheme.shapes.large)
+                .combinedClickable(
+                    role = Role.Button,
+                    onLongClickLabel = row.onLongClickId?.let { stringResource(R.string.row_select) },
+                    onClick = { onClick(row.id) },
+                    onLongClick = row.onLongClickId?.let { id -> { onLongClick(id) } },
+                )
+                .semantics { if (row.selecting) selected = row.selected },
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             SegmentedListItem(
@@ -1590,7 +1673,6 @@ private fun RenderAppRow(
                         else -> Unit
                     }
                 },
-                onClick = { onClick(row.id) },
             )
             row.footer?.let { footer ->
                 Box(
@@ -1871,6 +1953,7 @@ private fun RenderDropdown(
             expanded = expanded && node.enabled,
             onDismissRequest = { expanded = false },
             modifier = Modifier.exposedDropdownSize(),
+            border = blackThemeOutline(),
         ) {
             node.options.forEach { option ->
                 val isSelected = option.value == node.selected
@@ -1923,7 +2006,6 @@ private fun RenderBadge(node: UiNode.Badge) {
 
 private const val LOG_FOLLOW_SLACK = 3
 private const val TEXT_BLOCK_HEIGHT_MAX_DP = 320
-private val LogSearchHighlight = Color(0x66FFB74D)
 
 @Composable
 private fun RenderCodeLog(node: UiNode.CodeLog, onClick: (String) -> Unit) {
@@ -1964,18 +2046,22 @@ private fun RenderCodeLog(node: UiNode.CodeLog, onClick: (String) -> Unit) {
                             LogLineTone.DEFAULT -> MaterialTheme.colorScheme.onSurface
                             LogLineTone.PRIMARY -> MaterialTheme.colorScheme.primary
                             LogLineTone.TERTIARY -> MaterialTheme.colorScheme.tertiary
-                            LogLineTone.ERROR,
-                            LogLineTone.CRASH -> MaterialTheme.colorScheme.error
+                            LogLineTone.ERROR -> MaterialTheme.colorScheme.error
+                            LogLineTone.CRASH -> MaterialTheme.colorScheme.onErrorContainer
                             LogLineTone.MUTED -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
                     val bg =
                         if (line.tone == LogLineTone.CRASH) {
-                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
+                            MaterialTheme.colorScheme.errorContainer
                         } else {
                             Color.Transparent
                         }
-                    val matchBg = if (isActiveMatch) MaterialTheme.colorScheme.primary else LogSearchHighlight
-                    val matchFg = if (isActiveMatch) MaterialTheme.colorScheme.onPrimary else fg
+                    val (matchBg, matchFg) =
+                        if (isActiveMatch) {
+                            MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+                        }
                     val annotated = buildAnnotatedString {
                         if (!line.prefix.isNullOrEmpty()) {
                             append(line.prefix)
@@ -2019,9 +2105,8 @@ private fun RenderCodeLog(node: UiNode.CodeLog, onClick: (String) -> Unit) {
                             text = annotated,
                             modifier = rowMod,
                             color = fg,
+                            style = MaterialTheme.typography.bodySmall,
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp,
                         )
                     }
                     if (node.selectable) {

@@ -1,7 +1,7 @@
 return {
   id = "forcedark",
   name = "Force dark mode",
-  version = "1.1.0",
+  version = "1.1.1",
   description = "Hold HWUI force dark switches while selected apps are in front",
   translations = {
     ["zh-Hans"] = {
@@ -10,7 +10,7 @@ return {
     },
   },
   icon = "outlined.dark_mode",
-  api = 3,
+  api = 4,
   entry = "init.lua",
   capabilities = { "forcedark", "apps.read", "prefs", "switch" },
   hooks = {

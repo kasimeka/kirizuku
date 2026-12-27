@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -30,8 +32,7 @@ fun <T> SegmentedChoice(
 ) {
     val labels = options.map { label(it) }
     val equalWidth =
-        (options.size <= 3 && labels.all { it.length <= 12 }) ||
-            (options.size == 4 && labels.all { it.length <= 8 })
+        (options.size <= 3 && labels.all { it.length <= 12 }) || (options.size == 4 && labels.all { it.length <= 8 })
     val rowModifier =
         if (equalWidth) {
             modifier.fillMaxWidth().padding(vertical = 4.dp)
@@ -60,6 +61,12 @@ fun <T> SegmentedChoice(
                 onCheckedChange = { if (it) onSelect(option) },
                 modifier = buttonModifier,
                 shapes = shapes,
+                // Material's default for the others is a surface colour, which is black on the pure black theme.
+                colors =
+                    ToggleButtonDefaults.colors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ),
             ) {
                 Text(labels[index], maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }

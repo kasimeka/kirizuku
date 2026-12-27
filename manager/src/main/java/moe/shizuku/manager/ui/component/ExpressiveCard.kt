@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -18,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -41,6 +41,7 @@ fun ExpressiveCard(
         modifier =
             modifier
                 .fillMaxWidth()
+                .clip(MaterialTheme.shapes.large)
                 .then(
                     if (onClick != null) {
                         Modifier.clickable(enabled = enabled, onClick = onClick)
@@ -71,7 +72,7 @@ fun ExpressiveCard(
         ) {
             Surface(
                 modifier = Modifier.size(44.dp),
-                shape = RoundedCornerShape(14.dp),
+                shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.primaryContainer,
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -108,4 +109,5 @@ fun ExpressiveCard(
     }
 }
 
-private const val DISABLED_ALPHA = 0.45f
+/** Material's for what cannot be used. */
+private const val DISABLED_ALPHA = 0.38f

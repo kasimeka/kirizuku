@@ -44,7 +44,7 @@ fun ChoiceRow(
             .copy(alpha = alpha)
     val container =
         if (selected) {
-            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = alpha)
+            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (enabled) 1f else DISABLED_CONTAINER_ALPHA)
         } else {
             Color.Transparent
         }
@@ -87,4 +87,6 @@ fun ChoiceRow(
     }
 }
 
+/** Material's for what cannot be used: its label, and what the label lies on. */
 private const val DISABLED_ALPHA = 0.38f
+private const val DISABLED_CONTAINER_ALPHA = 0.12f

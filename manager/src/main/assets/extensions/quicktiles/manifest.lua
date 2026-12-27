@@ -2,7 +2,7 @@
 return {
   id = "quicktiles",
   name = "Quick tiles",
-  version = "1.1.1",
+  version = "1.1.2",
   description = "Choose which kiri Quick Settings tiles appear in the system picker",
   translations = {
     ["zh-Hans"] = {
@@ -11,6 +11,6 @@ return {
     },
   },
   icon = "outlined.tune",
-  api = 3,
+  api = 4,
   capabilities = { "quicktiles" },
 }

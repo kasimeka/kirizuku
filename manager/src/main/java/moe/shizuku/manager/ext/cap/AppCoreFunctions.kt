@@ -60,15 +60,6 @@ class AppCoreFunctions(private val context: Context) : CoreFunctions {
                 mainHandler.post { cm.setPrimaryClip(clip) }
                 LuaValue.Bool(true)
             }
-            "clipboard_read" -> {
-                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                val text =
-                    runCatching {
-                            cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-                        }
-                        .getOrNull()
-                text?.let(LuaValue::Str) ?: LuaValue.Nil
-            }
             "read_uri" -> {
                 val uriStr = map["uri"].asStrOrNull()?.takeIf { it in ctx.pickedUris } ?: return LuaValue.Nil
                 val bytes =

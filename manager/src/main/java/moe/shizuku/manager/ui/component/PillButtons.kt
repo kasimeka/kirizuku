@@ -1,17 +1,14 @@
 package moe.shizuku.manager.ui.component
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import moe.shizuku.manager.ui.theme.LocalAmoledTheme
 
 /** Primary pill button using Material 3 Expressive press shape morphing. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -37,18 +34,13 @@ fun PillButton(
     )
 }
 
-/** Secondary pill button; on pure black a hairline outline traces the pill. */
+/** Secondary pill button, in Material's tonal colours. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PillButtonQuiet(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    colors: ButtonColors =
-        ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        ),
     content: @Composable RowScope.() -> Unit,
 ) {
     Button(
@@ -56,13 +48,7 @@ fun PillButtonQuiet(
         modifier = modifier,
         enabled = enabled,
         shapes = ButtonDefaults.shapes(),
-        colors = colors,
-        border =
-            if (LocalAmoledTheme.current) {
-                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            } else {
-                null
-            },
+        colors = ButtonDefaults.filledTonalButtonColors(),
         contentPadding = PillPadding,
         content = content,
     )

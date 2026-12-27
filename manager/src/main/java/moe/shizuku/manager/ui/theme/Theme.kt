@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -207,23 +208,31 @@ private fun baseColorScheme(
     )
 }
 
-/** Full black spreads across every surface role, since cards and the bar use container roles. */
+/**
+ * Full black spreads across every surface role, since cards and the bar use container roles. Outlines are then all that
+ * tells a card from the page, and Material's fainter one is too dark on black to be seen (WCAG asks for 3:1).
+ */
+internal fun ColorScheme.pureBlack(): ColorScheme =
+    copy(
+        background = Color.Black,
+        surface = Color.Black,
+        surfaceDim = Color.Black,
+        surfaceBright = Color.Black,
+        surfaceContainerLowest = Color.Black,
+        surfaceContainerLow = Color.Black,
+        surfaceContainer = Color.Black,
+        surfaceContainerHigh = Color.Black,
+        surfaceContainerHighest = Color.Black,
+        outlineVariant = lerp(outlineVariant, outline, OUTLINE_ON_BLACK),
+    )
+
+private const val OUTLINE_ON_BLACK = 0.5f
+
 private fun ColorScheme.withBlackness(blackness: Blackness): ColorScheme =
     when (blackness) {
         Off -> this
         BackgroundOnly -> copy(background = Color.Black)
-        Full ->
-            copy(
-                background = Color.Black,
-                surface = Color.Black,
-                surfaceDim = Color.Black,
-                surfaceBright = Color.Black,
-                surfaceContainerLowest = Color.Black,
-                surfaceContainerLow = Color.Black,
-                surfaceContainer = Color.Black,
-                surfaceContainerHigh = Color.Black,
-                surfaceContainerHighest = Color.Black,
-            )
+        Full -> pureBlack()
     }
 
 private fun ColorScheme.withHighContrast(roles: HighContrastRoles): ColorScheme =

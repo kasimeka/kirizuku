@@ -1,7 +1,7 @@
 return {
   id = "mergesplits",
   name = "Merge split APK",
-  version = "1.1.0",
+  version = "1.1.1",
   description = "Combine APKS, APKM, or XAPK bundles into one signed APK",
   translations = {
     ["zh-Hans"] = {
@@ -10,7 +10,7 @@ return {
     },
   },
   icon = "outlined.folder_zip",
-  api = 3,
+  api = 4,
   entry = "init.lua",
   capabilities = { "mergesplits" },
 }

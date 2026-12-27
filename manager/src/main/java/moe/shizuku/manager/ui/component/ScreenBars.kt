@@ -96,7 +96,12 @@ internal fun IconMenu(
                 Icon(icon, contentDescription = contentDescription, tint = tint)
             }
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { onExpandedChange(false) }, content = content)
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { onExpandedChange(false) },
+            border = blackThemeOutline(),
+            content = content,
+        )
     }
 }
 

@@ -1,7 +1,8 @@
 package moe.shizuku.manager.ui.component
 
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,8 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -22,69 +25,90 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import moe.shizuku.manager.R
 import moe.shizuku.manager.ui.theme.LocalAmoledTheme
 
-/** A list drawn as one rounded container with dividers between rows (KernelSU-style "segmented list"). */
+/** Rows that belong together: Material's segmented list, and on pure black one outlined card with dividers. */
+// Inline, so that a state read in [content] runs the whole list again and its rows are counted anew.
 @Composable
-fun SegmentedColumn(
+inline fun SegmentedColumn(
     modifier: Modifier = Modifier,
     content: @Composable SegmentedColumnScope.() -> Unit,
 ) {
-    SegmentedCard(modifier) {
-        val scope = SegmentedColumnScope()
-        Column { scope.content() }
+    val scope = SegmentedColumnScope()
+    scope.content()
+    SegmentedRows(scope.rows, modifier)
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@PublishedApi
+@Composable
+internal fun SegmentedRows(rows: List<@Composable () -> Unit>, modifier: Modifier) {
+    if (LocalAmoledTheme.current) {
+        SegmentedCard(modifier) {
+            Column {
+                rows.forEachIndexed { index, row ->
+                    if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    row()
+                }
+            }
+        }
+    } else {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+            rows.forEachIndexed { index, row ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = ListItemDefaults.segmentedShapes(index, rows.size).shape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    content = row,
+                )
+            }
+        }
     }
 }
 
-/** One rounded card; on the pure black theme a hairline outline keeps its shape from vanishing into the page. */
+/** What tells a black card, menu or dialog from the black page behind it; none on the other themes. */
+@Composable
+internal fun blackThemeOutline(): BorderStroke? =
+    if (LocalAmoledTheme.current) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
+
+/**
+ * One rounded card; on the pure black theme a hairline outline keeps its shape from vanishing into the page.
+ * [interaction] is what the whole card answers to, inside its shape.
+ */
 @Composable
 fun SegmentedCard(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    interaction: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    val shape = MaterialTheme.shapes.large
     Surface(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .then(
-                    if (LocalAmoledTheme.current) {
-                        Modifier.border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                            shape = MaterialTheme.shapes.large,
-                        )
-                    } else {
-                        Modifier
-                    }
-                ),
-        shape = MaterialTheme.shapes.large,
+        modifier = modifier.fillMaxWidth().clip(shape).then(interaction),
+        shape = shape,
         color = color,
+        border = blackThemeOutline(),
         content = content,
     )
 }
 
 class SegmentedColumnScope {
-    private var count = 0
+    @PublishedApi internal val rows = mutableListOf<@Composable () -> Unit>()
 
-    // Named after LazyListScope.item, which it mirrors.
-    @Suppress("ComposableNaming")
-    @Composable
     fun item(content: @Composable () -> Unit) {
-        if (count > 0) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        }
-        count++
-        content()
+        rows += content
     }
 }
+
+/** A long press on a row, with what it does for those who cannot see the row react. */
+data class RowLongPress(val label: String, val onLongPress: () -> Unit)
 
 @Composable
 fun SegmentedListItem(
@@ -94,6 +118,9 @@ fun SegmentedListItem(
     leadingContent: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
+    longPress: RowLongPress? = null,
+    /** Whether the row is among those picked, on a list that picks rows. */
+    selected: Boolean? = null,
     // False for a row with its own focus stop (a clickable [modifier], a switch), which an outer TV stop would block.
     focusableOnTelevision: Boolean = true,
     enabled: Boolean = true,
@@ -103,7 +130,7 @@ fun SegmentedListItem(
     switchEnabled: Boolean = true,
     onSwitchChange: ((Boolean) -> Unit)? = null,
 ) {
-    val dimmed = if (enabled) modifier else modifier.alpha(0.45f)
+    val dimmed = if (enabled) modifier else modifier.alpha(DISABLED_ALPHA)
 
     // The row toggles and the switch is decoration, hidden from accessibility so the row is read once with its state.
     // [switchEnabled] gates the row's click too, so a greyed switch cannot be flipped by tapping beside it.
@@ -113,18 +140,23 @@ fun SegmentedListItem(
             { onSwitchChange(!switchState) }
         } else null
     val switchSeparate = onClick != null && toggle != null
-    val rowClick = onClick ?: toggle
-    val stateText =
-        if (switchState != null && !switchSeparate) {
-            stringResource(if (switchState) R.string.on else R.string.off)
-        } else null
-
     // On a TV even an inert row takes focus, so the D-pad can walk a read-only list. The no-outline mark goes only on
     // a row that is itself focused; otherwise it would hide its switch's outline.
     val focusShape = dimmed.televisionFocusShape(null)
     val clickable =
         when {
-            rowClick != null -> focusShape.clickable(enabled = enabled, onClick = rowClick).withState(stateText)
+            onClick != null || longPress != null ->
+                focusShape
+                    .combinedClickable(
+                        enabled = enabled,
+                        role = Role.Button,
+                        onLongClickLabel = longPress?.label,
+                        onLongClick = longPress?.onLongPress,
+                        onClick = { (onClick ?: toggle)?.invoke() },
+                    )
+                    .withSelection(selected)
+            toggle != null && switchState != null ->
+                focusShape.toggleable(switchState, enabled, Role.Switch) { toggle() }
             focusableOnTelevision -> focusShape.televisionFocusableRow()
             else -> dimmed
         }
@@ -160,8 +192,11 @@ internal fun RowSwitch(checked: Boolean, enabled: Boolean, onCheckedChange: ((Bo
     }
 }
 
-private fun Modifier.withState(stateText: String?): Modifier =
-    if (stateText == null) this else semantics { stateDescription = stateText }
+private fun Modifier.withSelection(selected: Boolean?): Modifier =
+    if (selected == null) this else semantics { this.selected = selected }
+
+/** Material's for what cannot be used. */
+private const val DISABLED_ALPHA = 0.38f
 
 /** Supplies the typography [ListItem] would have. */
 @Composable

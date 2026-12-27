@@ -2,6 +2,7 @@
 
 ---@alias KiriCapability
 ---| "apps.read"
+---| "clipboard.read"
 ---| "appops"
 ---| "firewall"
 ---| "display"
@@ -502,6 +503,12 @@ function ui.cancel_dialog(props) end
 ---@param props table
 ---@return KiriUiNode
 function ui.bottom_sheet(props) end
+
+--- Stays below what scrolls, for the screen's main actions: the `bottom_bar` of a `ui.screen`. `buttons` are up to three
+--- `ui.button`s, side by side, and `child` stands above them.
+---@param props { buttons: KiriUiNode[], child?: KiriUiNode }
+---@return KiriUiNode
+function ui.bottom_bar(props) end
 
 ---@param props { items: { id: string, label: string }[] }
 ---@return KiriUiNode
@@ -1654,6 +1661,14 @@ function autostart.status() end
 ---@return KiriOk<nil> | KiriErr
 function autostart.set_gate(args) end
 
+---@class KiriClipboardNamespace
+local clipboard = {}
+
+--- The text that was copied last, if there is any.
+--- Needs `clipboard.read`, and asks the user.
+---@return KiriOk<string?> | KiriErr
+function clipboard.read() end
+
 ---@class KiriDeviceNamespace
 local device = {}
 
@@ -2244,6 +2259,7 @@ function wifi.import_backup(args) end
 ---@field appops KiriAppopsNamespace
 ---@field apps KiriAppsNamespace
 ---@field autostart KiriAutostartNamespace
+---@field clipboard KiriClipboardNamespace
 ---@field device KiriDeviceNamespace
 ---@field display KiriDisplayNamespace
 ---@field files KiriFilesNamespace
@@ -2362,9 +2378,6 @@ function kiri.shizuku_status() end
 ---@param sensitive boolean?
 ---@return boolean
 function kiri.clipboard_copy(text, sensitive) end
-
----@return string?
-function kiri.clipboard_read() end
 
 --- Only for a document the user picked in this session.
 ---@param uri string

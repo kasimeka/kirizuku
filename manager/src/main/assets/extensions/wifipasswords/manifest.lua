@@ -1,7 +1,7 @@
 return {
   id = "wifipasswords",
   name = "Wi-Fi passwords",
-  version = "1.1.0",
+  version = "1.1.1",
   description = "View saved Wi-Fi passwords, connect, forget, and back up/restore networks",
   translations = {
     ["zh-Hans"] = {
@@ -10,7 +10,7 @@ return {
     },
   },
   icon = "outlined.wifi",
-  api = 3,
+  api = 4,
   entry = "init.lua",
   capabilities = { "wifi" },
 }

@@ -319,7 +319,11 @@ return {
         end)
       elseif id == "paste" then
         kiri.spawn(function()
-          local raw = kiri.clipboard_read()
+          local copied = kiri.clipboard.read()
+          if not copied.ok then
+            return
+          end
+          local raw = copied.value
           local first = nil
           if raw ~= nil then
             for line in raw:gmatch("[^\r\n]+") do
@@ -822,7 +826,8 @@ return {
         subtitle = subtitle,
         back = true,
         search_mode = state.search_mode,
-        search_id = "search_query",
+        -- Only while it is open: the app adds a search button of its own for a screen that has one.
+        search_id = state.search_mode and "search_query" or nil,
         search_query = state.search_query,
         search_hint = t("shell_search_hint"),
         search_match_text = #matches > 0 and t("shell_search_position", (state.match_at % #matches) + 1, #matches)

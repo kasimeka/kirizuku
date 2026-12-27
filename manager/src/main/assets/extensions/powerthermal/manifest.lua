@@ -1,7 +1,7 @@
 return {
   id = "powerthermal",
   name = "Performance & throttling",
-  version = "1.2.0",
+  version = "1.2.1",
   description = "Android/MIUI performance modes, CPU frequency caps, thermal telemetry, and sconfig",
   translations = {
     ["zh-Hans"] = {
@@ -10,7 +10,7 @@ return {
     },
   },
   icon = "outlined.speed",
-  api = 3,
+  api = 4,
   entry = "init.lua",
   capabilities = { "power.thermal" },
 }

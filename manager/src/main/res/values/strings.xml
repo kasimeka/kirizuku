@@ -862,7 +862,7 @@
     <string name="ext_manage">Manage extensions</string>
     <string name="ext_guide_title">Lua extensions</string>
     <string name="ext_guide_summary">Toolbox tools run on Kirizuku’s sandboxed Lua Extension API. You can install or build your own extensions.</string>
-    <string name="ext_guide_body">Each extension is a .kiri, .zip or .lua file with a manifest.lua and init.lua.\n\nmanifest.lua declares id, name, version, api = 3, and only the capabilities it needs. init.lua returns { init, update, view } using kiri.ui.* Material 3 Expressive components.\n\nTag your GitHub repo with kirizuku-extensions to make it discoverable.</string>
+    <string name="ext_guide_body">Each extension is a .kiri, .zip or .lua file with a manifest.lua and init.lua.\n\nmanifest.lua declares id, name, version, api = 4, and only the capabilities it needs. init.lua returns { init, update, view } using kiri.ui.* Material 3 Expressive components.\n\nTag your GitHub repo with kirizuku-extensions to make it discoverable.</string>
     <string name="ext_doc_guide">Extension API guide</string>
     <string name="ext_doc_types">LuaLS type stubs</string>
     <string name="ext_doc_library">Embeddable library README</string>
@@ -924,6 +924,11 @@
     <string name="capability_rotation_summary">Control orientation overrides</string>
     <string name="capability_forcedark">Force dark</string>
     <string name="capability_forcedark_summary">Toggle per-app HWUI force dark</string>
+    <string name="row_select">Select</string>
+    <string name="menu_expanded">Expanded</string>
+    <string name="menu_collapsed">Collapsed</string>
+    <string name="capability_clipboard_read">Read the clipboard</string>
+    <string name="capability_clipboard_read_summary">See what you copied last</string>
     <string name="capability_ringer">Ringer control</string>
     <string name="capability_ringer_summary">Read and set ringer mode</string>
     <string name="capability_power_actions">Power actions</string>

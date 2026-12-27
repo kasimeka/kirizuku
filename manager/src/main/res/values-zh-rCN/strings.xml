@@ -833,7 +833,7 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="ext_manage">管理扩展</string>
     <string name="ext_guide_title">Lua 扩展</string>
     <string name="ext_guide_summary">工具箱中的工具运行在 Kirizuku 的沙盒 Lua 扩展 API 上。你可以安装或开发自己的扩展。</string>
-    <string name="ext_guide_body">每个扩展都是包含 manifest.lua 和 init.lua 的 .kiri、.zip 或 .lua 文件。\n\nmanifest.lua 声明 id、name、version、api = 3 以及所需权限。init.lua 使用 kiri.ui.* Material 3 Expressive 组件返回 { init, update, view }。\n\n给 GitHub 仓库添加 kirizuku-extensions 标签即可被发现。</string>
+    <string name="ext_guide_body">每个扩展都是包含 manifest.lua 和 init.lua 的 .kiri、.zip 或 .lua 文件。\n\nmanifest.lua 声明 id、name、version、api = 4 以及所需权限。init.lua 使用 kiri.ui.* Material 3 Expressive 组件返回 { init, update, view }。\n\n给 GitHub 仓库添加 kirizuku-extensions 标签即可被发现。</string>
     <string name="ext_doc_guide">扩展 API 指南</string>
     <string name="ext_doc_types">LuaLS 类型定义</string>
     <string name="ext_doc_library">可嵌入库说明</string>
@@ -895,6 +895,11 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="capability_rotation_summary">控制屏幕方向覆盖</string>
     <string name="capability_forcedark">强制深色</string>
     <string name="capability_forcedark_summary">按应用开关 HWUI 强制深色</string>
+    <string name="row_select">选择</string>
+    <string name="menu_expanded">已展开</string>
+    <string name="menu_collapsed">已收起</string>
+    <string name="capability_clipboard_read">读取剪贴板</string>
+    <string name="capability_clipboard_read_summary">查看你最近复制的内容</string>
     <string name="capability_ringer">铃声控制</string>
     <string name="capability_ringer_summary">读取并设置铃声模式</string>
     <string name="capability_power_actions">电源操作</string>

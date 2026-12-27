@@ -1,13 +1,13 @@
 return {
   id = "accessibility",
   name = "Accessibility",
-  version = "1.1.0",
+  version = "1.1.1",
   description = "Toggle accessibility services and keep locked ones enabled",
   translations = {
     ["zh-Hans"] = { name = "无障碍", description = "开关无障碍服务，并让锁定的服务保持启用" },
   },
   icon = "outlined.accessibility_new",
-  api = 3,
+  api = 4,
   entry = "init.lua",
   capabilities = { "accessibility" },
   hooks = {

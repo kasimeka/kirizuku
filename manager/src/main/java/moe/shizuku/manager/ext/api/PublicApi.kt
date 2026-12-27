@@ -20,6 +20,7 @@ internal fun publicApi(app: Context): List<ApiNamespace> =
         appOpsApi(),
         appsApi(app),
         autostartApi(),
+        clipboardApi(app),
         deviceApi(),
         displayApi(),
         filesApi(FilesBackend, FileJobRunner.onDevice, FileSearches.onDevice, DeviceFileHandover(app)),

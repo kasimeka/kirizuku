@@ -75,9 +75,9 @@ def resolveGitDep = { String name, String url, String ref, String propPrefix ->
 // kirizuku-api (github.com/kasimeka/kirizuku-api), fetched via git+https into .gradle/git-deps/ (or local.properties api.useLocal=true).
 def apiDir = resolveGitDep("kirizuku-api", "https://github.com/kasimeka/kirizuku-api.git", "main", "api")
 // kirizuku-extensions-api (github.com/kasimeka/kirizuku-extensions-api), fetched via git+https into .gradle/git-deps/ (or local.properties extensionsApi.useLocal=true).
-def extApiDir = resolveGitDep("kirizuku-extensions-api", "https://github.com/kasimeka/kirizuku-extensions-api.git", "v3.1.0", "extensionsApi")
+def extApiDir = resolveGitDep("kirizuku-extensions-api", "https://github.com/kasimeka/kirizuku-extensions-api.git", "v4.0.0", "extensionsApi")
 // kiri-files (github.com/kasimeka/kiri-files), the built-in file manager, fetched the same way (or local.properties files.useLocal=true).
-def filesDir = resolveGitDep("kiri-files", "https://github.com/kasimeka/kiri-files.git", "v2.3.0", "files")
+def filesDir = resolveGitDep("kiri-files", "https://github.com/kasimeka/kiri-files.git", "v2.4.0", "files")
 
 includeBuild(apiDir) {
     dependencySubstitution {
