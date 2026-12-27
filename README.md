@@ -23,7 +23,7 @@ Requires Android 11+. Grab an APK from [Releases](https://github.com/kasimeka/ki
 
 ## Extensions
 
-Kirizuku’s tools are sandboxed **Lua 5.4.9** modules powered by the standalone [kirizuku-extensions-api](https://github.com/kasimeka/kirizuku-extensions-api) library — separate from Kirizuku itself, updated independently via GitHub Releases, and completely unloaded when disabled or removed.
+kirizuku’s tools are sandboxed **Lua 5.4.9** modules powered by the standalone [kirizuku-extensions-api](https://github.com/kasimeka/kirizuku-extensions-api) library — separate from kirizuku itself, updated independently via GitHub Releases, and completely unloaded when disabled or removed.
 
 | Repository | What it holds |
 | --- | --- |

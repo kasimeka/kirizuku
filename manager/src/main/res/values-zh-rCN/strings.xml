@@ -832,7 +832,7 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="ext_install">安装扩展</string>
     <string name="ext_manage">管理扩展</string>
     <string name="ext_guide_title">Lua 扩展</string>
-    <string name="ext_guide_summary">工具箱中的工具运行在 Kirizuku 的沙盒 Lua 扩展 API 上。你可以安装或开发自己的扩展。</string>
+    <string name="ext_guide_summary">工具箱中的工具运行在 kirizuku 的沙盒 Lua 扩展 API 上。你可以安装或开发自己的扩展。</string>
     <string name="ext_guide_body">每个扩展都是包含 manifest.lua 和 init.lua 的 .zip 或 .lua 文件。\n\nmanifest.lua 声明 id、name、version、api = 4 以及所需权限。init.lua 使用 kiri.ui.* Material 3 Expressive 组件返回 { init, update, view }。\n\n给 GitHub 仓库添加 kirizuku-extensions 标签即可被发现。</string>
     <string name="ext_doc_guide">扩展 API 指南</string>
     <string name="ext_doc_types">LuaLS 类型定义</string>
@@ -959,7 +959,7 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <plurals name="ext_uninstall_title">
         <item quantity="other">卸载 %d 个扩展？</item>
     </plurals>
-    <string name="ext_uninstall_message">它们的设置和权限将被删除。Kirizuku 自带的扩展可在“管理扩展”中重新添加。</string>
+    <string name="ext_uninstall_message">它们的设置和权限将被删除。kirizuku 自带的扩展可在“管理扩展”中重新添加。</string>
     <string name="ext_turn_on">开启</string>
     <string name="ext_search">搜索扩展</string>
     <string name="ext_no_match">没有匹配的扩展</string>
@@ -979,9 +979,9 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="ext_updates_none">所有扩展均已是最新版本。</string>
     <string name="ext_update_all">全部更新</string>
     <string name="ext_updating">更新中…</string>
-    <string name="ext_separate_note">扩展是独立于 Kirizuku 本身的 Lua 模块。你可以关闭、移除、独立更新它们，或从 GitHub 发现更多扩展。</string>
+    <string name="ext_separate_note">扩展是独立于 kirizuku 本身的 Lua 模块。你可以关闭、移除、独立更新它们，或从 GitHub 发现更多扩展。</string>
     <string name="setup_extensions_title">模块化扩展</string>
-    <string name="setup_extensions_body">Kirizuku 的工具以沙盒 Lua 模块的形式位于「扩展」页中。你可以只保留需要的模块，也可以编写并安装自己的扩展。</string>
+    <string name="setup_extensions_body">kirizuku 的工具以沙盒 Lua 模块的形式位于「扩展」页中。你可以只保留需要的模块，也可以编写并安装自己的扩展。</string>
     <string name="setup_extensions_builtin_title">20 个内置模块</string>
     <string name="setup_extensions_builtin_body">防火墙、App Ops、Shell、文件、显示、Wi-Fi 密码等，全部通过细粒度权限运行。</string>
     <string name="setup_extensions_uninstall_title">可自由卸载</string>

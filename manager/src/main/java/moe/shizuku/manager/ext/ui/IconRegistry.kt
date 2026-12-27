@@ -79,7 +79,7 @@ import androidx.compose.material.icons.vendoredIcon
 import androidx.compose.ui.graphics.vector.ImageVector
 import moe.shizuku.manager.R
 
-/** Closed lookup table mapping Lua icon and drawable names to Kirizuku's vendored resources. */
+/** Closed lookup table mapping Lua icon and drawable names to kirizuku's vendored resources. */
 object IconRegistry {
     private val DRAWABLES: Map<String, Int> =
         mapOf(
