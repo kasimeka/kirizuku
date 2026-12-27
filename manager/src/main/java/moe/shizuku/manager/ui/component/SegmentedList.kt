@@ -26,11 +26,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import moe.shizuku.manager.ui.theme.LocalAmoledTheme
 
@@ -77,6 +80,18 @@ internal fun SegmentedRows(rows: List<@Composable () -> Unit>, modifier: Modifie
 @Composable
 internal fun blackThemeOutline(): BorderStroke? =
     if (LocalAmoledTheme.current) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
+
+/** [blackThemeOutline] for a panel against the screen's start: only the side that faces the page. */
+@Composable
+internal fun Modifier.blackThemeEndEdge(): Modifier {
+    val outline = blackThemeOutline() ?: return this
+    return drawWithContent {
+        drawContent()
+        val width = outline.width.toPx()
+        val x = if (layoutDirection == LayoutDirection.Ltr) size.width - width / 2 else width / 2
+        drawLine(outline.brush, Offset(x, 0f), Offset(x, size.height), width)
+    }
+}
 
 /**
  * One rounded card; on the pure black theme a hairline outline keeps its shape from vanishing into the page.

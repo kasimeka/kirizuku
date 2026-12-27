@@ -5,7 +5,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -57,7 +56,6 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ContainedLoadingIndicator
-import androidx.compose.material3.DrawerDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -185,6 +183,7 @@ import moe.shizuku.manager.ui.component.TooltipPlacement
 import moe.shizuku.manager.ui.component.UserChip
 import moe.shizuku.manager.ui.component.WatchKeyboardFirstBackHandler
 import moe.shizuku.manager.ui.component.WithTooltip
+import moe.shizuku.manager.ui.component.blackThemeEndEdge
 import moe.shizuku.manager.ui.component.blackThemeOutline
 import moe.shizuku.manager.ui.component.televisionFocusShape
 import moe.shizuku.manager.ui.component.televisionTextInput
@@ -435,9 +434,7 @@ private fun RenderScreen(
         ModalNavigationDrawer(
             drawerState = drawerState,
             drawerContent = {
-                ModalDrawerSheet(
-                    modifier = blackThemeOutline()?.let { Modifier.border(it, DrawerDefaults.shape) } ?: Modifier
-                ) {
+                ModalDrawerSheet(modifier = Modifier.blackThemeEndEdge()) {
                     drawer.title?.let { title ->
                         Text(
                             text = title,
