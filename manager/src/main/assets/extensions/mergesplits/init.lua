@@ -4,9 +4,7 @@ local t = require("strings")
 local function count_selected(selected)
   local n = 0
   for _, v in pairs(selected or {}) do
-    if v then
-      n = n + 1
-    end
+    if v then n = n + 1 end
   end
   return n
 end
@@ -29,38 +27,32 @@ end
 
 local function await_merge(job)
   while true do
-    local result = kiri.apks.job({ job = job })
+    local result = kiri.apks.job { job = job }
     if not result.ok then
       return { state = "failed", message = result.error.message }
     elseif result.value.state ~= "running" then
       return result.value
     end
-    if not kiri.sleep_ms(POLL_MS) then
-      return result.value
-    end
+    if not kiri.sleep_ms(POLL_MS) then return result.value end
   end
 end
 
 local function merge_to(target_uri, bundle, entries)
-  local result = kiri.apks.merge({ bundle = bundle, entries = entries, target_uri = target_uri })
-  if not result.ok then
-    return { state = "failed", message = result.error.message }
-  end
+  local result = kiri.apks.merge { bundle = bundle, entries = entries, target_uri = target_uri }
+  if not result.ok then return { state = "failed", message = result.error.message } end
   return await_merge(result.value.job)
 end
 
 local function pick_bundle()
   kiri.spawn(function()
-    local uri = kiri.pick_open_document({ "*/*" })
-    if uri == nil then
-      return
-    end
+    local uri = kiri.pick_open_document { "*/*" }
+    if uri == nil then return end
     local s = kiri.state()
     s.busy = true
     s.notice = nil
     kiri.commit(s)
 
-    local result = kiri.apks.open({ uri = uri })
+    local result = kiri.apks.open { uri = uri }
     local st = kiri.state()
     st.busy = false
     if not result.ok then
@@ -82,18 +74,13 @@ local function start_merge()
   local cur = kiri.state()
   local chosen = {}
   for _, sp in ipairs(cur.splits or {}) do
-    if cur.selected[sp.name] then
-      chosen[#chosen + 1] = sp.name
-    end
+    if cur.selected[sp.name] then chosen[#chosen + 1] = sp.name end
   end
-  if #chosen == 0 then
-    return
-  end
+  if #chosen == 0 then return end
   kiri.spawn(function()
-    local out_uri = kiri.pick_create_document("application/vnd.android.package-archive", cur.suggested_output)
-    if out_uri == nil then
-      return
-    end
+    local out_uri =
+      kiri.pick_create_document("application/vnd.android.package-archive", cur.suggested_output)
+    if out_uri == nil then return end
     local s = kiri.state()
     s.merging = true
     s.notice = nil
@@ -161,78 +148,76 @@ return {
     local sel_count = count_selected(state.selected)
     local total = #(state.splits or {})
     local items = {
-      ui.note({ text = t("install_merge_desc") }),
-      ui.segmented_card({
-        child = ui.list_item({
+      ui.note { text = t("install_merge_desc") },
+      ui.segmented_card {
+        child = ui.list_item {
           id = "pick_bundle",
           icon = "outlined.folder_zip",
           headline = state.file_name or t("merge_splits_no_file"),
           supporting = t("merge_splits_choose_hint"),
           trailing_chevron = true,
           enabled = not state.busy and not state.merging,
-        }),
-      }),
+        },
+      },
     }
 
-    if state.busy then
-      items[#items + 1] = ui.loading({})
-    end
+    if state.busy then items[#items + 1] = ui.loading {} end
 
     if total > 0 then
-      items[#items + 1] = ui.section_title({ text = t("install_merge_title") })
-      items[#items + 1] = ui.segmented_choice({
+      items[#items + 1] = ui.section_title { text = t("install_merge_title") }
+      items[#items + 1] = ui.segmented_choice {
         id = "mode",
         selected = state.mode,
         options = {
           { value = "device", label = t("install_merge_mode_device") },
           { value = "universal", label = t("install_merge_mode_universal") },
         },
-      })
-      items[#items + 1] = ui.button({
+      }
+      items[#items + 1] = ui.button {
         id = "toggle_advanced",
         label = t("install_merge_advanced", sel_count, total),
         quiet = true,
-      })
+      }
 
       if state.advanced_open then
         local split_items = {}
         for _, sp in ipairs(state.splits) do
           local support = sp.base and t("install_merge_base")
             or (sp.matches_device and t("install_merge_device_match") or nil)
-          split_items[#split_items + 1] = ui.list_item({
+          split_items[#split_items + 1] = ui.list_item {
             id = "split:" .. sp.name,
             headline = sp.name,
             supporting = support,
             checkbox_checked = state.selected[sp.name] == true,
             enabled = not sp.base,
-          })
+          }
         end
-        items[#items + 1] = ui.segmented_column({ items = split_items })
+        items[#items + 1] = ui.segmented_column { items = split_items }
       end
 
-      items[#items + 1] = ui.button({
+      items[#items + 1] = ui.button {
         id = "merge_save",
         label = t("install_merge_save"),
         enabled = sel_count > 0 and not state.merging,
-      })
+      }
     end
 
     if state.notice ~= nil then
-      items[#items + 1] = ui.note({ text = state.notice.text, error = state.notice.error })
+      items[#items + 1] = ui.note { text = state.notice.text, error = state.notice.error }
     end
 
     local dialog = nil
     if state.merging then
-      dialog = ui.progress_dialog({
+      dialog = ui.progress_dialog {
         id = "merging",
         title = t("install_merge_merging"),
-      })
+      }
     end
 
-    return ui.screen({
-      top_bar = ui.top_bar({ title = t("tab_merge_splits"), back = true }),
-      body = ui.list({ spacing_dp = 12, items = items }),
+    return ui.screen {
+      top_bar = ui.top_bar { title = t("tab_merge_splits"), back = true },
+      body = ui.list { spacing_dp = 12, items = items },
       dialog = dialog,
-    })
+    }
   end,
 }

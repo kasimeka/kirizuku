@@ -35,24 +35,18 @@ local function start_polling()
   kiri.spawn(function()
     while true do
       apply_reading(kiri.thermal.telemetry())
-      if not kiri.sleep_ms(POLL_MS) then
-        return
-      end
+      if not kiri.sleep_ms(POLL_MS) then return end
     end
   end)
 end
 
 local function format_temp(c)
-  if c == nil then
-    return "—"
-  end
+  if c == nil then return "—" end
   return string.format("%.1f °C", c)
 end
 
 local function format_ghz(khz)
-  if khz == nil then
-    return "—"
-  end
+  if khz == nil then return "—" end
   return string.format("%.2f GHz", khz / 1000000.0)
 end
 
@@ -77,40 +71,38 @@ local function cluster_title(c)
     name = t("power_cluster_numbered", c.label.index)
   end
   local cores_text = format_cores(c.first_core, c.last_core)
-  if c.governor ~= nil then
-    return name .. " · " .. cores_text .. " · " .. c.governor
-  end
+  if c.governor ~= nil then return name .. " · " .. cores_text .. " · " .. c.governor end
   return name .. " · " .. cores_text
 end
 
 local function verdict_card(verdict)
   if verdict.kind == "none" then
-    return ui.segmented_card({
+    return ui.segmented_card {
       tone = "high",
-      child = ui.list_item({
+      child = ui.list_item {
         headline = t("power_throttle_none"),
         supporting = t("power_throttle_none_detail"),
-      }),
-    })
+      },
+    }
   elseif verdict.kind == "mi_thermald" then
-    return ui.segmented_card({
+    return ui.segmented_card {
       tone = "error",
-      child = ui.list_item({
+      child = ui.list_item {
         headline = t("power_throttle_mi_thermald"),
         supporting = t("power_throttle_mi_thermald_detail", verdict.worst_cap_percent),
-      }),
-    })
+      },
+    }
   else
     local detail = verdict.worst_cap_percent ~= nil
         and t("power_throttle_hal_detail_cap", verdict.thermal_status, verdict.worst_cap_percent)
       or t("power_throttle_hal_detail", verdict.thermal_status)
-    return ui.segmented_card({
+    return ui.segmented_card {
       tone = "error",
-      child = ui.list_item({
+      child = ui.list_item {
         headline = t("power_throttle_hal"),
         supporting = detail,
-      }),
-    })
+      },
+    }
   end
 end
 
@@ -139,7 +131,7 @@ return {
         local mode = string.sub(id, 6)
         state.busy = true
         kiri.spawn(function()
-          local result = kiri.thermal.set_mode({ mode = mode })
+          local result = kiri.thermal.set_mode { mode = mode }
           local s = kiri.state()
           s.busy = false
           if not result.ok then
@@ -150,7 +142,8 @@ return {
               s.notice = { text = t("power_mode_applied"), error = false }
             else
               local active = result.value.telemetry and result.value.telemetry.mode or "balanced"
-              s.notice = { text = t("power_mode_not_confirmed", t(MODE_LABEL_KEY[active])), error = true }
+              s.notice =
+                { text = t("power_mode_not_confirmed", t(MODE_LABEL_KEY[active])), error = true }
             end
           end
           kiri.commit(s)
@@ -160,7 +153,7 @@ return {
         if val ~= nil then
           state.busy = true
           kiri.spawn(function()
-            local result = kiri.thermal.set_profile({ profile = math.floor(val) })
+            local result = kiri.thermal.set_profile { profile = math.floor(val) }
             local s = kiri.state()
             s.busy = false
             if not result.ok then
@@ -171,7 +164,8 @@ return {
               if result.value.confirmed then
                 s.notice = { text = t("power_sconfig_applied"), error = false }
               else
-                local read = telemetry and telemetry.profile and tostring(telemetry.profile) or "—"
+                local read = telemetry and telemetry.profile and tostring(telemetry.profile)
+                  or "—"
                 s.notice = { text = t("power_sconfig_not_confirmed", read), error = true }
               end
             end
@@ -188,28 +182,28 @@ return {
     local items = {}
 
     if state.read_status == "no_shizuku" then
-      items[#items + 1] = ui.note({ text = t("power_needs_shizuku"), error = true })
+      items[#items + 1] = ui.note { text = t("power_needs_shizuku"), error = true }
     elseif state.read_status == "failed" then
-      items[#items + 1] = ui.note({ text = t("power_read_failed"), error = true })
+      items[#items + 1] = ui.note { text = t("power_read_failed"), error = true }
     else
-      items[#items + 1] = ui.note({ text = t("power_thermal_description") })
+      items[#items + 1] = ui.note { text = t("power_thermal_description") }
     end
 
-    items[#items + 1] = ui.section_title({ text = t("power_mode_title") })
+    items[#items + 1] = ui.section_title { text = t("power_mode_title") }
     local mode_items = {}
     for _, mode in ipairs(MODE_ORDER) do
-      mode_items[#mode_items + 1] = ui.choice_row({
+      mode_items[#mode_items + 1] = ui.choice_row {
         id = "mode:" .. mode,
         label = t(MODE_LABEL_KEY[mode]),
         supporting = t(MODE_SUMMARY_KEY[mode]),
         selected = telemetry ~= nil and telemetry.mode == mode,
         enabled = telemetry ~= nil and not state.busy,
-      })
+      }
     end
-    items[#items + 1] = ui.segmented_column({ items = mode_items })
+    items[#items + 1] = ui.segmented_column { items = mode_items }
 
     if state.notice ~= nil then
-      items[#items + 1] = ui.note({ text = state.notice.text, error = state.notice.error })
+      items[#items + 1] = ui.note { text = state.notice.text, error = state.notice.error }
     end
 
     if telemetry ~= nil then
@@ -219,9 +213,7 @@ return {
       if telemetry.battery_level ~= nil then
         bat_parts[#bat_parts + 1] = tostring(telemetry.battery_level) .. "%"
       end
-      if telemetry.charging then
-        bat_parts[#bat_parts + 1] = t("battery_charging")
-      end
+      if telemetry.charging then bat_parts[#bat_parts + 1] = t("battery_charging") end
       local priv = "—"
       if telemetry.uid == 0 then
         priv = t("power_privilege_root")
@@ -229,34 +221,38 @@ return {
         priv = t("power_privilege_shell", telemetry.uid)
       end
 
-      items[#items + 1] = ui.segmented_column({
+      items[#items + 1] = ui.segmented_column {
         items = {
-          ui.list_item({ headline = t("power_board_temp"), trailing_text = format_temp(telemetry.board_temperature_c) }),
-          ui.list_item({ headline = t("battery"), trailing_text = table.concat(bat_parts, ", ") }),
-          ui.list_item({
+          ui.list_item {
+            headline = t("power_board_temp"),
+            trailing_text = format_temp(telemetry.board_temperature_c),
+          },
+          ui.list_item { headline = t("battery"), trailing_text = table.concat(bat_parts, ", ") },
+          ui.list_item {
             headline = t("power_thermal_status"),
-            trailing_text = telemetry.thermal_status ~= nil and tostring(telemetry.thermal_status) or "—",
-          }),
-          ui.list_item({
+            trailing_text = telemetry.thermal_status ~= nil and tostring(telemetry.thermal_status)
+              or "—",
+          },
+          ui.list_item {
             headline = t("power_sconfig"),
             trailing_text = telemetry.profile ~= nil and tostring(telemetry.profile) or "—",
-          }),
-          ui.list_item({ headline = t("power_privilege"), trailing_text = priv }),
+          },
+          ui.list_item { headline = t("power_privilege"), trailing_text = priv },
         },
-      })
+      }
 
-      items[#items + 1] = ui.section_title({ text = t("power_clusters") })
+      items[#items + 1] = ui.section_title { text = t("power_clusters") }
       if #telemetry.clusters == 0 then
-        items[#items + 1] = ui.note({ text = t("power_clusters_none") })
+        items[#items + 1] = ui.note { text = t("power_clusters_none") }
       else
         local cluster_items = {}
         for _, c in ipairs(telemetry.clusters) do
           local cap_text = c.cap_percent ~= nil and tostring(c.cap_percent) or "—"
-          cluster_items[#cluster_items + 1] = ui.column({
+          cluster_items[#cluster_items + 1] = ui.column {
             spacing_dp = 6,
             children = {
-              ui.section_title({ text = cluster_title(c) }),
-              ui.text({
+              ui.section_title { text = cluster_title(c) },
+              ui.text {
                 text = t(
                   "power_cluster_freq",
                   format_ghz(c.max_khz),
@@ -264,46 +260,46 @@ return {
                   cap_text,
                   format_ghz(c.now_khz)
                 ),
-              }),
-              ui.progress({
+              },
+              ui.progress {
                 fraction = (c.cap_percent or 0) / 100.0,
                 tone = c.capped and "error" or "primary",
                 height_dp = 6,
-              }),
+              },
             },
-          })
+          }
         end
-        items[#items + 1] = ui.segmented_column({ items = cluster_items })
+        items[#items + 1] = ui.segmented_column { items = cluster_items }
       end
 
-      items[#items + 1] = ui.section_title({ text = t("power_sconfig_title") })
+      items[#items + 1] = ui.section_title { text = t("power_sconfig_title") }
       if not telemetry.can_set_profile then
-        items[#items + 1] = ui.note({ text = t("power_sconfig_read_only") })
+        items[#items + 1] = ui.note { text = t("power_sconfig_read_only") }
       else
         local valid = tonumber(state.profile_field) ~= nil
-        items[#items + 1] = ui.row({
+        items[#items + 1] = ui.row {
           spacing_dp = 8,
           children = {
-            ui.text_field({
+            ui.text_field {
               id = "profile_field",
               value = state.profile_field,
               label = t("power_sconfig"),
               single_line = true,
               numeric = true,
-            }),
-            ui.button({
+            },
+            ui.button {
               id = "profile_apply",
               label = t("apply"),
               enabled = valid and not state.busy,
-            }),
+            },
           },
-        })
+        }
       end
     end
 
-    return ui.screen({
-      top_bar = ui.top_bar({ title = t("power_thermal_title"), back = true }),
-      body = ui.list({ spacing_dp = 12, items = items }),
-    })
+    return ui.screen {
+      top_bar = ui.top_bar { title = t("power_thermal_title"), back = true },
+      body = ui.list { spacing_dp = 12, items = items },
+    }
   end,
 }

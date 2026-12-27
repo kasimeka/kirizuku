@@ -28,9 +28,7 @@ local function shown_networks(state)
     local matches = q == ""
       or string.find(string.lower(net.ssid or ""), q, 1, true) ~= nil
       or string.find(string.lower(net.security or ""), q, 1, true) ~= nil
-    if matches then
-      out[#out + 1] = net
-    end
+    if matches then out[#out + 1] = net end
   end
   return out
 end
@@ -38,17 +36,17 @@ end
 local function export_with_password(password)
   kiri.spawn(function()
     local encrypted = password ~= ""
-    local suggested =
-      kiri.value(kiri.wifi.backup_name({ compressed = true, encrypted = encrypted }), "shizuku-wifi.json.gz")
+    local suggested = kiri.value(
+      kiri.wifi.backup_name { compressed = true, encrypted = encrypted },
+      "shizuku-wifi.json.gz"
+    )
     local uri = kiri.pick_create_document("application/octet-stream", suggested)
-    if uri == nil then
-      return
-    end
-    local result = kiri.wifi.export_backup({
+    if uri == nil then return end
+    local result = kiri.wifi.export_backup {
       uri = uri,
       password = encrypted and password or nil,
       compressed = true,
-    })
+    }
     if result.ok then
       kiri.toast(t("wifi_backup_exported", result.value.count))
     else
@@ -59,7 +57,7 @@ end
 
 local function import_from_uri(uri, password)
   kiri.spawn(function()
-    local result = kiri.wifi.import_backup({ uri = uri, password = password })
+    local result = kiri.wifi.import_backup { uri = uri, password = password }
     if not result.ok then
       kiri.toast(t("wifi_backup_unreadable"))
     elseif result.value.state == "needs_password" then
@@ -104,9 +102,7 @@ return {
       elseif event.id == "import_pw:confirm" then
         local uri = state.dialog and state.dialog.uri or nil
         state.dialog = nil
-        if uri ~= nil then
-          import_from_uri(uri, tostring(event.value or ""))
-        end
+        if uri ~= nil then import_from_uri(uri, tostring(event.value or "")) end
       end
       return state
     end
@@ -115,17 +111,13 @@ return {
       local id = event.id
       if id == "search_toggle" then
         state.search_open = not state.search_open
-        if not state.search_open then
-          state.query = ""
-        end
+        if not state.search_open then state.query = "" end
       elseif id == "export" then
         state.dialog = { kind = "export_password" }
       elseif id == "import" then
         kiri.spawn(function()
-          local uri = kiri.pick_open_document({ "*/*" })
-          if uri ~= nil then
-            import_from_uri(uri, nil)
-          end
+          local uri = kiri.pick_open_document { "*/*" }
+          if uri ~= nil then import_from_uri(uri, nil) end
         end)
       elseif id == "forget_all" then
         state.dialog = { kind = "forget_all" }
@@ -176,11 +168,11 @@ return {
         for _, net in ipairs(state.networks) do
           if net.ssid == ssid then
             kiri.spawn(function()
-              local result = kiri.wifi.connect({
+              local result = kiri.wifi.connect {
                 ssid = net.ssid,
                 security = net.security,
                 password = net.password,
-              })
+              }
               if result.ok then
                 kiri.toast(t("wifi_passwords_connected_toast", net.ssid))
                 refresh()
@@ -204,105 +196,106 @@ return {
     local items = {}
 
     if state.status == "no_shizuku" then
-      items[#items + 1] = ui.note({ text = t("wifi_passwords_needs_shizuku"), error = true })
+      items[#items + 1] = ui.note { text = t("wifi_passwords_needs_shizuku"), error = true }
     elseif state.status == "failed" then
-      items[#items + 1] = ui.note({ text = t("wifi_passwords_failed"), error = true })
+      items[#items + 1] = ui.note { text = t("wifi_passwords_failed"), error = true }
     elseif not state.wifi_enabled then
-      items[#items + 1] = ui.note({ text = t("wifi_passwords_wifi_off_hint") })
+      items[#items + 1] = ui.note { text = t("wifi_passwords_wifi_off_hint") }
     end
 
     if state.loading then
-      items[#items + 1] = ui.loading({})
+      items[#items + 1] = ui.loading {}
     elseif state.status == "ok" and #(state.networks or {}) == 0 then
-      items[#items + 1] = ui.empty({ text = t("wifi_passwords_empty") })
+      items[#items + 1] = ui.empty { text = t("wifi_passwords_empty") }
     elseif state.status == "ok" and #shown == 0 then
-      items[#items + 1] = ui.empty({ text = t("wifi_passwords_no_match") })
+      items[#items + 1] = ui.empty { text = t("wifi_passwords_no_match") }
     else
       for _, net in ipairs(shown) do
         local is_revealed = state.revealed[net.ssid] == true
         local has_pw = net.password ~= nil
         local pw_text = not has_pw and t("wifi_passwords_none")
           or (is_revealed and net.password or string.rep("•", math.min(#net.password, 12)))
-        local subtitle = net.security == "open" and t("wifi_security_open") or SECURITY_LABELS[net.security]
+        local subtitle = net.security == "open" and t("wifi_security_open")
+          or SECURITY_LABELS[net.security]
         if state.connected == net.ssid then
           subtitle = subtitle .. " · " .. t("wifi_passwords_connected")
         end
         local actions = {}
         if has_pw then
-          actions[#actions + 1] = ui.button({
+          actions[#actions + 1] = ui.button {
             id = "reveal:" .. net.ssid,
             label = is_revealed and t("wifi_passwords_hide") or t("wifi_passwords_show"),
             quiet = true,
-          })
-          actions[#actions + 1] = ui.button({
+          }
+          actions[#actions + 1] = ui.button {
             id = "copy:" .. net.ssid,
             label = t("wifi_passwords_copy"),
             quiet = true,
-          })
+          }
         end
-        actions[#actions + 1] = ui.button({
+        actions[#actions + 1] = ui.button {
           id = "connect:" .. net.ssid,
           label = t("connect"),
           quiet = true,
           enabled = state.wifi_enabled,
-        })
-        actions[#actions + 1] = ui.button({
+        }
+        actions[#actions + 1] = ui.button {
           id = "forget:" .. net.ssid,
           label = t("wifi_passwords_forget"),
           quiet = true,
-        })
-        items[#items + 1] = ui.segmented_card({
-          child = ui.column({
+        }
+        items[#items + 1] = ui.segmented_card {
+          child = ui.column {
             spacing_dp = 6,
             children = {
-              ui.list_item({
+              ui.list_item {
                 icon = "outlined.wifi",
                 headline = net.ssid,
                 supporting = subtitle,
-              }),
-              ui.text({ text = pw_text, monospace = has_pw and is_revealed }),
-              ui.flow_row({ spacing_dp = 6, children = actions }),
+              },
+              ui.text { text = pw_text, monospace = has_pw and is_revealed },
+              ui.flow_row { spacing_dp = 6, children = actions },
             },
-          }),
-        })
+          },
+        }
       end
     end
 
     local dialog = nil
     if state.dialog ~= nil then
       if state.dialog.kind == "export_password" then
-        dialog = ui.name_dialog({
+        dialog = ui.name_dialog {
           id = "export_pw",
           title = t("wifi_backup_export"),
           label = t("wifi_backup_password"),
           initial = "",
-        })
+        }
       elseif state.dialog.kind == "import_password" then
-        dialog = ui.name_dialog({
+        dialog = ui.name_dialog {
           id = "import_pw",
           title = t("wifi_backup_import"),
           label = t("wifi_backup_password"),
           initial = "",
-        })
+        }
       elseif state.dialog.kind == "forget" then
-        dialog = ui.confirm_dialog({
+        dialog = ui.confirm_dialog {
           id = "forget",
           title = t("wifi_passwords_forget"),
           message = t("wifi_passwords_forget_message", state.dialog.ssid),
           confirm_label = t("wifi_passwords_forget"),
-        })
+        }
       elseif state.dialog.kind == "forget_all" then
-        dialog = ui.confirm_dialog({
+        dialog = ui.confirm_dialog {
           id = "forget_all",
           title = t("wifi_passwords_forget_all"),
           message = t("wifi_passwords_forget_all_message"),
           confirm_label = t("wifi_passwords_forget"),
-        })
+        }
       end
     end
 
-    return ui.screen({
-      top_bar = ui.top_bar({
+    return ui.screen {
+      top_bar = ui.top_bar {
         title = t("tab_wifi_passwords"),
         back = true,
         refresh = true,
@@ -315,9 +308,9 @@ return {
           { id = "import", label = t("wifi_backup_import") },
           { id = "forget_all", label = t("wifi_passwords_forget_all") },
         },
-      }),
-      body = ui.list({ spacing_dp = 10, items = items }),
+      },
+      body = ui.list { spacing_dp = 10, items = items },
       dialog = dialog,
-    })
+    }
   end,
 }

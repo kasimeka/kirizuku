@@ -31,6 +31,9 @@ return {
   log_session_busy = "{1} is still being recorded.",
   log_session_running = "recording",
   log_pulled = { one = "{1} new record from Shizuku", other = "{1} new records from Shizuku" },
-  log_capture_running = { one = "Recording {2} · {1} line · {3}", other = "Recording {2} · {1} lines · {3}" },
+  log_capture_running = {
+    one = "Recording {2} · {1} line · {3}",
+    other = "Recording {2} · {1} lines · {3}",
+  },
   navigate_up = "Back",
 }

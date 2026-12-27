@@ -1,6 +1,6 @@
 local ui = kiri.ui
-local t = require("strings")
 local store = require("store")
+local t = require("strings")
 
 local MAX_COPY_BYTES = 256 * 1024
 local LINES_MAX = 2000
@@ -33,9 +33,7 @@ local function fill_template(template, values)
   return (
     template:gsub("<([%w_%-]+)>", function(key)
       local v = values and values[key]
-      if v ~= nil and v:match("%S") ~= nil then
-        return v
-      end
+      if v ~= nil and v:match("%S") ~= nil then return v end
       return "<" .. key .. ">"
     end)
   )
@@ -44,7 +42,11 @@ end
 local QUICK = {
   { key = "battery", cmd = "dumpsys battery", run = true },
   { key = "storage", cmd = "df -h /data /sdcard", run = true },
-  { key = "device", cmd = "getprop ro.product.model; getprop ro.build.version.release", run = true },
+  {
+    key = "device",
+    cmd = "getprop ro.product.model; getprop ro.build.version.release",
+    run = true,
+  },
   { key = "shell_quick_apps", cmd = "pm list packages -3 | sort", run = true },
   { key = "grant_permission", template = "pm grant %s ", run = false },
   { key = "revoke_permission", template = "pm revoke %s ", run = false },
@@ -65,14 +67,10 @@ end
 
 local function find_matches(lines, query)
   local q = (query or ""):lower()
-  if q == "" then
-    return {}
-  end
+  if q == "" then return {} end
   local out = {}
   for i, line in ipairs(lines or {}) do
-    if (line.text or ""):lower():find(q, 1, true) ~= nil then
-      out[#out + 1] = i - 1
-    end
+    if (line.text or ""):lower():find(q, 1, true) ~= nil then out[#out + 1] = i - 1 end
   end
   return out
 end
@@ -86,45 +84,31 @@ local function apply_reading(st, reading)
 end
 
 local function poll_once()
-  local reading = kiri.value(kiri.shell.poll({ next = kiri.state().cursor }))
-  if not reading then
-    return false
-  end
+  local reading = kiri.value(kiri.shell.poll { next = kiri.state().cursor })
+  if not reading then return false end
   local st = kiri.state()
   -- Two readings can overlap, and the one that asked first may answer last.
-  if reading.next < st.cursor then
-    return st.running
-  end
+  if reading.next < st.cursor then return st.running end
   for _, line in ipairs(reading.lines) do
-    if line.id >= st.cursor then
-      st.lines[#st.lines + 1] = line
-    end
+    if line.id >= st.cursor then st.lines[#st.lines + 1] = line end
   end
   apply_reading(st, reading)
   local excess = #st.lines - LINES_MAX
-  if excess > 0 then
-    st.lines = table.move(st.lines, excess + 1, #st.lines, 1, {})
-  end
+  if excess > 0 then st.lines = table.move(st.lines, excess + 1, #st.lines, 1, {}) end
   kiri.commit(st)
   return st.running
 end
 
 local function start_poll()
   local st0 = kiri.state()
-  if st0.polling then
-    return
-  end
+  if st0.polling then return end
   st0.polling = true
   kiri.commit(st0)
   kiri.spawn(function()
     while true do
       local running = poll_once()
-      if not running then
-        break
-      end
-      if not kiri.sleep_ms(200) then
-        break
-      end
+      if not running then break end
+      if not kiri.sleep_ms(200) then break end
     end
     local st = kiri.state()
     st.polling = false
@@ -134,25 +118,19 @@ end
 
 local function submit_command(cmd)
   local text = (cmd or ""):match("^%s*(.-)%s*$")
-  if text == "" then
-    return
-  end
+  if text == "" then return end
   kiri.spawn(function()
-    local result = kiri.shell.run({ command = text })
+    local result = kiri.shell.run { command = text }
     if not result.ok then
       kiri.toast(result.error.message)
       return
     end
-    if text ~= "clear" then
-      store.history_record(text)
-    end
+    if text ~= "clear" then store.history_record(text) end
     local st = kiri.state()
     st.field = ""
     st.suggestions = {}
     st.history_idx = nil
-    if result.value.cleared then
-      st.lines = {}
-    end
+    if result.value.cleared then st.lines = {} end
     kiri.commit(st)
     poll_once()
     start_poll()
@@ -167,7 +145,7 @@ local function update_suggestions(input)
     return
   end
   kiri.spawn(function()
-    local list = kiri.value(kiri.shell.suggestions({ input = input }), {})
+    local list = kiri.value(kiri.shell.suggestions { input = input }, {})
     local st = kiri.state()
     if st.field == input then
       st.suggestions = list
@@ -198,16 +176,12 @@ local function init_shell()
     end
     st.history = hist
     kiri.commit(st)
-    if st.running then
-      start_poll()
-    end
+    if st.running then start_poll() end
   end)
 end
 
 local function ellipsize_cwd(cwd)
-  if #cwd <= 24 then
-    return cwd
-  end
+  if #cwd <= 24 then return cwd end
   return "…" .. cwd:sub(-23)
 end
 
@@ -320,9 +294,7 @@ return {
       elseif id == "paste" then
         kiri.spawn(function()
           local copied = kiri.clipboard.read()
-          if not copied.ok then
-            return
-          end
+          if not copied.ok then return end
           local raw = copied.value
           local first = nil
           if raw ~= nil then
@@ -386,9 +358,7 @@ return {
               parts[#parts + 1] = line.text or ""
             end
             local ok = kiri.write_uri(uri, table.concat(parts, "\n"))
-            if not ok then
-              kiri.toast(t("shell_output_save_failed"))
-            end
+            if not ok then kiri.toast(t("shell_output_save_failed")) end
           end
         end)
       elseif id == "toggle_expand" then
@@ -405,9 +375,7 @@ return {
           local hist = store.history_list()
           local st = kiri.state()
           st.history = hist
-          if #st.history == 0 then
-            return
-          end
+          if #st.history == 0 then return end
           local idx = st.history_idx
           if id == "hist_prev" then
             idx = idx == nil and 1 or math.min(#st.history, idx + 1)
@@ -499,9 +467,7 @@ return {
       elseif id:sub(1, 8) == "bm_edit:" then
         local idx = tonumber(id:sub(9))
         local b = idx and state.bookmarks[idx]
-        if b then
-          state.dialog = { kind = "bm_rename", bookmark_id = b.id, initial = b.name }
-        end
+        if b then state.dialog = { kind = "bm_rename", bookmark_id = b.id, initial = b.name } end
       elseif id:sub(1, 7) == "bm_del:" then
         local idx = tonumber(id:sub(8))
         local b = idx and state.bookmarks[idx]
@@ -534,7 +500,12 @@ return {
         state.dialog = nil
         state.sheet = nil
         state.field = fill_template(item.command, vals)
-      elseif id == "vars:dismiss" or id == "bm_save:dismiss" or id == "bm_rename:dismiss" or id == "pkg:dismiss" then
+      elseif
+        id == "vars:dismiss"
+        or id == "bm_save:dismiss"
+        or id == "bm_rename:dismiss"
+        or id == "pkg:dismiss"
+      then
         state.dialog = nil
       elseif id:sub(1, 6) == "quick:" then
         local idx = tonumber(id:sub(7))
@@ -585,7 +556,7 @@ return {
         if s then
           local cur = state.field
           kiri.spawn(function()
-            local updated = kiri.value(kiri.shell.complete({ input = cur, insert = s.insert }), cur)
+            local updated = kiri.value(kiri.shell.complete { input = cur, insert = s.insert }, cur)
             local st = kiri.state()
             st.field = updated
             kiri.commit(st)
@@ -599,7 +570,8 @@ return {
   end,
 
   view = function(state)
-    local subtitle = state.uid and t("shell_backend_shizuku_status", state.uid) or t("shell_backend_offline")
+    local subtitle = state.uid and t("shell_backend_shizuku_status", state.uid)
+      or t("shell_backend_offline")
     local matches = find_matches(state.lines, state.search_query)
     local active_match = #matches > 0 and matches[(state.match_at % #matches) + 1] or -1
 
@@ -613,27 +585,28 @@ return {
     end
 
     local chip_items = {
-      ui.assist_chip({ id = "open_history", label = t("history"), enabled = not state.running }),
-      ui.assist_chip({ id = "open_bookmarks", label = t("saved"), enabled = not state.running }),
-      ui.assist_chip({ id = "open_library", label = t("shell_library"), enabled = not state.running }),
+      ui.assist_chip { id = "open_history", label = t("history"), enabled = not state.running },
+      ui.assist_chip { id = "open_bookmarks", label = t("saved"), enabled = not state.running },
+      ui.assist_chip { id = "open_library", label = t("shell_library"), enabled = not state.running },
     }
     if state.field == "" then
       for i, q in ipairs(QUICK) do
-        chip_items[#chip_items + 1] = ui.assist_chip({ id = "quick:" .. i, label = t(q.key) })
+        chip_items[#chip_items + 1] = ui.assist_chip { id = "quick:" .. i, label = t(q.key) }
       end
     else
       for i, s in ipairs(state.suggestions or {}) do
-        chip_items[#chip_items + 1] = ui.assist_chip({ id = "sugg:" .. i, label = s.label })
+        chip_items[#chip_items + 1] = ui.assist_chip { id = "sugg:" .. i, label = s.label }
       end
     end
 
     local body_children = {
-      ui.note({ text = ellipsize_cwd(state.cwd or "/") }),
+      ui.note { text = ellipsize_cwd(state.cwd or "/") },
     }
     if not state.shizuku_running then
-      body_children[#body_children + 1] = ui.note({ text = t("shell_needs_a_backend"), error = true })
+      body_children[#body_children + 1] =
+        ui.note { text = t("shell_needs_a_backend"), error = true }
     end
-    body_children[#body_children + 1] = ui.code_log({
+    body_children[#body_children + 1] = ui.code_log {
       lines = log_lines,
       highlight_query = state.search_mode and state.search_query or "",
       active_match_index = state.search_mode and active_match or -1,
@@ -643,40 +616,50 @@ return {
       selectable = true,
       show_jump_to_bottom = true,
       jump_to_bottom_label = t("shell_jump_to_newest"),
-    })
+    }
     if not state.expanded then
-      body_children[#body_children + 1] = ui.row({ scrollable = true, children = chip_items })
-      body_children[#body_children + 1] = ui.row({
+      body_children[#body_children + 1] = ui.row { scrollable = true, children = chip_items }
+      body_children[#body_children + 1] = ui.row {
         ime_padding = true,
         children = {
-          ui.text_field({
+          ui.text_field {
             id = "field",
             value = state.field,
             placeholder = t("shell_input_hint"),
             monospace = true,
             pill = true,
             submit_id = "run_cmd",
-          }),
-          ui.icon_action({ id = "hist_prev", icon = "outlined.keyboard_arrow_up", label = t("shell_history_previous") }),
-          ui.icon_action({ id = "hist_next", icon = "outlined.keyboard_arrow_down", label = t("shell_history_next") }),
-          ui.icon_action({
+          },
+          ui.icon_action {
+            id = "hist_prev",
+            icon = "outlined.keyboard_arrow_up",
+            label = t("shell_history_previous"),
+          },
+          ui.icon_action {
+            id = "hist_next",
+            icon = "outlined.keyboard_arrow_down",
+            label = t("shell_history_next"),
+          },
+          ui.icon_action {
             id = state.running and "stop_cmd" or "run_cmd",
             icon = state.running and "outlined.stop" or "outlined.send",
             label = state.running and t("stop") or t("run"),
             enabled = state.running or state.field ~= "",
-          }),
+          },
         },
-      })
+      }
     end
 
     local actions = {
       { id = "paste", label = t("shell_paste"), icon = "outlined.content_paste" },
     }
     if state.field ~= "" then
-      actions[#actions + 1] = { id = "bookmark_add", label = t("shell_bookmark_save"), icon = "outlined.bookmark_add" }
+      actions[#actions + 1] =
+        { id = "bookmark_add", label = t("shell_bookmark_save"), icon = "outlined.bookmark_add" }
     end
     if #(state.lines or {}) > 0 then
-      actions[#actions + 1] = { id = "search_open", label = t("shell_search"), icon = "outlined.search" }
+      actions[#actions + 1] =
+        { id = "search_open", label = t("shell_search"), icon = "outlined.search" }
     end
 
     local menu = {}
@@ -684,7 +667,10 @@ return {
       menu = {
         { id = "copy_output", label = t("copy"), icon = "outlined.content_copy" },
         { id = "save_output", label = t("save"), icon = "outlined.save_alt" },
-        { id = "toggle_expand", label = state.expanded and t("shell_collapse") or t("shell_expand") },
+        {
+          id = "toggle_expand",
+          label = state.expanded and t("shell_collapse") or t("shell_expand"),
+        },
         { id = "clear_output", label = t("clear"), icon = "outlined.delete_sweep" },
       }
     end
@@ -692,13 +678,13 @@ return {
     local sheet = nil
     if state.sheet == "history" then
       local rows = {
-        ui.button({ id = "hist_clear", label = t("clear"), quiet = true }),
+        ui.button { id = "hist_clear", label = t("clear"), quiet = true },
       }
       if #(state.history or {}) == 0 then
-        rows[#rows + 1] = ui.empty({ text = t("shell_history_empty") })
+        rows[#rows + 1] = ui.empty { text = t("shell_history_empty") }
       else
         for i, h in ipairs(state.history) do
-          rows[#rows + 1] = ui.list_item({
+          rows[#rows + 1] = ui.list_item {
             id = "hist_use:" .. i,
             headline = h.command,
             action_id = "hist_run:" .. i,
@@ -707,29 +693,33 @@ return {
             action2_id = "hist_del:" .. i,
             action2_icon = "filled.close",
             action2_label = t("shell_history_forget"),
-          })
+          }
         end
       end
-      sheet =
-        ui.bottom_sheet({ id = "sheet", title = t("history"), content = ui.list({ items = rows, spacing_dp = 4 }) })
+      sheet = ui.bottom_sheet {
+        id = "sheet",
+        title = t("history"),
+        content = ui.list { items = rows, spacing_dp = 4 },
+      }
     elseif state.sheet == "bookmarks" then
       local rows = {}
       if #(state.bookmarks or {}) > 1 then
-        rows[#rows + 1] = ui.button({ id = "bm_sort", label = t("shell_bookmark_sort_newest"), quiet = true })
+        rows[#rows + 1] =
+          ui.button { id = "bm_sort", label = t("shell_bookmark_sort_newest"), quiet = true }
       end
       if state.undo_bookmark then
-        rows[#rows + 1] = ui.row({
+        rows[#rows + 1] = ui.row {
           children = {
-            ui.note({ text = t("log_session_deleted", state.undo_bookmark.name) }),
-            ui.button({ id = "bm_undo", label = t("action_undo"), quiet = true }),
+            ui.note { text = t("log_session_deleted", state.undo_bookmark.name) },
+            ui.button { id = "bm_undo", label = t("action_undo"), quiet = true },
           },
-        })
+        }
       end
       if #(state.bookmarks or {}) == 0 then
-        rows[#rows + 1] = ui.empty({ text = t("shell_bookmark_empty") })
+        rows[#rows + 1] = ui.empty { text = t("shell_bookmark_empty") }
       else
         for i, b in ipairs(state.bookmarks) do
-          rows[#rows + 1] = ui.list_item({
+          rows[#rows + 1] = ui.list_item {
             id = "bm_use:" .. i,
             headline = b.name,
             supporting = b.command,
@@ -739,89 +729,101 @@ return {
             action2_id = "bm_del:" .. i,
             action2_icon = "outlined.delete_outline",
             action2_label = t("delete"),
-          })
+          }
         end
       end
-      sheet = ui.bottom_sheet({ id = "sheet", title = t("saved"), content = ui.list({ items = rows, spacing_dp = 4 }) })
+      sheet = ui.bottom_sheet {
+        id = "sheet",
+        title = t("saved"),
+        content = ui.list { items = rows, spacing_dp = 4 },
+      }
     elseif state.sheet == "library" then
       local rows = {
-        ui.search_field({ id = "library_query", query = state.library_query, hint = t("shell_library_hint") }),
+        ui.search_field {
+          id = "library_query",
+          query = state.library_query,
+          hint = t("shell_library_hint"),
+        },
       }
       if #(state.library or {}) == 0 then
-        rows[#rows + 1] = ui.empty({ text = t("shell_library_empty") })
+        rows[#rows + 1] = ui.empty { text = t("shell_library_empty") }
       else
         for i, item in ipairs(state.library) do
-          rows[#rows + 1] = ui.list_item({
+          rows[#rows + 1] = ui.list_item {
             id = "lib:" .. i,
             headline = item.command,
             supporting = item.description,
-          })
+          }
         end
       end
-      sheet = ui.bottom_sheet({
+      sheet = ui.bottom_sheet {
         id = "sheet",
         title = t("shell_library"),
-        content = ui.list({ items = rows, spacing_dp = 4 }),
-      })
+        content = ui.list { items = rows, spacing_dp = 4 },
+      }
     end
 
     local dialog = nil
     if state.dialog then
       if state.dialog.kind == "bm_save" then
-        dialog = ui.name_dialog({
+        dialog = ui.name_dialog {
           id = "bm_save",
           title = t("shell_bookmark_save"),
           label = t("name"),
           initial = state.dialog.initial or "",
-        })
+        }
       elseif state.dialog.kind == "bm_rename" then
-        dialog = ui.name_dialog({
+        dialog = ui.name_dialog {
           id = "bm_rename",
           title = t("rename"),
           label = t("name"),
           initial = state.dialog.initial or "",
-        })
+        }
       elseif state.dialog.kind == "vars" and state.vars_item then
-        local children = { ui.text({ text = state.vars_item.command, monospace = true }) }
+        local children = { ui.text { text = state.vars_item.command, monospace = true } }
         for _, v in ipairs(state.vars_item.variables or {}) do
-          children[#children + 1] = ui.row({
+          children[#children + 1] = ui.row {
             children = {
-              ui.text_field({ id = "var:" .. v.name, value = state.vars_values[v.name] or "", label = v.name }),
-              v.is_package and ui.icon_action({
+              ui.text_field {
+                id = "var:" .. v.name,
+                value = state.vars_values[v.name] or "",
+                label = v.name,
+              },
+              v.is_package and ui.icon_action {
                 id = "pick_var:" .. v.name,
                 icon = "outlined.search",
                 label = t("shell_variables_pick_app"),
-              }) or nil,
+              } or nil,
             },
-          })
+          }
         end
-        dialog = ui.alert_dialog({
+        dialog = ui.alert_dialog {
           id = "vars",
           title = t("shell_variables_title"),
           confirm_label = t("apply"),
-          content = ui.column({ children = children }),
-        })
+          content = ui.column { children = children },
+        }
       elseif state.dialog.kind == "pkg" then
         local rows = {
-          ui.search_field({ id = "pkg_query", query = state.pkg_query, hint = t("search_apps") }),
+          ui.search_field { id = "pkg_query", query = state.pkg_query, hint = t("search_apps") },
         }
         for i, app in ipairs(state.pkg_apps or {}) do
-          rows[#rows + 1] = ui.list_item({
+          rows[#rows + 1] = ui.list_item {
             id = "pick_pkg:" .. i,
             headline = app.label,
             supporting = app.package_name,
-          })
+          }
         end
-        dialog = ui.cancel_dialog({
+        dialog = ui.cancel_dialog {
           id = "pkg",
           title = t("shell_variables_pick_app"),
-          content = ui.list({ items = rows, spacing_dp = 4 }),
-        })
+          content = ui.list { items = rows, spacing_dp = 4 },
+        }
       end
     end
 
-    return ui.screen({
-      top_bar = ui.top_bar({
+    return ui.screen {
+      top_bar = ui.top_bar {
         title = t("shell"),
         subtitle = subtitle,
         back = true,
@@ -830,17 +832,18 @@ return {
         search_id = state.search_mode and "search_query" or nil,
         search_query = state.search_query,
         search_hint = t("shell_search_hint"),
-        search_match_text = #matches > 0 and t("shell_search_position", (state.match_at % #matches) + 1, #matches)
+        search_match_text = #matches > 0
+            and t("shell_search_position", (state.match_at % #matches) + 1, #matches)
           or "0",
         search_prev_id = "search_prev",
         search_next_id = "search_next",
         search_close_id = "search_close",
         actions = actions,
         menu = menu,
-      }),
-      body = ui.column({ children = body_children, spacing_dp = 6 }),
+      },
+      body = ui.column { children = body_children, spacing_dp = 6 },
       sheet = sheet,
       dialog = dialog,
-    })
+    }
   end,
 }

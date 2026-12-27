@@ -4,7 +4,10 @@ return {
   version = "1.2.1",
   description = "Customize Material You seed color and platform palette style",
   translations = {
-    ["zh-Hans"] = { name = "Monet", description = "自定义 Material You 种子颜色和平台调色板样式" },
+    ["zh-Hans"] = {
+      name = "Monet",
+      description = "自定义 Material You 种子颜色和平台调色板样式",
+    },
   },
   icon = "outlined.palette",
   api = 4,

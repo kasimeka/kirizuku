@@ -4,7 +4,10 @@ return {
   version = "1.4.0",
   description = "Inspect and install APK and split APK bundles with custom pm options",
   translations = {
-    ["zh-Hans"] = { name = "安装", description = "使用自定义 pm 选项查看并安装 APK 和拆分 APK 包" },
+    ["zh-Hans"] = {
+      name = "安装",
+      description = "使用自定义 pm 选项查看并安装 APK 和拆分 APK 包",
+    },
   },
   icon = "outlined.android",
   api = 4,

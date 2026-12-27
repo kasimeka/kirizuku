@@ -7,7 +7,7 @@ local ACTIONS = {
     title_key = "power_reboot",
     summary_key = "power_reboot_summary",
     run = function()
-      return kiri.power.reboot({ mode = "normal" })
+      return kiri.power.reboot { mode = "normal" }
     end,
     confirm_key = "power_reboot_confirm",
   },
@@ -16,7 +16,7 @@ local ACTIONS = {
     title_key = "power_recovery",
     summary_key = "power_recovery_summary",
     run = function()
-      return kiri.power.reboot({ mode = "recovery" })
+      return kiri.power.reboot { mode = "recovery" }
     end,
     confirm_key = "power_recovery_confirm",
   },
@@ -25,7 +25,7 @@ local ACTIONS = {
     title_key = "power_bootloader",
     summary_key = "power_bootloader_summary",
     run = function()
-      return kiri.power.reboot({ mode = "bootloader" })
+      return kiri.power.reboot { mode = "bootloader" }
     end,
     confirm_key = "power_bootloader_confirm",
   },
@@ -47,9 +47,7 @@ local ACTIONS = {
 
 local function find_action(id)
   for _, action in ipairs(ACTIONS) do
-    if action.id == id then
-      return action
-    end
+    if action.id == id then return action end
   end
   return nil
 end
@@ -62,9 +60,7 @@ local function send_action(action)
   end
   kiri.spawn(function()
     local result = action.run()
-    if not result.ok then
-      kiri.toast(result.error.message)
-    end
+    if not result.ok then kiri.toast(result.error.message) end
   end)
 end
 
@@ -91,9 +87,7 @@ return {
       if event.id == "confirm:confirm" then
         local action = find_action(state.confirm_id)
         state.confirm_id = nil
-        if action ~= nil then
-          send_action(action)
-        end
+        if action ~= nil then send_action(action) end
         return state
       end
       local action = find_action(event.id)
@@ -111,38 +105,38 @@ return {
   view = function(state)
     local rows = {}
     for _, action in ipairs(ACTIONS) do
-      rows[#rows + 1] = ui.list_item({
+      rows[#rows + 1] = ui.list_item {
         id = action.id,
         headline = t(action.title_key),
         supporting = t(action.summary_key),
         enabled = state.running,
-      })
+      }
     end
 
     local dialog = nil
     local pending = find_action(state.confirm_id)
     if pending ~= nil then
-      dialog = ui.confirm_dialog({
+      dialog = ui.confirm_dialog {
         id = "confirm",
         title = t("are_you_sure"),
         message = t(pending.confirm_key),
         confirm_label = t("continue_label"),
-      })
+      }
     end
 
-    return ui.screen({
-      top_bar = ui.top_bar({ title = t("power_title"), back = true }),
-      body = ui.list({
+    return ui.screen {
+      top_bar = ui.top_bar { title = t("power_title"), back = true },
+      body = ui.list {
         spacing_dp = 12,
         items = {
-          ui.note({
+          ui.note {
             text = state.running and t("power_note") or t("power_needs_shizuku"),
             error = not state.running,
-          }),
-          ui.segmented_column({ items = rows }),
+          },
+          ui.segmented_column { items = rows },
         },
-      }),
+      },
       dialog = dialog,
-    })
+    }
   end,
 }

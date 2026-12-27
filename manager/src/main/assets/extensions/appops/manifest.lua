@@ -4,7 +4,10 @@ return {
   version = "1.2.1",
   description = "Inspect and change per-app and per-permission operation modes",
   translations = {
-    ["zh-Hans"] = { name = "应用操作", description = "按应用和按权限查看并更改操作模式" },
+    ["zh-Hans"] = {
+      name = "应用操作",
+      description = "按应用和按权限查看并更改操作模式",
+    },
   },
   icon = "outlined.admin_panel_settings",
   api = 4,

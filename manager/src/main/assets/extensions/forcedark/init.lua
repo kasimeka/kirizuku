@@ -12,9 +12,7 @@ end
 local function copy_set(src)
   local out = {}
   for k, v in pairs(src or {}) do
-    if v then
-      out[k] = true
-    end
+    if v then out[k] = true end
   end
   return out
 end
@@ -22,9 +20,7 @@ end
 local function count_set(src)
   local n = 0
   for _, v in pairs(src or {}) do
-    if v then
-      n = n + 1
-    end
+    if v then n = n + 1 end
   end
   return n
 end
@@ -66,22 +62,16 @@ local function shown_apps(state)
     local match_query = q == ""
       or string.find(string.lower(app.label or ""), q, 1, true) ~= nil
       or string.find(string.lower(app.package_name), q, 1, true) ~= nil
-    if match_filter and match_query then
-      out[#out + 1] = app
-    end
+    if match_filter and match_query then out[#out + 1] = app end
   end
   table.sort(out, function(a, b)
     -- Keep toggled rows anchored using the snapshot taken at load unless keep_in_place is off and refreshed.
     if not state.keep_in_place then
       local af = state.loaded_forced[a.package_name] == true
       local bf = state.loaded_forced[b.package_name] == true
-      if af ~= bf then
-        return af
-      end
+      if af ~= bf then return af end
     end
-    if state.sort_order == "package" then
-      return a.package_name < b.package_name
-    end
+    if state.sort_order == "package" then return a.package_name < b.package_name end
     local al = string.lower(a.label or a.package_name)
     local bl = string.lower(b.label or b.package_name)
     return al < bl
@@ -99,7 +89,7 @@ return {
   end,
 
   switch_apply = function(on)
-    kiri.force_dark.set_enabled({ enabled = on == true })
+    kiri.force_dark.set_enabled { enabled = on == true }
     return read_status().enabled
   end,
 
@@ -140,14 +130,12 @@ return {
         state.forced[pkg] = wanted and true or nil
         local restart = state.running == true
         kiri.spawn(function()
-          kiri.force_dark.set_forced({
+          kiri.force_dark.set_forced {
             package_name = pkg,
             forced = wanted,
             restart = restart,
-          })
-          if restart then
-            kiri.toast(t("force_dark_toggled"))
-          end
+          }
+          if restart then kiri.toast(t("force_dark_toggled")) end
         end)
       end
       return state
@@ -157,9 +145,7 @@ return {
       local id = event.id
       if id == "search_toggle" then
         state.search_open = not state.search_open
-        if not state.search_open then
-          state.query = ""
-        end
+        if not state.search_open then state.query = "" end
       elseif id == "filter:all" then
         state.filter = "all"
       elseif id == "filter:forced" then
@@ -169,7 +155,7 @@ return {
       elseif type(id) == "string" and string.sub(id, 1, 8) == "restart:" then
         local pkg = string.sub(id, 9)
         kiri.spawn(function()
-          kiri.force_dark.restart({ package_name = pkg })
+          kiri.force_dark.restart { package_name = pkg }
           kiri.toast(t("force_dark_toggled"))
         end)
       end
@@ -183,30 +169,34 @@ return {
     local items = {}
 
     if forced_count > 0 then
-      items[#items + 1] = ui.note({ text = t("force_dark_count", forced_count) })
+      items[#items + 1] = ui.note { text = t("force_dark_count", forced_count) }
     end
 
-    items[#items + 1] = ui.flow_row({
+    items[#items + 1] = ui.flow_row {
       spacing_dp = 8,
       children = {
-        ui.filter_chip({ id = "filter:all", label = t("filter_all"), selected = state.filter == "all" }),
-        ui.filter_chip({
+        ui.filter_chip {
+          id = "filter:all",
+          label = t("filter_all"),
+          selected = state.filter == "all",
+        },
+        ui.filter_chip {
           id = "filter:forced",
           label = t("force_dark_filter_forced"),
           selected = state.filter == "forced",
-        }),
-        ui.filter_chip({
+        },
+        ui.filter_chip {
           id = "filter:not",
           label = t("force_dark_filter_not"),
           selected = state.filter == "not",
-        }),
+        },
       },
-    })
+    }
 
     if state.loading then
-      items[#items + 1] = ui.loading({})
+      items[#items + 1] = ui.loading {}
     elseif #shown == 0 then
-      items[#items + 1] = ui.empty({ text = t("force_dark_empty") })
+      items[#items + 1] = ui.empty { text = t("force_dark_empty") }
     else
       for _, app in ipairs(shown) do
         local pkg = app.package_name
@@ -215,7 +205,7 @@ return {
         if app.also_in and #app.also_in > 0 then
           also_in = t("also_in_user", table.concat(app.also_in, ", "))
         end
-        items[#items + 1] = ui.app_row({
+        items[#items + 1] = ui.app_row {
           id = "app:" .. pkg,
           package_name = pkg,
           user_id = 0,
@@ -229,12 +219,12 @@ return {
           action_id = (is_forced and state.running) and ("restart:" .. pkg) or nil,
           action_icon = (is_forced and state.running) and "outlined.restart_alt" or nil,
           action_label = (is_forced and state.running) and t("restart") or nil,
-        })
+        }
       end
     end
 
-    return ui.screen({
-      top_bar = ui.top_bar({
+    return ui.screen {
+      top_bar = ui.top_bar {
         title = t("tab_force_dark"),
         back = true,
         refresh = true,
@@ -242,7 +232,7 @@ return {
         search_query = state.query,
         search_open = state.search_open,
         search_hint = t("search_apps"),
-        display_menu = ui.display_menu({
+        display_menu = ui.display_menu {
           id = "sort",
           selected_order = state.sort_order,
           orders = {
@@ -252,9 +242,9 @@ return {
           switches = {
             { id = "keep_in_place", label = t("keep_in_place"), checked = state.keep_in_place },
           },
-        }),
-      }),
-      body = ui.list({ spacing_dp = 10, items = items }),
-    })
+        },
+      },
+      body = ui.list { spacing_dp = 10, items = items },
+    }
   end,
 }

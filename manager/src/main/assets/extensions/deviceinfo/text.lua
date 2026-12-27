@@ -94,36 +94,26 @@ function M.uptime(milliseconds)
   local days = minutes // MINUTES_PER_DAY
   local hours = minutes % MINUTES_PER_DAY // 60
   local parts = {}
-  if days > 0 then
-    parts[#parts + 1] = days .. " d"
-  end
-  if days > 0 or hours > 0 then
-    parts[#parts + 1] = hours .. " h"
-  end
+  if days > 0 then parts[#parts + 1] = days .. " d" end
+  if days > 0 or hours > 0 then parts[#parts + 1] = hours .. " h" end
   parts[#parts + 1] = (minutes % 60) .. " m"
   return table.concat(parts, " ")
 end
 
 -- The averages over one, five and fifteen minutes.
 function M.load_average(load)
-  if #load < 3 then
-    return M.MISSING
-  end
+  if #load < 3 then return M.MISSING end
   return string.format("%.2f / %.2f / %.2f", load[1], load[2], load[3])
 end
 
 function M.server(running, uid)
-  if not running then
-    return t("server_stopped")
-  end
+  if not running then return t("server_stopped") end
   return uid and t("server_running_as", uid) or t("server_running")
 end
 
 -- How full something is, from 0 to 1, or nil when that is not known.
 function M.share(part, whole)
-  if not part or not whole or whole <= 0 then
-    return nil
-  end
+  if not part or not whole or whole <= 0 then return nil end
   return math.max(0, math.min(1, part / whole))
 end
 

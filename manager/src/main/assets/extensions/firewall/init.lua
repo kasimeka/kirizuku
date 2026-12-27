@@ -1,6 +1,6 @@
 local ui = kiri.ui
-local t = require("strings")
 local apps_lib = require("lib.apps")
+local t = require("strings")
 
 local app_key = apps_lib.app_key
 local split_key = apps_lib.split_key
@@ -49,18 +49,10 @@ local function matches_filter(state, app, key)
       return false
     end
   end
-  if state.filter_state == "blocked" and not state.blocked[key] then
-    return false
-  end
-  if state.filter_state == "allowed" and state.blocked[key] then
-    return false
-  end
-  if state.filter_kind == "user" and app.system then
-    return false
-  end
-  if state.filter_kind == "system" and not app.system then
-    return false
-  end
+  if state.filter_state == "blocked" and not state.blocked[key] then return false end
+  if state.filter_state == "allowed" and state.blocked[key] then return false end
+  if state.filter_kind == "user" and app.system then return false end
+  if state.filter_kind == "system" and not app.system then return false end
   return true
 end
 
@@ -69,23 +61,17 @@ local function filtered_apps(state)
   local sort_map = state.keep_in_place and state.loaded_blocked or state.blocked
   for _, app in ipairs(state.apps) do
     local key = app_key(app.user_id, app.package_name)
-    if matches_filter(state, app, key) then
-      list[#list + 1] = app
-    end
+    if matches_filter(state, app, key) then list[#list + 1] = app end
   end
   table.sort(list, function(a, b)
     local ka = app_key(a.user_id, a.package_name)
     local kb = app_key(b.user_id, b.package_name)
     local pa = state.sort_pinned[ka] == true
     local pb = state.sort_pinned[kb] == true
-    if pa ~= pb then
-      return pa
-    end
+    if pa ~= pb then return pa end
     local ba = sort_map[ka] == true
     local bb = sort_map[kb] == true
-    if ba ~= bb then
-      return ba
-    end
+    if ba ~= bb then return ba end
     return string.lower(a.label or a.package_name) < string.lower(b.label or b.package_name)
   end)
   return list
@@ -94,9 +80,7 @@ end
 local function selection_count(state)
   local n = 0
   for _, v in pairs(state.selected) do
-    if v then
-      n = n + 1
-    end
+    if v then n = n + 1 end
   end
   return n
 end
@@ -127,17 +111,15 @@ local function apply_bulk(block)
     local failed = 0
     for i, key in ipairs(targets) do
       local uid, pkg = split_key(key)
-      local result = kiri.firewall.set_blocked({
+      local result = kiri.firewall.set_blocked {
         user_id = uid,
         package_name = pkg,
         blocked = block,
-      })
+      }
       local st = kiri.state()
       if result.ok then
         st.blocked[key] = block and true or nil
-        if not block then
-          st.mobile_only[key] = nil
-        end
+        if not block then st.mobile_only[key] = nil end
       else
         failed = failed + 1
       end
@@ -166,14 +148,12 @@ return {
 
   switch_apply = function(on)
     local wanted = on == true
-    if kiri.firewall.set_chain({ enabled = wanted }).ok then
-      return wanted
-    end
+    if kiri.firewall.set_chain({ enabled = wanted }).ok then return wanted end
     return read_status().chain_on
   end,
 
   init = function()
-    local keep = kiri.value(kiri.prefs.get({ key = "keep_in_place", default = true }), true)
+    local keep = kiri.value(kiri.prefs.get { key = "keep_in_place", default = true }, true)
     load_all()
     return {
       loading = true,
@@ -213,22 +193,20 @@ return {
       elseif id == "keep_in_place" then
         state.keep_in_place = event.value == true
         kiri.spawn(function()
-          kiri.prefs.set({ key = "keep_in_place", value = state.keep_in_place })
+          kiri.prefs.set { key = "keep_in_place", value = state.keep_in_place }
         end)
       elseif type(id) == "string" and string.sub(id, 1, 7) == "toggle:" then
         local key = string.sub(id, 8)
         local block = event.value == true
         local uid, pkg = split_key(key)
         state.blocked[key] = block and true or nil
-        if not block then
-          state.mobile_only[key] = nil
-        end
+        if not block then state.mobile_only[key] = nil end
         kiri.spawn(function()
-          local result = kiri.firewall.set_blocked({
+          local result = kiri.firewall.set_blocked {
             user_id = uid,
             package_name = pkg,
             blocked = block,
-          })
+          }
           if not result.ok then
             kiri.toast(t("firewall_rule_failed"))
             load_all()
@@ -240,11 +218,11 @@ return {
         local mobile_only = event.value == "mobile"
         state.mobile_only[key] = mobile_only and true or nil
         kiri.spawn(function()
-          local result = kiri.firewall.set_mobile_only({
+          local result = kiri.firewall.set_mobile_only {
             user_id = uid,
             package_name = pkg,
             mobile_only = mobile_only,
-          })
+          }
           if not result.ok then
             kiri.toast(t("firewall_scope_failed"))
             load_all()
@@ -254,7 +232,11 @@ return {
       return state
     end
 
-    if event.type == "long_click" and type(event.id) == "string" and string.sub(event.id, 1, 4) == "row:" then
+    if
+      event.type == "long_click"
+      and type(event.id) == "string"
+      and string.sub(event.id, 1, 4) == "row:"
+    then
       local key = string.sub(event.id, 5)
       state.selected[key] = true
       return state
@@ -319,7 +301,7 @@ return {
         local uid, pkg = split_key(key)
         state.pinned[key] = (not state.pinned[key]) and true or nil
         kiri.spawn(function()
-          kiri.pins.toggle({ user_id = uid, package_name = pkg })
+          kiri.pins.toggle { user_id = uid, package_name = pkg }
         end)
       elseif type(id) == "string" and string.sub(id, 1, 4) == "row:" then
         local key = string.sub(id, 5)
@@ -331,28 +313,24 @@ return {
         local uid, pkg = split_key(key)
         state.mobile_only[key] = true
         kiri.spawn(function()
-          local result = kiri.firewall.set_mobile_only({
+          local result = kiri.firewall.set_mobile_only {
             user_id = uid,
             package_name = pkg,
             mobile_only = true,
-          })
-          if not result.ok then
-            load_all()
-          end
+          }
+          if not result.ok then load_all() end
         end)
       elseif type(id) == "string" and string.sub(id, 1, 10) == "scope_all:" then
         local key = string.sub(id, 11)
         local uid, pkg = split_key(key)
         state.mobile_only[key] = nil
         kiri.spawn(function()
-          local result = kiri.firewall.set_mobile_only({
+          local result = kiri.firewall.set_mobile_only {
             user_id = uid,
             package_name = pkg,
             mobile_only = false,
-          })
-          if not result.ok then
-            load_all()
-          end
+          }
+          if not result.ok then load_all() end
         end)
       end
     end
@@ -381,18 +359,21 @@ return {
 
     local body
     if state.loading then
-      body = ui.loading({})
+      body = ui.loading {}
     else
       local items = {}
       if #shown == 0 then
-        items[#items + 1] = ui.empty({ text = t("apps_no_match") })
+        items[#items + 1] = ui.empty { text = t("apps_no_match") }
       else
         for _, app in ipairs(shown) do
           local key = app_key(app.user_id, app.package_name)
           local is_blocked = state.blocked[key] == true
           local is_mobile = state.mobile_only[key] == true
           local chips = {
-            { text = app.system and t("system") or t("user"), emphasis = app.system and "system" or "user" },
+            {
+              text = app.system and t("system") or t("user"),
+              emphasis = app.system and "system" or "user",
+            },
           }
           if is_blocked then
             chips[#chips + 1] = {
@@ -402,16 +383,16 @@ return {
           end
           local footer = nil
           if is_blocked and state.mobile_only_supported then
-            footer = ui.segmented_choice({
+            footer = ui.segmented_choice {
               id = "scope:" .. key,
               selected = is_mobile and "mobile" or "all",
               options = {
                 { value = "mobile", label = t("mobile_data") },
                 { value = "all", label = t("all_networks") },
               },
-            })
+            }
           end
-          items[#items + 1] = ui.app_row({
+          items[#items + 1] = ui.app_row {
             id = "row:" .. key,
             package_name = app.package_name,
             user_id = app.user_id,
@@ -427,29 +408,29 @@ return {
             chips = chips,
             footer = footer,
             on_long_click_id = "row:" .. key,
-          })
+          }
         end
       end
-      body = ui.list({ items = items, spacing_dp = 10 })
+      body = ui.list { items = items, spacing_dp = 10 }
     end
 
     local dialog = nil
     if state.confirm_bulk ~= nil then
-      dialog = ui.confirm_dialog({
+      dialog = ui.confirm_dialog {
         id = "bulk_confirm",
         title = state.confirm_bulk and t("firewall_block_title") or t("firewall_allow_title"),
         message = t("firewall_pinned_note"),
         confirm_label = state.confirm_bulk and t("block") or t("allow"),
-      })
+      }
     elseif state.bulk ~= nil then
-      dialog = ui.progress_dialog({
+      dialog = ui.progress_dialog {
         id = "bulk_progress",
         title = state.bulk.block and t("firewall_blocking") or t("firewall_allowing"),
         fraction = state.bulk.total > 0 and (state.bulk.done / state.bulk.total) or 0,
         caption = tostring(state.bulk.done) .. " / " .. tostring(state.bulk.total),
-      })
+      }
     elseif state.bulk_done ~= nil then
-      dialog = ui.done_dialog({
+      dialog = ui.done_dialog {
         id = "bulk_done",
         title = t("done"),
         message = t(
@@ -458,42 +439,66 @@ return {
           state.bulk_done.failed,
           state.bulk_done.skipped
         ),
-      })
+      }
     end
 
     local sheet = nil
     if state.filter_sheet then
-      sheet = ui.bottom_sheet({
+      sheet = ui.bottom_sheet {
         id = "filter",
         title = t("filter"),
-        content = ui.column({
+        content = ui.column {
           spacing_dp = 8,
           children = {
-            ui.section_header({ text = t("filter_state") }),
-            ui.flow_row({
+            ui.section_header { text = t("filter_state") },
+            ui.flow_row {
               spacing_dp = 8,
               children = {
-                ui.filter_chip({ id = "fs:all", label = t("filter_all"), selected = state.filter_state == "all" }),
-                ui.filter_chip({ id = "fs:blocked", label = t("blocked"), selected = state.filter_state == "blocked" }),
-                ui.filter_chip({ id = "fs:allowed", label = t("allowed"), selected = state.filter_state == "allowed" }),
+                ui.filter_chip {
+                  id = "fs:all",
+                  label = t("filter_all"),
+                  selected = state.filter_state == "all",
+                },
+                ui.filter_chip {
+                  id = "fs:blocked",
+                  label = t("blocked"),
+                  selected = state.filter_state == "blocked",
+                },
+                ui.filter_chip {
+                  id = "fs:allowed",
+                  label = t("allowed"),
+                  selected = state.filter_state == "allowed",
+                },
               },
-            }),
-            ui.section_header({ text = t("filter_kind") }),
-            ui.flow_row({
+            },
+            ui.section_header { text = t("filter_kind") },
+            ui.flow_row {
               spacing_dp = 8,
               children = {
-                ui.filter_chip({ id = "fk:all", label = t("filter_all"), selected = state.filter_kind == "all" }),
-                ui.filter_chip({ id = "fk:user", label = t("user"), selected = state.filter_kind == "user" }),
-                ui.filter_chip({ id = "fk:system", label = t("system"), selected = state.filter_kind == "system" }),
+                ui.filter_chip {
+                  id = "fk:all",
+                  label = t("filter_all"),
+                  selected = state.filter_kind == "all",
+                },
+                ui.filter_chip {
+                  id = "fk:user",
+                  label = t("user"),
+                  selected = state.filter_kind == "user",
+                },
+                ui.filter_chip {
+                  id = "fk:system",
+                  label = t("system"),
+                  selected = state.filter_kind == "system",
+                },
               },
-            }),
+            },
           },
-        }),
-      })
+        },
+      }
     end
 
-    return ui.screen({
-      top_bar = ui.top_bar({
+    return ui.screen {
+      top_bar = ui.top_bar {
         title = t("firewall"),
         back = true,
         search_id = "search",
@@ -512,19 +517,19 @@ return {
             { id = "clear_pins", label = t("clear_pins"), enabled = next(state.pinned) ~= nil },
           },
         },
-      }),
-      selection_top_bar = sel_count > 0 and ui.selection_top_bar({
+      },
+      selection_top_bar = sel_count > 0 and ui.selection_top_bar {
         count = sel_count,
         total = #shown,
         actions = {
           { id = "bulk_block", label = t("block"), enabled = true },
           { id = "bulk_allow", label = t("allow"), enabled = true },
         },
-      }) or nil,
+      } or nil,
       filter_bar = #pills > 0 and { pills = pills, clear_id = "filter_clear" } or nil,
       body = body,
       dialog = dialog,
       sheet = sheet,
-    })
+    }
   end,
 }

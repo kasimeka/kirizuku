@@ -1,7 +1,7 @@
 local ui = kiri.ui
-local t = require("strings")
-local apps_lib = require("lib.apps")
 local CURATED_OPS = require("ops")
+local apps_lib = require("lib.apps")
+local t = require("strings")
 
 local MODES = {
   { value = "default", key = "default_label" },
@@ -22,9 +22,7 @@ local function sort_apps(list, order, pins)
   table.sort(out, function(a, b)
     local pa = is_pinned(pins, a.user_id, a.package_name)
     local pb = is_pinned(pins, b.user_id, b.package_name)
-    if pa ~= pb then
-      return pa
-    end
+    if pa ~= pb then return pa end
     if order == "installed" then
       return (a.first_install_time or 0) > (b.first_install_time or 0)
     elseif order == "updated" then
@@ -66,7 +64,7 @@ local function open_op_apps(op)
     local status = kiri.shizuku_status()
     local modes = {}
     if status and status.running then
-      for _, entry in ipairs(kiri.value(kiri.appops.modes({ op = op.name, apps = req_apps }), {})) do
+      for _, entry in ipairs(kiri.value(kiri.appops.modes { op = op.name, apps = req_apps }, {})) do
         modes[app_key(entry.user_id, entry.package_name)] = entry.mode
       end
     end
@@ -83,9 +81,7 @@ end
 local function count_selected(sel)
   local n = 0
   for _, v in pairs(sel) do
-    if v then
-      n = n + 1
-    end
+    if v then n = n + 1 end
   end
   return n
 end
@@ -95,45 +91,37 @@ local function build_mode_chips(prefix, current_mode, _enabled)
   for _, m in ipairs(MODES) do
     options[#options + 1] = { value = m.value, label = t(m.key) }
   end
-  return ui.segmented_choice({
+  return ui.segmented_choice {
     id = prefix,
     selected = current_mode,
     options = options,
-  })
+  }
 end
 
 local function render_apps_tab(state)
   local q = (state.search or ""):lower()
   local items = {}
   if state.loading then
-    items[#items + 1] = ui.loading({})
-    return ui.list({ items = items })
+    items[#items + 1] = ui.loading {}
+    return ui.list { items = items }
   end
   local filtered = {}
   for _, a in ipairs(state.apps or {}) do
-    if matches_query(a, q) then
-      filtered[#filtered + 1] = a
-    end
+    if matches_query(a, q) then filtered[#filtered + 1] = a end
   end
   local ordered = sort_apps(filtered, state.sort, state.sort_pins or state.pins)
   local selecting = count_selected(state.selected) > 0
   if #ordered == 0 then
-    items[#items + 1] = ui.empty({ text = q ~= "" and t("apps_no_match") or t("manage_empty") })
-    return ui.list({ items = items })
+    items[#items + 1] = ui.empty { text = q ~= "" and t("apps_no_match") or t("manage_empty") }
+    return ui.list { items = items }
   end
   for _, app in ipairs(ordered) do
     local k = app_key(app.user_id, app.package_name)
     local chips = {}
-    if app.system then
-      chips[#chips + 1] = { text = t("system"), emphasis = "system" }
-    end
-    if app.disabled then
-      chips[#chips + 1] = { text = t("disabled"), emphasis = "warn" }
-    end
-    if app.suspended then
-      chips[#chips + 1] = { text = t("suspended"), emphasis = "warn" }
-    end
-    items[#items + 1] = ui.app_row({
+    if app.system then chips[#chips + 1] = { text = t("system"), emphasis = "system" } end
+    if app.disabled then chips[#chips + 1] = { text = t("disabled"), emphasis = "warn" } end
+    if app.suspended then chips[#chips + 1] = { text = t("suspended"), emphasis = "warn" } end
+    items[#items + 1] = ui.app_row {
       id = "app:" .. k,
       on_long_click_id = "sel_toggle:" .. k,
       package_name = app.package_name,
@@ -148,9 +136,9 @@ local function render_apps_tab(state)
       selected = state.selected[k] == true,
       trailing_chevron = not selecting,
       chips = chips,
-    })
+    }
   end
-  return ui.list({ items = items })
+  return ui.list { items = items }
 end
 
 local function render_ops_tab(state)
@@ -162,21 +150,19 @@ local function render_ops_tab(state)
     local hay = (label .. " " .. note .. " " .. op.name):lower()
     if q == "" or hay:find(q, 1, true) ~= nil then
       count = count + 1
-      items[#items + 1] = ui.segmented_card({
-        child = ui.list_item({
+      items[#items + 1] = ui.segmented_card {
+        child = ui.list_item {
           id = "open_op:" .. i,
           icon = op.icon,
           headline = label,
           supporting = note .. "\n" .. op.name,
           trailing_chevron = true,
-        }),
-      })
+        },
+      }
     end
   end
-  if count == 0 then
-    items[#items + 1] = ui.empty({ text = t("app_ops_empty") })
-  end
-  return ui.list({ items = items })
+  if count == 0 then items[#items + 1] = ui.empty { text = t("app_ops_empty") } end
+  return ui.list { items = items }
 end
 
 local function render_op_apps(state)
@@ -184,23 +170,21 @@ local function render_op_apps(state)
   local q = (state.op_search or ""):lower()
   local items = {}
   if state.op_loading then
-    items[#items + 1] = ui.loading({})
-    return ui.list({ items = items })
+    items[#items + 1] = ui.loading {}
+    return ui.list { items = items }
   end
   if not state.op_shizuku then
-    items[#items + 1] = ui.note({ text = t("app_ops_needs_shizuku"), error = true })
+    items[#items + 1] = ui.note { text = t("app_ops_needs_shizuku"), error = true }
   end
   local filtered = {}
   for _, a in ipairs(state.apps or {}) do
-    if not a.removed and matches_query(a, q) then
-      filtered[#filtered + 1] = a
-    end
+    if not a.removed and matches_query(a, q) then filtered[#filtered + 1] = a end
   end
   local ordered = sort_apps(filtered, state.sort, state.sort_pins or state.pins)
   for _, app in ipairs(ordered) do
     local k = app_key(app.user_id, app.package_name)
     local mode = state.op_modes[k] or "default"
-    items[#items + 1] = ui.app_row({
+    items[#items + 1] = ui.app_row {
       id = "detail:" .. k,
       package_name = app.package_name,
       user_id = app.user_id,
@@ -210,76 +194,74 @@ local function render_op_apps(state)
       pin_id = "pin:" .. k,
       show_pin = true,
       footer = build_mode_chips("setmode|" .. op.name .. "|" .. k, mode, state.op_shizuku),
-    })
+    }
   end
-  return ui.list({ items = items })
+  return ui.list { items = items }
 end
 
 local function render_bulk_dialog(state)
   local b = state.bulk
-  if not b then
-    return nil
-  end
+  if not b then return nil end
   if b.stage == "choose" then
     local children = {
-      ui.note({ text = t("manage_bulk_note") }),
-      ui.note({ text = t("manage_bulk_pinned_note") }),
+      ui.note { text = t("manage_bulk_note") },
+      ui.note { text = t("manage_bulk_pinned_note") },
     }
     for i, op in ipairs(state.ops or {}) do
-      children[#children + 1] = ui.choice_row({
+      children[#children + 1] = ui.choice_row {
         id = "bulk_op:" .. i,
         label = t(op.label_key),
         supporting = op.name,
         selected = b.op == op.name,
-      })
+      }
     end
-    children[#children + 1] = ui.section_title({ text = t("manage_bulk_mode") })
+    children[#children + 1] = ui.section_title { text = t("manage_bulk_mode") }
     children[#children + 1] = build_mode_chips("bulk_mode", b.mode or "", true)
-    return ui.alert_dialog({
+    return ui.alert_dialog {
       id = "bulk_choose",
       title = t("set_app_op"),
       confirm_label = t("manage_bulk_review"),
       actions = { { id = "bulk_cancel", label = t("clear") } },
-      content = ui.column({ children = children }),
-    })
+      content = ui.column { children = children },
+    }
   elseif b.stage == "confirm" then
-    return ui.confirm_dialog({
+    return ui.confirm_dialog {
       id = "bulk_confirm",
       title = t("manage_bulk_confirm_title"),
       message = t("manage_bulk_confirm_warning"),
       confirm_label = t("apply"),
-      content = ui.column({
+      content = ui.column {
         children = {
-          ui.text({ text = t("manage_bulk_confirm_op", b.op or "") }),
-          ui.text({ text = t("manage_bulk_confirm_mode", b.mode or "") }),
-          ui.text({ text = t("manage_bulk_confirm_targets", #b.targets) }),
+          ui.text { text = t("manage_bulk_confirm_op", b.op or "") },
+          ui.text { text = t("manage_bulk_confirm_mode", b.mode or "") },
+          ui.text { text = t("manage_bulk_confirm_targets", #b.targets) },
         },
-      }),
-    })
+      },
+    }
   elseif b.stage == "progress" then
     local total = math.max(1, #b.targets)
-    return ui.progress_dialog({
+    return ui.progress_dialog {
       id = "bulk_progress",
       title = t("manage_bulk_progress_title"),
       fraction = b.done / total,
       caption = t("labs_bulk_progress", b.done, #b.targets),
-    })
+    }
   elseif b.stage == "result" then
     local rows = {}
     for _, r in ipairs(b.results or {}) do
       if not b.failures_only or not r.ok then
-        rows[#rows + 1] = ui.text({
+        rows[#rows + 1] = ui.text {
           text = (r.ok and "OK " or "ERR ") .. r.key,
           monospace = true,
-        })
+        }
       end
     end
-    return ui.done_dialog({
+    return ui.done_dialog {
       id = "bulk_result",
       title = t("manage_bulk_result_title"),
       message = t("labs_bulk_result_summary", b.changed, b.failed),
-      content = ui.column({ children = rows }),
-    })
+      content = ui.column { children = rows },
+    }
   end
   return nil
 end
@@ -341,12 +323,12 @@ return {
           local prev = state.op_modes[k]
           state.op_modes[k] = mode
           kiri.spawn(function()
-            local result = kiri.appops.set_mode({
+            local result = kiri.appops.set_mode {
               user_id = uid,
               package_name = pkg,
               op = op_name,
               mode = mode,
-            })
+            }
             if not result.ok then
               local st = kiri.state()
               st.op_modes[k] = prev
@@ -387,9 +369,7 @@ return {
         for k, v in pairs(state.selected) do
           if v then
             local uid, pkg = split_key(k)
-            if not is_pinned(state.pins, uid, pkg) then
-              targets[#targets + 1] = k
-            end
+            if not is_pinned(state.pins, uid, pkg) then targets[#targets + 1] = k end
           end
         end
         if #targets > 0 then
@@ -411,17 +391,11 @@ return {
         state.selected = {}
       elseif id:sub(1, 8) == "bulk_op:" then
         local idx = tonumber(id:sub(9))
-        if state.bulk and idx and state.ops[idx] then
-          state.bulk.op = state.ops[idx].name
-        end
+        if state.bulk and idx and state.ops[idx] then state.bulk.op = state.ops[idx].name end
       elseif id:sub(1, 10) == "bulk_mode:" then
-        if state.bulk then
-          state.bulk.mode = id:sub(11)
-        end
+        if state.bulk then state.bulk.mode = id:sub(11) end
       elseif id == "bulk_choose:confirm" then
-        if state.bulk and state.bulk.op and state.bulk.mode then
-          state.bulk.stage = "confirm"
-        end
+        if state.bulk and state.bulk.op and state.bulk.mode then state.bulk.stage = "confirm" end
       elseif id == "bulk_confirm:confirm" then
         if state.bulk and state.bulk.op and state.bulk.mode then
           local op = state.bulk.op --[[@as string]]
@@ -475,12 +449,10 @@ return {
             next_pins[#next_pins + 1] = p
           end
         end
-        if not removed then
-          next_pins[#next_pins + 1] = { user_id = uid, package_name = pkg }
-        end
+        if not removed then next_pins[#next_pins + 1] = { user_id = uid, package_name = pkg } end
         state.pins = next_pins
         kiri.spawn(function()
-          kiri.pins.toggle({ user_id = uid, package_name = pkg })
+          kiri.pins.toggle { user_id = uid, package_name = pkg }
           local pins = kiri.value(kiri.collect(kiri.pins.list), {})
           local st = kiri.state()
           st.pins = pins
@@ -499,9 +471,7 @@ return {
         kiri.open_app_detail(pkg, uid)
       elseif id:sub(1, 8) == "open_op:" then
         local idx = tonumber(id:sub(9))
-        if idx and state.ops[idx] then
-          open_op_apps(state.ops[idx])
-        end
+        if idx and state.ops[idx] then open_op_apps(state.ops[idx]) end
       elseif id:sub(1, 8) == "setmode|" then
         local rest = id:sub(9)
         local p1 = rest:find("|", 1, true)
@@ -516,12 +486,12 @@ return {
           local prev = state.op_modes[k]
           state.op_modes[k] = mode
           kiri.spawn(function()
-            local result = kiri.appops.set_mode({
+            local result = kiri.appops.set_mode {
               user_id = uid,
               package_name = pkg,
               op = op_name,
               mode = mode,
-            })
+            }
             if not result.ok then
               local st = kiri.state()
               st.op_modes[k] = prev
@@ -539,8 +509,8 @@ return {
   view = function(state)
     local sel_count = count_selected(state.selected)
     if state.chosen_op then
-      return ui.screen({
-        top_bar = ui.top_bar({
+      return ui.screen {
+        top_bar = ui.top_bar {
           title = t(state.chosen_op.label_key),
           subtitle = state.chosen_op.name,
           back = true,
@@ -558,13 +528,13 @@ return {
               { value = "updated", label = t("updated") },
             },
           },
-        }),
+        },
         body = render_op_apps(state),
-      })
+      }
     end
 
-    return ui.screen({
-      selection_top_bar = sel_count > 0 and ui.selection_top_bar({
+    return ui.screen {
+      selection_top_bar = sel_count > 0 and ui.selection_top_bar {
         count = sel_count,
         total = #(state.apps or {}),
         close_id = "sel_close",
@@ -572,8 +542,8 @@ return {
         actions = {
           { id = "bulk_open", label = t("set_app_op") },
         },
-      }) or nil,
-      top_bar = sel_count == 0 and ui.top_bar({
+      } or nil,
+      top_bar = sel_count == 0 and ui.top_bar {
         title = t("app_ops"),
         back = true,
         search_id = state.tab == 1 and "search" or "op_tab_search",
@@ -589,17 +559,21 @@ return {
             { value = "updated", label = t("updated") },
           },
         } or nil,
-      }) or nil,
-      tabs = ui.tabs({
+      } or nil,
+      tabs = ui.tabs {
         id = "tabs",
         selected_index = state.tab,
         swipe_enabled = sel_count == 0,
         items = {
-          { id = "per_perm", label = t("manage_tab_per_permission"), content = render_ops_tab(state) },
+          {
+            id = "per_perm",
+            label = t("manage_tab_per_permission"),
+            content = render_ops_tab(state),
+          },
           { id = "per_app", label = t("manage_tab_per_app"), content = render_apps_tab(state) },
         },
-      }),
+      },
       dialog = render_bulk_dialog(state),
-    })
+    }
   end,
 }

@@ -1,6 +1,6 @@
 local ui = kiri.ui
-local t = require("strings")
 local color = require("lib.color")
+local t = require("strings")
 
 local function format_applied(res)
   if res.source == "unavailable" then
@@ -25,7 +25,7 @@ local function apply_notice(result)
 end
 
 local function refresh_previews(state)
-  local styles = kiri.monet.styles({ hex = state.seed_hex, dark = state.dark })
+  local styles = kiri.monet.styles { hex = state.seed_hex, dark = state.dark }
   state.style_cards = kiri.value(styles, {})
 end
 
@@ -131,7 +131,8 @@ return {
               s.value = parsed.value
             end
             refresh_previews(s)
-            local key = found.source == "system" and "monet_wallpaper_system" or "monet_wallpaper_miui"
+            local key = found.source == "system" and "monet_wallpaper_system"
+              or "monet_wallpaper_miui"
             s.notice = { text = t(key), error = false }
           else
             s.notice = { text = t("monet_wallpaper_none"), error = true }
@@ -143,12 +144,12 @@ return {
         local hex = state.seed_hex
         local style = state.style
         kiri.spawn(function()
-          local result = kiri.monet.apply_preset({ hex = hex, style = style })
+          local result = kiri.monet.apply_preset { hex = hex, style = style }
           local s = kiri.state()
           s.busy = false
           s.notice = apply_notice(result)
           if not s.notice.error then
-            s.applied_text = format_applied({ source = "preset", hex = hex, style = style })
+            s.applied_text = format_applied { source = "preset", hex = hex, style = style }
           end
           kiri.commit(s)
         end)
@@ -159,9 +160,7 @@ return {
           local s = kiri.state()
           s.busy = false
           s.notice = apply_notice(result)
-          if not s.notice.error then
-            s.applied_text = format_applied({ source = "wallpaper" })
-          end
+          if not s.notice.error then s.applied_text = format_applied { source = "wallpaper" } end
           kiri.commit(s)
         end)
       end
@@ -171,61 +170,66 @@ return {
 
   view = function(state)
     local items = {
-      ui.note({ text = t("monet_description") }),
+      ui.note { text = t("monet_description") },
     }
     if not state.running and not state.loading then
-      items[#items + 1] = ui.note({ text = t("monet_needs_shizuku"), error = true })
+      items[#items + 1] = ui.note { text = t("monet_needs_shizuku"), error = true }
     end
-    items[#items + 1] = ui.segmented_card({
-      child = ui.list_item({
+    items[#items + 1] = ui.segmented_card {
+      child = ui.list_item {
         headline = t("monet_applied_now"),
         supporting = state.loading and t("monet_applied_reading") or state.applied_text,
-      }),
-    })
+      },
+    }
 
-    items[#items + 1] = ui.section_title({ text = t("monet_seed") })
-    items[#items + 1] = ui.segmented_card({
-      child = ui.column({
+    items[#items + 1] = ui.section_title { text = t("monet_seed") }
+    items[#items + 1] = ui.segmented_card {
+      child = ui.column {
         spacing_dp = 12,
         children = {
-          ui.swatch_strip({ argbs = { state.seed_argb }, height_dp = 40, radius_dp = 12 }),
-          ui.row({
+          ui.swatch_strip { argbs = { state.seed_argb }, height_dp = 40, radius_dp = 12 },
+          ui.row {
             spacing_dp = 8,
             children = {
-              ui.text({ text = t("monet_seed"), style = "title_small" }),
-              ui.text({ text = "#" .. state.seed_hex, style = "body_medium", monospace = true, muted = true }),
+              ui.text { text = t("monet_seed"), style = "title_small" },
+              ui.text {
+                text = "#" .. state.seed_hex,
+                style = "body_medium",
+                monospace = true,
+                muted = true,
+              },
             },
-          }),
-          ui.text_field({
+          },
+          ui.text_field {
             id = "hex_field",
             value = state.hex_field,
             label = t("monet_hex"),
             monospace = true,
             single_line = true,
-          }),
-          ui.slider({
+          },
+          ui.slider {
             id = "hue",
             label = t("monet_hue"),
             value = state.hue,
             min = 0,
             max = 359,
-          }),
-          ui.slider({
+          },
+          ui.slider {
             id = "saturation",
             label = t("monet_saturation"),
             value = state.saturation,
             min = 0,
             max = 1,
-          }),
-          ui.button({
+          },
+          ui.button {
             id = "from_wallpaper",
             label = t("monet_from_wallpaper"),
             quiet = true,
             enabled = state.running and not state.busy,
-          }),
+          },
         },
-      }),
-    })
+      },
+    }
 
     local preview_tones = { "90", "70", "50", "30" }
     local palette_order = { "primary", "secondary", "tertiary", "neutral", "neutral_variant" }
@@ -235,34 +239,32 @@ return {
       local palettes = style.palettes
       local selected = style.style == state.style
       local card_children = {
-        ui.text({ text = style.label, style = "label_medium" }),
+        ui.text { text = style.label, style = "label_medium" },
       }
       for _, pname in ipairs(palette_order) do
         local pal = palettes[pname]
         if pal ~= nil then
           local argbs = {}
           for _, tone in ipairs(preview_tones) do
-            if pal[tone] ~= nil then
-              argbs[#argbs + 1] = pal[tone]
-            end
+            if pal[tone] ~= nil then argbs[#argbs + 1] = pal[tone] end
           end
           if #argbs > 0 then
-            card_children[#card_children + 1] = ui.swatch_strip({
+            card_children[#card_children + 1] = ui.swatch_strip {
               argbs = argbs,
               height_dp = 10,
               radius_dp = 4,
-            })
+            }
           end
         end
       end
-      card_children[#card_children + 1] = ui.badge({
+      card_children[#card_children + 1] = ui.badge {
         text = "Aa",
         bg_argb = roles.primary_container,
         fg_argb = roles.on_primary_container,
         radius_dp = 8,
         full_width = true,
-      })
-      cards[#cards + 1] = ui.surface({
+      }
+      cards[#cards + 1] = ui.surface {
         id = "style",
         value = style.style,
         selected = selected,
@@ -272,43 +274,43 @@ return {
         border_width_dp = selected and 2 or 0,
         radius_dp = 12,
         padding_dp = 8,
-        child = ui.column({
+        child = ui.column {
           spacing_dp = 4,
           children = card_children,
-        }),
-      })
+        },
+      }
     end
-    items[#items + 1] = ui.section_title({ text = t("monet_style") })
-    items[#items + 1] = ui.grid({
+    items[#items + 1] = ui.section_title { text = t("monet_style") }
+    items[#items + 1] = ui.grid {
       columns = 3,
       spacing_dp = 8,
       children = cards,
-    })
+    }
 
     if state.notice ~= nil then
-      items[#items + 1] = ui.note({ text = state.notice.text, error = state.notice.error })
+      items[#items + 1] = ui.note { text = state.notice.text, error = state.notice.error }
     end
 
-    items[#items + 1] = ui.row({
+    items[#items + 1] = ui.row {
       spacing_dp = 8,
       children = {
-        ui.button({
+        ui.button {
           id = "apply",
           label = t("apply"),
           enabled = state.running and not state.busy,
-        }),
-        ui.button({
+        },
+        ui.button {
           id = "use_wallpaper",
           label = t("monet_use_wallpaper"),
           quiet = true,
           enabled = state.running and not state.busy,
-        }),
+        },
       },
-    })
+    }
 
-    return ui.screen({
-      top_bar = ui.top_bar({ title = t("monet_title"), back = true }),
-      body = ui.list({ spacing_dp = 12, items = items }),
-    })
+    return ui.screen {
+      top_bar = ui.top_bar { title = t("monet_title"), back = true },
+      body = ui.list { spacing_dp = 12, items = items },
+    }
   end,
 }

@@ -17,7 +17,12 @@ return {
     note_key = "app_op_foreground_note",
     icon = "outlined.devices",
   },
-  { name = "WAKE_LOCK", label_key = "app_op_wake_lock", note_key = "app_op_wake_lock_note", icon = "outlined.coffee" },
+  {
+    name = "WAKE_LOCK",
+    label_key = "app_op_wake_lock",
+    note_key = "app_op_wake_lock_note",
+    icon = "outlined.coffee",
+  },
   {
     name = "POST_NOTIFICATION",
     label_key = "app_op_notifications",

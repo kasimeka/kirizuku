@@ -1,7 +1,7 @@
 local ui = kiri.ui
-local t = require("strings")
 local apps_lib = require("lib.apps")
 local shared_ui = require("lib.ui")
+local t = require("strings")
 
 local OP = "RUN_ANY_IN_BACKGROUND"
 
@@ -45,24 +45,16 @@ local function sort_apps(list, state)
     local kb = app_key(b.user_id, b.package_name)
     local pa = state.sort_pinned[ka] == true
     local pb = state.sort_pinned[kb] == true
-    if pa ~= pb then
-      return pa
-    end
+    if pa ~= pb then return pa end
     if not state.keep_in_place then
       local ab = state.loaded_blocked[ka] == true
       local bb = state.loaded_blocked[kb] == true
-      if ab ~= bb then
-        return ab
-      end
+      if ab ~= bb then return ab end
     end
-    if state.sort_order == "package" then
-      return a.package_name < b.package_name
-    end
+    if state.sort_order == "package" then return a.package_name < b.package_name end
     local al = string.lower(a.label or a.package_name)
     local bl = string.lower(b.label or b.package_name)
-    if al ~= bl then
-      return al < bl
-    end
+    if al ~= bl then return al < bl end
     return a.user_id < b.user_id
   end)
 end
@@ -80,9 +72,7 @@ local function filtered_apps(state)
     local matches_query = q == ""
       or string.find(string.lower(app.label or ""), q, 1, true) ~= nil
       or string.find(string.lower(app.package_name), q, 1, true) ~= nil
-    if matches_sys and matches_filter and matches_query then
-      out[#out + 1] = app
-    end
+    if matches_sys and matches_filter and matches_query then out[#out + 1] = app end
   end
   sort_apps(out, state)
   return out
@@ -96,9 +86,7 @@ local function apply_bulk(block)
   local s = kiri.state()
   local targets = {}
   for key, is_sel in pairs(s.selected or {}) do
-    if is_sel and not s.pinned[key] then
-      targets[#targets + 1] = key
-    end
+    if is_sel and not s.pinned[key] then targets[#targets + 1] = key end
   end
   s.selected = {}
   if #targets == 0 then
@@ -109,12 +97,12 @@ local function apply_bulk(block)
   kiri.spawn(function()
     for _, key in ipairs(targets) do
       local uid, pkg = split_key(key)
-      local result = kiri.appops.set_blocked({
+      local result = kiri.appops.set_blocked {
         op = OP,
         user_id = uid,
         package_name = pkg,
         blocked = block,
-      })
+      }
       if result.ok then
         local st = kiri.state()
         st.blocked[key] = block and true or nil
@@ -133,7 +121,7 @@ return {
   switch_is_on = gate_is_on,
 
   switch_apply = function(on)
-    kiri.autostart.set_gate({ enabled = on == true })
+    kiri.autostart.set_gate { enabled = on == true }
     return gate_is_on()
   end,
 
@@ -181,12 +169,12 @@ return {
         local block = event.value == true
         state.blocked[key] = block and true or nil
         kiri.spawn(function()
-          local result = kiri.appops.set_blocked({
+          local result = kiri.appops.set_blocked {
             op = OP,
             user_id = uid,
             package_name = pkg,
             blocked = block,
-          })
+          }
           if not result.ok then
             local st = kiri.state()
             st.blocked[key] = (not block) and true or nil
@@ -198,7 +186,11 @@ return {
       return state
     end
 
-    if event.type == "long_click" and type(event.id) == "string" and string.sub(event.id, 1, 4) == "app:" then
+    if
+      event.type == "long_click"
+      and type(event.id) == "string"
+      and string.sub(event.id, 1, 4) == "app:"
+    then
       local key = string.sub(event.id, 5)
       state.selected[key] = not state.selected[key] and true or nil
       return state
@@ -208,9 +200,7 @@ return {
       local id = event.id
       if id == "search_toggle" then
         state.search_open = not state.search_open
-        if not state.search_open then
-          state.query = ""
-        end
+        if not state.search_open then state.query = "" end
       elseif id == "filter:all" then
         state.filter = "all"
       elseif id == "filter:blocked" then
@@ -234,7 +224,7 @@ return {
         local next_pin = not state.pinned[key]
         state.pinned[key] = next_pin and true or nil
         kiri.spawn(function()
-          local is_pinned = kiri.value(kiri.pins.toggle({ user_id = uid, package_name = pkg }))
+          local is_pinned = kiri.value(kiri.pins.toggle { user_id = uid, package_name = pkg })
           local st = kiri.state()
           st.pinned[key] = is_pinned and true or nil
           kiri.commit(st)
@@ -255,31 +245,35 @@ return {
     local items = {}
 
     if not state.running then
-      items[#items + 1] = ui.note({ text = t("autostart_needs_shizuku"), error = true })
+      items[#items + 1] = ui.note { text = t("autostart_needs_shizuku"), error = true }
     end
 
-    items[#items + 1] = shared_ui.filter_bar({
-      ui.filter_chip({ id = "filter:all", label = t("filter_all"), selected = state.filter == "all" }),
-      ui.filter_chip({ id = "filter:blocked", label = t("blocked"), selected = state.filter == "blocked" }),
-      ui.filter_chip({ id = "filter:allowed", label = t("allowed"), selected = state.filter == "allowed" }),
-    })
+    items[#items + 1] = shared_ui.filter_bar {
+      ui.filter_chip { id = "filter:all", label = t("filter_all"), selected = state.filter == "all" },
+      ui.filter_chip {
+        id = "filter:blocked",
+        label = t("blocked"),
+        selected = state.filter == "blocked",
+      },
+      ui.filter_chip {
+        id = "filter:allowed",
+        label = t("allowed"),
+        selected = state.filter == "allowed",
+      },
+    }
 
     if state.loading then
-      items[#items + 1] = ui.loading({})
+      items[#items + 1] = ui.loading {}
     elseif #shown == 0 then
-      items[#items + 1] = ui.empty({ text = t("apps_no_match") })
+      items[#items + 1] = ui.empty { text = t("apps_no_match") }
     else
       for _, app in ipairs(shown) do
         local key = app_key(app.user_id, app.package_name)
         local is_blocked = state.blocked[key] == true
         local chips = {}
-        if app.system then
-          chips[#chips + 1] = { text = t("system"), emphasis = "system" }
-        end
-        if is_blocked then
-          chips[#chips + 1] = { text = t("blocked"), emphasis = "warn" }
-        end
-        items[#items + 1] = ui.app_row({
+        if app.system then chips[#chips + 1] = { text = t("system"), emphasis = "system" } end
+        if is_blocked then chips[#chips + 1] = { text = t("blocked"), emphasis = "warn" } end
+        items[#items + 1] = ui.app_row {
           id = "app:" .. key,
           package_name = app.package_name,
           user_id = app.user_id,
@@ -295,23 +289,23 @@ return {
           switch_enabled = state.running,
           chips = chips,
           on_long_click_id = "app:" .. key,
-        })
+        }
       end
     end
 
     local top_bar = nil
     local sel_bar = nil
     if sel_count > 0 then
-      sel_bar = ui.selection_top_bar({
+      sel_bar = ui.selection_top_bar {
         count = sel_count,
         total = #shown,
         actions = {
           { id = "bulk_block", label = t("block") },
           { id = "bulk_allow", label = t("allow") },
         },
-      })
+      }
     else
-      top_bar = ui.top_bar({
+      top_bar = ui.top_bar {
         title = t("tab_autostart"),
         back = true,
         refresh = true,
@@ -319,7 +313,7 @@ return {
         search_query = state.query,
         search_open = state.search_open,
         search_hint = t("search_apps"),
-        display_menu = ui.display_menu({
+        display_menu = ui.display_menu {
           id = "sort",
           selected_order = state.sort_order,
           orders = {
@@ -330,14 +324,14 @@ return {
             { id = "show_system", label = t("show_system"), checked = state.show_system },
             { id = "keep_in_place", label = t("keep_in_place"), checked = state.keep_in_place },
           },
-        }),
-      })
+        },
+      }
     end
 
-    return ui.screen({
+    return ui.screen {
       top_bar = top_bar,
       selection_top_bar = sel_bar,
-      body = ui.list({ spacing_dp = 10, items = items }),
-    })
+      body = ui.list { spacing_dp = 10, items = items },
+    }
   end,
 }

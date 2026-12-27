@@ -26,7 +26,10 @@ return {
   wifi_backup_unwritable = "Could not write the file. Check the log for details.",
   wifi_security_open = "Open",
   wifi_backup_exported = { one = "Exported {1} network", other = "Exported {1} networks" },
-  wifi_backup_imported = { one = "Imported {2} of {1} network", other = "Imported {2} of {1} networks" },
+  wifi_backup_imported = {
+    one = "Imported {2} of {1} network",
+    other = "Imported {2} of {1} networks",
+  },
   wifi_passwords_forgot_all = { one = "Forgot {1} network", other = "Forgot {1} networks" },
   wifi_passwords_copied = "Copied password",
   connect = "Connect",

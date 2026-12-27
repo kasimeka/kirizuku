@@ -47,9 +47,7 @@ end
 
 local function sync_capture_once()
   local snap = kiri.value(kiri.logcat.status())
-  if not snap then
-    return false
-  end
+  if not snap then return false end
   local lines = kiri.value(kiri.logcat.lines(), {})
   local st = kiri.state()
   st.capture_running = snap.running
@@ -73,20 +71,14 @@ end
 local function start_poll_loop()
   kiri.spawn(function()
     local st0 = kiri.state()
-    if not st0 or st0.polling then
-      return
-    end
+    if not st0 or st0.polling then return end
     st0.polling = true
     kiri.commit(st0)
     while true do
       local running = sync_capture_once()
-      if not running then
-        break
-      end
+      if not running then break end
       local alive = kiri.sleep_ms(350)
-      if not alive then
-        break
-      end
+      if not alive then break end
     end
     local st = kiri.state()
     st.polling = false
@@ -101,9 +93,7 @@ local function map_capture_lines(raw_lines, query)
   for _, line in ipairs(raw_lines or {}) do
     local hay = ((line.tag or "") .. " " .. (line.message or "")):lower()
     if q == "" or hay:find(q, 1, true) ~= nil then
-      if line.crash then
-        last_crash = #out
-      end
+      if line.crash then last_crash = #out end
       out[#out + 1] = {
         id = tostring(line.id),
         prefix = line.time,
@@ -133,24 +123,32 @@ local function render_app_tab(state)
       }
     end
   end
-  return ui.column({
+  return ui.column {
     children = {
-      ui.row({
+      ui.row {
         children = {
-          ui.icon_action({ id = "app_refresh", icon = "outlined.refresh", label = t("log_refresh") }),
-          ui.icon_action({ id = "app_save", icon = "outlined.save_alt", label = t("save") }),
-          ui.icon_action({ id = "app_share", icon = "outlined.share", label = t("log_session_share") }),
-          ui.icon_action({ id = "app_clear", icon = "outlined.delete_sweep", label = t("clear") }),
+          ui.icon_action { id = "app_refresh", icon = "outlined.refresh", label = t("log_refresh") },
+          ui.icon_action { id = "app_save", icon = "outlined.save_alt", label = t("save") },
+          ui.icon_action {
+            id = "app_share",
+            icon = "outlined.share",
+            label = t("log_session_share"),
+          },
+          ui.icon_action { id = "app_clear", icon = "outlined.delete_sweep", label = t("clear") },
         },
-      }),
-      ui.search_field({ id = "app_search", query = state.app_search or "", hint = t("log_search_hint") }),
-      ui.code_log({
+      },
+      ui.search_field {
+        id = "app_search",
+        query = state.app_search or "",
+        hint = t("log_search_hint"),
+      },
+      ui.code_log {
         lines = lines,
         empty_text = q ~= "" and t("apps_no_match") or t("log_empty"),
         highlight_query = state.app_search or "",
-      }),
+      },
     },
-  })
+  }
 end
 
 local function render_capture_tab(state)
@@ -165,32 +163,33 @@ local function render_capture_tab(state)
       )
     or t("log_capture_idle")
   local children = {
-    ui.row({
+    ui.row {
       scrollable = true,
       children = {
-        ui.button({
+        ui.button {
           id = state.capture_running and "cap_stop" or "cap_start",
           label = state.capture_running and t("stop") or t("start"),
-        }),
-        ui.button({
+        },
+        ui.button {
           id = "cap_scope",
           label = scope_label,
           quiet = true,
           enabled = not state.capture_running,
-        }),
+        },
       },
-    }),
-    ui.note({ text = status_text }),
+    },
+    ui.note { text = status_text },
   }
   if last_crash ~= nil then
-    children[#children + 1] = ui.button({ id = "cap_jump_crash", label = t("log_capture_jump"), quiet = true })
+    children[#children + 1] =
+      ui.button { id = "cap_jump_crash", label = t("log_capture_jump"), quiet = true }
   end
-  children[#children + 1] = ui.search_field({
+  children[#children + 1] = ui.search_field {
     id = "capture_search",
     query = state.capture_search or "",
     hint = t("log_search_hint"),
-  })
-  children[#children + 1] = ui.code_log({
+  }
+  children[#children + 1] = ui.code_log {
     lines = lines,
     empty_text = t("log_capture_empty"),
     highlight_query = state.capture_search or "",
@@ -198,25 +197,33 @@ local function render_capture_tab(state)
     scroll_to_index = state.scroll_to_crash,
     scroll_to_token = state.scroll_token or 0,
     show_jump_to_bottom = true,
-  })
-  return ui.column({ children = children })
+  }
+  return ui.column { children = children }
 end
 
 local function render_saved_tab(state)
   if state.open_session then
     local lines = map_capture_lines(state.open_session_lines, "")
-    return ui.column({
+    return ui.column {
       children = {
-        ui.row({
+        ui.row {
           children = {
-            ui.icon_action({ id = "session_close", icon = "filled.arrow_back", label = t("navigate_up") }),
-            ui.text({ text = state.open_session.name, monospace = true }),
-            ui.icon_action({ id = "session_share_open", icon = "outlined.share", label = t("log_session_share") }),
+            ui.icon_action {
+              id = "session_close",
+              icon = "filled.arrow_back",
+              label = t("navigate_up"),
+            },
+            ui.text { text = state.open_session.name, monospace = true },
+            ui.icon_action {
+              id = "session_share_open",
+              icon = "outlined.share",
+              label = t("log_session_share"),
+            },
           },
-        }),
-        ui.code_log({ lines = lines, empty_text = t("log_empty") }),
+        },
+        ui.code_log { lines = lines, empty_text = t("log_empty") },
       },
-    })
+    }
   end
   local items = {}
   for i, s in ipairs(state.sessions or {}) do
@@ -225,8 +232,8 @@ local function render_saved_tab(state)
       .. " · "
       .. size_text(s.bytes or 0)
       .. (s.running and (" · " .. t("log_session_running")) or "")
-    items[#items + 1] = ui.segmented_card({
-      child = ui.list_item({
+    items[#items + 1] = ui.segmented_card {
+      child = ui.list_item {
         id = "session_open:" .. i,
         headline = s.name,
         supporting = supporting,
@@ -236,13 +243,11 @@ local function render_saved_tab(state)
         action2_id = (not s.running) and ("session_del:" .. i) or nil,
         action2_icon = "outlined.delete_outline",
         action2_label = t("delete"),
-      }),
-    })
+      },
+    }
   end
-  if #items == 0 then
-    items[#items + 1] = ui.empty({ text = t("log_empty") })
-  end
-  return ui.list({ items = items })
+  if #items == 0 then items[#items + 1] = ui.empty { text = t("log_empty") } end
+  return ui.list { items = items }
 end
 
 return {
@@ -284,9 +289,7 @@ return {
     if ev.type == "change" then
       if ev.id == "tabs" then
         state.tab = tonumber(ev.value) or 0
-        if state.tab == 2 then
-          load_sessions()
-        end
+        if state.tab == 2 then load_sessions() end
       elseif ev.id == "app_search" then
         state.app_search = ev.value or ""
       elseif ev.id == "capture_search" then
@@ -306,9 +309,7 @@ return {
           local st = kiri.state()
           st.app_entries = entries
           kiri.commit(st)
-          if added > 0 then
-            kiri.toast(t("log_pulled", added))
-          end
+          if added > 0 then kiri.toast(t("log_pulled", added)) end
         end)
       elseif id == "app_save" then
         kiri.spawn(function()
@@ -317,9 +318,7 @@ return {
         end)
       elseif id == "app_share" then
         kiri.spawn(function()
-          if not kiri.app_log.share().ok then
-            kiri.toast(t("log_share_failed"))
-          end
+          if not kiri.app_log.share().ok then kiri.toast(t("log_share_failed")) end
         end)
       elseif id == "app_clear" then
         kiri.spawn(function()
@@ -341,10 +340,8 @@ return {
         else
           local app = state.chosen_app
           kiri.spawn(function()
-            local result = kiri.logcat.start({ package_name = app and app.package_name })
-            if not result.ok then
-              kiri.toast(result.error.message)
-            end
+            local result = kiri.logcat.start { package_name = app and app.package_name }
+            if not result.ok then kiri.toast(result.error.message) end
             start_poll_loop()
           end)
         end
@@ -369,9 +366,7 @@ return {
         state.picker_open = false
       elseif id:sub(1, 9) == "pick_app:" then
         local idx = tonumber(id:sub(10))
-        if idx and state.picker_apps[idx] then
-          state.chosen_app = state.picker_apps[idx]
-        end
+        if idx and state.picker_apps[idx] then state.chosen_app = state.picker_apps[idx] end
         state.picker_open = false
       elseif id == "cap_jump_crash" then
         local _, last_crash = map_capture_lines(state.capture_lines, state.capture_search)
@@ -386,9 +381,7 @@ return {
         if state.open_session then
           local name = state.open_session.name
           kiri.spawn(function()
-            if not kiri.logcat.share({ name = name }).ok then
-              kiri.toast(t("log_share_failed"))
-            end
+            if not kiri.logcat.share({ name = name }).ok then kiri.toast(t("log_share_failed")) end
           end)
         end
       elseif id:sub(1, 13) == "session_open:" then
@@ -435,24 +428,28 @@ return {
     local tab_titles = { t("log_tab_app"), t("log_tab_capture"), t("saved") }
     local dialog = nil
     if state.selected_record then
-      dialog = ui.cancel_dialog({
+      dialog = ui.cancel_dialog {
         id = "record_dlg",
         title = state.selected_record.event,
-        content = ui.text({
+        content = ui.text {
           text = state.selected_record.json,
           monospace = true,
           scrollable = true,
-        }),
-      })
+        },
+      }
     elseif state.picker_open then
       local q = (state.picker_query or ""):lower()
       local picker_items = {
-        ui.search_field({ id = "picker_query", query = state.picker_query or "", hint = t("search_apps") }),
-        ui.list_item({
+        ui.search_field {
+          id = "picker_query",
+          query = state.picker_query or "",
+          hint = t("search_apps"),
+        },
+        ui.list_item {
           id = "pick_device",
           headline = t("log_capture_device"),
           icon = "outlined.phone_android",
-        }),
+        },
       }
       for i, app in ipairs(state.picker_apps or {}) do
         if
@@ -460,28 +457,28 @@ return {
           or (app.label or ""):lower():find(q, 1, true) ~= nil
           or (app.package_name or ""):lower():find(q, 1, true) ~= nil
         then
-          picker_items[#picker_items + 1] = ui.list_item({
+          picker_items[#picker_items + 1] = ui.list_item {
             id = "pick_app:" .. i,
             headline = app.label,
             supporting = app.package_name,
-          })
+          }
         end
       end
-      dialog = ui.cancel_dialog({
+      dialog = ui.cancel_dialog {
         id = "picker_dlg",
         title = t("log_capture_choose"),
-        content = ui.list({ items = picker_items, spacing_dp = 4 }),
-      })
+        content = ui.list { items = picker_items, spacing_dp = 4 },
+      }
     end
 
-    return ui.screen({
-      top_bar = ui.top_bar({
+    return ui.screen {
+      top_bar = ui.top_bar {
         title = t("tab_log"),
         subtitle = tab_titles[state.tab + 1],
         back = true,
         back_id = state.open_session and "session_close" or nil,
-      }),
-      tabs = ui.tabs({
+      },
+      tabs = ui.tabs {
         id = "tabs",
         selected_index = state.tab,
         items = {
@@ -489,8 +486,8 @@ return {
           { id = "capture", label = tab_titles[2], content = render_capture_tab(state) },
           { id = "saved", label = tab_titles[3], content = render_saved_tab(state) },
         },
-      }),
+      },
       dialog = dialog,
-    })
+    }
   end,
 }

@@ -20,18 +20,10 @@ local function refresh_readings()
       s.min_hz = number_text(read.min_refresh_hz)
       s.max_hz = number_text(read.max_refresh_hz)
       s.modes = read.refresh_rates
-      if s.size_field == "" then
-        s.size_field = s.size or ""
-      end
-      if s.density_field == "" then
-        s.density_field = s.density or ""
-      end
-      if s.min_field == "" then
-        s.min_field = s.min_hz or ""
-      end
-      if s.max_field == "" then
-        s.max_field = s.max_hz or ""
-      end
+      if s.size_field == "" then s.size_field = s.size or "" end
+      if s.density_field == "" then s.density_field = s.density or "" end
+      if s.min_field == "" then s.min_field = s.min_hz or "" end
+      if s.max_field == "" then s.max_field = s.max_hz or "" end
     end
     kiri.commit(s)
   end)
@@ -51,87 +43,105 @@ end
 
 local function parse_number(raw, lo, hi)
   local n = tonumber(raw)
-  if n == nil then
-    return nil
-  end
+  if n == nil then return nil end
   n = math.floor(n)
-  if n < lo or n > hi then
-    return nil
-  end
+  if n < lo or n > hi then return nil end
   return n
 end
 
-local function text_card(title, summary, current, field_id, value, apply_id, reset_id, numeric, enabled)
-  return ui.segmented_card({
-    child = ui.column({
+local function text_card(
+  title,
+  summary,
+  current,
+  field_id,
+  value,
+  apply_id,
+  reset_id,
+  numeric,
+  enabled
+)
+  return ui.segmented_card {
+    child = ui.column {
       spacing_dp = 8,
       children = {
-        ui.section_title({ text = title }),
-        ui.note({ text = summary }),
-        ui.text({ text = t("display_current", current or t("display_default")), monospace = true }),
-        ui.text_field({
+        ui.section_title { text = title },
+        ui.note { text = summary },
+        ui.text { text = t("display_current", current or t("display_default")), monospace = true },
+        ui.text_field {
           id = field_id,
           value = value,
           single_line = true,
           monospace = true,
           numeric = numeric,
           enabled = enabled,
-        }),
-        ui.row({
+        },
+        ui.row {
           spacing_dp = 8,
           children = {
-            ui.button({ id = apply_id, label = t("apply"), enabled = enabled }),
-            ui.button({ id = reset_id, label = t("reset"), quiet = true, enabled = enabled }),
+            ui.button { id = apply_id, label = t("apply"), enabled = enabled },
+            ui.button { id = reset_id, label = t("reset"), quiet = true, enabled = enabled },
           },
-        }),
+        },
       },
-    }),
-  })
+    },
+  }
 end
 
-local function refresh_card(title, summary, current, modes, field_id, value, chip_prefix, apply_id, reset_id, enabled)
+local function refresh_card(
+  title,
+  summary,
+  current,
+  modes,
+  field_id,
+  value,
+  chip_prefix,
+  apply_id,
+  reset_id,
+  enabled
+)
   local children = {
-    ui.section_title({ text = title }),
-    ui.note({ text = summary }),
-    ui.text({ text = t("display_current", current or t("display_default")), monospace = true }),
+    ui.section_title { text = title },
+    ui.note { text = summary },
+    ui.text { text = t("display_current", current or t("display_default")), monospace = true },
   }
   local current_num = current ~= nil and math.floor((tonumber(current) or 0) + 0.5) or nil
   if #modes == 0 then
-    children[#children + 1] = ui.note({
+    children[#children + 1] = ui.note {
       text = t("display_no_modes"),
       error = true,
-    })
-    children[#children + 1] = ui.text_field({
+    }
+    children[#children + 1] = ui.text_field {
       id = field_id,
       value = value,
       single_line = true,
       monospace = true,
       numeric = true,
       enabled = enabled,
-    })
+    }
   else
     local chips = {}
     for _, hz in ipairs(modes) do
-      chips[#chips + 1] = ui.filter_chip({
+      chips[#chips + 1] = ui.filter_chip {
         id = chip_prefix .. tostring(hz),
         label = tostring(hz) .. " Hz",
         selected = current_num == hz,
         enabled = enabled,
-      })
+      }
     end
-    children[#children + 1] = ui.flow_row({ spacing_dp = 8, children = chips })
+    children[#children + 1] = ui.flow_row { spacing_dp = 8, children = chips }
   end
 
   local buttons = {}
   if #modes == 0 then
-    buttons[#buttons + 1] = ui.button({ id = apply_id, label = t("apply"), enabled = enabled })
+    buttons[#buttons + 1] = ui.button { id = apply_id, label = t("apply"), enabled = enabled }
   end
-  buttons[#buttons + 1] = ui.button({ id = reset_id, label = t("reset"), quiet = true, enabled = enabled })
-  children[#children + 1] = ui.row({ spacing_dp = 8, children = buttons })
+  buttons[#buttons + 1] =
+    ui.button { id = reset_id, label = t("reset"), quiet = true, enabled = enabled }
+  children[#children + 1] = ui.row { spacing_dp = 8, children = buttons }
 
-  return ui.segmented_card({
-    child = ui.column({ spacing_dp = 8, children = children }),
-  })
+  return ui.segmented_card {
+    child = ui.column { spacing_dp = 8, children = children },
+  }
 end
 
 return {
@@ -227,15 +237,15 @@ return {
   end,
 
   view = function(state)
-    return ui.screen({
-      top_bar = ui.top_bar({ title = t("display_title"), back = true }),
-      body = ui.list({
+    return ui.screen {
+      top_bar = ui.top_bar { title = t("display_title"), back = true },
+      body = ui.list {
         spacing_dp = 12,
         items = {
-          ui.note({
+          ui.note {
             text = state.running and t("display_note") or t("display_needs_shizuku"),
             error = not state.running,
-          }),
+          },
           text_card(
             t("display_resolution"),
             t("display_resolution_summary"),
@@ -283,7 +293,7 @@ return {
             state.running
           ),
         },
-      }),
-    })
+      },
+    }
   end,
 }

@@ -20,9 +20,7 @@ end
 
 local function has_flag(flags, val)
   for _, f in ipairs(flags) do
-    if f == val then
-      return true
-    end
+    if f == val then return true end
   end
   return false
 end
@@ -37,14 +35,15 @@ local function toggle_flag(flags, val)
       out[#out + 1] = f
     end
   end
-  if not found then
-    out[#out + 1] = val
-  end
+  if not found then out[#out + 1] = val end
   return out
 end
 
 local function is_sendable(d)
-  return (d.action or "") ~= "" or (d.data or "") ~= "" or (d.component or "") ~= "" or (d.package_name or "") ~= ""
+  return (d.action or "") ~= ""
+    or (d.data or "") ~= ""
+    or (d.component or "") ~= ""
+    or (d.package_name or "") ~= ""
 end
 
 local function present(text)
@@ -78,7 +77,8 @@ local function query_targets_async(d)
     return
   end
   kiri.spawn(function()
-    local targets = kiri.value(kiri.activities.targets({ intent = intent_of(d), kind = d.operation }), {})
+    local targets =
+      kiri.value(kiri.activities.targets { intent = intent_of(d), kind = d.operation }, {})
     local st = kiri.state()
     st.draft.targets = targets
     kiri.commit(st)
@@ -131,26 +131,22 @@ end
 
 local function is_saved(saved, activity)
   for _, s in ipairs(saved) do
-    if s.package_name == activity.package_name and s.name == activity.name then
-      return true
-    end
+    if s.package_name == activity.package_name and s.name == activity.name then return true end
   end
   return false
 end
 
 local function launch(activity, user_id)
-  local result = kiri.activities.launch({
+  local result = kiri.activities.launch {
     package_name = activity.package_name,
     name = activity.name,
     user_id = user_id,
-  })
+  }
   return failure_text(result, "activities_refused")
 end
 
 local function filter_text(s, q)
-  if q == "" then
-    return true
-  end
+  if q == "" then return true end
   return (s or ""):lower():find(q, 1, true) ~= nil
 end
 
@@ -160,14 +156,14 @@ local function render_apps_tab(state)
 
   if state.chosen_app == nil then
     if state.loading then
-      items[#items + 1] = ui.loading({})
-      return ui.list({ items = items })
+      items[#items + 1] = ui.loading {}
+      return ui.list { items = items }
     end
     if not state.picking and #(state.saved or {}) > 0 and q == "" then
-      items[#items + 1] = ui.section_header({ text = t("activities_saved") })
+      items[#items + 1] = ui.section_header { text = t("activities_saved") }
       for i, s in ipairs(state.saved) do
-        items[#items + 1] = ui.segmented_card({
-          child = ui.list_item({
+        items[#items + 1] = ui.segmented_card {
+          child = ui.list_item {
             id = "saved_open:" .. i,
             headline = s.title ~= "" and s.title or s.name,
             supporting = s.name,
@@ -175,10 +171,10 @@ local function render_apps_tab(state)
             action_id = "saved_del:" .. i,
             action_icon = "filled.star",
             action_label = t("activities_unsave"),
-          }),
-        })
+          },
+        }
       end
-      items[#items + 1] = ui.section_header({ text = t("apps") })
+      items[#items + 1] = ui.section_header { text = t("apps") }
     end
     local count = 0
     for i, app in ipairs(state.apps or {}) do
@@ -186,7 +182,7 @@ local function render_apps_tab(state)
         and (filter_text(app.label, q) or filter_text(app.package_name, q))
       if include then
         count = count + 1
-        items[#items + 1] = ui.app_row({
+        items[#items + 1] = ui.app_row {
           id = "app:" .. i,
           package_name = app.package_name,
           user_id = app.user_id,
@@ -195,28 +191,29 @@ local function render_apps_tab(state)
           show_pin = false,
           trailing_text = tostring(app.activity_count),
           trailing_chevron = true,
-        })
+        }
       end
     end
     if count == 0 then
-      items[#items + 1] = ui.empty({ text = q ~= "" and t("apps_no_match") or t("apps_empty") })
+      items[#items + 1] = ui.empty { text = q ~= "" and t("apps_no_match") or t("apps_empty") }
     end
-    return ui.list({ items = items })
+    return ui.list { items = items }
   end
 
   local app = state.chosen_app
-  if state.error then
-    items[#items + 1] = ui.note({ text = state.error, error = true })
-  end
+  if state.error then items[#items + 1] = ui.note { text = state.error, error = true } end
   if not app.own_user then
     if app.user_state == "paused" then
-      items[#items + 1] = ui.note({ text = t("activities_user_paused", app.user_name), error = true })
+      items[#items + 1] =
+        ui.note { text = t("activities_user_paused", app.user_name), error = true }
     elseif app.user_state == "stopped" then
-      items[#items + 1] = ui.note({ text = t("activities_user_stopped", app.user_name), error = true })
+      items[#items + 1] =
+        ui.note { text = t("activities_user_stopped", app.user_name), error = true }
     end
-    items[#items + 1] = ui.note({ text = t("activities_other_user", app.user_name) })
+    items[#items + 1] = ui.note { text = t("activities_other_user", app.user_name) }
   end
-  items[#items + 1] = ui.note({ text = state.picking and t("intent_picking") or t("activities_long_press") })
+  items[#items + 1] =
+    ui.note { text = state.picking and t("intent_picking") or t("activities_long_press") }
 
   local count = 0
   for i, act in ipairs(state.activities or {}) do
@@ -227,9 +224,9 @@ local function render_apps_tab(state)
       local chip_emp = (act.launcher or not act.exported) and "soft" or "none"
       local saved_now = is_saved(state.saved, act)
       local can_start = act.exported or act.launcher or app.own_user
-      items[#items + 1] = ui.segmented_card({
+      items[#items + 1] = ui.segmented_card {
         dimmed = not can_start,
-        child = ui.list_item({
+        child = ui.list_item {
           id = "act_open:" .. i,
           on_long_click_id = "act_detail:" .. i,
           headline = act.title ~= "" and act.title or act.short_name,
@@ -238,82 +235,78 @@ local function render_apps_tab(state)
           action_id = app.own_user and ("act_star:" .. i) or nil,
           action_icon = saved_now and "filled.star" or "outlined.star_border",
           action_label = saved_now and t("activities_unsave") or t("save"),
-        }),
-      })
+        },
+      }
     end
   end
-  if count == 0 then
-    items[#items + 1] = ui.empty({ text = t("activities_empty") })
-  end
-  return ui.list({ items = items })
+  if count == 0 then items[#items + 1] = ui.empty { text = t("activities_empty") } end
+  return ui.list { items = items }
 end
 
 local function render_builder_tab(state)
   local d = state.draft
   local items = {
-    ui.note({ text = t("intent_builder_note") }),
+    ui.note { text = t("intent_builder_note") },
   }
-  if d.message then
-    items[#items + 1] = ui.note({ text = d.message, error = true })
-  end
-  items[#items + 1] = ui.segmented_choice({
+  if d.message then items[#items + 1] = ui.note { text = d.message, error = true } end
+  items[#items + 1] = ui.segmented_choice {
     id = "op",
     selected = d.operation,
     options = {
       { value = "activity", label = t("intent_operation_activity") },
       { value = "broadcast", label = t("intent_operation_broadcast") },
     },
-  })
+  }
   if is_sendable(d) then
     if #(d.targets or {}) == 0 then
-      items[#items + 1] = ui.note({ text = t("intent_targets_none"), error = true })
+      items[#items + 1] = ui.note { text = t("intent_targets_none"), error = true }
     else
       local names = {}
       for i = 1, math.min(3, #d.targets) do
         names[#names + 1] = d.targets[i].label
       end
-      items[#items + 1] = ui.note({
+      items[#items + 1] = ui.note {
         text = t("intent_targets", #d.targets, table.concat(names, ", ")),
-      })
+      }
     end
   end
-  items[#items + 1] = ui.segmented_card({
-    child = ui.column({
+  items[#items + 1] = ui.segmented_card {
+    child = ui.column {
       children = {
-        ui.text_field({ id = "uri", value = d.uri, label = t("intent_uri"), single_line = true }),
-        ui.button({ id = "uri_load", label = t("intent_uri_load"), quiet = true }),
+        ui.text_field { id = "uri", value = d.uri, label = t("intent_uri"), single_line = true },
+        ui.button { id = "uri_load", label = t("intent_uri_load"), quiet = true },
       },
-    }),
-  })
-  items[#items + 1] = ui.segmented_card({
-    child = ui.column({
+    },
+  }
+  items[#items + 1] = ui.segmented_card {
+    child = ui.column {
       children = {
-        ui.text_field({ id = "action", value = d.action, label = t("action") }),
-        ui.text_field({ id = "data", value = d.data, label = t("data") }),
-        ui.text_field({ id = "type", value = d.type, label = t("intent_type") }),
-        ui.text_field({ id = "component", value = d.component, label = t("intent_component") }),
-        ui.button({ id = "pick_activity", label = t("intent_choose_activity"), quiet = true }),
-        ui.text_field({ id = "package_name", value = d.package_name, label = t("package_label") }),
-        ui.text_field({ id = "categories", value = d.categories, label = t("intent_categories") }),
+        ui.text_field { id = "action", value = d.action, label = t("action") },
+        ui.text_field { id = "data", value = d.data, label = t("data") },
+        ui.text_field { id = "type", value = d.type, label = t("intent_type") },
+        ui.text_field { id = "component", value = d.component, label = t("intent_component") },
+        ui.button { id = "pick_activity", label = t("intent_choose_activity"), quiet = true },
+        ui.text_field { id = "package_name", value = d.package_name, label = t("package_label") },
+        ui.text_field { id = "categories", value = d.categories, label = t("intent_categories") },
       },
-    }),
-  })
-  items[#items + 1] = ui.section_title({ text = t("intent_extras") })
+    },
+  }
+  items[#items + 1] = ui.section_title { text = t("intent_extras") }
   for idx, extra in ipairs(d.extras) do
-    items[#items + 1] = ui.segmented_card({
-      child = ui.column({
+    items[#items + 1] = ui.segmented_card {
+      child = ui.column {
         children = {
-          ui.row({
+          ui.row {
             children = {
-              ui.text_field({ id = "extra_key:" .. idx, value = extra.key, label = t("intent_key") }),
-              ui.icon_action({
+              ui.text_field { id = "extra_key:" .. idx, value = extra.key, label = t("intent_key") },
+              ui.icon_action {
                 id = "extra_del:" .. idx,
                 icon = "filled.close",
                 label = t("intent_extra_remove"),
-              }),
+              },
             },
-          }),
-          ui.dropdown({
+          },
+          ui.dropdown {
             id = "extra_type:" .. idx,
             label = t("intent_type"),
             selected = extra.type,
@@ -325,24 +318,24 @@ local function render_builder_tab(state)
               { value = "double", label = "Double" },
               { value = "boolean", label = "Boolean" },
             },
-          }),
-          ui.text_field({ id = "extra_val:" .. idx, value = extra.value, label = t("intent_value") }),
+          },
+          ui.text_field { id = "extra_val:" .. idx, value = extra.value, label = t("intent_value") },
         },
-      }),
-    })
+      },
+    }
   end
-  items[#items + 1] = ui.button({ id = "extra_add", label = t("intent_extra_add"), quiet = true })
-  items[#items + 1] = ui.section_title({ text = t("intent_flags") })
+  items[#items + 1] = ui.button { id = "extra_add", label = t("intent_extra_add"), quiet = true }
+  items[#items + 1] = ui.section_title { text = t("intent_flags") }
   local flag_chips = {}
   for _, flag in ipairs(state.all_flags or {}) do
-    flag_chips[#flag_chips + 1] = ui.filter_chip({
+    flag_chips[#flag_chips + 1] = ui.filter_chip {
       id = "flag:" .. tostring(flag.value),
       label = flag.label,
       selected = has_flag(d.flags, flag.value),
-    })
+    }
   end
-  items[#items + 1] = ui.flow_row({ children = flag_chips })
-  return ui.list({ items = items })
+  items[#items + 1] = ui.flow_row { children = flag_chips }
+  return ui.list { items = items }
 end
 
 return {
@@ -438,18 +431,14 @@ return {
         end
       elseif id:sub(1, 4) == "app:" then
         local idx = tonumber(id:sub(5))
-        if idx and state.apps[idx] then
-          load_activities(state.apps[idx])
-        end
+        if idx and state.apps[idx] then load_activities(state.apps[idx]) end
       elseif id:sub(1, 11) == "saved_open:" then
         local idx = tonumber(id:sub(12))
         local s = idx and state.saved[idx]
         if s then
           kiri.spawn(function()
             local msg = launch(s)
-            if msg then
-              kiri.toast(msg)
-            end
+            if msg then kiri.toast(msg) end
           end)
         end
       elseif id:sub(1, 10) == "saved_del:" then
@@ -457,7 +446,7 @@ return {
         local s = idx and state.saved[idx]
         if s then
           kiri.spawn(function()
-            kiri.activities.remove_favorite({ package_name = s.package_name, name = s.name })
+            kiri.activities.remove_favorite { package_name = s.package_name, name = s.name }
             local saved = load_favorites()
             local st = kiri.state()
             st.saved = saved
@@ -491,11 +480,11 @@ return {
         local act = idx and state.activities[idx]
         if act then
           kiri.spawn(function()
-            kiri.activities.toggle_favorite({
+            kiri.activities.toggle_favorite {
               package_name = act.package_name,
               name = act.name,
               title = present(act.title),
-            })
+            }
             local saved = load_favorites()
             local st = kiri.state()
             st.saved = saved
@@ -511,9 +500,7 @@ return {
         if act and app then
           kiri.spawn(function()
             local msg = launch(act, app.user_id)
-            if msg then
-              kiri.toast(msg)
-            end
+            if msg then kiri.toast(msg) end
           end)
         end
       elseif id == "detail_copy" then
@@ -536,7 +523,7 @@ return {
       elseif id == "uri_load" then
         local raw = state.draft.uri
         kiri.spawn(function()
-          local parsed = kiri.value(kiri.activities.parse_uri({ uri = raw }))
+          local parsed = kiri.value(kiri.activities.parse_uri { uri = raw })
           local st = kiri.state()
           if not parsed then
             st.draft.message = t("intent_uri_invalid")
@@ -582,7 +569,10 @@ return {
         local send = is_bc and kiri.activities.broadcast or kiri.activities.start
         local payload = { intent = intent_of(d) }
         kiri.spawn(function()
-          local msg = failure_text(send(payload), is_bc and "intent_broadcast_refused" or "activities_refused")
+          local msg = failure_text(
+            send(payload),
+            is_bc and "intent_broadcast_refused" or "activities_refused"
+          )
           local st = kiri.state()
           st.draft.message = msg
           kiri.commit(st)
@@ -609,7 +599,8 @@ return {
     end
     local actions = {}
     if is_builder then
-      local label = state.draft.operation == "broadcast" and t("intent_send_broadcast") or t("start")
+      local label = state.draft.operation == "broadcast" and t("intent_send_broadcast")
+        or t("start")
       actions[#actions + 1] = { id = "send_intent", label = label, icon = "outlined.send" }
     end
 
@@ -622,23 +613,23 @@ return {
       if state.chosen_app and state.chosen_app.own_user then
         d_actions[#d_actions + 1] = { id = "detail_edit", label = t("activities_edit_as_intent") }
       end
-      dialog = ui.alert_dialog({
+      dialog = ui.alert_dialog {
         id = "detail",
         title = act.title ~= "" and act.title or act.short_name,
         confirm_label = t("activities_open"),
         actions = d_actions,
-        content = ui.column({
+        content = ui.column {
           children = {
-            ui.text({ text = t("package_label") .. ": " .. act.package_name }),
-            ui.text({ text = t("activities_detail_activity") .. ": " .. act.name, monospace = true }),
-            ui.text({ text = t("activities_detail_state") .. ": " .. state_label }),
+            ui.text { text = t("package_label") .. ": " .. act.package_name },
+            ui.text { text = t("activities_detail_activity") .. ": " .. act.name, monospace = true },
+            ui.text { text = t("activities_detail_state") .. ": " .. state_label },
           },
-        }),
-      })
+        },
+      }
     end
 
-    return ui.screen({
-      top_bar = ui.top_bar({
+    return ui.screen {
+      top_bar = ui.top_bar {
         title = title,
         subtitle = subtitle,
         back = true,
@@ -648,8 +639,8 @@ return {
         search_open = state.search_open,
         search_hint = t("search_apps"),
         actions = actions,
-      }),
-      tabs = ui.tabs({
+      },
+      tabs = ui.tabs {
         id = "tabs",
         selected_index = state.tab,
         swipe_enabled = not state.picking,
@@ -657,8 +648,8 @@ return {
           { id = "list", label = t("tab_activities"), content = render_apps_tab(state) },
           { id = "builder", label = t("tab_intent_builder"), content = render_builder_tab(state) },
         },
-      }),
+      },
       dialog = dialog,
-    })
+    }
   end,
 }

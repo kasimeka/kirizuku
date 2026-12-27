@@ -4,7 +4,10 @@ return {
   version = "1.1.1",
   description = "Toggle accessibility services and keep locked ones enabled",
   translations = {
-    ["zh-Hans"] = { name = "无障碍", description = "开关无障碍服务，并让锁定的服务保持启用" },
+    ["zh-Hans"] = {
+      name = "无障碍",
+      description = "开关无障碍服务，并让锁定的服务保持启用",
+    },
   },
   icon = "outlined.accessibility_new",
   api = 4,

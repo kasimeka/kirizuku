@@ -19,7 +19,9 @@ return {
   firewall_blocking = "正在阻止应用…",
   firewall_allowing = "正在允许应用…",
   done = "完成",
-  firewall_result = { other = "已更新 {1} 个应用（失败 {2} 个，跳过置顶 {3} 个）。" },
+  firewall_result = {
+    other = "已更新 {1} 个应用（失败 {2} 个，跳过置顶 {3} 个）。",
+  },
   filter = "筛选",
   filter_state = "状态",
   filter_kind = "种类",
