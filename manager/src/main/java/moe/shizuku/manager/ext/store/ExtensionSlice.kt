@@ -164,6 +164,7 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
         }
         LuaExtensionScreen(
             title = title,
+            extension = extension.manifest.id,
             state = state,
             showsFiles = Capability.FILES_READ in extension.manifest.capabilities,
             isPicked = session::isPicked,
@@ -174,6 +175,7 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
             },
             onChange = session::dispatchChange,
             onWindow = session::dispatchWindow,
+            onAppList = session::dispatchAppList,
         )
         permissionRequest?.let { req ->
             ExtensionPermissionDialog(

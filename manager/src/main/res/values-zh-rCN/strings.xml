@@ -182,6 +182,7 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="tab_hide_vpn">隐藏 VPN</string>
     <string name="hiding_hidden_count" tools:ignore="PluralsCandidate">已隐藏 %1$d 项</string>
     <string name="disabled">已停用</string>
+    <string name="uninstalled">已卸载</string>
     <string name="hiding_restart_on_open">启动时关闭并重新打开</string>
     <string name="hiding_restart_on_open_summary">列表中的应用在你启动时会被关闭并重新打开，以便读取隐藏后的设置。正在编辑中的应用会丢失尚未保存的内容。</string>
     <string name="hiding_gate_kept" tools:ignore="PluralsCandidate">已保留 %1$d 项</string>

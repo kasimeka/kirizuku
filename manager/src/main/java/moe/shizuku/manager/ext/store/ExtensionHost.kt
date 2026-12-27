@@ -26,6 +26,7 @@ import moe.shizuku.manager.ext.settings.ExtensionSettings
 import moe.shizuku.manager.ext.settings.SettingWatchers
 import moe.shizuku.manager.ext.settings.SettingsWatchService
 import moe.shizuku.manager.ext.shortcuts.Shortcuts
+import moe.shizuku.manager.ext.ui.applist.forgetAppLists
 import moe.shizuku.manager.ext.vm.LuaError
 import moe.shizuku.manager.ext.vm.LuaResult
 import moe.shizuku.manager.ext.vm.LuaValue
@@ -300,6 +301,7 @@ object ExtensionHost {
         ForegroundListeners.clear(appContext, id)
         SettingWatchers.clear(appContext, id)
         AccessibilityKeepAlive.clear(appContext, id)
+        forgetAppLists(id)
         ExtensionNotifications.remove(appContext, id.value)
         val extStore = store(appContext)
         if (!extension.builtIn) {

@@ -20,6 +20,13 @@ object ListFilterPreferences {
     fun setFilter(key: String, filter: ListFilter) {
         ShizukuSettings.getPreferences().edit { putString(PREFIX + key, filter.encode()) }
     }
+
+    /** Of every list whose key starts with [keyPrefix]. */
+    fun forgetAll(keyPrefix: String) {
+        val preferences = ShizukuSettings.getPreferences()
+        val stored = preferences.all.keys.filter { it.startsWith(PREFIX + keyPrefix) }
+        preferences.edit { stored.forEach(::remove) }
+    }
 }
 
 /** Where the filter sheet is open: the list of fields, or one field's values. */

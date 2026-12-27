@@ -71,6 +71,14 @@ object AppSortPreferences {
     fun setKeepInPlace(key: String, keep: Boolean) {
         ShizukuSettings.getPreferences().edit { putBoolean(KEEP_PLACE_PREFIX + key, keep) }
     }
+
+    /** Of every list whose key starts with [keyPrefix]. */
+    fun forgetAll(keyPrefix: String) {
+        val preferences = ShizukuSettings.getPreferences()
+        val prefixes = listOf(ORDER_PREFIX + keyPrefix, KEEP_PLACE_PREFIX + keyPrefix)
+        val stored = preferences.all.keys.filter { key -> prefixes.any(key::startsWith) }
+        preferences.edit { stored.forEach(::remove) }
+    }
 }
 
 @Stable

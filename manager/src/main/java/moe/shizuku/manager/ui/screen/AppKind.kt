@@ -20,6 +20,9 @@ enum class AppKind(@param:StringRes val label: Int) {
 
     /** No launcher entry, as on the Apps tab. */
     HIDDEN(R.string.hidden),
+
+    /** Gone for its user but still on the phone. Only for lists that can bring it back. */
+    UNINSTALLED(R.string.uninstalled),
 }
 
 internal val KIND_FIELD = FieldId("kind")
@@ -42,14 +45,22 @@ internal fun PackageInfo.kinds(launcherless: Set<String>): Set<AppKind> {
 
 /** [launcherless] are the package names with no launcher entry. */
 internal fun kindField(launcherless: Set<String>): FilterField<PackageInfo, AppKind> =
+    kindField(withUninstalled = false) { it.kinds(launcherless) }
+
+internal fun <R> kindField(withUninstalled: Boolean, kinds: (R) -> Set<AppKind>): FilterField<R, AppKind> =
     FilterField(
         id = KIND_FIELD,
         label = R.string.filter_kind,
-        facet = { it.kinds(launcherless) },
+        facet = kinds,
         stored = KIND_FORM,
         valueLabel = { stringResource(it.label) },
-        known = AppKind.entries,
+        known = if (withUninstalled) AppKind.entries else AppKind.entries - AppKind.UNINSTALLED,
     )
 
+private fun without(vararg kinds: AppKind) =
+    ListFilter(mapOf(KIND_FIELD to Clause(IS_NOT, kinds.mapTo(LinkedHashSet(), KIND_FORM.write))))
+
 /** Every list with a Kind field starts with System apps out of the way. */
-internal val KIND_DEFAULT = ListFilter(mapOf(KIND_FIELD to Clause(IS_NOT, setOf(KIND_FORM.write(AppKind.SYSTEM)))))
+internal val KIND_DEFAULT = without(AppKind.SYSTEM)
+
+internal val KIND_DEFAULT_WITH_UNINSTALLED = without(AppKind.SYSTEM, AppKind.UNINSTALLED)

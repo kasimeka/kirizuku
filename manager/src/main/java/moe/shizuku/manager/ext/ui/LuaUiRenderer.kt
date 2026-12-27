@@ -115,6 +115,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -134,11 +135,21 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.R
+import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.runtime.UiScreenState
+import moe.shizuku.manager.ext.ui.applist.AppListContent
+import moe.shizuku.manager.ext.ui.applist.AppListDisplayButton
+import moe.shizuku.manager.ext.ui.applist.AppListView
+import moe.shizuku.manager.ext.ui.applist.AppLists
+import moe.shizuku.manager.ext.ui.applist.actOnPicked
+import moe.shizuku.manager.ext.ui.applist.appListActions
+import moe.shizuku.manager.ext.ui.applist.appListSearchToggle
+import moe.shizuku.manager.ext.ui.applist.rememberAppListView
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.files.FileThumbnail
 import moe.shizuku.manager.files.PictureSource
@@ -185,10 +196,13 @@ import moe.shizuku.manager.ui.component.TooltipPlacement
 import moe.shizuku.manager.ui.component.UserChip
 import moe.shizuku.manager.ui.component.WatchKeyboardFirstBackHandler
 import moe.shizuku.manager.ui.component.WithTooltip
+import moe.shizuku.manager.ui.component.appLabel
 import moe.shizuku.manager.ui.component.blackThemeEndEdge
 import moe.shizuku.manager.ui.component.blackThemeOutline
 import moe.shizuku.manager.ui.component.televisionFocusShape
 import moe.shizuku.manager.ui.component.televisionTextInput
+import moe.shizuku.manager.ui.filter.FilterButton
+import moe.shizuku.manager.ui.selection.SelectionTopBar
 import moe.shizuku.manager.ui.theme.LocalAmoledTheme
 import moe.shizuku.manager.ui.theme.LocalWatch
 import moe.shizuku.manager.users.UserId
@@ -222,6 +236,7 @@ private val UiNode.scrollsItself: Boolean
         when (this) {
             is UiNode.ListContainer,
             is UiNode.PagedList,
+            is UiNode.AppList,
             is UiNode.CodeLog -> true
             is UiNode.Column -> children.any { it.scrollsItself }
             else -> false
@@ -233,6 +248,23 @@ private val LocalListStates =
 
 private val LocalOnWindow =
     staticCompositionLocalOf<(String, WindowRequest) -> Unit> { error("no extension screen around this list") }
+
+private val LocalOnAppList =
+    staticCompositionLocalOf<(AppListEvent) -> Unit> { error("no extension screen around this list") }
+
+private val LocalAppLists = staticCompositionLocalOf<AppLists> { error("no extension screen around this list") }
+
+/** The one that the top bar works for, so that both show the same. */
+private val LocalAppListInFront = compositionLocalOf<AppListView?> { null }
+
+/** How far a column stands in from the screen's edges, which a list in it takes back for margins of its own. */
+private val LocalColumnMargin = compositionLocalOf { 0.dp }
+
+private fun Modifier.wider(margin: Dp): Modifier = layout { measurable, constraints ->
+    val extra = margin.roundToPx()
+    val placeable = measurable.measure(constraints.offset(horizontal = extra * 2))
+    layout(placeable.width - extra * 2, placeable.height) { placeable.place(-extra, 0) }
+}
 
 /** How wide the start of a row is. The rows of a paged list are alike, whether they have a picture or an icon. */
 private val LocalRowStart = compositionLocalOf<Dp> { Dp.Unspecified }
@@ -252,6 +284,7 @@ internal fun pictureSource(named: String, showsFiles: Boolean, isPicked: (String
 @Composable
 fun LuaExtensionScreen(
     title: String,
+    extension: ExtensionId,
     state: UiScreenState,
     showsFiles: Boolean,
     isPicked: (String) -> Boolean,
@@ -260,6 +293,7 @@ fun LuaExtensionScreen(
     onLongClick: (String) -> Unit,
     onChange: (String, LuaValue) -> Unit,
     onWindow: (String, WindowRequest) -> Unit,
+    onAppList: (AppListEvent) -> Unit,
 ) {
     if (state !is UiScreenState.Ready) WatchKeyboardFirstBackHandler(onBack)
     when (state) {
@@ -281,6 +315,8 @@ fun LuaExtensionScreen(
         is UiScreenState.Ready ->
             CompositionLocalProvider(
                 LocalOnWindow provides onWindow,
+                LocalOnAppList provides onAppList,
+                LocalAppLists provides remember(extension) { AppLists(extension) },
                 LocalPictureSource provides { pictureSource(it, showsFiles, isPicked) },
                 LocalListStates provides rememberSaveableStateHolder(),
             ) {
@@ -334,6 +370,9 @@ private fun RenderScreen(
     // search, which only the host knows of, [UiScreenNode.backStep] decides.
     WatchKeyboardFirstBackHandler { if (search.open && screen.topBar != null) closeSearch() else onBack() }
 
+    val appLists = LocalAppLists.current
+    val appList = screen.appListInFront()?.let { rememberAppListView(it, appLists.of(it)) }
+
     val drawerOpener: (() -> Unit)? =
         screen.drawer
             ?.takeIf { it.sections.isNotEmpty() && !LocalWatch.current }
@@ -366,9 +405,12 @@ private fun RenderScreen(
                             RenderSelectionActions(selBar.actions, onClick)
                         },
                     )
+                } else if (appList != null && appList.holder.selection.active) {
+                    AppListSelectionBar(appList)
                 } else if (topBar != null) {
                     RenderTopBar(
                         topBar = topBar,
+                        appList = appList,
                         search = search,
                         onCloseSearch = closeSearch,
                         onBack = onBack,
@@ -378,7 +420,13 @@ private fun RenderScreen(
                         onOpenDisplay = { displaySheetOpen = true },
                     )
                 } else {
-                    ScreenTopBar(BarTitle.Text(fallbackTitle), navigation = BarNavigation.Back(onBack))
+                    ScreenTopBar(
+                        BarTitle.Text(fallbackTitle),
+                        navigation = BarNavigation.Back(onBack),
+                        watchSearch = appList?.let { appListSearchToggle(it) },
+                        filter = appList?.let { { FilterButton(it.filter) } },
+                        display = appList?.let { { AppListDisplayButton(it) } },
+                    )
                 }
 
                 val breadcrumbs = screen.breadcrumbs
@@ -398,7 +446,9 @@ private fun RenderScreen(
                 val tabs = screen.tabs
                 val body = screen.body
                 if (tabs != null && tabs.items.isNotEmpty()) {
-                    RenderTabs(tabs, contentModifier, onClick, onLongClick, onChange)
+                    CompositionLocalProvider(LocalAppListInFront provides appList) {
+                        RenderTabs(tabs, contentModifier, onClick, onLongClick, onChange)
+                    }
                 } else if (body != null) {
                     // A list brings margins of its own, inside what scrolls.
                     val margins =
@@ -409,7 +459,11 @@ private fun RenderScreen(
                         }
                     Box(modifier = contentModifier.then(margins)) {
                         val endPadding = if (screen.fabMenu != null) FAB_CLEARANCE else SCREEN_PADDING_DP
-                        CompositionLocalProvider(LocalListEndPadding provides endPadding) {
+                        CompositionLocalProvider(
+                            LocalListEndPadding provides endPadding,
+                            LocalAppListInFront provides appList,
+                            LocalColumnMargin provides if (body is UiNode.Column) SCREEN_PADDING_DP else 0.dp,
+                        ) {
                             RenderNode(body, onClick, onLongClick, onChange)
                         }
                     }
@@ -728,8 +782,22 @@ private fun drawerItemEnd(item: UiDrawerItem, onClick: (String) -> Unit): (@Comp
 }
 
 @Composable
+private fun AppListSelectionBar(appList: AppListView) {
+    val pm = LocalContext.current.packageManager
+    val onEvent = LocalOnAppList.current
+    val selection = appList.holder.selection
+    // The number alone: an extension's actions, which each say how many they change, need the room.
+    SelectionTopBar(selection, appList.shown.map { it.app }, title = selection.value.keys.size.toString()) {
+        RenderSelectionActions(appListActions(appList)) { action ->
+            appList.actOnPicked(action) { appLabel(pm, it.info) }?.let(onEvent)
+        }
+    }
+}
+
+@Composable
 private fun RenderTopBar(
     topBar: UiTopBar,
+    appList: AppListView?,
     search: TopBarSearch,
     onCloseSearch: () -> Unit,
     onBack: () -> Unit,
@@ -816,7 +884,7 @@ private fun RenderTopBar(
                     contentDescription = topBar.searchHint ?: stringResource(R.string.search_apps),
                 )
             } else {
-                null
+                appList?.let { appListSearchToggle(it) }
             },
         switch =
             topBar.switchChecked?.let { checked ->
@@ -846,7 +914,7 @@ private fun RenderTopBar(
                     }
                 }
             } else {
-                null
+                appList?.let { { FilterButton(it.filter) } }
             },
         display =
             if (displayMenu != null) {
@@ -858,7 +926,7 @@ private fun RenderTopBar(
                     )
                 }
             } else {
-                null
+                appList?.let { { AppListDisplayButton(it) } }
             },
         overflow =
             if (topBar.menu.isNotEmpty()) {
@@ -1024,6 +1092,13 @@ private fun RenderTabs(
     }
 }
 
+@Composable
+private fun RenderAppList(node: UiNode.AppList) {
+    val inFront = LocalAppListInFront.current?.takeIf { it.node == node }
+    val view = inFront ?: rememberAppListView(node, LocalAppLists.current.of(node))
+    AppListContent(view, LocalListEndPadding.current, LocalOnAppList.current)
+}
+
 /**
  * Rows edge to edge with nothing between them, as many as the extension says there are. Only a window of them is
  * loaded: the rest hold their place, and the window follows what is on screen.
@@ -1078,7 +1153,7 @@ private fun RenderNode(
     onChange: (String, LuaValue) -> Unit,
 ) {
     when (node) {
-        is UiNode.AppList -> Unit
+        is UiNode.AppList -> RenderAppList(node)
         is UiNode.ListContainer -> {
             val content: @Composable () -> Unit = {
                 ScrollingList(
@@ -1112,7 +1187,11 @@ private fun RenderNode(
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(node.spacingDp.dp)) {
                 node.children.forEach { child ->
                     val shouldFill = child is UiNode.CodeLog || (child is UiNode.ListContainer && child.fillHeight)
-                    if (shouldFill) {
+                    if (child is UiNode.AppList) {
+                        Box(modifier = Modifier.wider(LocalColumnMargin.current).fillMaxWidth().weight(1f)) {
+                            RenderAppList(child)
+                        }
+                    } else if (shouldFill) {
                         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                             RenderNode(child, onClick, onLongClick, onChange)
                         }

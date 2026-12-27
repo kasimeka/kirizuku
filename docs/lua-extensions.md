@@ -173,6 +173,32 @@ if event.type == "window" then
 end
 ```
 
+### Lists of apps
+
+`ui.app_list` is every app of every user, with kirizuku's own filter, sorting, search and pins. The extension gives only what it knows, which is the state of the apps that differ from the rest, and hears only of the apps that the user touches. It needs no capability.
+
+```lua
+body = ui.app_list({
+  id = "freeze",
+  switch = true,
+  states = { { id = "normal", label = "Not frozen" }, { id = "frozen", label = "Frozen" } },
+  apps = { { package_name = "com.example.app", user_id = 0, state = "frozen", chips = { "Autostart off" } } },
+  actions = { { id = "freeze", label = "Freeze" }, { id = "unfreeze", label = "Unfreeze" } },
+})
+
+-- in update:
+if event.type == "app_switch" then
+  set_frozen({ event.app }, event.state == "frozen")
+elseif event.type == "app_action" then
+  set_frozen(event.apps, event.action == "freeze")
+end
+```
+
+- The first state is that of every app that `apps` does not name. Without `switch`, the state's label stands at the end of the row, and there can be up to 16.
+- A long press picks several apps, across users, and `actions` stand in the top bar meanwhile. An action comes as one event with all of them. Pinned apps are left out.
+- `chips` are up to 3 short texts for the user to read. No filter, search or event has them.
+- With `uninstalled = true` the list also has apps that are gone for a user but still on the phone, hidden by the filter at first. An action with `uninstalled = true`, such as Restore, is for those.
+
 ### Texts and translations
 
 `kiri.strings` looks a text up in the user's language. Keep the texts of each language in a table of their own:
@@ -314,7 +340,9 @@ Closed sets of values are enums of their namespace, such as `kiri.files.sort.mod
 | `app` | `app` (elevated) | `status`, `opened` | `add`, `remove` |
 | `app_log` | `logcat` (elevated) | `entries`, `export`, `share`, `clear` | `collect` |
 | `appops` | `appops` (elevated) | `modes`, `denied` | `set_mode`, `set_modes`, `set_blocked` |
-| `apps` | `apps.read` (standard) | `installed`, `copies`, `launchable` | – |
+| `apps` | `apps.read` (standard) | `installed`, `copies`, `launchable`, `background`, `open_settings` | – |
+| `apps` | `apps.manage` (high) | `uninstall` | `set_frozen`, `set_background_limit`, `set_battery_exempt`, `restore` |
+| `apps` | `apps.manage_kirizuku` (high) | the same, for kirizuku itself | the same |
 | `autostart` | `appops` (elevated) | `status` | `set_gate` |
 | `clipboard` | `clipboard.read` (elevated) | – | `read` |
 | `device` | `device.info` (standard) | `snapshot` | – |
@@ -409,7 +437,22 @@ kiri.appops.set_mode({ package_name = "com.example", op = "CAMERA", mode = kiri.
 ```lua
 local first = kiri.value(kiri.apps.launchable({ limit = 1 }))
 kiri.toast(first and first.items[1] and first.items[1].label or "no apps")
+
+local app = { package_name = "com.example.app", user_id = 0 }
+local frozen = kiri.apps.set_frozen({ apps = { app }, frozen = true, how = "suspend" })
+if frozen.ok and #frozen.value.failed > 0 then
+  kiri.toast("Android refused")
+end
 ```
+
+`apps.manage` is for every app but kirizuku. `apps.manage_kirizuku` is for kirizuku alone, with the icons of its extensions and Android's shell app, without which Shizuku does not work. A call that names both kinds needs both, and does nothing otherwise. What these functions change stays when the extension is turned off or removed.
+
+- `set_frozen` keeps apps off, with their data, until they are unfrozen. `suspend` leaves the icon, and Android refuses it for a few apps, such as the home screen; `disable` takes the icon away too and works for those.
+- `uninstall` is for one user's copy. The user always sees the whole list first and can untick some. It needs the extension's screen to be open. `keep_data` leaves the app's data on the phone.
+- `restore` brings back what is still on the phone, which system apps are. On Android 17 only root can uninstall those in the first place: over adb, the call has them in `failed`.
+- `open_settings` opens Android's own page for the app, for what is not here, such as force stop and clear data.
+
+To let the user choose the apps, use [`ui.app_list`](#lists-of-apps).
 
 #### `kiri.autostart`
 

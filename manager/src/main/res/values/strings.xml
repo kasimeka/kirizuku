@@ -156,6 +156,7 @@
     <string name="tab_hide_vpn">Hide VPN</string>
     <string name="hiding_hidden_count" tools:ignore="PluralsCandidate">%1$d hidden</string>
     <string name="disabled">Disabled</string>
+    <string name="uninstalled">Uninstalled</string>
     <string name="hiding_restart_on_open">Close and reopen on launch</string>
     <string name="hiding_restart_on_open_summary">Apps on a list are closed and opened again when you start them, so they read the hidden settings. An app that was mid-edit loses what it had not saved.</string>
     <string name="hiding_gate_kept" tools:ignore="PluralsCandidate">%1$d kept</string>
