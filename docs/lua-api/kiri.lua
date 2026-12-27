@@ -1300,6 +1300,7 @@ function ui.drawer(props) end
 ---@field open_uri string? What a tap opens: a picture this extension took or a file the user picked.
 ---@field share_uri string? What the Share button hands to another app, likewise.
 ---@field edit_uri string? What the Edit button opens in an editor, which may write to it, likewise.
+---@field delete_uri string? What the Delete button deletes, without asking, likewise.
 
 ---@class KiriScreenshotStatus
 ---@field shizuku_running boolean
@@ -1307,7 +1308,7 @@ function ui.drawer(props) end
 
 ---@class KiriScreenshotTakeArgs
 ---@field sound boolean? Play the shutter sound, unless the phone is on silent or vibrate. Off by default.
----@field flash boolean? Sweep a band of light down the screen once the picture is taken. Off by default.
+---@field flash boolean? Flash the screen white as the picture is taken. Off by default.
 
 ---@class KiriScreenshot
 ---@field uri string

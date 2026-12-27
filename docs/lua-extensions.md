@@ -481,7 +481,7 @@ kiri.monet.apply_preset({ hex = "3F51B5", style = kiri.monet.style.VIBRANT })
 kiri.notifications.show({ id = "done", title = "Backup finished", text = "12 files" })
 ```
 
-`image_uri`, `open_uri`, `share_uri` and `edit_uri` take a picture from `kiri.screenshot.take` or a file the user picked. A tap opens `open_uri`; `share_uri` and `edit_uri` each add a button.
+`image_uri`, `open_uri`, `share_uri`, `edit_uri` and `delete_uri` take a picture from `kiri.screenshot.take` or a file the user picked. A tap opens `open_uri`; `edit_uri`, `share_uri` and `delete_uri` each add a button, and Delete does not ask again.
 
 #### `kiri.pins`
 
@@ -533,7 +533,7 @@ if shot.ok then
 end
 ```
 
-Both arguments are off by default. `sound` plays the shutter sound unless the phone is on silent or vibrate, and `flash` sweeps a band of light down the screen. Neither is in the picture.
+Both arguments are off by default. `sound` plays the shutter sound unless the phone is on silent or vibrate, and `flash` turns the screen white for a moment. Neither is in the picture.
 
 A hook has no screen to ask the user on: call `kiri.screenshot.check()` while the extension is open, and `status().value.always_allowed` says whether a hook may take one.
 

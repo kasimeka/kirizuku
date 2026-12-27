@@ -14,6 +14,7 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
+import moe.shizuku.manager.utils.pendingBroadcast
 
 internal data class ExtensionNotification(
     val id: String,
@@ -26,6 +27,8 @@ internal data class ExtensionNotification(
     val shares: Uri?,
     /** What a button opens to be changed. */
     val edits: Uri?,
+    /** What a button deletes, without asking. */
+    val deletes: Uri?,
 )
 
 /** Each extension has a channel of its own, so that the user can switch one off in Android's settings. */
@@ -74,6 +77,14 @@ internal object ExtensionNotifications {
                         val chooser = context.pendingActivity(tag.hashCode(), share(context, it))
                         addAction(0, context.getString(R.string.ext_notification_share), chooser)
                     }
+                    notification.deletes?.let {
+                        val deletion =
+                            context.pendingBroadcast(
+                                tag.hashCode(),
+                                NotificationDeleteReceiver.intent(context, tag, it),
+                            )
+                        addAction(0, context.getString(R.string.ext_notification_delete), deletion)
+                    }
                     picture?.let { showing(it) }
                 }
                 .build()
@@ -94,8 +105,9 @@ internal object ExtensionNotifications {
             .setContentText(notification.text)
             .build()
 
-    fun cancel(context: Context, extensionId: String, id: String) =
-        context.notificationManager.cancel(tagOf(extensionId, id), NOTIFICATION_ID)
+    fun cancel(context: Context, extensionId: String, id: String) = cancel(context, tagOf(extensionId, id))
+
+    fun cancel(context: Context, tag: String) = context.notificationManager.cancel(tag, NOTIFICATION_ID)
 
     /** With the channel go the notifications in it. */
     fun remove(context: Context, extensionId: String) =

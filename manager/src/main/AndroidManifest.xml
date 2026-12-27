@@ -443,6 +443,10 @@
         <!-- The same switches on the home screen, one card each. A tile announces its change and
              only the widget for that switch redraws; nothing here polls. -->
         <receiver
+            android:name=".ext.notifications.NotificationDeleteReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".widget.ServiceWidgetProvider"
             android:enabled="true"
             android:exported="false"

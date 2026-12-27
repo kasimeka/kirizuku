@@ -27,6 +27,7 @@ internal fun notificationsApi(app: Context): ApiNamespace =
                     opens = pickedUriOrNull("open_uri"),
                     shares = pickedUriOrNull("share_uri"),
                     edits = pickedUriOrNull("edit_uri"),
+                    deletes = pickedUriOrNull("delete_uri"),
                 )
             if (!ExtensionNotifications.areAllowed(app, manifest)) {
                 refuse(ApiErrorCode.DENIED, "Android's settings do not let this extension show notifications")

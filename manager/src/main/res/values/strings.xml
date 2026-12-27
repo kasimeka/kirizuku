@@ -926,6 +926,8 @@
     <string name="shortcuts_notification_text">%1$s: %2$s</string>
     <string name="ext_notification_edit">Edit</string>
     <string name="ext_notification_share">Share</string>
+    <string name="ext_notification_delete">Delete</string>
+    <string name="ext_notification_delete_failed">Could not delete it</string>
     <string name="capability_clipboard_read">Read the clipboard</string>
     <string name="capability_clipboard_read_summary">See what you copied last</string>
     <string name="capability_ringer">Ringer control</string>
