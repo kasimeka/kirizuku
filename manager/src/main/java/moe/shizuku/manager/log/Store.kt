@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import moe.shizuku.manager.BuildConfig
+import moe.shizuku.manager.storage.file
 
 /** logcat, behind the one call the store makes; a recorder in tests. */
 internal fun interface Logcat {
@@ -214,6 +215,16 @@ internal class RecordStore(
             .getOrDefault(false)
     }
 
+    override fun adopt(lines: String) =
+        synchronized(lock) {
+            val entries = loadLocked()
+            val have = entries.mapTo(HashSet()) { Collected(it.id, it.event) }
+            val others = lines.lineSequence().mapNotNull(::parseStored).filter { Collected(it.id, it.event) !in have }
+            entries.replaceWith((entries + others).sortedBy { it.timeMs })
+            pruneLocked(entries, host.wallMs())
+            persist { files.replace(entries.map(::fileLine)) }
+        }
+
     override fun collect(spool: Spooled, text: String): Int {
         val unlocked = host.userUnlocked()
         val spooled = text.lineSequence().mapNotNull(::parseStored).toList()
@@ -237,11 +248,6 @@ internal class RecordStore(
     }
 
     companion object {
-        private const val FILE = "log.jsonl"
-
-        /** The text log this store replaces, in credential-encrypted storage. */
-        private const val LEGACY_FILE = "shizuku-log.txt"
-
         fun forApp(context: Context): RecordStore {
             val app = context.applicationContext
             val users = app.getSystemService(UserManager::class.java)
@@ -254,7 +260,7 @@ internal class RecordStore(
                     override fun userUnlocked() = users?.isUserUnlocked != false
                 }
             return RecordStore(
-                files = AppStoreFiles(File(app.createDeviceProtectedStorageContext().filesDir, FILE), app, host),
+                files = AppStoreFiles(STORED_LOG_FILE.file(app), app, host),
                 logcat = AndroidLogcat,
                 host = host,
                 environment = environmentOf(app),
@@ -289,12 +295,12 @@ internal class RecordStore(
 
             override fun legacy(): List<String>? {
                 if (!host.userUnlocked()) return null
-                val old = File(app.filesDir, LEGACY_FILE)
+                val old = STORED_OLD_LOG.file(app)
                 return if (old.exists()) old.readLines() else null
             }
 
             override fun removeLegacy() {
-                File(app.filesDir, LEGACY_FILE).delete()
+                STORED_OLD_LOG.file(app).delete()
             }
 
             /** Beside the store, one per spool, so collection resumes where it left off across restarts. */

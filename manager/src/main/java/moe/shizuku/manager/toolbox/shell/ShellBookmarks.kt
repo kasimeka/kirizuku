@@ -2,8 +2,13 @@ package moe.shizuku.manager.toolbox.shell
 
 import android.content.Context
 import androidx.core.content.edit
+import moe.shizuku.manager.storage.Area
+import moe.shizuku.manager.storage.StoredPreferences
+import moe.shizuku.manager.storage.open
 import org.json.JSONArray
 import org.json.JSONObject
+
+internal val STORED_BOOKMARKS = StoredPreferences("shell_bookmarks", Area.CREDENTIAL)
 
 /**
  * The commands worth keeping.
@@ -18,7 +23,6 @@ import org.json.JSONObject
  */
 object ShellBookmarks {
 
-    internal const val PREFS = "shell_bookmarks"
     private const val KEY = "bookmarks"
 
     data class Bookmark(
@@ -28,7 +32,7 @@ object ShellBookmarks {
         val addedAt: Long,
     )
 
-    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = STORED_BOOKMARKS.open(context)
 
     fun load(context: Context): List<Bookmark> =
         runCatching {

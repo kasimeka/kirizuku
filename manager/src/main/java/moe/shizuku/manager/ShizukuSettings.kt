@@ -1,5 +1,6 @@
 package moe.shizuku.manager
 
+import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
@@ -14,6 +15,8 @@ import moe.shizuku.manager.receiver.BootCompleteReceiver
 import moe.shizuku.manager.receiver.WatchdogAlarmReceiver
 import moe.shizuku.manager.service.WatchdogService
 import moe.shizuku.manager.start.DeveloperOptionsPreference
+import moe.shizuku.manager.storage.Keeping
+import moe.shizuku.manager.storage.KeyRule
 import moe.shizuku.manager.utils.EmptySharedPreferencesImpl
 import moe.shizuku.manager.utils.EnvironmentUtils
 
@@ -25,6 +28,38 @@ import moe.shizuku.manager.utils.EnvironmentUtils
 object ShizukuSettings {
 
     const val NAME = "settings"
+
+    /** What the start code writes down for itself. A handover on the same phone also spares the setup screen. */
+    internal val KEY_RULES: List<KeyRule> =
+        listOf(
+            KeyRule.Keys(setOf(Keys.KEY_SETUP_DONE, Keys.KEY_SERVER_EVER_RAN), Keeping.PRIVATE),
+            KeyRule.Keys(
+                setOf(
+                    // The encrypted ADB key and what opens it: of use to this install only, see STORED_ADB_KEY.
+                    "adbkey",
+                    "adbkey_encryption_mode",
+                    "adbkey_software_key",
+                    // Left behind by earlier versions.
+                    "auth_token",
+                    "mode",
+                    "running_start_method",
+                    Keys.KEY_BOOT_COUNT,
+                    Keys.KEY_HOTSPOT_DISPLACES_WIFI_BUILD,
+                    Keys.KEY_LAST_PROMPTED_VERSION,
+                    Keys.KEY_LAST_NOTIFIED_UPDATE,
+                    Keys.KEY_LAST_ADB_PORT,
+                    Keys.KEY_LAST_ADB_PORT_BOOT,
+                    Keys.KEY_LAST_ADB_TRANSPORT,
+                    Keys.KEY_MANUALLY_STOPPED,
+                    Keys.KEY_PERSIST_ADB_PORT_AUTO,
+                    Keys.KEY_PERSIST_ADB_PORT_REFUSED_BUILD,
+                    Keys.KEY_SERVER_RAN_SINCE_BOOT,
+                    // The mode that the lock is holding, not whether it is on.
+                    Keys.KEY_RINGER_LOCK_MODE,
+                ),
+                Keeping.MOMENTARY,
+            ),
+        )
 
     object Keys {
         const val KEY_START_ON_BOOT = "start_on_boot"
@@ -135,6 +170,8 @@ object ShizukuSettings {
 
     private fun put(key: String, value: String?) = preferences.edit { putString(key, value) }
 
+    // Declared in AppBackup, with the keys of the other features that share the file.
+    @SuppressLint("UndeclaredStorage")
     private fun settingsStorageContext(context: Context): Context =
         object : ContextWrapper(context.createDeviceProtectedStorageContext()) {
             override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences =
@@ -146,6 +183,7 @@ object ShizukuSettings {
                 }
         }
 
+    @SuppressLint("UndeclaredStorage")
     fun initialize(context: Context) {
         if (!::preferences.isInitialized) {
             initialize(settingsStorageContext(context).getSharedPreferences(NAME, Context.MODE_PRIVATE))

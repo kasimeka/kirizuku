@@ -12,6 +12,8 @@ import moe.shizuku.manager.receiver.UserUnlockedStarter
 import moe.shizuku.manager.receiver.WatchdogAlarmReceiver
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.service.WatchdogService
+import moe.shizuku.manager.storage.AndroidFiles
+import moe.shizuku.manager.storage.Area
 import moe.shizuku.manager.utils.HiddenApiExemption
 import moe.shizuku.manager.worker.UpdateCheckWorker
 
@@ -44,7 +46,7 @@ class ShizukuApplication : Application() {
         // created on first use: create both now, so the paths exist before anything tries to
         // write to them. The media directory matters most, since that is the one another
         // process is allowed to write.
-        val _ = runCatching { getExternalFilesDir(null)?.mkdirs() }
+        val _ = runCatching { AndroidFiles(this).root(Area.EXTERNAL).mkdirs() }
         val _ = runCatching { getExternalMediaDirs()?.firstOrNull()?.mkdirs() }
         // The preference is the source of truth, so re-apply it to the boot receiver here: the
         // component can be left disabled with start on boot switched on.

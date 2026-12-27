@@ -61,6 +61,9 @@ object Log {
         event(LogCleared)
     }
 
+    /** Adds the records of another store's [export] that are not here yet, in time order. */
+    internal fun adopt(lines: String) = sink.adopt(lines)
+
     /** The store as JSON lines. False when nothing could be written. */
     fun export(file: File): Boolean = sink.export(file)
 
@@ -127,6 +130,8 @@ internal interface Sink {
     fun clear() = Unit
 
     fun export(file: File): Boolean = false
+
+    fun adopt(lines: String) = Unit
 
     fun collect(spool: Spooled, text: String): Int = 0
 

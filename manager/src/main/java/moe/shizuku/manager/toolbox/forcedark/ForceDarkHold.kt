@@ -4,6 +4,8 @@ import androidx.core.content.edit
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.log.HidingEvent
 import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.storage.Keeping
+import moe.shizuku.manager.storage.KeyRule
 import moe.shizuku.manager.utils.runShellCommand
 
 /** What is held is on disk, so whichever process makes the next pass can let go. */
@@ -37,6 +39,10 @@ object ForceDarkHold {
         }
 
     private const val PREF_APPLIED = "force_dark_applied"
+
+    /** What is on hold now, which a backup leaves out. */
+    internal val KEY_RULES: List<KeyRule> =
+        listOf(KeyRule.Keys(setOf(PREF_APPLIED, PREF_SAVED_NIGHT_MODE), Keeping.MOMENTARY))
 
     fun isApplied(): Boolean = prefs().getBoolean(PREF_APPLIED, false)
 

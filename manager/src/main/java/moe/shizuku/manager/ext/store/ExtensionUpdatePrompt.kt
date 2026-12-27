@@ -2,14 +2,22 @@ package moe.shizuku.manager.ext.store
 
 import android.content.Context
 import androidx.core.content.edit
+import moe.shizuku.manager.storage.Area
+import moe.shizuku.manager.storage.Keeping
+import moe.shizuku.manager.storage.KeyRule
+import moe.shizuku.manager.storage.StoredPreferences
+import moe.shizuku.manager.storage.open
 import moe.shizuku.manager.utils.UpdateHelper
+
+internal val STORED_UPDATE_OFFERS =
+    StoredPreferences("extension_updates", Area.CREDENTIAL, listOf(KeyRule.Every(Keeping.PRIVATE)))
 
 /**
  * Offers newer extensions when the app is opened, looking at most once an hour and offering each version once. The
  * setting that turns the app's own update checks off turns these off too.
  */
 class ExtensionUpdatePrompt(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("extension_updates", Context.MODE_PRIVATE)
+    private val prefs = STORED_UPDATE_OFFERS.open(context)
 
     /** Every update there is, or nothing when no look is due or none of them is new since the last offer. */
     suspend fun offer(installed: () -> List<InstalledExtension>, now: Long): List<ExtensionUpdate> {

@@ -346,4 +346,20 @@ class StoreTest {
         val decoded = store.entries().map { decode(parseStored(it.json)!!.body)!!.record }
         assertEquals(samples(), decoded)
     }
+
+    @Test
+    fun `the records of another store are added in time order, each once`() {
+        val host = FakeHost()
+        val other = FakeFiles()
+        store(other, host = host).write(BootEvent(LOCKED_BOOT_COMPLETED))
+        host.wallMs += 1
+        val files = FakeFiles()
+        val store = store(files, host = host)
+        store.write(BootEvent(BOOT_COMPLETED))
+
+        repeat(2) { store.adopt(other.lines.joinToString("\n")) }
+
+        assertEquals(listOf("locked_boot_completed", "boot_completed"), files.lines.map { field(it, "what") })
+        assertEquals(2, store.entries().size)
+    }
 }

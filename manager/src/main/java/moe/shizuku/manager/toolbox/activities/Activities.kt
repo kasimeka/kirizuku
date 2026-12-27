@@ -17,13 +17,13 @@ import moe.shizuku.manager.log.ActivitiesEvent
 import moe.shizuku.manager.log.ActivitiesWhat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
-import moe.shizuku.manager.utils.shellQuote
 import moe.shizuku.manager.users.InstalledPackages
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.utils.Shell
 import moe.shizuku.manager.utils.ShizukuShell
 import moe.shizuku.manager.utils.ShizukuStateMachine
+import moe.shizuku.manager.utils.shellQuote
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 
 /**
@@ -42,7 +42,7 @@ object Activities {
     private const val KEY_ASSISTANT = "assistant"
     private const val KEY_VOICE_INTERACTION = "voice_interaction_service"
 
-    private const val PREF_BACKUP = "activities_assistant_backup"
+    internal const val PREF_BACKUP = "activities_assistant_backup"
 
     /** Between the two saved values, and standing in for "there was nothing here". */
     private const val FIELD = "\u001F"

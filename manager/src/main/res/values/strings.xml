@@ -320,26 +320,22 @@
     <string name="settings_section_tools">Tools</string>
     <string name="settings_section_tools_summary">Permissions, setup, backup, terminal and intents</string>
     <string name="settings_backup_section">Backup and restore</string>
-    <string name="settings_backup_export">Back up settings</string>
-    <string name="settings_backup_export_summary">Save app settings, Toolbox lists and shell bookmarks to a JSON file.</string>
-    <string name="settings_backup_restore">Restore settings</string>
-    <string name="settings_backup_restore_summary">Replace app settings, Toolbox lists and shell bookmarks from a backup file.</string>
-    <plurals name="settings_backup_exported">
-        <item quantity="one">Saved %1$d setting.</item>
-        <item quantity="other">Saved %1$d settings.</item>
-    </plurals>
+    <string name="settings_backup_export">Back up</string>
+    <string name="settings_backup_export_summary">Save settings, extensions with their data and permissions, shell history and logs to one file.</string>
+    <string name="settings_backup_restore_summary">Replace what kirizuku has now with a backup.</string>
+    <string name="settings_backup_exported">Backup saved. Wireless debugging pairing is not in it, so a new phone has to be paired.</string>
+    <string name="settings_backup_unreadable">That file is not a kirizuku backup.</string>
+    <string name="settings_backup_too_new">That backup is from a newer version. Update kirizuku first.</string>
+    <string name="settings_backup_damaged">That backup is damaged. Nothing was changed.</string>
+    <string name="settings_backup_too_large">That backup is too large. Nothing was changed.</string>
+    <string name="settings_backup_restore_title">Restore this backup?</string>
+    <string name="settings_backup_restore_message">Your settings and extensions are replaced by those in the backup. Its extensions get the permissions they had, so only restore a backup you made yourself.</string>
+    <string name="settings_backup_restored">Backup restored. Restart Shizuku to apply start changes.</string>
+    <string name="settings_backup_restored_partly">Backup restored, except: %1$s</string>
+    <string name="backup_part_shell">shell bookmarks and history</string>
+    <string name="backup_part_autostart">the autostart list, which needs Shizuku to run</string>
+    <string name="backup_part_logs">logs</string>
     <string name="settings_backup_export_failed">Could not save the backup.</string>
-    <string name="settings_backup_unreadable">That file is not a kirizuku settings backup.</string>
-    <string name="settings_backup_restore_title">Restore settings?</string>
-    <plurals name="settings_backup_restore_message">
-        <item quantity="one">This replaces %1$d setting or list.</item>
-        <item quantity="other">This replaces %1$d settings and lists.</item>
-    </plurals>
-    <plurals name="settings_backup_restored">
-        <item quantity="one">Restored %1$d setting. Restart Shizuku to apply start changes.</item>
-        <item quantity="other">Restored %1$d settings. Restart Shizuku to apply start changes.</item>
-    </plurals>
-    <string name="settings_backup_restore_failed">Could not restore the backup.</string>
     <string name="settings_section_appearance">Appearance</string>
     <string name="settings_section_appearance_summary">Theme, colors, language and navigation bar</string>
     <string name="settings_theme">Theme</string>

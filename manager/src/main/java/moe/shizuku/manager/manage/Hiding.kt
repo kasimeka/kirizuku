@@ -18,6 +18,8 @@ import moe.shizuku.manager.log.Opened
 import moe.shizuku.manager.log.PackageName
 import moe.shizuku.manager.start.AdbEnvironment
 import moe.shizuku.manager.start.liveAdbEnvironment
+import moe.shizuku.manager.storage.Keeping
+import moe.shizuku.manager.storage.KeyRule
 import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.utils.EnvironmentUtils
 import rikka.shizuku.Shizuku
@@ -117,6 +119,16 @@ object Hiding {
     private const val PREF_PREFIX_ORIGINALS = "hiding_originals_"
     private const val PREF_HIDDEN_KEYS = "hiding_hidden_keys"
     private const val PREF_HIDDEN_SINCE = "hiding_since"
+
+    /** What is on hold now, which a backup leaves out. */
+    internal val KEY_RULES: List<KeyRule> =
+        listOf(
+            KeyRule.Prefix(PREF_PREFIX_ORIGINALS, Keeping.MOMENTARY),
+            KeyRule.Keys(
+                setOf(PREF_HIDDEN_KEYS, PREF_HIDDEN_SINCE, "hiding_paused", "hiding_vpn_client"),
+                Keeping.MOMENTARY,
+            ),
+        )
 
     const val ACTION_RESTORE_HIDING = "moe.shizuku.manager.action.RESTORE_HIDING"
     const val ACTION_RESUME_HIDING = "moe.shizuku.manager.action.RESUME_HIDING"

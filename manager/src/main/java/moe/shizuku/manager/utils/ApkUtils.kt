@@ -14,6 +14,7 @@ import java.io.File
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ktx.registerNotExportedReceiver
+import moe.shizuku.manager.storage.file
 
 const val ORIGINAL_PACKAGE_NAME = "moe.shizuku.privileged.api"
 
@@ -57,7 +58,7 @@ fun File.changePackageName(
 
 /** Holds [pkgName] while hidden, forwarding to [targetPackage]. Built in [stubApkModule], signed here. */
 fun createStubApk(pkgName: String, targetPackage: String): File {
-    val outFile = File(appContext.filesDir, "stub.apk")
+    val outFile = STORED_STUB.file(appContext)
 
     val dex = appContext.assets.open(STUB_DEX_ASSET).use { it.readBytes() }
 

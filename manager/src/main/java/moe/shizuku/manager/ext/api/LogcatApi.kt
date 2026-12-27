@@ -1,7 +1,6 @@
 package moe.shizuku.manager.ext.api
 
 import android.content.Context
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -9,6 +8,8 @@ import kotlinx.coroutines.runBlocking
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.log.Level
 import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.logExport
+import moe.shizuku.manager.storage.file
 import moe.shizuku.manager.toolbox.log.Logcat
 import moe.shizuku.manager.toolbox.log.clockTime
 import moe.shizuku.manager.ui.component.appLabel
@@ -38,7 +39,7 @@ internal fun appLogApi(app: Context): ApiNamespace =
         on("collect") { collectSpooledRecords().lua() }
         on("export") {
             val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-            val file = File(app.getExternalFilesDir(null) ?: app.filesDir, "kirizuku-log-$stamp.jsonl")
+            val file = logExport(stamp).file(app)
             if (!Log.export(file)) refuse(ApiErrorCode.FAILED, "the log could not be written")
             record("file_name" to file.name.lua())
         }

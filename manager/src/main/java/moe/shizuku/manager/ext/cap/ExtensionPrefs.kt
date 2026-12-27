@@ -4,7 +4,15 @@ import android.content.Context
 import androidx.core.content.edit
 import java.io.File
 import moe.shizuku.manager.ext.manifest.ExtensionId
+import moe.shizuku.manager.storage.Area
+import moe.shizuku.manager.storage.Keeping
+import moe.shizuku.manager.storage.StoredFiles
+import moe.shizuku.manager.storage.StoredPreferences
+import moe.shizuku.manager.storage.file
+import moe.shizuku.manager.storage.open
 import org.json.JSONObject
+
+internal val STORED_EXTENSION_DATA = StoredFiles("extension_data", Area.CREDENTIAL, Keeping.KEPT)
 
 /** Each extension's own settings, in `<filesDir>/extension_data/<id>/prefs.json`. */
 class ExtensionPrefs(private val context: Context) {
@@ -16,7 +24,7 @@ class ExtensionPrefs(private val context: Context) {
             return runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrElse { JSONObject() }
         }
         // One-time migration from legacy flat SharedPreferences.
-        val legacy = context.getSharedPreferences(LEGACY_PREFIX + id.value, Context.MODE_PRIVATE)
+        val legacy = legacy(id).open(context)
         val migrated = JSONObject()
         if (legacy.all.isNotEmpty()) {
             legacy.all.forEach { (k, v) -> if (v is Boolean) migrated.put(k, v) }
@@ -43,15 +51,17 @@ class ExtensionPrefs(private val context: Context) {
     }
 
     companion object {
-        private const val DATA_ROOT_DIR = "extension_data"
         private const val PREFS_FILE_NAME = "prefs.json"
         private const val LEGACY_PREFIX = "ext_prefs_"
         private const val PREFS_BYTES_MAX = 256 * 1024
         private val lock = Any()
 
+        /** Read into the file above before every backup, so no backup has one. */
+        private fun legacy(id: ExtensionId) = StoredPreferences(LEGACY_PREFIX + id.value, Area.CREDENTIAL)
+
         /** Returns the canonical isolated data directory for [id], or null if the path escapes `extension_data/`. */
         fun dataDir(context: Context, id: ExtensionId): File? {
-            val root = File(context.applicationContext.filesDir, DATA_ROOT_DIR).canonicalFile
+            val root = STORED_EXTENSION_DATA.file(context).canonicalFile
             val target = File(root, id.value).canonicalFile
             return target.takeIf { it.parentFile == root }
         }
@@ -59,7 +69,7 @@ class ExtensionPrefs(private val context: Context) {
         fun clearData(context: Context, id: ExtensionId) {
             synchronized(lock) {
                 dataDir(context, id)?.deleteRecursively()
-                context.getSharedPreferences(LEGACY_PREFIX + id.value, Context.MODE_PRIVATE).edit { clear() }
+                legacy(id).open(context).edit { clear() }
             }
         }
 

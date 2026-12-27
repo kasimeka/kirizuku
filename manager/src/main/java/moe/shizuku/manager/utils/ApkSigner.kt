@@ -15,6 +15,7 @@ import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.util.Date
 import moe.shizuku.manager.ShizukuApplication
+import moe.shizuku.manager.storage.file
 
 private val appContext = ShizukuApplication.appContext
 
@@ -22,7 +23,6 @@ object ApkSigner {
 
     private const val KEY_ALIAS = "key"
     private const val KEY_PASS = "keypass"
-    private const val KEYSTORE_NAME = "signing-key.bks"
     private const val KEYSTORE_PASS = "storepass"
 
     fun sign(input: File, output: File, key: PrivateKeyEntry) {
@@ -77,7 +77,7 @@ object ApkSigner {
     }
 
     val keystoreFile by lazy {
-        File(appContext.filesDir, KEYSTORE_NAME)
+        STORED_SIGNING_KEY.file(appContext)
     }
 
     private fun generatePrivateKeyAndCert(): PrivateKeyCertificatePair {

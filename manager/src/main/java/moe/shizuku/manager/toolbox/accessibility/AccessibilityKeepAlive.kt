@@ -2,6 +2,11 @@ package moe.shizuku.manager.toolbox.accessibility
 
 import android.content.Context
 import androidx.core.content.edit
+import moe.shizuku.manager.storage.Area
+import moe.shizuku.manager.storage.StoredPreferences
+import moe.shizuku.manager.storage.open
+
+internal val STORED_KEEP_ALIVE = StoredPreferences("accessibility_keep_alive", Area.CREDENTIAL)
 
 /**
  * What the accessibility keep-alive remembers: whether it is armed, whether it comes back after a restart, and which
@@ -12,12 +17,11 @@ import androidx.core.content.edit
  */
 object AccessibilityKeepAlive {
 
-    const val FILE = "accessibility_keep_alive"
     private const val KEY_ENABLED = "enabled"
     private const val KEY_AUTO_BOOT = "auto_boot"
     private const val KEY_PINNED = "pinned"
 
-    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = STORED_KEEP_ALIVE.open(context)
 
     fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, false)
 

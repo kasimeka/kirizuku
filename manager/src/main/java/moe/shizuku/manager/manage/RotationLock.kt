@@ -2,6 +2,8 @@ package moe.shizuku.manager.manage
 
 import androidx.core.content.edit
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.storage.Keeping
+import moe.shizuku.manager.storage.KeyRule
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.runShellCommand
 
@@ -16,6 +18,9 @@ object RotationLock {
 
     private const val PREF_BASE = "rotation_base"
     private const val PREF_APPLIED = "rotation_applied"
+
+    /** What is on hold now, which a backup leaves out. */
+    internal val KEY_RULES: List<KeyRule> = listOf(KeyRule.Keys(setOf(PREF_BASE, PREF_APPLIED), Keeping.MOMENTARY))
     private const val FIELD = "\u001f"
 
     /** Auto-rotate, user rotation, fixed-to-user and the user rotation mode. */

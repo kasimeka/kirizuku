@@ -324,23 +324,22 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="settings_section_tools">工具</string>
     <string name="settings_section_tools_summary">权限、设置向导、备份、终端和 Intent</string>
     <string name="settings_backup_section">备份和恢复</string>
-    <string name="settings_backup_export">备份设置</string>
-    <string name="settings_backup_export_summary">将应用设置、工具箱列表和 Shell 书签保存为 JSON 文件。</string>
-    <string name="settings_backup_restore">恢复设置</string>
-    <string name="settings_backup_restore_summary">从备份文件替换应用设置、工具箱列表和 Shell 书签。</string>
-    <plurals name="settings_backup_exported">
-        <item quantity="other">已保存 %1$d 项设置。</item>
-    </plurals>
+    <string name="settings_backup_export">备份</string>
+    <string name="settings_backup_export_summary">将设置、扩展及其数据和权限、Shell 历史记录和日志保存到一个文件。</string>
+    <string name="settings_backup_restore_summary">用备份替换 kirizuku 当前的内容。</string>
+    <string name="settings_backup_exported">备份已保存。其中不包含无线调试配对，因此新手机需要重新配对。</string>
+    <string name="settings_backup_unreadable">该文件不是 kirizuku 备份。</string>
+    <string name="settings_backup_too_new">该备份来自更新的版本。请先更新 kirizuku。</string>
+    <string name="settings_backup_damaged">该备份已损坏。未做任何更改。</string>
+    <string name="settings_backup_too_large">该备份过大。未做任何更改。</string>
+    <string name="settings_backup_restore_title">恢复此备份？</string>
+    <string name="settings_backup_restore_message">您的设置和扩展将被备份中的内容替换。备份中的扩展会获得原有的权限，因此请只恢复您自己创建的备份。</string>
+    <string name="settings_backup_restored">备份已恢复。重启 Shizuku 以应用启动相关的更改。</string>
+    <string name="settings_backup_restored_partly">备份已恢复，以下项目除外：%1$s</string>
+    <string name="backup_part_shell">Shell 书签和历史记录</string>
+    <string name="backup_part_autostart">自启动列表（需要 Shizuku 正在运行）</string>
+    <string name="backup_part_logs">日志</string>
     <string name="settings_backup_export_failed">无法保存备份。</string>
-    <string name="settings_backup_unreadable">该文件不是 kirizuku 设置备份。</string>
-    <string name="settings_backup_restore_title">恢复设置？</string>
-    <plurals name="settings_backup_restore_message">
-        <item quantity="other">这将替换 %1$d 项设置和列表。</item>
-    </plurals>
-    <plurals name="settings_backup_restored">
-        <item quantity="other">已恢复 %1$d 项设置。重启 Shizuku 以应用启动相关的更改。</item>
-    </plurals>
-    <string name="settings_backup_restore_failed">无法恢复备份。</string>
     <string name="settings_section_appearance">外观</string>
     <string name="settings_section_appearance_summary">主题、颜色、语言和导航栏</string>
     <string name="settings_theme">主题</string>

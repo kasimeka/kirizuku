@@ -2,7 +2,6 @@ package moe.shizuku.manager.ext.store
 
 import android.content.Context
 import android.os.Build
-import androidx.core.content.edit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
@@ -29,19 +28,14 @@ import moe.shizuku.manager.log.HidingWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.WatchCause
 import moe.shizuku.manager.manage.AppFirewall
-import moe.shizuku.manager.manage.AppOps
 import moe.shizuku.manager.manage.FirewallList
 import moe.shizuku.manager.manage.LabSwitch
 import moe.shizuku.manager.manage.RotationLock
 import moe.shizuku.manager.manage.RotationOverride
 import moe.shizuku.manager.manage.gate.BlockedGates
 import moe.shizuku.manager.service.HidingWatchService
-import moe.shizuku.manager.toolbox.BackupApps
-import moe.shizuku.manager.toolbox.BackupFile
 import moe.shizuku.manager.toolbox.ForegroundHold
-import moe.shizuku.manager.toolbox.SliceBackup
 import moe.shizuku.manager.toolbox.WatchNotice
-import moe.shizuku.manager.toolbox.WhenAbsent
 import moe.shizuku.manager.toolbox.accessibility.AccessibilityKeepAlive
 import moe.shizuku.manager.toolbox.accessibility.AccessibilityKeepAliveService
 import moe.shizuku.manager.toolbox.activities.Activities
@@ -50,8 +44,6 @@ import moe.shizuku.manager.toolbox.forcedark.ForceDark
 import moe.shizuku.manager.toolbox.forcedark.ForceDarkHold
 import moe.shizuku.manager.toolbox.ringerlock.RingerLock
 import moe.shizuku.manager.toolbox.ringerlock.RingerLockService
-import moe.shizuku.manager.toolbox.shell.ShellBookmarks
-import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import rikka.shizuku.Shizuku
 
@@ -65,7 +57,7 @@ interface ExtensionLifecycle {
 object ExtensionHost {
     private val switchRegistry = mutableMapOf<String, LabSwitch>()
     private val foregroundHoldRegistry = mutableListOf<Pair<ExtensionId, ForegroundHold>>()
-    private val backupRegistry = mutableListOf<SliceBackup>()
+    private val restoredRegistry = mutableListOf<(Context) -> Unit>()
     private val lifecycleRegistry = mutableListOf<Pair<ExtensionId, ExtensionLifecycle>>()
     private val activeSessions = mutableMapOf<ExtensionId, ExtensionSession>()
     private val extensionLogger = ExtensionLogger { event, id, ctx ->
@@ -121,34 +113,8 @@ object ExtensionHost {
                 switchRegistry["forcedark"] =
                     ExtensionLabSwitch(ext.manifest.id, ext.manifest.icon, "FORCE_DARK", R.string.tab_force_dark)
             }
-            backupRegistry.add(
-                SliceBackup(
-                    apps =
-                        object : BackupApps {
-                            override val key = "autostart"
-
-                            override fun read() = AppOps.readOpDeniedInstalled(AutoStartGate.OP)
-
-                            override fun write(app: UserPackage, on: Boolean) {
-                                val _ = AppOps.setOpBlocked(app, AutoStartGate.OP, on)
-                            }
-                        }
-                )
-            )
-            backupRegistry.add(
-                SliceBackup(excludedKeys = setOf("ringer_lock_mode"), afterRestore = RingerLockService::refresh)
-            )
-            backupRegistry.add(SliceBackup(excludedKeys = setOf("force_dark_applied", "force_dark_saved_night_mode")))
-            backupRegistry.add(
-                SliceBackup(
-                    files = listOf(BackupFile("accessibility", AccessibilityKeepAlive.FILE, WhenAbsent.CLEAR)),
-                    afterRestore = AccessibilityKeepAliveService::refresh,
-                )
-            )
-            backupRegistry.add(SliceBackup(excludedKeys = setOf("activities_assistant_backup")))
-            backupRegistry.add(
-                SliceBackup(files = listOf(BackupFile("bookmarks", ShellBookmarks.PREFS, WhenAbsent.KEEP)))
-            )
+            restoredRegistry.add(RingerLockService::refresh)
+            restoredRegistry.add(AccessibilityKeepAliveService::refresh)
             foregroundHoldRegistry.add(
                 requireNotNull(ExtensionId.parse("forcedark")) to
                     object : ForegroundHold {
@@ -237,11 +203,14 @@ object ExtensionHost {
             .map { (_, hold) -> hold }
     }
 
-    fun registerBackup(backup: SliceBackup) {
-        synchronized(this) { backupRegistry.add(backup) }
+    /** Before a restore: a running extension would go on with the code and the settings that are being replaced. */
+    fun closeSessions() {
+        val sessions = synchronized(this) { activeSessions.values.toList().also { activeSessions.clear() } }
+        sessions.forEach { it.close() }
     }
 
-    fun backups(): List<SliceBackup> = synchronized(this) { backupRegistry.toList() }
+    /** After a restore: puts the services of the extensions back in step with their settings. */
+    fun restored(context: Context) = synchronized(this) { restoredRegistry.toList() }.forEach { it(context) }
 
     fun registerLifecycle(extensionId: ExtensionId, hook: ExtensionLifecycle) {
         synchronized(this) { lifecycleRegistry.add(extensionId to hook) }
@@ -333,7 +302,6 @@ object ExtensionHost {
         setExtensionEnabled(appContext, extension, false)
         permissions(appContext).revokeAll(id)
         ExtensionPrefs.clearData(appContext, id)
-        appContext.getSharedPreferences("lua_ext_${id.value}", Context.MODE_PRIVATE).edit { clear() }
         val extStore = store(appContext)
         if (!extension.builtIn) {
             val _ = extStore.uninstall(id)

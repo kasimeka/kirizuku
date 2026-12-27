@@ -2,8 +2,13 @@ package moe.shizuku.manager.toolbox.shell
 
 import android.content.Context
 import androidx.core.content.edit
+import moe.shizuku.manager.storage.Area
+import moe.shizuku.manager.storage.StoredPreferences
+import moe.shizuku.manager.storage.open
 import org.json.JSONArray
 import org.json.JSONObject
+
+internal val STORED_HISTORY = StoredPreferences("shell_history", Area.CREDENTIAL)
 
 /**
  * The commands that have been run, newest first.
@@ -18,13 +23,12 @@ import org.json.JSONObject
  */
 object ShellHistory {
 
-    private const val PREFS = "shell_history"
     private const val KEY = "entries"
     private const val LIMIT = 100
 
     data class Entry(val command: String, val ranAt: Long)
 
-    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = STORED_HISTORY.open(context)
 
     fun load(context: Context): List<Entry> =
         runCatching {

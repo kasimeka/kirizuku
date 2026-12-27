@@ -81,7 +81,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -106,8 +105,8 @@ import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.adb.AdbStarter
 import moe.shizuku.manager.manage.CoreSwitch
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
+import moe.shizuku.manager.settings.AppBackup
 import moe.shizuku.manager.settings.BugReportDialogActivity
-import moe.shizuku.manager.settings.SettingsBackup
 import moe.shizuku.manager.start.AdbEnvironment
 import moe.shizuku.manager.start.AdbPortPersistence
 import moe.shizuku.manager.start.applyAdbWithoutDeveloperOptions
@@ -119,6 +118,9 @@ import moe.shizuku.manager.start.startMethodLabelRes
 import moe.shizuku.manager.start.tcpModeRuleFor
 import moe.shizuku.manager.start.turnOffTcpMode
 import moe.shizuku.manager.start.turnOnTcpMode
+import moe.shizuku.manager.storage.ReadBackup
+import moe.shizuku.manager.storage.ReadOutcome
+import moe.shizuku.manager.storage.Refusal
 import moe.shizuku.manager.ui.Detail
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.BarNavigation
@@ -246,7 +248,7 @@ private sealed interface SettingsDialog {
 
     class Battery(val action: () -> Unit) : SettingsDialog
 
-    class Restore(val backup: SettingsBackup.Backup) : SettingsDialog
+    class Restore(val backup: ReadBackup) : SettingsDialog
 
     data object Theme : SettingsDialog
 
@@ -430,17 +432,13 @@ fun SettingsScreen(
     }
 
     val exportLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(AppBackup.MIME_TYPE)) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult
             scope.launch {
-                val count = withContext(Dispatchers.IO) { SettingsBackup.export(context, uri) }
+                val saved = withContext(Dispatchers.IO) { AppBackup.export(context, uri) }
                 Toast.makeText(
                         context,
-                        if (count != null) {
-                            resources.getQuantityString(R.plurals.settings_backup_exported, count, count)
-                        } else {
-                            resources.getString(R.string.settings_backup_export_failed)
-                        },
+                        if (saved) R.string.settings_backup_exported else R.string.settings_backup_export_failed,
                         Toast.LENGTH_LONG,
                     )
                     .show()
@@ -451,16 +449,9 @@ fun SettingsScreen(
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult
             scope.launch {
-                val backup = withContext(Dispatchers.IO) { SettingsBackup.read(context, uri) }
-                if (backup == null) {
-                    Toast.makeText(
-                            context,
-                            R.string.settings_backup_unreadable,
-                            Toast.LENGTH_LONG,
-                        )
-                        .show()
-                } else {
-                    state.dialog = SettingsDialog.Restore(backup)
+                when (val read = withContext(Dispatchers.IO) { AppBackup.read(context, uri) }) {
+                    is ReadOutcome.Ok -> state.dialog = SettingsDialog.Restore(read.backup)
+                    is ReadOutcome.Refused -> Toast.makeText(context, read.why.message(), Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -530,10 +521,11 @@ fun SettingsScreen(
                     }
                     item {
                         BackupSection(
-                            onExport = { exportLauncher.launch(SettingsBackup.fileName()) },
+                            onExport = { exportLauncher.launch(AppBackup.fileName()) },
                             onRestore = {
                                 restoreLauncher.launch(
                                     arrayOf(
+                                        AppBackup.MIME_TYPE,
                                         "application/json",
                                         "text/plain",
                                         "application/octet-stream",
@@ -908,7 +900,7 @@ private fun BackupSection(onExport: () -> Unit, onRestore: () -> Unit) {
         )
         LinkItem(
             Icons.Outlined.Restore,
-            R.string.settings_backup_restore,
+            R.string.restore,
             stringResource(R.string.settings_backup_restore_summary),
             onClick = onRestore,
         )
@@ -1280,38 +1272,27 @@ private fun RestoreDialog(state: SettingsState, open: SettingsDialog.Restore) {
         val resources = LocalResources.current
         ConfirmDialog(
             title = stringResource(R.string.settings_backup_restore_title),
-            message =
-                pluralStringResource(
-                    R.plurals.settings_backup_restore_message,
-                    open.backup.count,
-                    open.backup.count,
-                ),
-            onDismiss = { dialog = null },
+            message = stringResource(R.string.settings_backup_restore_message),
+            onDismiss = {
+                dialog = null
+                open.backup.discard()
+            },
             onConfirm = {
                 dialog = null
-                val oldNightMode = ShizukuSettings.getNightMode()
                 scope.launch {
-                    val count = withContext(Dispatchers.IO) { SettingsBackup.apply(context, open.backup) }
-                    if (count == null) {
-                        Toast.makeText(
-                                context,
-                                R.string.settings_backup_restore_failed,
-                                Toast.LENGTH_LONG,
+                    val receipt = withContext(Dispatchers.IO) { AppBackup.restore(context, open.backup) }
+                    val text =
+                        if (receipt.failed.isEmpty()) {
+                            resources.getString(R.string.settings_backup_restored)
+                        } else {
+                            resources.getString(
+                                R.string.settings_backup_restored_partly,
+                                AppBackup.parts(receipt.failed).joinToString { resources.getString(it) },
                             )
-                            .show()
-                        return@launch
-                    }
-
-                    Toast.makeText(
-                            context,
-                            resources.getQuantityString(R.plurals.settings_backup_restored, count, count),
-                            Toast.LENGTH_LONG,
-                        )
-                        .show()
-
-                    val newNightMode = ShizukuSettings.getNightMode()
+                        }
+                    Toast.makeText(context, text, Toast.LENGTH_LONG).show()
                     ThemeState.refresh()
-                    if (oldNightMode == newNightMode) context.findActivity()?.recreate()
+                    context.findActivity()?.recreate()
                 }
             },
             confirmLabel = stringResource(R.string.restore),
@@ -1596,3 +1577,12 @@ private fun ChoiceDialog(
         }
     }
 }
+
+@StringRes
+private fun Refusal.message(): Int =
+    when (this) {
+        NOT_A_BACKUP -> R.string.settings_backup_unreadable
+        TOO_NEW -> R.string.settings_backup_too_new
+        DAMAGED -> R.string.settings_backup_damaged
+        TOO_LARGE -> R.string.settings_backup_too_large
+    }

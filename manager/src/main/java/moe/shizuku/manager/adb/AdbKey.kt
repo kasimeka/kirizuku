@@ -20,6 +20,7 @@ import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.security.interfaces.RSAPrivateKey
 import java.security.interfaces.RSAPublicKey
+import java.security.spec.InvalidKeySpecException
 import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.RSAKeyGenParameterSpec
 import java.security.spec.RSAPublicKeySpec
@@ -38,10 +39,23 @@ import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.AdbEvent
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.storage.Keeping
+import moe.shizuku.manager.storage.StoredValue
 import moe.shizuku.manager.utils.SelfSignedX509
 import rikka.core.ktx.unsafeLazy
 
 fun appAdbKey(): AdbKey = AdbKey(PreferenceAdbKeyStore(ShizukuSettings.getPreferences()), "kirizuku")
+
+/** The key that this phone's adbd was paired with, out of the encryption that only this install can undo. */
+internal val STORED_ADB_KEY =
+    StoredValue(
+        "adb_key",
+        Keeping.PRIVATE,
+        read = {
+            if (PreferenceAdbKeyStore(ShizukuSettings.getPreferences()).get() == null) null else appAdbKey().encoded
+        },
+        write = { appAdbKey().replaceWith(it) },
+    )
 
 class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
 
@@ -59,6 +73,8 @@ class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
         private const val IV_SIZE_IN_BYTES = 12
         private const val TAG_SIZE_IN_BYTES = 16
         private const val AAD_SIZE_IN_BYTES = 16
+
+        private val KEY_AAD = "adbkey".toByteArray().copyOf(AAD_SIZE_IN_BYTES)
 
         private const val AES_KEY_BITS = 256
 
@@ -193,9 +209,7 @@ class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
     }
 
     private fun getOrCreatePrivateKey(): RSAPrivateKey {
-        val aad = ByteArray(AAD_SIZE_IN_BYTES)
-        "adbkey".toByteArray().copyInto(aad)
-        return adbKeyStore.get()?.let { readPrivateKey(it, aad) } ?: createPrivateKey(aad)
+        return adbKeyStore.get()?.let { readPrivateKey(it, KEY_AAD) } ?: createPrivateKey(KEY_AAD)
     }
 
     /** Null when it cannot be decrypted. Keystores throw vendor-specific runtime exceptions too. */
@@ -211,6 +225,22 @@ class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
             }
             null
         }
+
+    internal val encoded: ByteArray
+        get() = privateKey.encoded
+
+    /** For the next [AdbKey]; this one stays as it is. False when [encoded] is no key of ours. */
+    internal fun replaceWith(encoded: ByteArray): Boolean {
+        val key =
+            try {
+                KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(encoded)) as RSAPrivateKey
+            } catch (_: InvalidKeySpecException) {
+                return false
+            }
+        if (key.modulus.bitLength() != RSA_KEY_BITS) return false
+        adbKeyStore.put(encrypt(key.encoded, KEY_AAD) ?: return false)
+        return true
+    }
 
     private fun createPrivateKey(aad: ByteArray): RSAPrivateKey {
         val keyPairGenerator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA)

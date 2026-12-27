@@ -21,7 +21,13 @@ import moe.shizuku.manager.log.CaptureEvent
 import moe.shizuku.manager.log.CaptureWhat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.storage.Area
+import moe.shizuku.manager.storage.Keeping
+import moe.shizuku.manager.storage.StoredFiles
+import moe.shizuku.manager.storage.file
 import moe.shizuku.manager.utils.newShellProcess
+
+internal val STORED_RECORDINGS = StoredFiles("logcat", Area.EXTERNAL, Keeping.KEPT)
 
 /**
  * The device log through the shell (`READ_LOGS` is signature|privileged since 4.1). The screen gets a bounded ring, the
@@ -36,8 +42,6 @@ object Logcat {
     private const val MAX_MILLIS = 60 * 60 * 1000L
     private const val MAX_BYTES = 24L * 1024 * 1024
     private const val BYTES_PER_KB = 1024
-
-    private const val DIRECTORY = "logcat"
 
     private const val BACKFILL = 40
 
@@ -290,10 +294,7 @@ object Logcat {
             )
     }
 
-    private fun directory(context: Context): File {
-        val app = context.applicationContext
-        return File(app.getExternalFilesDir(null) ?: app.filesDir, DIRECTORY)
-    }
+    private fun directory(context: Context): File = STORED_RECORDINGS.file(context)
 
     /** Newest first. */
     fun sessions(context: Context): List<Session> {
