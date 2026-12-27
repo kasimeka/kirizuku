@@ -9,6 +9,7 @@ import androidx.annotation.StringRes
 import java.security.MessageDigest
 import moe.shizuku.manager.R
 import moe.shizuku.manager.users.InstalledPackages
+import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.utils.Shell
 import moe.shizuku.manager.utils.ShizukuShell
@@ -179,6 +180,16 @@ internal val APP_OPS =
 // Left out: adb's `appops set` exits 0 but changes nothing for SCHEDULE_EXACT_ALARM, WRITE_SETTINGS,
 // MANAGE_EXTERNAL_STORAGE and GET_USAGE_STATS.
 
+private val BATTERY_LISTS = setOf("system", "user")
+
+/** How an app is kept from running, with its data, until it is unfrozen. */
+enum class Freeze(val id: String) {
+    /** The icon stays, greyed out. Android refuses it for a few apps, such as the home screen. */
+    SUSPEND("suspend"),
+    /** The icon goes too. */
+    DISABLE("disable"),
+}
+
 object PackageTools {
 
     /** Local calls where possible; ops, bucket and battery exemption need the shell and come back empty without it. */
@@ -301,17 +312,35 @@ object PackageTools {
         return parts.joinToString("|")
     }
 
+    /** Every app's limit in [user]; empty without an answer. */
+    fun readBuckets(user: UserId, shell: Shell = ShizukuShell): Map<String, StandbyBucket> =
+        shell
+            .output("am get-standby-bucket ${user.shellArg()}")
+            .orEmpty()
+            .lineSequence()
+            .mapNotNull { line ->
+                StandbyBucket.from(line.substringAfterLast(':'))?.let { line.substringBeforeLast(':').trim() to it }
+            }
+            .toMap()
+
     private fun readBucket(app: UserPackage, shell: Shell): StandbyBucket? =
         StandbyBucket.from(shell.output("am get-standby-bucket ${app.shellArgs()}"))
 
-    /** The device-idle allow-list is the package's, in every user. */
-    private fun isBatteryUnrestricted(packageName: String, shell: Shell): Boolean {
-        val output = shell.output("dumpsys deviceidle whitelist") ?: return false
-        // Lines are "<list>,<package>", where the list is "system" or "user".
-        return output.lineSequence().any {
-            it.trim().substringAfter(',', "").trim() == packageName
-        }
-    }
+    private fun isBatteryUnrestricted(packageName: String, shell: Shell): Boolean =
+        packageName in readBatteryUnrestricted(shell)
+
+    /**
+     * The packages that battery optimisation leaves alone, in every user. Lines are "<list>,<package>,<app id>", the
+     * last part only on newer releases. "system-excidle" is not a full exemption.
+     */
+    fun readBatteryUnrestricted(shell: Shell = ShizukuShell): Set<String> =
+        shell
+            .output("dumpsys deviceidle whitelist")
+            .orEmpty()
+            .lineSequence()
+            .map { it.trim().split(',') }
+            .filter { it.size > 1 && it[0] in BATTERY_LISTS }
+            .mapTo(mutableSetOf()) { it[1] }
 
     /** From the native library dir (`.../lib/arm64`): `primaryCpuAbi` is not public SDK. Null without native code. */
     private fun abiOf(ai: ApplicationInfo?): String? =
@@ -397,9 +426,24 @@ object PackageTools {
 
     fun clearData(app: UserPackage, shell: Shell = ShizukuShell): Boolean = shell.ok("pm clear ${app.shellArgs()}")
 
+    /** `pm suspend` exits 0 when Android refuses, so what it prints decides. */
     fun setSuspended(app: UserPackage, suspended: Boolean, shell: Shell = ShizukuShell): Boolean {
         val verb = if (suspended) "suspend" else "unsuspend"
-        return shell.ok("pm $verb ${app.shellArgs()}")
+        return shell.output("pm $verb ${app.shellArgs()}").orEmpty().endsWith("new suspended state: $suspended")
+    }
+
+    /** A suspended app goes on running and starts again at boot, until it is stopped as well. */
+    fun freeze(context: Context, app: UserPackage, how: Freeze, shell: Shell = ShizukuShell): Boolean =
+        when (how) {
+            SUSPEND -> setSuspended(app, true, shell) && forceStop(app, shell)
+            DISABLE -> setDisabled(context, app, true, shell)
+        }
+
+    /** Undoes both ways of freezing. The app stays stopped until it is opened. */
+    fun unfreeze(context: Context, app: UserPackage, shell: Shell = ShizukuShell): Boolean {
+        val isUnsuspended = setSuspended(app, false, shell)
+        val isEnabled = InstalledPackages.one(context, app, 0)?.applicationInfo?.enabled ?: return false
+        return isUnsuspended && (isEnabled || setDisabled(context, app, false, shell))
     }
 
     /** Checked against the package manager's state in the copy's user, not only the exit code. */
@@ -411,8 +455,14 @@ object PackageTools {
     }
 
     /** That user's copy only; the others stay installed. */
-    fun uninstallForUser(context: Context, app: UserPackage, shell: Shell = ShizukuShell): Boolean {
-        shell.ok("pm uninstall ${app.shellArgs()}")
+    fun uninstallForUser(
+        context: Context,
+        app: UserPackage,
+        keepsData: Boolean = false,
+        shell: Shell = ShizukuShell,
+    ): Boolean {
+        val keep = if (keepsData) "-k " else ""
+        shell.ok("pm uninstall $keep${app.shellArgs()}")
         return InstalledPackages.one(context, app, 0) == null
     }
 

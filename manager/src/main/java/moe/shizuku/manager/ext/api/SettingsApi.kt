@@ -1,22 +1,20 @@
 package moe.shizuku.manager.ext.api
 
 import android.content.Context
-import kotlinx.coroutines.runBlocking
 import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.manifest.AndroidSetting
 import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.manifest.ListedUse
 import moe.shizuku.manager.ext.settings.ExtensionSettings
 import moe.shizuku.manager.ext.settings.Reading
-import moe.shizuku.manager.ext.settings.Reviewed
-import moe.shizuku.manager.ext.settings.ReviewedChange
 import moe.shizuku.manager.ext.settings.SettingRefusal
 import moe.shizuku.manager.ext.settings.SettingRight
 import moe.shizuku.manager.ext.settings.SettingWatchers
-import moe.shizuku.manager.ext.settings.SettingsReviews
+import moe.shizuku.manager.ext.settings.WantedValue
 import moe.shizuku.manager.ext.settings.Watched
 import moe.shizuku.manager.ext.settings.Written
 import moe.shizuku.manager.ext.settings.refusalOf
+import moe.shizuku.manager.ext.settings.settingsReview
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ext.vm.LuaValue
 
@@ -91,14 +89,7 @@ private fun ApiCall.keep(): LuaValue {
     right.requireAll(values.keys, ListedUse.CHANGE)
     ExtensionSettings.holderOfAny(values.keys, id)?.let { inUse(it) }
     val current = ExtensionSettings.read(values.keys).known()
-    val changes = values.map { (setting, value) -> ReviewedChange(setting, current[setting], value) }
-    val allowed =
-        when (val reviewed = runBlocking { SettingsReviews.ask(id, changes) }) {
-            is Reviewed.Allowed -> reviewed.settings
-            Reviewed.Refused -> refuse(ApiErrorCode.DENIED, "the user refused")
-            Reviewed.NotShown -> refuse(ApiErrorCode.DENIED, "the extension's screen has to be open to ask the user")
-            Reviewed.Busy -> refuse(ApiErrorCode.BUSY, "the user is looking at other changes")
-        }
+    val allowed = reviewed(settingsReview(values.mapValues { (name, value) -> WantedValue(current[name], value) }))
     val kept = ExtensionSettings.keep(id, values.filterKeys { it in allowed })
     if (kept.isEmpty()) refuse(ApiErrorCode.FAILED, "Android did not take any of them")
     return record("kept" to kept.lua())

@@ -1078,6 +1078,7 @@ private fun RenderNode(
     onChange: (String, LuaValue) -> Unit,
 ) {
     when (node) {
+        is UiNode.AppList -> Unit
         is UiNode.ListContainer -> {
             val content: @Composable () -> Unit = {
                 ScrollingList(

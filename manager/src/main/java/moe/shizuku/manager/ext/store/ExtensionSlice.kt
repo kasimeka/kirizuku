@@ -40,11 +40,11 @@ import moe.shizuku.manager.ext.cap.shownLabel
 import moe.shizuku.manager.ext.cap.shownSummary
 import moe.shizuku.manager.ext.foreground.WatchedApps
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
+import moe.shizuku.manager.ext.review.ExtensionReviews
 import moe.shizuku.manager.ext.runtime.UiNavRequest
 import moe.shizuku.manager.ext.runtime.UiPermissionRequest
 import moe.shizuku.manager.ext.runtime.UiPickerRequest
 import moe.shizuku.manager.ext.settings.ListedSettings
-import moe.shizuku.manager.ext.settings.SettingsReviews
 import moe.shizuku.manager.ext.ui.IconRegistry
 import moe.shizuku.manager.ext.ui.LuaExtensionScreen
 import moe.shizuku.manager.ext.vm.LuaResult
@@ -101,10 +101,10 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
         }
         LifecycleStartEffect(session) {
             session.setShown(true)
-            SettingsReviews.setShown(extension.manifest.id, true)
+            ExtensionReviews.setShown(extension.manifest.id, true)
             onStopOrDispose {
                 session.setShown(false)
-                SettingsReviews.setShown(extension.manifest.id, false)
+                ExtensionReviews.setShown(extension.manifest.id, false)
             }
         }
         val state by session.state.collectAsState()
@@ -181,7 +181,7 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
                 onDecision = session::completePermission,
             )
         }
-        SettingsReviews.Dialog(extension.manifest.id, title)
+        ExtensionReviews.Dialog(extension.manifest.id, title)
     }
 }
 

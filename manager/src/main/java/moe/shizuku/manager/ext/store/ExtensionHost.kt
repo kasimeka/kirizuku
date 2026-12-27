@@ -16,6 +16,7 @@ import moe.shizuku.manager.ext.foreground.ForegroundListeners
 import moe.shizuku.manager.ext.foreground.ForegroundService
 import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.notifications.ExtensionNotifications
+import moe.shizuku.manager.ext.review.ExtensionReviews
 import moe.shizuku.manager.ext.runtime.ExtensionHeadlessRunner
 import moe.shizuku.manager.ext.runtime.ExtensionLogEvent
 import moe.shizuku.manager.ext.runtime.ExtensionLogger
@@ -23,7 +24,6 @@ import moe.shizuku.manager.ext.runtime.ExtensionSession
 import moe.shizuku.manager.ext.server.ServerEvents
 import moe.shizuku.manager.ext.settings.ExtensionSettings
 import moe.shizuku.manager.ext.settings.SettingWatchers
-import moe.shizuku.manager.ext.settings.SettingsReviews
 import moe.shizuku.manager.ext.settings.SettingsWatchService
 import moe.shizuku.manager.ext.shortcuts.Shortcuts
 import moe.shizuku.manager.ext.vm.LuaError
@@ -270,7 +270,7 @@ object ExtensionHost {
             ServerEvents.turnedOn(id)
         } else {
             ServerEvents.turnedOff(appContext, id)
-            SettingsReviews.cancel(id)
+            ExtensionReviews.cancel(id)
             ExtensionSettings.forget(id)
             ExtensionSettings.release(id)
             thread(name = "kiri-ext-settings-undo") { ExtensionSettings.putBack() }
@@ -398,7 +398,7 @@ object ExtensionHost {
     }
 
     fun onSessionClosed(id: ExtensionId, session: ExtensionSession) {
-        SettingsReviews.cancel(id)
+        ExtensionReviews.cancel(id)
         synchronized(this) {
             if (activeSessions[id] === session) activeSessions.remove(id)
         }

@@ -10,6 +10,10 @@ internal data class CapabilityText(@param:StringRes val label: Int, @param:Strin
 internal val CAPABILITY_TEXTS: Map<Capability, CapabilityText> =
     mapOf(
         Capability.APPS_READ to CapabilityText(R.string.capability_apps_read, R.string.capability_apps_read_summary),
+        Capability.APPS_MANAGE to
+            CapabilityText(R.string.capability_apps_manage, R.string.capability_apps_manage_summary),
+        Capability.APPS_MANAGE_KIRIZUKU to
+            CapabilityText(R.string.capability_apps_manage_kirizuku, R.string.capability_apps_manage_kirizuku_summary),
         Capability.APPOPS to CapabilityText(R.string.app_ops, R.string.capability_appops_summary),
         Capability.FIREWALL to CapabilityText(R.string.firewall, R.string.capability_firewall_summary),
         Capability.DISPLAY to CapabilityText(R.string.capability_display, R.string.capability_display_summary),

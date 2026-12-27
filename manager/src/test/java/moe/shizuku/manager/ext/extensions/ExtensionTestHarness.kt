@@ -3,6 +3,7 @@ package moe.shizuku.manager.ext.extensions
 import java.io.File
 import moe.shizuku.manager.ext.api.ApiArgs
 import moe.shizuku.manager.ext.api.ApiContract
+import moe.shizuku.manager.ext.api.ApiMethod
 import moe.shizuku.manager.ext.api.ApiNamespace
 import moe.shizuku.manager.ext.api.Changes
 import moe.shizuku.manager.ext.api.Followed
@@ -60,6 +61,8 @@ internal object ExtensionTestHarness {
                 .forEach { method ->
                     if (method.isFollowed) {
                         onFollowed(method.name, { Followed(Changes()) { true } }) { handler(method.name, args) }
+                    } else if (method.needs == ApiMethod.Needs.BY_ARGUMENTS) {
+                        onNeeding(method.name, { setOf(method.capability) }) { handler(method.name, args) }
                     } else {
                         on(method.name) { handler(method.name, args) }
                     }

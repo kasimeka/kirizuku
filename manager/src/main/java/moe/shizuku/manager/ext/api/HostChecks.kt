@@ -1,6 +1,10 @@
 package moe.shizuku.manager.ext.api
 
+import kotlinx.coroutines.runBlocking
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
+import moe.shizuku.manager.ext.review.ExtensionReviews
+import moe.shizuku.manager.ext.review.Review
+import moe.shizuku.manager.ext.review.Reviewed
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.users.UserId
@@ -31,6 +35,21 @@ internal fun ApiArgs.user(): UserId = intOrNull("user_id", 0..Int.MAX_VALUE)?.le
 
 /** `package_name`, for the user in `user_id` or else the one this app runs for. */
 internal fun ApiArgs.app(): UserPackage = UserPackage(user(), packageName("package_name").value)
+
+/** One to [LIST_ROWS_MAX] tables in `apps`, each as [app] reads it. */
+internal fun ApiArgs.apps(): Set<UserPackage> =
+    records("apps", LIST_ROWS_MAX)
+        .ifEmpty { refuse(ApiErrorCode.INVALID, "'apps' must be 1 to $LIST_ROWS_MAX tables") }
+        .mapTo(LinkedHashSet()) { it.app() }
+
+/** Shows the user all of it and waits, for what they leave ticked. */
+internal fun <K> ApiCall.reviewed(review: Review<K>): Set<K> =
+    when (val answer = runBlocking { ExtensionReviews.ask(context.extensionId, review) }) {
+        is Reviewed.Allowed -> answer.keys
+        Reviewed.Refused -> refuse(ApiErrorCode.DENIED, "the user refused")
+        Reviewed.NotShown -> refuse(ApiErrorCode.DENIED, "the extension's screen has to be open to ask the user")
+        Reviewed.Busy -> refuse(ApiErrorCode.BUSY, "the user is looking at other changes")
+    }
 
 internal fun UserPackage.lua(vararg more: Pair<String, LuaValue?>): LuaValue =
     record("package_name" to packageName.lua(), "user_id" to user.value.lua(), *more)

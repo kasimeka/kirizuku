@@ -903,6 +903,10 @@
     <string name="ext_module_disabled_toast">Enable this module to open it.</string>
     <string name="capability_apps_read">Read installed apps</string>
     <string name="capability_apps_read_summary">List apps, labels, and users</string>
+    <string name="capability_apps_manage">Manage apps</string>
+    <string name="capability_apps_manage_summary">Freeze, limit, uninstall and restore any app except kirizuku</string>
+    <string name="capability_apps_manage_kirizuku">Manage kirizuku</string>
+    <string name="capability_apps_manage_kirizuku_summary">Freeze, limit or uninstall kirizuku itself, which can stop it from working</string>
     <string name="capability_appops_summary">Read and change per-app operation modes</string>
     <string name="capability_firewall_summary">Block or allow app network access</string>
     <string name="capability_display">Display overrides</string>
@@ -974,6 +978,10 @@
     <string name="listed_use_read">Reads</string>
     <string name="listed_use_change">Reads and changes</string>
     <string name="settings_watch_notification_title">Watching Android’s settings</string>
+    <string name="uninstall_review_title">%1$s wants to uninstall apps</string>
+    <string name="uninstall_review_text">Their data is deleted too. Untick what you want to keep.</string>
+    <string name="uninstall_review_keeps_data">Their data stays on the phone. Untick what you want to keep.</string>
+    <string name="uninstall_review_confirm">Uninstall %1$d</string>
     <string name="settings_review_title">%1$s wants to change settings for good</string>
     <string name="settings_review_text">These stay changed, also when you turn the extension off or remove it. Untick what you want to leave as it is.</string>
     <string name="settings_review_change">Change %1$d</string>

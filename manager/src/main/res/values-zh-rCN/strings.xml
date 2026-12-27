@@ -878,6 +878,10 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="ext_module_disabled_toast">请先启用此模块再打开。</string>
     <string name="capability_apps_read">读取已安装的应用</string>
     <string name="capability_apps_read_summary">列出应用、名称和用户</string>
+    <string name="capability_apps_manage">管理应用</string>
+    <string name="capability_apps_manage_summary">冻结、限制、卸载和恢复除 kirizuku 以外的任何应用</string>
+    <string name="capability_apps_manage_kirizuku">管理 kirizuku</string>
+    <string name="capability_apps_manage_kirizuku_summary">冻结、限制或卸载 kirizuku 本身，可能导致其无法工作</string>
     <string name="capability_appops_summary">读取并更改每个应用的操作模式</string>
     <string name="capability_firewall_summary">阻止或允许应用访问网络</string>
     <string name="capability_display">显示覆盖</string>
@@ -949,6 +953,10 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="listed_use_read">读取</string>
     <string name="listed_use_change">读取并更改</string>
     <string name="settings_watch_notification_title">正在监听 Android 设置</string>
+    <string name="uninstall_review_title">%1$s 想要卸载应用</string>
+    <string name="uninstall_review_text">应用数据也会一并删除。取消勾选想保留的应用。</string>
+    <string name="uninstall_review_keeps_data">应用数据会保留在手机上。取消勾选想保留的应用。</string>
+    <string name="uninstall_review_confirm">卸载 %1$d 个</string>
     <string name="settings_review_title">%1$s 想要永久更改设置</string>
     <string name="settings_review_text">即使你关闭或移除此扩展，这些更改也会保留。取消勾选想保持原样的项目。</string>
     <string name="settings_review_change">更改 %1$d 项</string>

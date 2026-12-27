@@ -4,6 +4,7 @@ import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.utils.RecordingShell
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,11 +31,37 @@ class PackageToolsShellTest {
 
     @Test
     fun `suspending and unsuspending a work copy names its user`() {
-        val shell = RecordingShell()
+        val shell = RecordingShell { "Package com.bank new suspended state: ${"unsuspend" !in it}" }
 
-        PackageTools.setSuspended(workBank, suspended = true, shell = shell)
-        PackageTools.setSuspended(workBank, suspended = false, shell = shell)
+        assertTrue(PackageTools.setSuspended(workBank, suspended = true, shell = shell))
+        assertTrue(PackageTools.setSuspended(workBank, suspended = false, shell = shell))
         assertEquals(listOf("pm suspend --user 13 com.bank", "pm unsuspend --user 13 com.bank"), shell.commands)
+    }
+
+    @Test
+    fun `an app that Android refuses to suspend is not suspended, though the command succeeds`() {
+        val shell = RecordingShell { "Package com.bank new suspended state: false" }
+
+        assertFalse(PackageTools.setSuspended(workBank, suspended = true, shell = shell))
+    }
+
+    @Test
+    fun `every app's background limit is read from one answer`() {
+        val shell = RecordingShell {
+            if (it == "am get-standby-bucket --user 13") "com.bank: 45\ncom.shop: 10\nbroken" else null
+        }
+
+        assertEquals(
+            mapOf("com.bank" to StandbyBucket.RESTRICTED, "com.shop" to StandbyBucket.ACTIVE),
+            PackageTools.readBuckets(UserId(13), shell),
+        )
+    }
+
+    @Test
+    fun `an app is exempt from battery optimisation with or without its id behind it`() {
+        val shell = RecordingShell { "system-excidle,com.clock,10063\nsystem,com.phone,1001\nuser,com.bank" }
+
+        assertEquals(setOf("com.phone", "com.bank"), PackageTools.readBatteryUnrestricted(shell))
     }
 
     @Test

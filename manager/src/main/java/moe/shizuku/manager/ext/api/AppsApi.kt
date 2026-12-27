@@ -49,6 +49,7 @@ internal fun appsApi(app: Context): ApiNamespace =
                 )
             }
         }
+        appActions(app)
         on("launchable") {
             paged("apps.launchable", LIST_ROWS_MAX, { UserApps.launchablePerPackage(app) }) { shared ->
                 record(
