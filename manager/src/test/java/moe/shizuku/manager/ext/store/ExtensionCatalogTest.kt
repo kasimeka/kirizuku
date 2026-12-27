@@ -261,10 +261,13 @@ class ExtensionCatalogTest {
         return ExtensionCatalog.parseIndexJson(File(root, "index.json").readText(), repo, languages)
     }
 
-    private fun filesEntry(languages: List<String> = emptyList()): CatalogEntry {
-        val manifest = ExtensionTestHarness.filesExtension.resolve("manifest.lua").readText()
-        return checkNotNull(ExtensionCatalog.onlyEntry(ExtensionRepo(fullName = FILES_REPO), manifest, languages))
-    }
+    /** The built-in extensions that each have a repository. */
+    private fun ownEntries(languages: List<String> = emptyList()): List<CatalogEntry> =
+        listOf("files", "app-manager").map { id ->
+            val manifest = ExtensionTestHarness.extensionDir(id).resolve("manifest.lua").readText()
+            val repo = ExtensionRepo(fullName = checkNotNull(ExtensionTestHarness.loadManifest(id).repo).value)
+            checkNotNull(ExtensionCatalog.onlyEntry(repo, manifest, languages))
+        }
 
     @Test
     fun `a repository that is one extension for another API is left out`() {
@@ -275,9 +278,9 @@ class ExtensionCatalogTest {
 
     @Test
     fun `the built-in extensions are the ones the indexes name`() {
-        val indexed = officialIndex() to listOf(filesEntry())
-        assertEquals(19, indexed.first.size)
-        assertEquals(listOf("files"), indexed.second.map { it.moduleId })
+        val indexed = officialIndex() to ownEntries()
+        assertEquals(13, indexed.first.size)
+        assertEquals(listOf("files", "app-manager"), indexed.second.map { it.moduleId })
         assertEquals(indexed.first.map { "${it.moduleId}.zip" }, indexed.first.map { it.assetName })
         for (entry in indexed.first + indexed.second) {
             val manifest = ExtensionTestHarness.loadManifest(entry.moduleId)
@@ -289,15 +292,11 @@ class ExtensionCatalogTest {
     @Test
     fun `an extension has the same Chinese name in its manifest and its index`() {
         val chinese = listOf("zh-Hans")
-        for (entry in officialIndex(chinese) + filesEntry(chinese)) {
+        for (entry in officialIndex(chinese) + ownEntries(chinese)) {
             val manifest = ExtensionTestHarness.loadManifest(entry.moduleId)
             assertEquals(setOf("zh-Hans"), manifest.translations.keys)
             val named = manifest.inFirstOf(chinese)
             assertEquals(entry.name to entry.description, named.name to named.description)
         }
-    }
-
-    private companion object {
-        const val FILES_REPO = "kasimeka/kiri-files"
     }
 }

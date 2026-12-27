@@ -18,11 +18,12 @@ import moe.shizuku.manager.ext.vm.asMapOrNull
 
 /** Shared hermetic loader and capability stubs for Lua extension tests. */
 internal object ExtensionTestHarness {
-    private const val FILES_ID = "files"
     val filesExtension: File = File(checkNotNull(System.getProperty("kirizuku.filesExtension")))
+    val appManagerExtension: File = File(checkNotNull(System.getProperty("kirizuku.appManagerExtension")))
+    private val ownRepository = mapOf("files" to filesExtension, "app-manager" to appManagerExtension)
 
     /** The source of the built-in extension [id]. */
-    fun extensionDir(id: String): File = if (id == FILES_ID) filesExtension else File("src/main/assets/extensions/$id")
+    fun extensionDir(id: String): File = ownRepository[id] ?: File("src/main/assets/extensions/$id")
 
     val prelude: String by lazy { loadBundledAsset("_prelude.lua") }
 

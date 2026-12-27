@@ -30,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
+import moe.shizuku.manager.ext.appmanager.AppManager
 import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ext.store.ExtensionToolboxItem
@@ -95,6 +96,7 @@ class ExtensionOpenActivity : ComponentActivity() {
             intent
                 .getStringExtra(EXTRA_EXTENSION)
                 ?.let(ExtensionId::parse)
+                ?.let(AppManager::inPlaceOf)
                 ?.let(ExtensionHost::find)
                 ?.let(::ExtensionToolboxItem)
         val manifest = item?.extension?.takeIf { it.enabled }?.manifest

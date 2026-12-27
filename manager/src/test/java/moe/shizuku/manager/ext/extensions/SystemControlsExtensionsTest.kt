@@ -8,15 +8,12 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.ext.api.ApiArgs
 import moe.shizuku.manager.ext.cap.CapabilityRegistry
-import moe.shizuku.manager.ext.runtime.ExtensionHeadlessRunner
 import moe.shizuku.manager.ext.runtime.ExtensionSession
 import moe.shizuku.manager.ext.runtime.UiScreenState
 import moe.shizuku.manager.ext.ui.UiDialog
 import moe.shizuku.manager.ext.ui.UiNode
-import moe.shizuku.manager.ext.vm.LuaResult
 import moe.shizuku.manager.ext.vm.LuaValue
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -186,102 +183,6 @@ class SystemControlsExtensionsTest {
                     assertTrue("expected set_density in $applied", appliedLatch.await(3, TimeUnit.SECONDS))
                     assertTrue("expected 380 in $applied", "set_density:380" in applied)
                 }
-        } finally {
-            scope.cancel()
-        }
-    }
-
-    @Test
-    fun `firewall extension supports headless hooks and screen UI`() {
-        val registry =
-            CapabilityRegistry(
-                ExtensionTestHarness.coreFunctions(),
-                listOf(
-                    fakeApi("firewall") { method, _ ->
-                        when (method) {
-                            "status" ->
-                                LuaValue.map(
-                                    "supported" to LuaValue.Bool(true),
-                                    "mobile_only_supported" to LuaValue.Bool(true),
-                                    "gate_on" to LuaValue.Bool(true),
-                                    "chain_on" to LuaValue.Bool(true),
-                                    "blocked_count" to LuaValue.of(1),
-                                )
-                            "rules" ->
-                                page(
-                                    LuaValue.map(
-                                        "user_id" to LuaValue.of(0),
-                                        "package_name" to LuaValue.of("com.blocked"),
-                                        "blocked" to LuaValue.Bool(true),
-                                        "mobile_only" to LuaValue.Bool(false),
-                                    )
-                                )
-                            else -> LuaValue.Nil
-                        }
-                    },
-                    fakeApi("apps") { _, _ ->
-                        page(
-                            LuaValue.map(
-                                "package_name" to LuaValue.of("com.blocked"),
-                                "user_id" to LuaValue.of(0),
-                                "own_user" to LuaValue.Bool(true),
-                                "label" to LuaValue.of("Blocked App"),
-                                "system" to LuaValue.Bool(false),
-                                "disabled" to LuaValue.Bool(false),
-                                "has_launcher" to LuaValue.Bool(true),
-                            )
-                        )
-                    },
-                    fakeApi("pins") { _, _ -> page() },
-                    fakeApi("prefs") { _, _ -> LuaValue.Bool(true) },
-                ),
-            )
-        val runner = ExtensionHeadlessRunner(prelude, registry)
-        val manifest = loadManifest("firewall")
-        val entry = loadEntry("firewall")
-
-        assertEquals(
-            LuaResult.Ok(LuaValue.Bool(true)),
-            runner.callHook(manifest, entry, "is_supported", moduleLoader = moduleLoader("firewall")),
-        )
-        assertEquals(
-            LuaResult.Ok(LuaValue.Bool(true)),
-            runner.callHook(manifest, entry, "is_active", moduleLoader = moduleLoader("firewall")),
-        )
-        assertEquals(
-            LuaResult.Ok(LuaValue.Bool(true)),
-            runner.callHook(manifest, entry, "switch_is_on", moduleLoader = moduleLoader("firewall")),
-        )
-        assertEquals(
-            LuaResult.Ok(LuaValue.Bool(false)),
-            runner.callHook(
-                manifest,
-                entry,
-                "switch_apply",
-                LuaValue.Bool(false),
-                moduleLoader = moduleLoader("firewall"),
-            ),
-        )
-
-        val loaded = CountDownLatch(1)
-        val scope = CoroutineScope(Dispatchers.Default)
-        try {
-            ExtensionSession(manifest, prelude, entry, moduleLoader("firewall"), registry).use { session ->
-                scope.launch {
-                    session.state.collect { st ->
-                        if (
-                            st is UiScreenState.Ready &&
-                                st.screen.topBar?.displayMenu != null &&
-                                st.screen.body is UiNode.ListContainer
-                        ) {
-                            assertNotNull(st.screen.topBar?.filterButton)
-                            loaded.countDown()
-                        }
-                    }
-                }
-                session.start()
-                assertTrue("expected firewall screen ready", loaded.await(3, TimeUnit.SECONDS))
-            }
         } finally {
             scope.cancel()
         }

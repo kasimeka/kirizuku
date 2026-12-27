@@ -286,15 +286,23 @@ def filesExtensionAsset = tasks.register("filesExtensionAsset", BundleExtension)
     outputDir = layout.buildDirectory.dir("generated/filesExtensionAsset")
 }
 
+def appManagerExtensionAsset = tasks.register("appManagerExtensionAsset", BundleExtension) {
+    sourceDir = rootProject.ext.kiriAppManagerDir
+    extensionId = "app-manager"
+    outputDir = layout.buildDirectory.dir("generated/appManagerExtensionAsset")
+}
+
 // StubApkTest builds a stub APK around the real stub dex.
 tasks.withType(Test).configureEach {
     def hostNativeDir = new File(rootProject.ext.kirizukuExtensionsApiDir, "extensions/build/host-native")
     def kishRecordsFile = new File(rootProject.ext.kirizukuApiDir, "kish/src/main/rust/kish-records.jsonl")
     dependsOn gradle.includedBuild("kirizuku-extensions-api").task(":extensions:buildHostKirilua")
     def filesExtensionDir = rootProject.ext.kiriFilesDir
+    def appManagerExtensionDir = rootProject.ext.kiriAppManagerDir
     def stubDexDir = stubDex.flatMap { it.outputDir }
     inputs.dir(stubDexDir)
     inputs.files(fileTree(filesExtensionDir) { include "**/*.lua" })
+    inputs.files(fileTree(appManagerExtensionDir) { include "**/*.lua" })
     // SchemaTest compares it with the record types; KishRecordsTest, PairingNativeRecordsTest and StarterSpoolTest
     // read the natives' sample records against it.
     inputs.files(
@@ -306,6 +314,7 @@ tasks.withType(Test).configureEach {
     doFirst {
         systemProperty "kirizuku.stubDex", new File(stubDexDir.get().asFile, "stub_shizuku.dex").path
         systemProperty "kirizuku.filesExtension", filesExtensionDir.path
+        systemProperty "kirizuku.appManagerExtension", appManagerExtensionDir.path
         systemProperty "kirizuku.kishRecords", kishRecordsFile.path
         systemProperty "java.library.path", hostNativeDir.path
     }
@@ -322,6 +331,7 @@ androidComponents {
         variant.sources.assets?.addGeneratedSourceDirectory(kishDex) { it.outputDir }
         variant.sources.assets?.addGeneratedSourceDirectory(serverHashAsset) { it.outputDir }
         variant.sources.assets?.addGeneratedSourceDirectory(filesExtensionAsset) { it.outputDir }
+        variant.sources.assets?.addGeneratedSourceDirectory(appManagerExtensionAsset) { it.outputDir }
     }
     onVariants(selector().withBuildType("release")) { variant ->
         def name = variant.name.capitalize()

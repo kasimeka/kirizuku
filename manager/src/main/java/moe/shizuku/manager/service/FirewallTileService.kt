@@ -4,19 +4,26 @@ import android.content.Context
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Shield
 import moe.shizuku.manager.R
-import moe.shizuku.manager.ext.store.ExtensionHost
+import moe.shizuku.manager.ext.appmanager.AppManager
+import moe.shizuku.manager.ext.appmanager.AppManagerFeature
+import moe.shizuku.manager.manage.FirewallChain
 import moe.shizuku.manager.manage.LabSwitch
 
-/** Quick Settings tile proxy delegating to the `firewall` Lua extension switch. */
-class FirewallTileService : LabTileService(FirewallExtensionSwitch)
+/** Whether the blocks of App manager's Block network are in force. */
+class FirewallTileService : LabTileService(FirewallSwitch)
 
-internal object FirewallExtensionSwitch : LabSwitch {
+internal object FirewallSwitch : LabSwitch {
     override val name: String = "FIREWALL"
     override val label: Int = R.string.firewall
     override val image = Icons.Outlined.Shield
 
-    override fun isOn(): Boolean? = ExtensionHost.switchFor("firewall")?.isOn()
+    override fun isOn(): Boolean? =
+        if (AppManager.isOn()) FirewallChain.isOn()?.let { it && AppManagerFeature.FIREWALL.isOn() } else null
 
-    override fun apply(context: Context, on: Boolean): Boolean? =
-        ExtensionHost.switchFor("firewall")?.apply(context, on)
+    override fun apply(context: Context, on: Boolean): Boolean? {
+        if (!AppManager.isOn()) return null
+        if (on && !AppManagerFeature.FIREWALL.isOn()) AppManagerFeature.FIREWALL.set(context, true)
+        val _ = FirewallChain.setOn(on)
+        return isOn()
+    }
 }

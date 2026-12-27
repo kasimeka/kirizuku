@@ -58,7 +58,10 @@ internal object ExtensionApps {
     /** What the user has of the extension's app, none when it is not installed. */
     fun parts(context: Context, manifest: ExtensionManifest): Set<ExtensionAppPart> {
         val app = manifest.app ?: return emptySet()
-        val packageName = extensionPackage(context.packageName, manifest.id)
+        return partsOf(context, extensionPackage(context.packageName, manifest.id), app)
+    }
+
+    private fun partsOf(context: Context, packageName: String, app: ExtensionApp): Set<ExtensionAppPart> {
         val installed = metaData(context, packageName)?.takeIf { it.containsKey(APP_DIGEST_META_DATA) }
         return when {
             installed == null -> emptySet()
@@ -106,6 +109,16 @@ internal object ExtensionApps {
             } finally {
                 val _ = folder.deleteRecursively()
             }
+        }
+    }
+
+    /** Gives [new] what the user has of the app of [old], whose place it took. */
+    suspend fun replace(context: Context, old: ExtensionId, new: ExtensionManifest) {
+        val app = new.app ?: return
+        val had = partsOf(context, extensionPackage(context.packageName, old), app)
+        if (had.isEmpty()) return
+        if (set(context, new, parts(context, new) + had) == AppChange.Done) {
+            val _ = remove(context, old)
         }
     }
 

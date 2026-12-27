@@ -29,6 +29,7 @@ kirizuku’s tools are sandboxed **Lua 5.4.9** modules powered by the standalone
 | --- | --- |
 | [kirizuku-extensions](https://github.com/kasimeka/kirizuku-extensions) | The official extensions, most of them built in |
 | [kiri-files](https://github.com/kasimeka/kiri-files) | The file manager, built in |
+| [kiri-app-manager](https://github.com/kasimeka/kiri-app-manager) | Installs, freezes, limits and uninstalls apps, and changes what they may do, built in |
 | [kiri-screenshot](https://github.com/kasimeka/kiri-screenshot) | Lossless PNG screenshots with the phone's own buttons, instead of MIUI's JPEGs |
 
 - **Contribute or browse official extensions:** Open a PR against **[kasimeka/kirizuku-extensions](https://github.com/kasimeka/kirizuku-extensions)** to contribute official or optional modules.

@@ -36,6 +36,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.ext.appmanager.AppManager
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.ErrorClass
@@ -117,8 +118,7 @@ class HidingWatchService : Service() {
 
         fun isArmed(): Boolean = HidingLists.hasWorkToDo() || hasAuxWork()
 
-        internal fun rotationHasWork(): Boolean =
-            ExtensionHost.isExtensionEnabled("rotation") && RotationOverride.hasForceWork()
+        internal fun rotationHasWork(): Boolean = AppManager.isOn() && RotationOverride.hasForceWork()
 
         internal fun hasAuxWork(): Boolean = holds().any { it.hasWork() } || rotationHasWork()
 

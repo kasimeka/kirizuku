@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.core.net.toUri
 import java.io.IOException
 import java.io.InputStream
-import moe.shizuku.manager.ext.manifest.ExtensionId
+import moe.shizuku.manager.ext.appmanager.AppManager
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.files.FileJobRunner
 import moe.shizuku.manager.files.FileSearches
@@ -53,7 +53,7 @@ internal fun publicApi(app: Context): List<ApiNamespace> =
     )
 
 private class DeviceFileHandover(private val app: Context) : FileHandover {
-    private val installer = requireNotNull(ExtensionId.parse("install"))
+    private val installer = AppManager.ID
 
     override fun access(): FilesBackend.Mode = FilesBackend.mode()
 

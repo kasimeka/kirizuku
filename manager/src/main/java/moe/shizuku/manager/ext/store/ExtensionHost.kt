@@ -7,6 +7,7 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ext.api.publicApi
 import moe.shizuku.manager.ext.app.ExtensionApps
+import moe.shizuku.manager.ext.appmanager.AppManager
 import moe.shizuku.manager.ext.cap.AppCoreFunctions
 import moe.shizuku.manager.ext.cap.CapabilityRegistry
 import moe.shizuku.manager.ext.cap.ExtensionPermissions
@@ -36,19 +37,14 @@ import moe.shizuku.manager.log.ExtensionWhat
 import moe.shizuku.manager.log.HidingWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.WatchCause
-import moe.shizuku.manager.manage.AppFirewall
-import moe.shizuku.manager.manage.FirewallList
 import moe.shizuku.manager.manage.LabSwitch
-import moe.shizuku.manager.manage.RotationLock
-import moe.shizuku.manager.manage.RotationOverride
-import moe.shizuku.manager.manage.gate.BlockedGates
-import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.toolbox.ForegroundHold
 import moe.shizuku.manager.toolbox.WatchNotice
 import moe.shizuku.manager.toolbox.accessibility.AccessibilityKeepAlive
 import moe.shizuku.manager.toolbox.accessibility.AccessibilityKeepAliveService
 import moe.shizuku.manager.toolbox.activities.Activities
 import moe.shizuku.manager.toolbox.autostart.AutoStartGate
+import moe.shizuku.manager.toolbox.autostart.settleAutoStart
 import moe.shizuku.manager.toolbox.forcedark.ForceDark
 import moe.shizuku.manager.toolbox.forcedark.ForceDarkHold
 import moe.shizuku.manager.toolbox.ringerlock.RingerLock
@@ -106,26 +102,20 @@ object ExtensionHost {
         synchronized(this) {
             if (builtInsInitialized) return
             val app = context.applicationContext
+            AppManager.carryOver(app)
             val effective = store(app).listEffective().associateBy { it.manifest.id.value }
-            effective["firewall"]?.let { fw ->
-                switchRegistry["firewall"] =
-                    ExtensionLabSwitch(fw.manifest.id, fw.manifest.icon, "FIREWALL", R.string.firewall)
-            }
             effective["autostart"]?.let { ext ->
                 switchRegistry["autostart"] =
                     ExtensionLabSwitch(ext.manifest.id, ext.manifest.icon, "AUTOSTART", R.string.tab_autostart)
             }
-            effective["forcedark"]?.let { ext ->
-                switchRegistry["forcedark"] =
-                    ExtensionLabSwitch(ext.manifest.id, ext.manifest.icon, "FORCE_DARK", R.string.tab_force_dark)
-            }
+            restoredRegistry.add(AppManager::carryOver)
             restoredRegistry.add(RingerLockService::refresh)
             restoredRegistry.add(AccessibilityKeepAliveService::refresh)
             restoredRegistry.add(Shortcuts::refresh)
             restoredRegistry.add(ForegroundService::refresh)
             restoredRegistry.add(SettingsWatchService::refresh)
             foregroundHoldRegistry.add(
-                requireNotNull(ExtensionId.parse("forcedark")) to
+                AppManager.ID to
                     object : ForegroundHold {
                         override fun hasWork() = ForceDark.hasWorkToDo()
 
@@ -237,30 +227,10 @@ object ExtensionHost {
             session?.close()
         }
         when (id.value) {
-            "firewall" -> {
-                val _ = runCatching {
-                    BlockedGates.set("FIREWALL", enabled, FirewallList::readFirewallBlockedInstalled) { app, block ->
-                        AppFirewall.setNetworkBlocked(appContext, app, block)
-                    }
-                }
-            }
             "autostart" -> {
                 val _ = runCatching { AutoStartGate.setOn(enabled) }
             }
-            "forcedark" -> {
-                ForceDark.setEnabled(enabled)
-                if (!enabled) {
-                    val _ = runCatching { ForceDarkHold.restoreAlways() }
-                }
-                HidingWatchService.refresh(appContext)
-            }
-            "rotation" -> {
-                val _ = runCatching { RotationOverride.setEnabled(enabled) }
-                if (!enabled) {
-                    val _ = runCatching { RotationLock.restore() }
-                }
-                HidingWatchService.refresh(appContext)
-            }
+            AppManager.ID.value -> AppManager.switched(appContext, enabled)
             "ringerlock" -> RingerLock.setEnabled(appContext, enabled)
         }
         if (extension.manifest.hooks.onShortcut) Shortcuts.refresh(appContext)
@@ -358,7 +328,14 @@ object ExtensionHost {
     private fun onServerStarted(context: Context) {
         val extStore = store(context)
         thread(name = "kiri-ext-apps") {
-            runBlocking { ExtensionApps.tidy(context, extStore.listEffective().map { it.manifest }) }
+            settleAutoStart(extStore)
+            runBlocking {
+                extStore
+                    .listEffective()
+                    .firstOrNull { it.manifest.id == AppManager.ID && it.enabled }
+                    ?.let { ExtensionApps.replace(context, AppManager.INSTALLER, it.manifest) }
+                ExtensionApps.tidy(context, extStore.listEffective().map { it.manifest })
+            }
         }
         Shortcuts.refresh(context)
         ForegroundService.refresh(context)

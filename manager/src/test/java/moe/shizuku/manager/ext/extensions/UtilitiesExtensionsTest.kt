@@ -10,7 +10,6 @@ import moe.shizuku.manager.ext.api.ApiArgs
 import moe.shizuku.manager.ext.cap.CapabilityRegistry
 import moe.shizuku.manager.ext.runtime.ExtensionHeadlessRunner
 import moe.shizuku.manager.ext.runtime.ExtensionSession
-import moe.shizuku.manager.ext.runtime.UiPickerRequest
 import moe.shizuku.manager.ext.runtime.UiScreenState
 import moe.shizuku.manager.ext.ui.UiDialog
 import moe.shizuku.manager.ext.ui.UiNode
@@ -162,96 +161,6 @@ class UtilitiesExtensionsTest {
                 assertTrue("expected 3F51B5:VIBRANT in $applied", appliedLatch.await(3, TimeUnit.SECONDS))
                 assertTrue("expected 3F51B5:VIBRANT in $applied", applied.contains("3F51B5:VIBRANT"))
             }
-        } finally {
-            scope.cancel()
-        }
-    }
-
-    @Test
-    fun `mergesplits extension picks bundle toggles mode and merges via SAF`() {
-        var merged = emptyList<String>()
-        val mergedLatch = CountDownLatch(1)
-        val registry =
-            CapabilityRegistry(
-                coreFunctions(),
-                listOf(
-                    fakeApi("apks") { method, args ->
-                        when (method) {
-                            "open" ->
-                                LuaValue.map(
-                                    "bundle" to LuaValue.of("token"),
-                                    "device_defaults" to LuaValue.array(LuaValue.of("base.apk")),
-                                    "file_name" to LuaValue.of("demo.apks"),
-                                    "suggested_output" to LuaValue.of("demo-merged.apk"),
-                                    "splits" to
-                                        LuaValue.array(
-                                            LuaValue.map(
-                                                "name" to LuaValue.of("base.apk"),
-                                                "size" to LuaValue.of(100),
-                                                "base" to LuaValue.Bool(true),
-                                                "matches_device" to LuaValue.Bool(true),
-                                            ),
-                                            LuaValue.map(
-                                                "name" to LuaValue.of("split_config.x86.apk"),
-                                                "size" to LuaValue.of(50),
-                                                "base" to LuaValue.Bool(false),
-                                                "matches_device" to LuaValue.Bool(false),
-                                            ),
-                                        ),
-                                )
-                            "merge" -> {
-                                merged = args.texts("entries", 8)
-                                mergedLatch.countDown()
-                                LuaValue.map("job" to LuaValue.of(1))
-                            }
-                            "job" -> LuaValue.map("state" to LuaValue.of("done"), "size" to LuaValue.of(150))
-                            else -> LuaValue.Nil
-                        }
-                    }
-                ),
-            )
-        val ready = CountDownLatch(1)
-        val bundleLoaded = CountDownLatch(1)
-        val scope = CoroutineScope(Dispatchers.Default)
-        try {
-            ExtensionSession(
-                    loadManifest("mergesplits"),
-                    prelude,
-                    loadEntry("mergesplits"),
-                    moduleLoader("mergesplits"),
-                    registry,
-                    pickerHandler = { req ->
-                        when (req) {
-                            is UiPickerRequest.OpenDocument -> listOf("content://demo.apks")
-                            is UiPickerRequest.CreateDocument -> listOf("content://demo-merged.apk")
-                            is UiPickerRequest.OpenMultipleDocuments -> emptyList()
-                        }
-                    },
-                )
-                .use { session ->
-                    scope.launch {
-                        session.state.collect { st ->
-                            if (st is UiScreenState.Ready) {
-                                ready.countDown()
-                                if (
-                                    (st.screen.body as? UiNode.ListContainer)?.items?.any {
-                                        it is UiNode.SegmentedChoice
-                                    } == true
-                                ) {
-                                    bundleLoaded.countDown()
-                                }
-                            }
-                        }
-                    }
-                    session.start()
-                    assertTrue("expected initial screen ready", ready.await(3, TimeUnit.SECONDS))
-                    session.dispatchClick("pick_bundle")
-                    assertTrue("expected split options after picking bundle", bundleLoaded.await(3, TimeUnit.SECONDS))
-                    session.dispatchChange("mode", LuaValue.of("universal"))
-                    session.dispatchClick("merge_save")
-                    assertTrue("expected merge to execute", mergedLatch.await(3, TimeUnit.SECONDS))
-                    assertEquals(listOf("base.apk", "split_config.x86.apk"), merged)
-                }
         } finally {
             scope.cancel()
         }

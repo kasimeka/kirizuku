@@ -78,6 +78,8 @@ def apiDir = resolveGitDep("kirizuku-api", "https://github.com/kasimeka/kirizuku
 def extApiDir = resolveGitDep("kirizuku-extensions-api", "https://github.com/kasimeka/kirizuku-extensions-api.git", "v5.3.0", "extensionsApi")
 // kiri-files (github.com/kasimeka/kiri-files), the built-in file manager, fetched the same way (or local.properties files.useLocal=true).
 def filesDir = resolveGitDep("kiri-files", "https://github.com/kasimeka/kiri-files.git", "v2.5.0", "files")
+// kiri-app-manager (github.com/kasimeka/kiri-app-manager), the built-in app manager, fetched the same way (or local.properties appManager.useLocal=true).
+def appManagerDir = resolveGitDep("kiri-app-manager", "https://github.com/kasimeka/kiri-app-manager.git", "v1.0.0", "appManager")
 
 includeBuild(apiDir) {
     dependencySubstitution {
@@ -99,4 +101,5 @@ gradle.rootProject { root ->
     root.ext.kirizukuApiDir = apiDir
     root.ext.kirizukuExtensionsApiDir = extApiDir
     root.ext.kiriFilesDir = filesDir
+    root.ext.kiriAppManagerDir = appManagerDir
 }

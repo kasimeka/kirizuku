@@ -11,10 +11,12 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.AcUnit
 import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material.icons.outlined.AspectRatio
+import androidx.compose.material.icons.outlined.BatterySaver
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -99,10 +101,12 @@ object IconRegistry {
 
     private val ICONS: Map<String, ImageVector> =
         mapOf(
+            "outlined.ac_unit" to Icons.Outlined.AcUnit,
             "outlined.accessibility_new" to Icons.Outlined.AccessibilityNew,
             "outlined.admin_panel_settings" to Icons.Outlined.AdminPanelSettings,
             "outlined.android" to Icons.Outlined.Android,
             "outlined.aspect_ratio" to Icons.Outlined.AspectRatio,
+            "outlined.battery_saver" to Icons.Outlined.BatterySaver,
             "outlined.block" to Icons.Outlined.Block,
             "outlined.bookmark_add" to Icons.Outlined.BookmarkAdd,
             "outlined.bookmark_border" to Icons.Outlined.BookmarkBorder,

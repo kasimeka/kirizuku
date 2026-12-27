@@ -100,10 +100,21 @@ class DeveloperToolsExtensionsTest {
         val expected =
             mapOf(
                 "activities" to setOf(Capability.ACTIVITIES),
-                "appops" to setOf(Capability.APPS_READ, Capability.APPOPS, Capability.PINS),
                 "log" to setOf(Capability.LOGCAT),
                 "files" to setOf(Capability.APP, Capability.FILES_READ, Capability.FILES_WRITE, Capability.PREFS),
-                "install" to setOf(Capability.APP, Capability.INSTALLER),
+                "app-manager" to
+                    setOf(
+                        Capability.APP,
+                        Capability.APPS_READ,
+                        Capability.APPS_MANAGE,
+                        Capability.APPS_MANAGE_KIRIZUKU,
+                        Capability.APPOPS,
+                        Capability.FIREWALL,
+                        Capability.FORCEDARK,
+                        Capability.INSTALLER,
+                        Capability.MERGESPLITS,
+                        Capability.ROTATION,
+                    ),
                 "shell" to
                     setOf(
                         Capability.APP,
@@ -123,7 +134,7 @@ class DeveloperToolsExtensionsTest {
 
     @Test
     fun `wave 4 extensions mount and render initial screens without error`() {
-        val ids = listOf("activities", "appops", "log", "files", "install", "shell")
+        val ids = listOf("activities", "log", "files", "app-manager", "shell")
         val registry = stubRegistry()
         val scope = CoroutineScope(Dispatchers.Default)
         try {

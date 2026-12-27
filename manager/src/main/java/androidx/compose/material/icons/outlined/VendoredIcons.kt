@@ -5,6 +5,14 @@ import androidx.compose.material.icons.vendoredIcon
 import androidx.compose.ui.graphics.vector.ImageVector
 import moe.shizuku.manager.R
 
+private var _ic_mi_outlined_ac_unit: ImageVector? = null
+val Icons.Outlined.AcUnit: ImageVector
+    get() =
+        _ic_mi_outlined_ac_unit
+            ?: vendoredIcon(R.drawable.ic_mi_outlined_ac_unit, "ic_mi_outlined_ac_unit").also {
+                _ic_mi_outlined_ac_unit = it
+            }
+
 private var _ic_mi_outlined_accessibility_new: ImageVector? = null
 val Icons.Outlined.AccessibilityNew: ImageVector
     get() =
@@ -34,6 +42,14 @@ val Icons.Outlined.AspectRatio: ImageVector
         _ic_mi_outlined_aspect_ratio
             ?: vendoredIcon(R.drawable.ic_mi_outlined_aspect_ratio, "ic_mi_outlined_aspect_ratio").also {
                 _ic_mi_outlined_aspect_ratio = it
+            }
+
+private var _ic_mi_outlined_battery_saver: ImageVector? = null
+val Icons.Outlined.BatterySaver: ImageVector
+    get() =
+        _ic_mi_outlined_battery_saver
+            ?: vendoredIcon(R.drawable.ic_mi_outlined_battery_saver, "ic_mi_outlined_battery_saver").also {
+                _ic_mi_outlined_battery_saver = it
             }
 
 private var _ic_mi_outlined_block: ImageVector? = null

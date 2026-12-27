@@ -31,6 +31,12 @@ internal class ExtensionAppPrompt(context: Context) {
         prefs.edit { putStringSet(KEY_ASKED, asked + id.value) }
     }
 
+    /** An answer about [old] holds for [new], which took its place. */
+    fun replace(old: ExtensionId, new: ExtensionId) {
+        val asked = prefs.getStringSet(KEY_ASKED, emptySet()).orEmpty()
+        if (old.value in asked) prefs.edit { putStringSet(KEY_ASKED, asked - old.value + new.value) }
+    }
+
     private companion object {
         const val KEY_ASKED = "asked"
     }
