@@ -3,6 +3,7 @@ package moe.shizuku.manager.move
 import kotlinx.serialization.json.Json
 import moe.shizuku.manager.move.MoveEvent.Accepted
 import moe.shizuku.manager.move.MoveEvent.ApkGone
+import moe.shizuku.manager.move.MoveEvent.AppGone
 import moe.shizuku.manager.move.MoveEvent.Downloaded
 import moe.shizuku.manager.move.MoveEvent.Installed
 import moe.shizuku.manager.move.MoveEvent.RemovalStarted
@@ -27,6 +28,7 @@ class MoveTest {
             Downloaded,
             ApkGone,
             Installed,
+            AppGone,
             Restored(emptySet()),
             Restored(setOf("settings")),
             SetUp,
@@ -100,6 +102,14 @@ class MoveTest {
     @Test
     fun `an APK that Android cleared away is downloaded again`() {
         assertEquals(Doing(DOWNLOADING), Doing(INSTALLING).after(ApkGone))
+    }
+
+    @Test
+    fun `a new app that was uninstalled meanwhile is installed and handed everything again`() {
+        val afterInstall = MoveStep.entries.filter { it > INSTALLING }
+        afterInstall.forEach { assertEquals("$it", Doing(INSTALLING), Doing(it).after(AppGone)) }
+        (MoveStep.entries - afterInstall.toSet()).forEach { assertNull("$it", Doing(it).after(AppGone)) }
+        assertNull(Failed(HANDING_OVER, problem).after(AppGone))
     }
 
     @Test

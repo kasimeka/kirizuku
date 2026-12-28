@@ -9,17 +9,16 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import java.io.IOException
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.MainActivity
@@ -37,6 +36,7 @@ import moe.shizuku.manager.utils.createChannelCompat
 import moe.shizuku.manager.utils.newShellProcess
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
+import moe.shizuku.manager.utils.retryForever
 import moe.shizuku.manager.utils.tryStartForegroundSpecialUse
 
 /**
@@ -48,7 +48,7 @@ class ShortcutService : Service() {
     companion object {
         private const val CHANNEL_ID = "ext_shortcuts"
         private const val NOTIFICATION_ID = 1456
-        private const val RETRY_DELAY_MS = 2_000L
+        private val RETRY_PAUSE_MIN = 2.seconds
 
         internal fun refresh(context: Context) {
             val intent = Intent(context, ShortcutService::class.java)
@@ -89,7 +89,14 @@ class ShortcutService : Service() {
                     if (state == ShizukuStateMachine.State.RUNNING) events else emptySet()
                 }
                 .distinctUntilChanged()
-                .collectLatest { events -> if (events.isNotEmpty()) listen(events) }
+                .collectLatest { events ->
+                    if (events.isNotEmpty()) {
+                        coroutineScope {
+                            launch { keepSystemActionsWaiting(this@ShortcutService, events) }
+                            listen(events)
+                        }
+                    }
+                }
         }
     }
 
@@ -105,13 +112,11 @@ class ShortcutService : Service() {
         super.onDestroy()
     }
 
-    private suspend fun listen(events: Set<ShortcutEvent>) = coroutineScope {
-        while (isActive) {
+    private suspend fun listen(events: Set<ShortcutEvent>): Nothing =
+        retryForever(RETRY_PAUSE_MIN) {
             val devices = buttonDevices(ShizukuShell.output("getevent -p 2>/dev/null").orEmpty(), events)
             if (devices.isNotEmpty()) newShellProcess(listenCommand(devices))?.let { read(it, events) }
-            delay(RETRY_DELAY_MS)
         }
-    }
 
     private suspend fun read(process: Process, events: Set<ShortcutEvent>) {
         var held = HeldButtons()

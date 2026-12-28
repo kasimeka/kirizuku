@@ -12,6 +12,7 @@ import java.util.Date
 import java.util.Locale
 import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.R
+import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.adb.STORED_ADB_KEY
 import moe.shizuku.manager.ext.app.STORED_APP_OFFERS
@@ -116,6 +117,11 @@ internal fun Refusal.message(): Int =
 object AppBackup {
     const val MIME_TYPE = "application/zip"
 
+    private val staging by lazy { StagingFolders(File(ShizukuApplication.appContext.cacheDir, "restoring")) }
+
+    /** Another app can hand over a backup while the user restores one. */
+    private val restoring = Any()
+
     fun fileName(): String = "kirizuku-backup-${SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())}.zip"
 
     /** False when [uri] could not be written. */
@@ -140,7 +146,7 @@ object AppBackup {
     fun read(context: Context, uri: Uri): ReadOutcome =
         try {
             // Twice from the start, as a document cannot be rewound.
-            context.contentResolver.openInputStream(uri)?.use { LegacyBackup.read(it, staging(context)) }
+            context.contentResolver.openInputStream(uri)?.use { LegacyBackup.read(it, staging.next()) }
                 ?: context.contentResolver.openInputStream(uri)?.use { read(context, it, Destination.FILE) }
                 ?: ReadOutcome.Refused(NOT_A_BACKUP)
         } catch (_: IOException) {
@@ -150,28 +156,27 @@ object AppBackup {
         }
 
     fun read(context: Context, input: InputStream, from: Destination): ReadOutcome =
-        archive(context).read(input, from, staging(context))
+        archive(context).read(input, from, staging.next())
 
     /** Replaces what the app stores with [backup], and puts the services that follow it back in step. */
-    fun restore(context: Context, backup: ReadBackup): Receipt {
-        ExtensionHost.closeSessions()
-        Logcat.stop()
-        val receipt = archive(context).restore(backup)
-        ShizukuSettings.updateBootReceiver(context)
-        ShizukuSettings.setWatchdog(context, ShizukuSettings.getWatchdog())
-        UpdateCheckWorker.schedule(context)
-        HidingWatchService.refresh(context)
-        ExtensionHost.restored(context)
-        // The firewall list is this app's own record; the platform has to be asked to apply it.
-        AppFirewall.reapplyNetworkBlocked(context)
-        return receipt
-    }
+    fun restore(context: Context, backup: ReadBackup): Receipt =
+        synchronized(restoring) {
+            ExtensionHost.closeSessions()
+            Logcat.stop()
+            val receipt = archive(context).restore(backup)
+            ShizukuSettings.updateBootReceiver(context)
+            ShizukuSettings.setWatchdog(context, ShizukuSettings.getWatchdog())
+            UpdateCheckWorker.schedule(context)
+            HidingWatchService.refresh(context)
+            ExtensionHost.restored(context)
+            // The firewall list is this app's own record; the platform has to be asked to apply it.
+            AppFirewall.reapplyNetworkBlocked(context)
+            receipt
+        }
 
     /** The parts that [items] of a receipt belong to. */
     fun parts(items: Set<String>): List<Int> =
         BackupPart.entries.filter { part -> part.items.any { it.name in items } }.map(BackupPart::label)
 
     private fun archive(context: Context) = BackupArchive(STORED_ITEMS, AndroidFiles(context))
-
-    private fun staging(context: Context) = File(context.applicationContext.cacheDir, "restoring")
 }

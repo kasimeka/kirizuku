@@ -5,7 +5,6 @@ import android.os.SystemClock
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -27,6 +26,7 @@ import moe.shizuku.manager.ext.notifications.ExtensionNotifications
 import moe.shizuku.manager.ext.review.ExtensionReviews
 import moe.shizuku.manager.ext.runtime.Allowance
 import moe.shizuku.manager.ext.runtime.ExtensionHeadlessRunner
+import moe.shizuku.manager.ext.runtime.ExtensionLogContext
 import moe.shizuku.manager.ext.runtime.ExtensionLogEvent
 import moe.shizuku.manager.ext.runtime.ExtensionLogger
 import moe.shizuku.manager.ext.runtime.ExtensionSession
@@ -40,6 +40,7 @@ import moe.shizuku.manager.ext.vm.LuaError
 import moe.shizuku.manager.ext.vm.LuaResult
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
+import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.ExtensionEvent
 import moe.shizuku.manager.log.ExtensionWhat
 import moe.shizuku.manager.log.HidingWhat
@@ -75,7 +76,7 @@ object ExtensionHost {
     private val foregroundHoldRegistry = mutableListOf<Pair<ExtensionId, ForegroundHold>>()
     private val restoredRegistry = mutableListOf<(Context) -> Unit>()
     private val lifecycleRegistry = mutableListOf<Pair<ExtensionId, ExtensionLifecycle>>()
-    private val activeSessions = mutableMapOf<ExtensionId, ExtensionSession>()
+    private val openSessions = OpenSessions<ExtensionSession>()
     private val hookShares = ConcurrentHashMap<ExtensionId, HookShare>()
     private val extensionLogger = ExtensionLogger { event, id, ctx ->
         val what =
@@ -205,9 +206,15 @@ object ExtensionHost {
     }
 
     /** Before a restore: a running extension would go on with the code and the settings that are being replaced. */
-    fun closeSessions() {
-        val sessions = synchronized(this) { activeSessions.values.toList().also { activeSessions.clear() } }
-        sessions.forEach { it.close() }
+    fun closeSessions() = openSessions.closeAll()
+
+    /** After an install or an update: nothing goes on with the code or the manifest of the version before it. */
+    fun installed(context: Context, id: ExtensionId) {
+        openSessions.close(id)
+        Shortcuts.refresh(context)
+        ForegroundService.refresh(context)
+        SettingsWatchService.refresh(context)
+        ServerEvents.turnedOn(id)
     }
 
     /** After a restore: puts the services of the extensions back in step with their settings. */
@@ -238,10 +245,7 @@ object ExtensionHost {
         val extStore = store(appContext)
         val id = extension.manifest.id
         extStore.setEnabled(id, enabled)
-        if (!enabled) {
-            val session = synchronized(this) { activeSessions.remove(id) }
-            session?.close()
-        }
+        if (!enabled) openSessions.close(id)
         when (id.value) {
             "autostart" -> {
                 val _ = runCatching { AutoStartGate.setOn(enabled) }
@@ -256,7 +260,7 @@ object ExtensionHost {
         if (enabled) {
             ServerEvents.turnedOn(id)
         } else {
-            ServerEvents.turnedOff(appContext, id)
+            ServerEvents.turnedOff(id)
             ExtensionReviews.cancel(id)
             ExtensionSettings.forget(id)
             ExtensionSettings.release(id)
@@ -388,15 +392,12 @@ object ExtensionHost {
                 permissions = permissions(context),
                 logger = extensionLogger,
             )
-        synchronized(this) { activeSessions[extension.manifest.id] = session }
+        openSessions.add(extension.manifest.id, session)
         return session
     }
 
     fun onSessionClosed(id: ExtensionId, session: ExtensionSession) {
-        ExtensionReviews.cancel(id)
-        synchronized(this) {
-            if (activeSessions[id] === session) activeSessions.remove(id)
-        }
+        if (openSessions.remove(id, session)) ExtensionReviews.cancel(id)
     }
 
     fun callHookById(
@@ -404,6 +405,7 @@ object ExtensionHost {
         hookName: String,
         arg: LuaValue = LuaValue.Nil,
         context: Context = ShizukuApplication.appContext,
+        onHostCall: () -> Unit = {},
     ): LuaResult<LuaValue> {
         val extStore = store(context)
         if (!extStore.isEnabled(id)) {
@@ -412,7 +414,7 @@ object ExtensionHost {
         val extension =
             extStore.listEffective().firstOrNull { it.manifest.id == id }
                 ?: return LuaResult.Err(LuaError.RuntimeError("extension '${id.value}' not found"))
-        return callHook(extension, hookName, arg, context)
+        return callHook(extension, hookName, arg, context, onHostCall)
     }
 
     /**
@@ -424,9 +426,18 @@ object ExtensionHost {
         share.turn.withLock {
             delay(share.work.wait(SystemClock.elapsedRealtime().milliseconds))
             val startedAt = SystemClock.currentThreadTimeMillis().milliseconds
-            val _ = callHookById(id, hookName, arg, context)
+            var hostCalls = 0
+            // Its files can be gone, as while it is being replaced.
+            runCatching { callHookById(id, hookName, arg, context) { hostCalls += 1 } }
+                .onFailure {
+                    extensionLogger.log(
+                        ExtensionLogEvent.LOAD_FAILED,
+                        id.value,
+                        ExtensionLogContext(detail = ErrorClass.of(it).value, hook = hookName),
+                    )
+                }
             val worked = SystemClock.currentThreadTimeMillis().milliseconds - startedAt
-            share.work.take(SystemClock.elapsedRealtime().milliseconds, worked / 1.seconds)
+            share.work.take(SystemClock.elapsedRealtime().milliseconds, Allowance.hookWork(worked, hostCalls))
             ExtensionNews.tell(id)
         }
     }
@@ -436,6 +447,7 @@ object ExtensionHost {
         hookName: String,
         arg: LuaValue = LuaValue.Nil,
         context: Context = ShizukuApplication.appContext,
+        onHostCall: () -> Unit = {},
     ): LuaResult<LuaValue> {
         val extStore = store(context)
         if (!extension.enabled || !extStore.isEnabled(extension.manifest.id)) {
@@ -448,6 +460,7 @@ object ExtensionHost {
                 hookName = hookName,
                 arg = arg,
                 moduleLoader = { mod -> extStore.readModuleSource(extension, mod) },
+                onHostCall = onHostCall,
             )
     }
 }

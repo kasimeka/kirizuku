@@ -30,19 +30,21 @@ internal object Shortcuts {
     fun set(context: Context, id: ExtensionId, events: Set<ShortcutEvent>) {
         STORED_SHORTCUTS.open(context).edit { putStringSet(id.value, events.map { it.wire }.toSet()) }
         ShortcutService.refresh(context)
-        syncSystemActions(context)
+        val _ = syncSystemActions(context)
     }
 
     fun clear(context: Context, id: ExtensionId) {
         STORED_SHORTCUTS.open(context).edit { remove(id.value) }
         ShortcutService.refresh(context)
-        syncSystemActions(context)
+        val _ = syncSystemActions(context)
     }
 
     /** After anything else that decides which extensions run. */
     fun refresh(context: Context) {
         ShortcutService.refresh(context)
-        thread(name = "kiri-ext-shortcuts") { syncSystemActions(context) }
+        thread(name = "kiri-ext-shortcuts") {
+            val _ = syncSystemActions(context)
+        }
     }
 
     /** Those of extensions that are on. */
@@ -59,24 +61,30 @@ internal object Shortcuts {
     fun isSystemActionWaiting(context: Context, events: Set<ShortcutEvent>): Boolean =
         SystemAction.entries.any { it.event in events && it.key in STORED_SYSTEM_ACTIONS.open(context) }
 
-    /** Without Shizuku nothing changes, and the next start of it catches up. */
+    /** What had to change. Without Shizuku nothing does, and the next start of it catches up. */
     @Synchronized
-    private fun syncSystemActions(context: Context) {
-        if (!ShizukuStateMachine.isRunning()) return
+    fun syncSystemActions(context: Context): List<SystemAction.Change> {
+        if (!ShizukuStateMachine.isRunning()) return emptyList()
         val taken = active(context).values.flatten().toSet()
         val before = STORED_SYSTEM_ACTIONS.open(context)
-        SystemAction.entries.forEach { sync(it, it.event in taken, before, ShizukuShell) }
+        return SystemAction.entries.mapNotNull { sync(it, it.event in taken, before, ShizukuShell) }
     }
 }
 
 internal fun eventsOf(wires: Set<*>?): Set<ShortcutEvent> =
     wires.orEmpty().mapNotNull { ShortcutEvent.parse(it as? String) }.toSet()
 
-internal fun sync(action: SystemAction, isTaken: Boolean, stored: SharedPreferences, shell: Shell) {
+internal fun sync(
+    action: SystemAction,
+    isTaken: Boolean,
+    stored: SharedPreferences,
+    shell: Shell,
+): SystemAction.Change? {
     val name = "${action.namespace} ${action.key}"
-    val current = shell.output("device_config get $name")?.trim()?.let(SystemAction.Delay::parse) ?: return
+    val current = shell.output("device_config get $name")?.trim()?.let(SystemAction.Delay::parse) ?: return null
     val before = stored.getString(action.key, null)?.let(SystemAction.Delay::parse)
-    when (val change = SystemAction.change(current, before, isTaken)) {
+    val change = SystemAction.change(current, before, isTaken)
+    when (change) {
         // Written down first: a crash in between must not lose what was there.
         is SystemAction.Change.Wait -> {
             stored.edit(commit = true) { putString(action.key, SystemAction.Delay.wire(change.before)) }
@@ -89,6 +97,7 @@ internal fun sync(action: SystemAction, isTaken: Boolean, stored: SharedPreferen
         SystemAction.Change.Forget -> stored.edit { remove(action.key) }
         null -> Unit
     }
+    return change
 }
 
 private fun putBackCommand(name: String, before: SystemAction.Delay): String =

@@ -77,6 +77,7 @@ private fun ApiCall.write(right: SettingRight): LuaValue {
     return when (val written = ExtensionSettings.set(context.extensionId, values)) {
         Written.Done -> LuaValue.Nil
         is Written.InUse -> inUse(written.holder)
+        Written.TurnedOff -> refuse(ApiErrorCode.UNAVAILABLE, "the extension is off")
         Written.Unreadable -> refuse(ApiErrorCode.UNAVAILABLE, "Shizuku is not running")
         is Written.Refused -> refuse(ApiErrorCode.FAILED, "Android did not take ${written.setting}; nothing changed")
     }

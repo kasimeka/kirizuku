@@ -19,10 +19,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
@@ -77,11 +75,7 @@ class SettingsWatchService : Service() {
             showBadge = false,
         )
         if (!tryStartForegroundSpecialUse(NOTIFICATION_ID, notification()) { noteFailure(it) }) return
-        scope.launch {
-            wanted.collectLatest { watchers ->
-                coroutineScope { watchers.forEach { (id, settings) -> launch { watch(id, settings) } } }
-            }
-        }
+        scope.launch { watchEach(wanted, ::watch) }
     }
 
     /** Every change to the extensions that listen comes through here, and the notification names them. */
@@ -116,7 +110,7 @@ class SettingsWatchService : Service() {
                 contentResolver.unregisterContentObserver(observer)
             }
         }
-        looks.consumeEach { ExtensionSettings.news(id, settings).forEach { run(id, it) } }
+        tellNews(looks, { ExtensionSettings.news(id, settings) }) { run(id, it) }
     }
 
     /** The user can take the permission back, or it can run out, while the extension listens. */

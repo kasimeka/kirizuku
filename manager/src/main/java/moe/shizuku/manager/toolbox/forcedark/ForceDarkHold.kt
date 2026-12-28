@@ -40,9 +40,9 @@ object ForceDarkHold {
 
     private const val PREF_APPLIED = "force_dark_applied"
 
-    /** What is on hold now, which a backup leaves out. */
+    /** What is on hold now, which only an app that takes over on this phone can let go of. */
     internal val KEY_RULES: List<KeyRule> =
-        listOf(KeyRule.Keys(setOf(PREF_APPLIED, PREF_SAVED_NIGHT_MODE), Keeping.MOMENTARY))
+        listOf(KeyRule.Keys(setOf(PREF_APPLIED, PREF_SAVED_NIGHT_MODE), Keeping.PRIVATE))
 
     fun isApplied(): Boolean = prefs().getBoolean(PREF_APPLIED, false)
 

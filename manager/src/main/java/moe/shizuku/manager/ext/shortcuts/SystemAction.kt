@@ -1,5 +1,9 @@
 package moe.shizuku.manager.ext.shortcuts
 
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
 /**
  * What the phone itself does with a pair of buttons. It is made to wait, not switched off: a phone claims both buttons
  * only for an action that is on, and buttons that nobody claims change the volume or lock the screen.
@@ -44,6 +48,16 @@ internal enum class SystemAction(val event: ShortcutEvent, val namespace: String
          * the way to a screenshot when Shizuku died and nobody could put the delay back.
          */
         val WAIT = Delay.Set(ms = 3_000)
+
+        /** Between two times that this app sets a delay: another party may take it away each time. */
+        private val WAIT_PAUSE = 1.minutes
+
+        /** Many keys can change one after another. */
+        private val LOOK_PAUSE = 2.seconds
+
+        /** How long to leave the phone alone after [changes] were made. */
+        fun pauseAfter(changes: List<Change>): Duration =
+            if (changes.any { it is Change.Wait }) WAIT_PAUSE else LOOK_PAUSE
 
         /** @param before what was set when the action was made to wait; null when it was not */
         fun change(current: Delay, before: Delay?, isTaken: Boolean): Change? =

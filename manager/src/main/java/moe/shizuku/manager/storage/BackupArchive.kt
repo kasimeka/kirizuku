@@ -62,6 +62,7 @@ class BackupArchive(
     private val items: List<StoredItem>,
     private val app: AppFiles,
     private val unpackedBytesMax: Long = UNPACKED_BYTES_MAX,
+    private val wholeBytesMax: Int = WHOLE_BYTES_MAX,
 ) {
     init {
         require(items.map { it::class to it.name }.toSet().size == items.size) { "two stored items have one name" }
@@ -75,40 +76,42 @@ class BackupArchive(
                 .filterIsInstance<StoredFiles>()
                 .filter { it.keeping in destination.carries }
                 .flatMap { contents(root(it)) }
-        val tooLarge = files.sumOf(File::length) > unpackedBytesMax || files.size + items.size + 2 > ENTRIES_MAX
+        val wholes = items.mapNotNull { item -> whole(item, destination)?.let { item to it } }
+        val tooLarge =
+            files.sumOf(File::length) > unpackedBytesMax ||
+                files.size + items.size + 2 > ENTRIES_MAX ||
+                wholes.any { (_, bytes) -> bytes.size > wholeBytesMax }
         if (tooLarge) throw IOException("too much for a backup: ${files.size} files")
         ZipOutputStream(out).use { zip ->
             zip.entry(INDEX) {
                 val index = JSONObject().put(FORMAT, FORMAT_NAME).put(VERSION, CURRENT).put(APP_VERSION, appVersion)
                 write(index.toString(2).encodeToByteArray())
             }
-            items.forEach { zip.item(it, destination) }
+            wholes.forEach { (item, bytes) -> zip.entry(item.path()) { write(bytes) } }
+            items.filterIsInstance<StoredFiles>().filter { it.keeping in destination.carries }.forEach { zip.files(it) }
             zip.entry(END) {}
         }
     }
 
-    /** The names of the items that [write] would write now. */
+    /** The names of the items that [write] would write something of now. */
     fun carried(destination: Destination): Set<String> =
         items
             .filter {
                 when (it) {
-                    is StoredPreferences -> true
+                    is StoredPreferences ->
+                        app.preferences(it.name, it.area).all.keys.any { key -> it.keeping(key) in destination.carries }
                     is StoredFiles -> it.keeping in destination.carries
                     is StoredValue -> it.keeping in destination.carries && it.read() != null
                 }
             }
             .mapTo(sortedSetOf(), StoredItem::name)
 
-    private fun ZipOutputStream.item(item: StoredItem, destination: Destination) =
+    /** What [read] takes into memory whole; null for what it does not, or when there is nothing to write. */
+    private fun whole(item: StoredItem, destination: Destination): ByteArray? =
         when (item) {
-            is StoredPreferences -> entry(item.path()) { write(item.json(destination).encodeToByteArray()) }
-            is StoredFiles -> if (item.keeping in destination.carries) files(item) else Unit
-            is StoredValue ->
-                item
-                    .takeIf { it.keeping in destination.carries }
-                    ?.read
-                    ?.invoke()
-                    ?.let { bytes -> entry(item.path()) { write(bytes) } } ?: Unit
+            is StoredPreferences -> item.json(destination).encodeToByteArray()
+            is StoredFiles -> null
+            is StoredValue -> if (item.keeping in destination.carries) item.read() else null
         }
 
     private fun StoredPreferences.json(destination: Destination): String {
@@ -137,7 +140,7 @@ class BackupArchive(
             .onEnter { it == root || !it.name.startsWith(".") }
             .filter { it.isFile && !it.name.startsWith(".") }
 
-    /** Unpacks into [staging], which must be on the same file system as the app's files. */
+    /** Unpacks into [staging]. What goes to the shared storage is copied from there, and the rest is moved. */
     fun read(input: InputStream, from: Destination, staging: File): ReadOutcome {
         staging.deleteRecursively()
         val outcome =
@@ -178,6 +181,8 @@ class BackupArchive(
     }
 
     private fun understand(staging: File, from: Destination): ReadOutcome {
+        val wholes = items.filter { it !is StoredFiles }.map { it.path() } + INDEX
+        if (wholes.any { File(staging, it).length() > wholeBytesMax }) return ReadOutcome.Refused(Refusal.TOO_LARGE)
         val index = File(staging, INDEX).takeIf(File::isFile)?.let { JSONObject(it.readText()) }
         if (index?.optString(FORMAT) != FORMAT_NAME) return ReadOutcome.Refused(Refusal.NOT_A_BACKUP)
         if (index.getInt(VERSION) > CURRENT) return ReadOutcome.Refused(Refusal.TOO_NEW)
@@ -230,19 +235,30 @@ class BackupArchive(
     private fun replace(item: StoredFiles, unpacked: File): Boolean {
         val target = root(item)
         val old = File(target.parentFile, ".old-${target.name}")
-        val next = File(unpacked, SELF).takeIf(File::isFile) ?: unpacked
-        old.deleteRecursively()
-        val hadOne = target.exists()
-        if (hadOne && !target.renameTo(old)) return false
-        val moved = next.renameTo(target) || next.copyRecursively(target, overwrite = true)
-        if (moved) {
+        // A process that died between the two renames below left only this one.
+        if (target.exists()) old.deleteRecursively() else old.renameTo(target)
+        val next = File(target.parentFile, ".next-${target.name}")
+        next.deleteRecursively()
+        val unpackedItem = File(unpacked, SELF).takeIf(File::isFile) ?: unpacked
+        // Whole and beside the target first, as a copy to another file system can end halfway.
+        val hasArrived = unpackedItem.renameTo(next) || copy(unpackedItem, next)
+        val isFree = hasArrived && (!target.exists() || target.renameTo(old))
+        val isReplaced = isFree && next.renameTo(target)
+        if (isReplaced) {
             old.deleteRecursively()
         } else {
-            target.deleteRecursively()
-            if (hadOne) old.renameTo(target)
+            next.deleteRecursively()
+            if (isFree) old.renameTo(target)
         }
-        return moved
+        return isReplaced
     }
+
+    private fun copy(from: File, to: File): Boolean =
+        try {
+            from.copyRecursively(to)
+        } catch (_: IOException) {
+            false
+        }
 
     private fun StoredItem.path(): String =
         when (this) {
@@ -288,6 +304,9 @@ class BackupArchive(
 
         /** Some 80 of the longest Logcat recordings; the rest is small beside them. */
         private const val UNPACKED_BYTES_MAX = 2L * 1024 * 1024 * 1024
+
+        /** Of an entry that is read into memory. The largest that the app writes is some hundred KiB. */
+        private const val WHOLE_BYTES_MAX = 8 * 1024 * 1024
         internal const val ENTRIES_MAX = 16 * 1024
         private const val BUFFER_BYTES = 8 * 1024
     }

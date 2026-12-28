@@ -1,10 +1,12 @@
 package moe.shizuku.manager.ext.shortcuts
 
+import kotlin.time.Duration
 import moe.shizuku.manager.ext.shortcuts.SystemAction.Change
 import moe.shizuku.manager.ext.shortcuts.SystemAction.Companion.WAIT
 import moe.shizuku.manager.ext.shortcuts.SystemAction.Delay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SystemActionTest {
@@ -25,6 +27,13 @@ class SystemActionTest {
     fun `a delay that was never changed is left alone`() {
         assertNull(SystemAction.change(Delay.Default, before = null, isTaken = false))
         assertNull(SystemAction.change(WAIT, before = null, isTaken = false))
+    }
+
+    @Test
+    fun `a delay that was set is left alone for longer than one that was only looked at`() {
+        val looked = SystemAction.pauseAfter(emptyList())
+        assertTrue(looked > Duration.ZERO)
+        assertTrue(SystemAction.pauseAfter(listOf(Change.Wait(Delay.Default))) > looked * 10)
     }
 
     @Test

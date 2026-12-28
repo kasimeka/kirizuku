@@ -257,4 +257,64 @@ class BackupArchiveTest {
         assertEquals(ReadOutcome.Refused(Refusal.TOO_LARGE), read)
         assertFalse(from.staging.exists())
     }
+
+    @Test
+    fun `what has nothing to say is not carried`() {
+        val install = Install()
+        install.settings["last_port"] = 1
+        assertFalse("settings" in install.archive.carried(Destination.SAME_SIGNER))
+
+        install.settings["theme"] = "dark"
+        assertTrue("settings" in install.archive.carried(Destination.SAME_SIGNER))
+    }
+
+    /** Neither moved nor read from where it was unpacked, as when the shared storage is full. */
+    private fun Install.restoreWhatCannotArrive(bytes: ByteArray): Receipt {
+        val backup = (read(bytes) as ReadOutcome.Ok).backup
+        val unpacked = File(staging, "files")
+        val file = File(unpacked, "extensions/theirs/init.lua")
+        assertTrue(file.setReadable(false))
+        assertTrue(unpacked.setWritable(false))
+        return try {
+            archive.restore(backup)
+        } finally {
+            val _ = unpacked.setWritable(true)
+            staging.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `files that cannot be replaced stay as they were, and the receipt says so`() {
+        val old = Install().apply { put(EXTENSIONS, "theirs/init.lua", "new") }
+        val new = Install().apply { put(EXTENSIONS, "mine/init.lua", "old") }
+
+        val receipt = new.restoreWhatCannotArrive(old.backup())
+
+        assertEquals(setOf("extensions"), receipt.failed)
+        assertEquals("old", new.file(EXTENSIONS, "mine/init.lua").readText())
+        assertFalse(new.file(EXTENSIONS, "theirs").exists())
+    }
+
+    @Test
+    fun `what a restore that was cut short had moved away comes back`() {
+        val old = Install().apply { put(EXTENSIONS, "theirs/init.lua", "new") }
+        val new = Install().apply { put(EXTENSIONS, "mine/init.lua", "old") }
+        val files = new.file(EXTENSIONS)
+        assertTrue(files.renameTo(File(files.parentFile, ".old-extensions")))
+
+        val _ = new.restoreWhatCannotArrive(old.backup())
+
+        assertEquals("old", new.file(EXTENSIONS, "mine/init.lua").readText())
+    }
+
+    @Test
+    fun `an entry too large for the memory is neither written nor read`() {
+        val from = Install().apply { settings["note"] = "x".repeat(1_000) }
+        val small = BackupArchive(listOf(SETTINGS), from, wholeBytesMax = 500)
+        assertThrows(IOException::class.java) { small.write(ByteArrayOutputStream(), Destination.FILE, "3.0.0") }
+
+        val read = small.read(ByteArrayInputStream(from.backup()), Destination.FILE, from.staging)
+
+        assertEquals(ReadOutcome.Refused(Refusal.TOO_LARGE), read)
+    }
 }

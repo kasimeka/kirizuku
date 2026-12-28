@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ext.manifest.AndroidSetting
 import moe.shizuku.manager.ext.manifest.ExtensionId
+import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.storage.Area
 import moe.shizuku.manager.storage.Keeping
 import moe.shizuku.manager.storage.KeyRule
@@ -13,14 +14,17 @@ import moe.shizuku.manager.storage.open
 import org.json.JSONException
 import org.json.JSONObject
 
-/** The [Hold] of each setting that an extension changed, by the setting. */
+/** The [Hold] of each setting that an extension changed, by the setting. Whoever takes over has to put them back. */
 internal val STORED_SETTING_HOLDS =
-    StoredPreferences("ext_setting_holds", Area.CREDENTIAL, listOf(KeyRule.Every(Keeping.MOMENTARY)))
+    StoredPreferences("ext_setting_holds", Area.CREDENTIAL, listOf(KeyRule.Every(Keeping.PRIVATE)))
 
 internal sealed interface Written {
     data object Done : Written
 
     data class InUse(val holder: ExtensionId) : Written
+
+    /** While it was asking. */
+    data object TurnedOff : Written
 
     /** Nothing was changed. */
     data object Unreadable : Written
@@ -51,8 +55,8 @@ internal object ExtensionSettings {
     fun set(id: ExtensionId, values: Map<AndroidSetting, String>): Written =
         synchronized(this) {
             val holds = holds()
-            holds.heldByAnother(values.keys, id)?.let {
-                return Written.InUse(it.holder)
+            holds.refusal(values.keys, id, ExtensionHost.isExtensionEnabled(app, id.value))?.let {
+                return it
             }
             val current = device.read(values.keys).mapValues { (_, reading) -> reading as? Reading.Known }
             if (current.values.any { it == null }) return Written.Unreadable

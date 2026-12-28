@@ -72,6 +72,9 @@ sealed interface MoveEvent {
 
     data object Installed : MoveEvent
 
+    /** The user uninstalled the new app, and what it was given is gone with it. */
+    data object AppGone : MoveEvent
+
     /** The new app restored the backup, all but [missing]. */
     data class Restored(val missing: Set<String>) : MoveEvent
 
@@ -91,6 +94,7 @@ fun MoveStage.after(event: MoveEvent): MoveStage? =
         MoveEvent.Downloaded -> onlyIn(DOWNLOADING, next = INSTALLING)
         MoveEvent.ApkGone -> onlyIn(INSTALLING, next = DOWNLOADING)
         MoveEvent.Installed -> onlyIn(INSTALLING, next = HANDING_OVER)
+        MoveEvent.AppGone -> if (this is MoveStage.Doing && step >= HANDING_OVER) MoveStage.Doing(INSTALLING) else null
         is MoveEvent.Restored ->
             if (event.missing.isEmpty()) onlyIn(HANDING_OVER, next = SETTING_UP)
             else takeIf { it == MoveStage.Doing(HANDING_OVER) }?.failed(MoveProblem.Missing(event.missing))

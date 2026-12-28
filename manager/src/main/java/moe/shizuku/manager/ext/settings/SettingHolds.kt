@@ -55,6 +55,16 @@ internal fun Map<AndroidSetting, Hold>.heldByAnother(settings: Set<AndroidSettin
 internal fun Hold?.next(id: ExtensionId, current: String?, value: String): Hold =
     Hold(id, before = if (this != null && current == written) before else current, written = value)
 
+/** Why [id] cannot change [settings]; null when it can. */
+internal fun Map<AndroidSetting, Hold>.refusal(
+    settings: Set<AndroidSetting>,
+    id: ExtensionId,
+    isEnabled: Boolean,
+): Written? =
+    if (isEnabled) heldByAnother(settings, id)?.let { Written.InUse(it.holder) }
+    // What it changed would never be put back, as that is done when it is turned off.
+    else Written.TurnedOff
+
 internal sealed interface Undo {
     /** @param value null to delete the setting. */
     data class PutBack(val value: String?) : Undo

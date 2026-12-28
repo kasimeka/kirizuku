@@ -30,8 +30,10 @@ private fun String.fullClassName(): String {
 internal fun removalCommand(old: String, new: String, userId: Int, mainActivity: String): String {
     val steps =
         listOf(
-            "pm uninstall --user $userId $old",
             "apk=\$(pm path --user $userId $new | sed -n \"s/^package://p\" | head -n 1)",
+            // The user can uninstall the new app at any time, and would then have neither.
+            "[ -n \"\$apk\" ] || exit 1",
+            "pm uninstall --user $userId $old",
             "pm install -r -d --user $userId \"\$apk\"",
             "apk=\$(pm path --user $userId $new | sed -n \"s/^package://p\" | head -n 1)",
             "for lib in \"\${apk%/*}\"/lib/*/libshizuku.so; do \"\$lib\"; break; done",

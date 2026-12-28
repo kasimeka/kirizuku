@@ -159,13 +159,13 @@ return {
 The app keeps an extension from using up the battery, whatever its code does:
 
 - **The user comes first.** A tap is answered at once. What the user does while the extension is busy comes in together and is drawn once.
-- **Tasks get a share.** After one second of processor time, tasks and the drawing they cause get a tenth of the time. After 256 calls to `kiri`, they get 20 a second. What is over waits its turn, and the log says so once.
+- **Tasks get a share.** After one second of processor time, tasks and the drawing they cause get a tenth of the time. After 256 calls to `kiri`, they get 20 a second; while the screen is not shown, 2 a second after 64. What is over waits its turn, and the log says so once.
 - **`kiri.commit` does not draw by itself.** All that tasks commit in the meantime is drawn together, and nothing while the screen is not shown.
 - **`kiri.latest(name, fn)`** is `kiri.spawn` for what a newer request makes useless. It ends the older task of that name, so that no late answer overwrites a newer one.
 - **There is no way to sleep.** `kiri.follow` waits for a change instead.
 - **At most 64 tasks** are under way at once.
 - **An element holds at most 256 others.** Those after them are left out, with a note in the log. `ui.rows` shows any number.
-- **Hooks get a share too:** a tenth of the time after one second, so that one which triggers itself ends up waiting.
+- **Hooks get a share too:** a tenth of the time after one second, so that one which triggers itself ends up waiting. Each run and each call to `kiri` takes a little of it, as the app and the phone work for them too.
 - **One call works for at most a second.** Then it ends with an error, which `pcall` cannot stop. Functions of Lua itself count by how much they go through, such as `table.concat` on a long list.
 
 ### Back

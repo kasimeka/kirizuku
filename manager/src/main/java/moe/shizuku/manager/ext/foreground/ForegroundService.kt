@@ -14,13 +14,12 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import java.util.Date
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
@@ -30,7 +29,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -50,6 +48,7 @@ import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.createChannelCompat
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
+import moe.shizuku.manager.utils.retryForever
 import moe.shizuku.manager.utils.tryStartForegroundSpecialUse
 
 /** Tells extensions which app came to the front. Only what an extension asked for starts any of its code. */
@@ -59,7 +58,7 @@ class ForegroundService : Service() {
         private const val NOTIFICATION_ID = 1457
         private const val GRACE_CHANNEL_ID = "ext_foreground_grace"
         private const val GRACE_NOTIFICATION_ID = 1458
-        private const val RETRY_DELAY_MS = 10_000L
+        private val RETRY_PAUSE_MIN = 10.seconds
         private const val ACTION_SKIP_GRACE = "moe.shizuku.manager.action.SKIP_EXTENSION_GRACE"
         private const val ACTION_ADD_MINUTE = "moe.shizuku.manager.action.ADD_EXTENSION_GRACE_MINUTE"
         private const val SCHEME = "extension"
@@ -166,12 +165,10 @@ class ForegroundService : Service() {
         super.onDestroy()
     }
 
-    private suspend fun watch() = coroutineScope {
-        while (isActive) {
-            frontChanges(this@ForegroundService).catch { noteFailure(it) }.collect { front.value = it }
-            delay(RETRY_DELAY_MS)
+    private suspend fun watch(): Nothing =
+        retryForever(RETRY_PAUSE_MIN) {
+            frontChanges(this).catch { noteFailure(it) }.collect { front.value = it }
         }
-    }
 
     /** The user can take the permission back, or it can run out, while the extension is listened for. */
     private suspend fun run(id: ExtensionId, change: AppChange) {

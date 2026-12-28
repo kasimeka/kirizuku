@@ -44,6 +44,14 @@ class SettingHoldsTest {
     }
 
     @Test
+    fun `an extension that was turned off meanwhile changes nothing`() {
+        val held = mapOf(timeout to Hold(first, before = "30", written = "60"))
+        assertEquals(Written.TurnedOff, held.refusal(setOf(scale), second, isEnabled = false))
+        assertEquals(Written.InUse(first), held.refusal(setOf(timeout), second, isEnabled = true))
+        assertNull(held.refusal(setOf(scale), second, isEnabled = true))
+    }
+
+    @Test
     fun `a second change still goes back to what was there before the first`() {
         val hold = null.next(first, current = "30", value = "60").next(first, current = "60", value = "90")
         assertEquals(Hold(first, before = "30", written = "90"), hold)

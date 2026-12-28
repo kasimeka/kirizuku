@@ -2,7 +2,6 @@ package moe.shizuku.manager.ext.server
 
 import android.content.Context
 import android.os.Build
-import androidx.core.content.edit
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -11,6 +10,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.manifest.ServerEvent
 import moe.shizuku.manager.ext.store.ExtensionHost
@@ -44,6 +44,9 @@ internal object ServerEvents {
     /** Of an extension that takes longer over each than they come, the oldest are dropped. */
     private const val WAITING_MAX = 16
 
+    /** Many times what one start or stop makes; the oldest are dropped. */
+    private const val TASKS_MAX = 64
+
     private sealed interface Task {
         data class Tell(val change: ServerChange) : Task
 
@@ -54,11 +57,16 @@ internal object ServerEvents {
     }
 
     private class Delivery(val change: ServerChange, val server: LiveServer?) {
-        val heard = CompletableDeferred<Unit>()
+        val event = Heard(change.event, server?.identity.takeIf { change.event == ServerEvent.STARTED })
+        val done = CompletableDeferred<Unit>()
     }
 
     private val scope = guardedScope()
-    private val tasks = Channel<Task>(Channel.UNLIMITED)
+    private val tasks =
+        Channel<Task>(TASKS_MAX, BufferOverflow.DROP_OLDEST) { dropped ->
+            if (dropped is Task.WhenHeard) dropped.done.complete(Unit)
+        }
+    private val heard = HeardEvents { STORED_SERVER_EVENTS.open(ShizukuApplication.appContext) }
     private val listeners = ConcurrentHashMap<ExtensionId, Channel<Delivery>>()
 
     @Volatile private var working: Job? = null
@@ -69,12 +77,12 @@ internal object ServerEvents {
         working = scope.launch {
             var underWay = emptyList<Delivery>()
             for (task in tasks) {
-                underWay = underWay.filterNot { it.heard.isCompleted }
+                underWay = underWay.filterNot { it.done.isCompleted }
                 when (task) {
                     is Task.Tell -> underWay = underWay + tell(app, task.change)
                     is Task.CatchUp -> catchUp(app, task.id)
                     is Task.WhenHeard -> {
-                        val awaited = underWay.map { it.heard }
+                        val awaited = underWay.map { it.done }
                         launch {
                             awaited.joinAll()
                             task.done.complete(Unit)
@@ -97,9 +105,10 @@ internal object ServerEvents {
     fun turnedOn(id: ExtensionId) = offer(Task.CatchUp(id))
 
     /** It starts over when it is turned on again. */
-    fun turnedOff(context: Context, id: ExtensionId) {
-        STORED_SERVER_EVENTS.open(context).edit { remove(id.value) }
-        listeners.remove(id)?.close()
+    fun turnedOff(id: ExtensionId) {
+        heard.forget(id)
+        // What still waits is not told, or it would come twice after the extension is turned on again.
+        listeners.remove(id)?.cancel()
     }
 
     /** Returns when the extensions are done with every event up to now. */
@@ -130,7 +139,7 @@ internal object ServerEvents {
     private fun catchUp(context: Context, id: ExtensionId?) {
         val state = ShizukuStateMachine.get()
         for (extension in extensions(context).filter { id == null || it.manifest.id == id }) {
-            val change = missed(state, heard(context, extension.manifest.id)) ?: continue
+            val change = missed(state, heard.last(extension.manifest.id)) ?: continue
             if (change.event !in extension.manifest.hooks.onServerChanged) continue
             val _ = deliver(context, extension, change, if (change.event.hasServer) liveServer() else null)
         }
@@ -140,9 +149,6 @@ internal object ServerEvents {
         if (!context.isUserUnlockedCompat()) emptyList()
         else ExtensionHost.store(context).listEffective().filter { it.enabled && !it.hidden }
 
-    private fun heard(context: Context, id: ExtensionId): Heard? =
-        STORED_SERVER_EVENTS.open(context).getString(id.value, null)?.let(Heard::of)
-
     private fun deliver(
         context: Context,
         extension: InstalledExtension,
@@ -150,22 +156,27 @@ internal object ServerEvents {
         server: LiveServer?,
     ): Delivery? {
         val id = extension.manifest.id
-        if (!isNews(change.event, server?.identity, heard(context, id))) return null
-        val identity = server?.identity.takeIf { change.event == ServerEvent.STARTED }
-        STORED_SERVER_EVENTS.open(context).edit { putString(id.value, Heard(change.event, identity).stored()) }
+        if (!isNews(change.event, server?.identity, heard.last(id))) return null
         val delivery = Delivery(change, server)
-        val _ = listeners.computeIfAbsent(id) { listen(context, it) }.trySend(delivery)
-        return delivery
+        heard.waits(id, delivery.event)
+        val isWaiting = listeners.computeIfAbsent(id) { listen(context, it) }.trySend(delivery).isSuccess
+        // It was turned off just now.
+        if (!isWaiting) heard.dropped(id, delivery.event)
+        return delivery.takeIf { isWaiting }
     }
 
     private fun listen(context: Context, id: ExtensionId): Channel<Delivery> {
         val deliveries =
-            Channel<Delivery>(WAITING_MAX, BufferOverflow.DROP_OLDEST) { dropped -> dropped.heard.complete(Unit) }
+            Channel<Delivery>(WAITING_MAX, BufferOverflow.DROP_OLDEST) { dropped ->
+                heard.dropped(id, dropped.event)
+                dropped.done.complete(Unit)
+            }
         scope.launch {
             for (delivery in deliveries) {
                 val arg = delivery.change.lua(delivery.server)
-                val _ = runCatching { ExtensionHost.tell(id, "on_server_changed", arg, context) }
-                delivery.heard.complete(Unit)
+                ExtensionHost.tell(id, "on_server_changed", arg, context)
+                heard.told(id, delivery.event)
+                delivery.done.complete(Unit)
             }
         }
         return deliveries

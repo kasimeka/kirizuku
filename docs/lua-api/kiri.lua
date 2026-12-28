@@ -2960,7 +2960,8 @@ function kiri.machine(spec) end
 
 --- Starts a task, which is the only place that can wait for an answer: `init`, `update` and `view` may only call what
 --- says that it answers at once. Up to 64 tasks are under way at once. Tasks can keep the phone busy for a tenth of the
---- time, and call the API 20 times a second, after a burst of one second's work and 256 calls; then they wait.
+--- time, and call the API 20 times a second, after a burst of one second's work and 256 calls; then they wait. While the
+--- screen is not shown they call it twice a second, after a burst of 64 calls.
 ---@param fn fun()
 function kiri.spawn(fn) end
 

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +54,8 @@ class RestoreActivity : ComponentActivity() {
         }
         enableEdgeToEdge()
         setContent {
+            // Leaving would not stop it, and the app that asked would never hear that it is done.
+            BackHandler {}
             ShizukuTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Column(

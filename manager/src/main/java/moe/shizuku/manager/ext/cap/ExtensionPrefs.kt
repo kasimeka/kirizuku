@@ -44,10 +44,10 @@ class ExtensionPrefs(private val context: Context) {
 
     /** Inside [use]. False when it would grow past what one extension may keep. */
     fun save(id: ExtensionId, json: JSONObject): Boolean {
+        // The caller changed the very object that is kept, which must not outlive a write that fails.
+        read.remove(id)
         val isSaved = write(id, json)
-        // The caller changed the very object that is kept.
-        val file = if (isSaved) prefsFile(context, id) else null
-        if (file == null) read.remove(id) else read[id] = Read(Stamp(file), json)
+        if (isSaved) prefsFile(context, id)?.let { read[id] = Read(Stamp(it), json) }
         return isSaved
     }
 
@@ -57,7 +57,7 @@ class ExtensionPrefs(private val context: Context) {
         if (!dir.exists() && !dir.mkdirs()) return false
         val payload = json.toString().toByteArray(Charsets.UTF_8)
         if (payload.size > PREFS_BYTES_MAX) return false
-        val tmp = File(dir, "prefs.json.tmp")
+        val tmp = File(dir, ".prefs.json.tmp")
         tmp.writeBytes(payload)
         if (!tmp.renameTo(file)) {
             file.writeBytes(payload)

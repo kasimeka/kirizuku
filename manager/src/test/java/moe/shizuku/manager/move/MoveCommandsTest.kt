@@ -51,10 +51,8 @@ class MoveCommandsTest {
         while (line !in file.readLines() && System.nanoTime() < end) Thread.onSpinWait()
     }
 
-    /** Runs in a real shell with doubles for Android's commands, which write down how they were called. */
-    @Test
-    fun `the removal installs the new app again, starts its service and opens it, in that order`() {
-        val calls = folder.newFile("calls")
+    /** The [calls] of a removal in a real shell, with doubles for Android's commands that write them down. */
+    private fun remove(calls: File, isNewInstalled: Boolean) {
         val app = folder.newFolder("app dir")
         val starter = File(app, "lib/arm64/libshizuku.so")
         starter.parentFile!!.mkdirs()
@@ -64,11 +62,12 @@ class MoveCommandsTest {
             assertTrue(file.setExecutable(true))
         }
         double(starter, "echo started >> $calls")
-        double(File(bin, "setsid"), "exec \"\$@\"")
-        double(File(bin, "am"), "echo \"am \$*\" >> $calls; echo done >> $calls")
+        double(File(bin, "setsid"), "\"\$@\"; echo done >> $calls")
+        double(File(bin, "am"), "echo \"am \$*\" >> $calls")
+        val path = if (isNewInstalled) "echo 'package:$app/base.apk'" else "exit 1"
         double(
             File(bin, "pm"),
-            "case \$1 in path) echo 'package:$app/base.apk';; *) echo \"pm \$*\" >> $calls;; esac",
+            "case \$1 in path) $path;; *) echo \"pm \$*\" >> $calls;; esac",
         )
 
         val command = removalCommand(OLD, NEW, 0, "moe.shizuku.manager.MainActivity")
@@ -81,10 +80,23 @@ class MoveCommandsTest {
         assertTrue(shell.waitFor(10, TimeUnit.SECONDS))
         assertEquals("0", shell.inputStream.bufferedReader().readText().trim())
         waitForLine(calls, "done")
+    }
+
+    @Test
+    fun `nothing is removed when the new app is gone`() {
+        val calls = folder.newFile("calls")
+        remove(calls, isNewInstalled = false)
+        assertEquals(listOf("done"), calls.readLines())
+    }
+
+    @Test
+    fun `the removal installs the new app again, starts its service and opens it, in that order`() {
+        val calls = folder.newFile("calls")
+        remove(calls, isNewInstalled = true)
         assertEquals(
             listOf(
                 "pm uninstall --user 0 $OLD",
-                "pm install -r -d --user 0 $app/base.apk",
+                "pm install -r -d --user 0 ${folder.root}/app dir/base.apk",
                 "started",
                 "am start --user 0 -n $NEW/moe.shizuku.manager.MainActivity",
                 "done",

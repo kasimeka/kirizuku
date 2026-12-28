@@ -1,6 +1,8 @@
 package moe.shizuku.manager.settings
 
 import java.io.File
+import moe.shizuku.manager.ext.settings.STORED_SETTING_HOLDS
+import moe.shizuku.manager.storage.Keeping
 import moe.shizuku.manager.storage.StoredFiles
 import moe.shizuku.manager.storage.StoredItem
 import moe.shizuku.manager.storage.StoredPreferences
@@ -35,5 +37,19 @@ class StoredItemsTest {
             } to it.name
         }
         assertEquals(places.distinct(), places)
+    }
+
+    @Test
+    fun `whoever takes over on this phone is told what to put back, and a file never is`() {
+        val held =
+            listOf(
+                "rotation_base",
+                "rotation_applied",
+                "force_dark_applied",
+                "force_dark_saved_night_mode",
+                "activities_assistant_backup",
+            )
+        val keeping = held.associateWith(STORED_SETTINGS::keeping) + ("hold" to STORED_SETTING_HOLDS.keeping("a"))
+        assertEquals(keeping.mapValues { Keeping.PRIVATE }, keeping)
     }
 }

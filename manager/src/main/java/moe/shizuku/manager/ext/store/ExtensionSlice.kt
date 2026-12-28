@@ -19,9 +19,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,9 +99,15 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
             LaunchedEffect(Unit) { onBack() }
             return
         }
-        val session = remember(extension.manifest.id) { sessions.of(extension) }
+        var opened by remember { mutableIntStateOf(1) }
+        val session = remember(extension.manifest.id, opened) { sessions.of(extension) }
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-            session.dispatchResume()
+            when {
+                !session.isClosed -> session.dispatchResume()
+                // Updated or turned off elsewhere, while this page was in the background.
+                ExtensionHost.isExtensionEnabled(extension.manifest.id.value) -> opened += 1
+                else -> onBack()
+            }
         }
         LifecycleStartEffect(session) {
             session.setShown(true)
@@ -154,14 +159,10 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
                 val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
                 session.completePicker(listOfNotNull(uri?.toString()))
             }
-        // The request outlives a rotation under the open picker, which must not open a second one.
-        var pickerOpened by rememberSaveable { mutableStateOf(false) }
         LaunchedEffect(pickerRequest) {
-            val req = pickerRequest
-            if (req != null && pickerOpened) return@LaunchedEffect
-            pickerOpened = req != null
+            val req = pickerRequest ?: return@LaunchedEffect
+            if (!sessions.opensPicker(extension.manifest.id, req)) return@LaunchedEffect
             when (req) {
-                null -> Unit
                 is UiPickerRequest.OpenDocument -> openDoc.launch(req.mimeTypes.toTypedArray())
                 is UiPickerRequest.OpenMultipleDocuments -> openMulti.launch(req.mimeTypes.toTypedArray())
                 is UiPickerRequest.CreateDocument -> {

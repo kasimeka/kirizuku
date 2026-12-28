@@ -14,7 +14,6 @@ import androidx.core.content.pm.PermissionInfoCompat
 import java.io.File
 import java.security.MessageDigest
 import kotlin.coroutines.resume
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,7 +64,7 @@ internal object Mover {
 
     private val preferences by lazy { STORED_MOVE.open(context) }
     private val scope = guardedScope()
-    private var working: Job? = null
+    private val steps = OneStep(scope, lock = this, onEnd = ::send)
 
     private val _move by lazy { MutableStateFlow(saved()) }
     val move: StateFlow<Move?>
@@ -100,7 +99,7 @@ internal object Mover {
     @Synchronized
     fun work() {
         val now = _move.value ?: return
-        if (working?.isActive == true || now.stage !is MoveStage.Doing) return
+        if (now.stage !is MoveStage.Doing) return
         val step =
             when (now.stage.step) {
                 DOWNLOADING -> suspend { download(now.app) }
@@ -111,7 +110,7 @@ internal object Mover {
                 CONFIRMED,
                 REMOVING -> return
             }
-        working = scope.launch { send(step()) }
+        steps.begin(step)
     }
 
     private suspend fun download(app: NewApp): MoveEvent =
@@ -148,14 +147,20 @@ internal object Mover {
         context.installPackage(apk) { _, message -> if (waiting.isActive) waiting.resume(message) }
     }
 
-    /** The question to the new app, which reads the backup from this one and answers with what it restored. */
-    fun handover(): Intent {
-        val app = requireNotNull(_move.value).app
+    /**
+     * The question to the new app, which reads the backup from this one and answers with what it restored. Null when it
+     * is gone, and the move goes on from there.
+     */
+    fun handover(): Intent? {
+        val app = _move.value?.app?.takeIf(::isStillThere) ?: return null
         return Intent()
             .setClassName(app.packageName, RestoreActivity::class.java.name)
             .setDataAndType(HandoverProvider.uri(context), AppBackup.MIME_TYPE)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
+
+    private fun isStillThere(app: NewApp): Boolean =
+        context.hasSameSigner(app.packageName).also { if (!it) send(MoveEvent.AppGone) }
 
     fun answered(answer: RestoreAnswer?) {
         val move = _move.value ?: return
@@ -225,6 +230,7 @@ internal object Mover {
 
     /** The new app is opened first, so that its screen is there when this one goes. */
     fun finishIn(activity: Activity) {
+        if (_move.value?.app?.let(::isStillThere) != true) return
         send(MoveEvent.RemovalStarted)
         val app = beingFinished() ?: return
         activity.startActivity(
@@ -239,7 +245,7 @@ internal object Mover {
 
     /** The user asks for it, so without Shizuku Android asks them. */
     fun remove(activity: Activity) {
-        val app = beingFinished() ?: return
+        val app = beingFinished()?.takeIf(::isStillThere) ?: return
         scope.launch {
             if (!removeThisApp(activity, app)) activity.askToUninstall(activity.packageName)
         }

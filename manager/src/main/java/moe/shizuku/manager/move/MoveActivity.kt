@@ -63,8 +63,10 @@ class MoveActivity : ComponentActivity() {
         when (stage) {
             MoveStage.Doing(HANDING_OVER) ->
                 if (!isAwaitingAnswer) {
-                    isAwaitingAnswer = true
-                    handover.launch(Mover.handover())
+                    Mover.handover()?.let {
+                        isAwaitingAnswer = true
+                        handover.launch(it)
+                    }
                 }
             MoveStage.Doing(CONFIRMED) -> Mover.finishIn(this)
             else -> Mover.work()
