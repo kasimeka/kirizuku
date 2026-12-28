@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -182,10 +183,9 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
             onAppList = session::dispatchAppList,
         )
         permissionRequest?.let { req ->
-            ExtensionPermissionDialog(
-                request = req,
-                onDecision = session::completePermission,
-            )
+            key(req.number) {
+                ExtensionPermissionDialog(request = req, onDecision = { session.completePermission(req, it) })
+            }
         }
         ExtensionReviews.Dialog(extension.manifest.id, title)
     }

@@ -13,7 +13,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +24,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
+import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
@@ -68,8 +68,7 @@ class ShortcutService : Service() {
     private val wanted = MutableStateFlow(emptySet<ShortcutEvent>())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** One at a time: a press while an extension still answers the last one is dropped. */
-    private val presses = Channel<ShortcutEvent>(Channel.RENDEZVOUS)
+    private val answering = Answering<ExtensionId>(scope)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -84,7 +83,6 @@ class ShortcutService : Service() {
         val isInFront = tryStartForegroundSpecialUse(NOTIFICATION_ID, notification()) { noteFailure(it) }
         if (!isInFront) return
 
-        scope.launch { for (event in presses) run(event) }
         scope.launch {
             ShizukuStateMachine.asFlow()
                 .combine(wanted) { state, events ->
@@ -121,20 +119,20 @@ class ShortcutService : Service() {
             readLines(process) { line ->
                 val step = ButtonEvent.parse(line)?.let(held::after) ?: return@readLines
                 held = step.held
-                step.pressed?.takeIf { it in events }?.let { presses.trySend(it) }
+                step.pressed?.takeIf { it in events }?.let(::press)
             }
         } catch (e: IOException) {
             noteFailure(e)
         }
     }
 
-    private suspend fun run(event: ShortcutEvent) {
+    private fun press(event: ShortcutEvent) {
         val press = LuaValue.map("event" to LuaValue.of(event.wire))
         Shortcuts.active(this)
             .filterValues { event in it }
             .keys
             .forEach { id ->
-                ExtensionHost.tell(id, "on_shortcut", press, this)
+                answering.offer(id) { ExtensionHost.tell(id, "on_shortcut", press, this) }
             }
     }
 

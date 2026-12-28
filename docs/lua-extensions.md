@@ -164,8 +164,9 @@ The app keeps an extension from using up the battery, whatever its code does:
 - **`kiri.latest(name, fn)`** is `kiri.spawn` for what a newer request makes useless. It ends the older task of that name, so that no late answer overwrites a newer one.
 - **There is no way to sleep.** `kiri.follow` waits for a change instead.
 - **At most 64 tasks** are under way at once.
+- **An element holds at most 256 others.** Those after them are left out, with a note in the log. `ui.rows` shows any number.
 - **Hooks get a share too:** a tenth of the time after one second, so that one which triggers itself ends up waiting.
-- **One call works for at most a second.** Then it ends with an error, which `pcall` cannot stop.
+- **One call works for at most a second.** Then it ends with an error, which `pcall` cannot stop. Functions of Lua itself count by how much they go through, such as `table.concat` on a long list.
 
 ### Back
 

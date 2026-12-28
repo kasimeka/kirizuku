@@ -38,6 +38,21 @@ class AppCoreFunctions(private val context: Context) : CoreFunctions {
     /** The last one, which a new one takes the place of. Only touched on the main thread. */
     private var toast: Toast? = null
 
+    private val toasts =
+        NewestOnly<String>(::postToMain) { message ->
+            toast?.cancel()
+            toast = Toast.makeText(context.applicationContext, message, Toast.LENGTH_SHORT).also(Toast::show)
+        }
+
+    private val clips =
+        NewestOnly<ClipData>(::postToMain) {
+            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(it)
+        }
+
+    private fun postToMain(work: () -> Unit) {
+        val _ = mainHandler.post(work)
+    }
+
     private fun argsOf(args: LuaValue): ApiArgs =
         ApiArgs.parse(args) ?: refuse(ApiErrorCode.INVALID, "the arguments must be in one table")
 
@@ -56,11 +71,7 @@ class AppCoreFunctions(private val context: Context) : CoreFunctions {
         val map = args.asMapOrNull().orEmpty()
         return when (method) {
             "toast" -> {
-                val msg = map["message"].asStrOrNull().orEmpty()
-                mainHandler.post {
-                    toast?.cancel()
-                    toast = Toast.makeText(context.applicationContext, msg, Toast.LENGTH_SHORT).also(Toast::show)
-                }
+                toasts.give(map["message"].asStrOrNull().orEmpty())
                 LuaValue.Nil
             }
             "languages" -> userLanguageTags(context).map { it.lua() }.let(LuaValue::Array)
@@ -78,13 +89,12 @@ class AppCoreFunctions(private val context: Context) : CoreFunctions {
             "clipboard_copy" -> {
                 val text = map["text"].asStrOrNull().orEmpty()
                 val sensitive = map["sensitive"].asBoolOrNull() == true
-                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 val clip = ClipData.newPlainText(ctx.extensionId.value, text)
                 if (sensitive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     clip.description.extras =
                         PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
                 }
-                mainHandler.post { cm.setPrimaryClip(clip) }
+                clips.give(clip)
                 LuaValue.Bool(true)
             }
             "read_uri" -> {

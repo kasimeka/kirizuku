@@ -85,6 +85,7 @@ import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
@@ -129,10 +130,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
-import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -222,8 +219,6 @@ private val THUMBNAIL_SIZE = 40.dp
 /** About a row with a supporting line, so that the list keeps its length while such rows load. */
 private val PENDING_ROW_HEIGHT = 72.dp
 
-private val TYPING_PAUSE = 250.milliseconds
-
 private const val TEXT_BLOCK_HEIGHT_MAX_DP = 320
 private const val SELECTION_LABELS_MAX = 2
 private const val SELECTION_ICONS_MAX = 3
@@ -260,7 +255,11 @@ private val LocalListStates =
     staticCompositionLocalOf<SaveableStateHolder> { error("no extension screen around this list") }
 
 private val LocalOnWindow =
-    staticCompositionLocalOf<(String, WindowRequest) -> Unit> { error("no extension screen around this list") }
+    staticCompositionLocalOf<(String, WindowRequest, WindowCause) -> Unit> {
+        error("no extension screen around this list")
+    }
+
+private val LocalTypedText = staticCompositionLocalOf<TypedText> { error("no extension screen around this field") }
 
 private val LocalOnAppList =
     staticCompositionLocalOf<(AppListEvent) -> Unit> { error("no extension screen around this list") }
@@ -305,7 +304,7 @@ fun LuaExtensionScreen(
     onClick: (String) -> Unit,
     onLongClick: (String) -> Unit,
     onChange: (String, LuaValue) -> Unit,
-    onWindow: (String, WindowRequest) -> Unit,
+    onWindow: (String, WindowRequest, WindowCause) -> Unit,
     onAppList: (AppListEvent) -> Unit,
 ) {
     if (state !is UiScreenState.Ready) WatchKeyboardFirstBackHandler(onBack)
@@ -325,10 +324,16 @@ fun LuaExtensionScreen(
                     }
                 }
             }
-        is UiScreenState.Ready ->
+        is UiScreenState.Ready -> {
+            val typed = rememberTypedText(onChange)
             CompositionLocalProvider(
+                LocalTypedText provides typed,
                 LocalOnWindow provides onWindow,
-                LocalOnAppList provides onAppList,
+                LocalOnAppList provides
+                    { event ->
+                        typed.flush()
+                        onAppList(event)
+                    },
                 LocalAppLists provides remember(extension) { AppLists(extension) },
                 LocalPictureSource provides { pictureSource(it, showsFiles, isPicked) },
                 LocalListStates provides rememberSaveableStateHolder(),
@@ -336,13 +341,35 @@ fun LuaExtensionScreen(
                 RenderScreen(
                     screen = state.screen,
                     fallbackTitle = title,
-                    onBack = onBack,
-                    onClick = onClick,
-                    onLongClick = onLongClick,
-                    onChange = onChange,
+                    onBack = {
+                        typed.flush()
+                        onBack()
+                    },
+                    onClick = { id ->
+                        typed.flush()
+                        onClick(id)
+                    },
+                    onLongClick = { id ->
+                        typed.flush()
+                        onLongClick(id)
+                    },
+                    onChange = { id, value ->
+                        typed.flush()
+                        onChange(id, value)
+                    },
                 )
             }
+        }
     }
+}
+
+@Composable
+private fun rememberTypedText(onChange: (String, LuaValue) -> Unit): TypedText {
+    val scope = rememberCoroutineScope()
+    val latest by rememberUpdatedState(onChange)
+    val typed = remember(scope) { TypedText(scope) { id, text -> latest(id, LuaValue.Str(text)) } }
+    DisposableEffect(typed) { onDispose(typed::flush) }
+    return typed
 }
 
 /** The top bar's search on a phone, which the host opens and closes by itself; the extension only gets the query. */
@@ -351,31 +378,10 @@ private class TopBarSearch(query: String) {
     var query by mutableStateOf(query)
     var lastSent by mutableStateOf(query)
 
-    fun type(next: String, send: TypedText) {
+    fun type(next: String, id: String, typed: TypedText) {
         query = next
-        send(next) { lastSent = it }
+        typed.type(id, next) { lastSent = it }
     }
-}
-
-/** Tells the extension of typed text once the typing pauses, so that a word is one search and not one per letter. */
-private class TypedText(private val scope: CoroutineScope, private val tell: (String) -> Unit) {
-    private var waiting: Job? = null
-
-    operator fun invoke(text: String, onSend: (String) -> Unit) {
-        waiting?.cancel()
-        waiting = scope.launch {
-            if (text.isNotEmpty()) delay(TYPING_PAUSE)
-            onSend(text)
-            tell(text)
-        }
-    }
-}
-
-@Composable
-private fun rememberTypedText(id: String?, onChange: (String, LuaValue) -> Unit): TypedText {
-    val scope = rememberCoroutineScope()
-    val latest by rememberUpdatedState(onChange)
-    return remember(id, scope) { TypedText(scope) { text -> id?.let { latest(it, LuaValue.Str(text)) } } }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -395,10 +401,10 @@ private fun RenderScreen(
     var searchId by remember { mutableStateOf(topBarSearchId) }
     if (screen.topBar != null && searchId != topBarSearchId) searchId = topBarSearchId
     val search = remember(searchId) { TopBarSearch(screen.topBar?.searchQuery.orEmpty()) }
-    val typedSearch = rememberTypedText(searchId, onChange)
+    val typed = LocalTypedText.current
     val closeSearch: () -> Unit = {
         search.open = false
-        search.type("", typedSearch)
+        searchId?.let { search.type("", it, typed) }
     }
     // The one handler of a screen, never added or removed by what it shows, so that no press gets past it. Beyond the
     // search, which only the host knows of, [UiScreenNode.backStep] decides.
@@ -446,7 +452,7 @@ private fun RenderScreen(
                         topBar = topBar,
                         appList = appList,
                         search = search,
-                        onSearch = { search.type(it, typedSearch) },
+                        onSearch = { text -> searchId?.let { search.type(text, it, typed) } },
                         onCloseSearch = closeSearch,
                         onBack = onBack,
                         onOpenDrawer = drawerOpener,
@@ -1165,7 +1171,10 @@ private fun RenderPagedList(
                 }
                 .filterNotNull()
                 .distinctUntilChanged()
-                .collect { onWindow(list.id, it) }
+                .collect {
+                    val cause = if (listState.isScrollInProgress) WindowCause.SCROLL else WindowCause.LAYOUT
+                    onWindow(list.id, it, cause)
+                }
         }
         ScrollingList(
             bottomPadding = LocalListEndPadding.current,
@@ -1485,7 +1494,7 @@ private fun RenderNode(
             )
         }
         is UiNode.SearchField -> {
-            val typed = rememberTypedText(node.id, onChange)
+            val typed = LocalTypedText.current
             var localQuery by remember(node.id) { mutableStateOf(node.query) }
             var lastSent by remember(node.id) { mutableStateOf(node.query) }
             LaunchedEffect(node.query) {
@@ -1498,7 +1507,7 @@ private fun RenderNode(
                 query = localQuery,
                 onQueryChange = { next ->
                     localQuery = next
-                    typed(next) { lastSent = it }
+                    typed.type(node.id, next) { lastSent = it }
                 },
                 hint = node.hint,
                 watchOpen = node.watchOpen,
