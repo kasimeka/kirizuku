@@ -45,10 +45,6 @@ object BinderSender {
 
         override fun onUidActive(uid: Int) = uidStarts(uid)
 
-        override fun onUidCachedChanged(uid: Int, cached: Boolean) {
-            if (!cached) uidStarts(uid)
-        }
-
         override fun onUidIdle(uid: Int, disabled: Boolean) = uidStarts(uid)
 
         override fun onUidGone(uid: Int, disabled: Boolean) {
@@ -106,10 +102,10 @@ object BinderSender {
         try {
             ActivityManagerApis.registerUidObserver(
                 UidObserver(),
+                // Android tells of each new uid as active or idle, whichever it starts as.
                 ActivityManagerHidden.UID_OBSERVER_GONE or
                     ActivityManagerHidden.UID_OBSERVER_IDLE or
-                    ActivityManagerHidden.UID_OBSERVER_ACTIVE or
-                    ActivityManagerHidden.UID_OBSERVER_CACHED,
+                    ActivityManagerHidden.UID_OBSERVER_ACTIVE,
                 ActivityManagerHidden.PROCESS_STATE_UNKNOWN,
                 null,
             )

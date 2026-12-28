@@ -5,7 +5,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -26,9 +25,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -37,7 +34,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -50,7 +46,6 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.rounded.KeyboardDoubleArrowDown
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -82,7 +77,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -126,8 +120,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -225,6 +217,7 @@ private val THUMBNAIL_SIZE = 40.dp
 /** About a row with a supporting line, so that the list keeps its length while such rows load. */
 private val PENDING_ROW_HEIGHT = 72.dp
 
+private const val TEXT_BLOCK_HEIGHT_MAX_DP = 320
 private const val SELECTION_LABELS_MAX = 2
 private const val SELECTION_ICONS_MAX = 3
 
@@ -237,7 +230,8 @@ private val UiNode.scrollsItself: Boolean
             is UiNode.ListContainer,
             is UiNode.PagedList,
             is UiNode.AppList,
-            is UiNode.CodeLog -> true
+            is UiNode.CodeLog,
+            is UiNode.LiveLog -> true
             is UiNode.Column -> children.any { it.scrollsItself }
             else -> false
         }
@@ -1186,7 +1180,10 @@ private fun RenderNode(
         is UiNode.Column ->
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(node.spacingDp.dp)) {
                 node.children.forEach { child ->
-                    val shouldFill = child is UiNode.CodeLog || (child is UiNode.ListContainer && child.fillHeight)
+                    val shouldFill =
+                        child is UiNode.CodeLog ||
+                            child is UiNode.LiveLog ||
+                            (child is UiNode.ListContainer && child.fillHeight)
                     if (child is UiNode.AppList) {
                         Box(modifier = Modifier.wider(LocalColumnMargin.current).fillMaxWidth().weight(1f)) {
                             RenderAppList(child)
@@ -1483,6 +1480,7 @@ private fun RenderNode(
         is UiNode.SwatchStrip -> RenderSwatchStrip(node)
         is UiNode.Badge -> RenderBadge(node)
         is UiNode.CodeLog -> RenderCodeLog(node, onClick)
+        is UiNode.LiveLog -> RenderLiveLog(node)
         is UiNode.Empty -> EmptyMessage(node.text)
         is UiNode.Loading -> LoadingMessage()
         is UiNode.ErrorCard ->
@@ -2093,136 +2091,5 @@ private fun RenderBadge(node: UiNode.Badge) {
             maxLines = 1,
             color = node.fgArgb?.let(::Color) ?: MaterialTheme.colorScheme.onPrimaryContainer,
         )
-    }
-}
-
-private const val LOG_FOLLOW_SLACK = 3
-private const val TEXT_BLOCK_HEIGHT_MAX_DP = 320
-
-@Composable
-private fun RenderCodeLog(node: UiNode.CodeLog, onClick: (String) -> Unit) {
-    val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    val lines = node.lines
-    val query = node.highlightQuery?.takeIf { it.isNotEmpty() }
-
-    LaunchedEffect(node.scrollToIndex, node.scrollToToken) {
-        val target = node.scrollToIndex ?: return@LaunchedEffect
-        if (target in lines.indices) {
-            listState.animateScrollToItem(target)
-        }
-    }
-
-    LaunchedEffect(lines.size, node.autoFollow) {
-        if (!node.autoFollow || lines.isEmpty()) return@LaunchedEffect
-        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-        if (!listState.isScrollInProgress && lastVisible >= lines.size - 1 - LOG_FOLLOW_SLACK) {
-            listState.scrollToItem(lines.size - 1)
-        }
-    }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        if (lines.isEmpty()) {
-            node.emptyText?.let { EmptyMessage(it) }
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                itemsIndexed(lines, key = { _, line -> line.id }) { index, line ->
-                    val isActiveMatch = index == node.activeMatchIndex
-                    val fg =
-                        when (line.tone) {
-                            LogLineTone.DEFAULT -> MaterialTheme.colorScheme.onSurface
-                            LogLineTone.PRIMARY -> MaterialTheme.colorScheme.primary
-                            LogLineTone.TERTIARY -> MaterialTheme.colorScheme.tertiary
-                            LogLineTone.ERROR -> MaterialTheme.colorScheme.error
-                            LogLineTone.CRASH -> MaterialTheme.colorScheme.onErrorContainer
-                            LogLineTone.MUTED -> MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    val bg =
-                        if (line.tone == LogLineTone.CRASH) {
-                            MaterialTheme.colorScheme.errorContainer
-                        } else {
-                            Color.Transparent
-                        }
-                    val (matchBg, matchFg) =
-                        if (isActiveMatch) {
-                            MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-                        }
-                    val annotated = buildAnnotatedString {
-                        if (!line.prefix.isNullOrEmpty()) {
-                            append(line.prefix)
-                            append("  ")
-                        }
-                        if (!line.boldTag.isNullOrEmpty()) {
-                            val start = length
-                            append(line.boldTag)
-                            addStyle(SpanStyle(fontWeight = FontWeight.SemiBold), start, length)
-                            append("  ")
-                        }
-                        val msgStart = length
-                        append(line.text)
-                        if (query != null) {
-                            val haystack = line.text.lowercase()
-                            val needle = query.lowercase()
-                            var pos = 0
-                            while (pos < haystack.length) {
-                                val found = haystack.indexOf(needle, pos)
-                                if (found < 0) break
-                                addStyle(
-                                    SpanStyle(background = matchBg, color = matchFg),
-                                    msgStart + found,
-                                    msgStart + found + needle.length,
-                                )
-                                pos = found + needle.length
-                            }
-                        }
-                    }
-                    val rowMod =
-                        Modifier.fillMaxWidth()
-                            .background(bg)
-                            .then(
-                                line.clickableId?.let { clickId ->
-                                    Modifier.clickable { onClick(clickId) }
-                                } ?: Modifier
-                            )
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
-                    val textComposable: @Composable () -> Unit = {
-                        Text(
-                            text = annotated,
-                            modifier = rowMod,
-                            color = fg,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                    }
-                    if (node.selectable) {
-                        SelectionContainer { textComposable() }
-                    } else {
-                        textComposable()
-                    }
-                }
-            }
-        }
-        if (node.showJumpToBottom && listState.canScrollForward && lines.isNotEmpty()) {
-            val jumpLabel = node.jumpToBottomLabel ?: stringResource(R.string.shell_jump_to_newest)
-            Box(modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)) {
-                WithTooltip(label = jumpLabel) {
-                    SmallFloatingActionButton(
-                        onClick = { scope.launch { listState.animateScrollToItem(lines.size - 1) } }
-                    ) {
-                        Icon(
-                            Icons.Rounded.KeyboardDoubleArrowDown,
-                            contentDescription = jumpLabel,
-                        )
-                    }
-                }
-            }
-        }
     }
 }

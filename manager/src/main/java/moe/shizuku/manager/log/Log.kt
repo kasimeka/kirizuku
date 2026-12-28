@@ -78,18 +78,36 @@ object Log {
 }
 
 /** One stored record, for the log screen. */
-data class Entry(
-    val id: RecordId,
-    val level: Level,
-    val timeMs: Long,
-    val event: String,
-    /** One readable line. */
-    val line: String,
-    /** The whole record, as stored. */
-    val json: String,
+class Entry
+internal constructor(
+    private val stored: Stored,
     /** A `begun` whose work never wrote its end. */
     val unfinished: Boolean,
 ) {
+    val id: RecordId
+        get() = stored.id
+
+    val level: Level
+        get() = stored.level
+
+    val timeMs: Long
+        get() = stored.timeMs
+
+    val event: String
+        get() = stored.event
+
+    /** Its own among the stored records: work has its id twice, once as `begun`. */
+    val key: String
+        get() = Collected(id, event).toString()
+
+    /** One readable line. */
+    val line: String
+        get() = stored.line
+
+    /** The whole record, as stored. */
+    val json: String
+        get() = fileLine(stored)
+
     /** [json] laid out one field per line, for reading. */
     fun prettyJson(): String =
         runCatching { prettyJson.encodeToString(JsonElement.serializer(), prettyJson.parseToJsonElement(json)) }

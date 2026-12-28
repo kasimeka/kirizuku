@@ -13,10 +13,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.ext.api.Changes
 import moe.shizuku.manager.ext.api.Followed
@@ -45,6 +50,7 @@ object Logcat {
     private const val BYTES_PER_KB = 1024
 
     private const val BACKFILL = 40
+    private const val LIVE_SPACING_MS = 250L
 
     /** [id] is the list key: lines identical in every field are common, and Compose rejects repeated keys. */
     data class Line(
@@ -60,6 +66,9 @@ object Logcat {
     ) {
         val text: String
             get() = "${clockTime(at)} $level/$tag(${pid}): $message"
+
+        fun contains(query: String): Boolean =
+            tag.contains(query, ignoreCase = true) || message.contains(query, ignoreCase = true)
     }
 
     sealed interface Scope {
@@ -122,6 +131,49 @@ object Logcat {
 
     /** Until the capture is over. */
     val followed = Followed(changes) { !_state.value.running }
+
+    private val turns = Changes()
+
+    /** As [followed], for whoever does not read the lines: woken as a capture starts and ends, by no line. */
+    val followedTurns = Followed(turns) { !_state.value.running }
+
+    /** What a screen shows of the capture that runs or ran last. */
+    data class Live(
+        /** Those that contain what is looked for. */
+        val lines: List<Line>,
+        /** Of the newest crash, in [lines]. */
+        val crashAt: Int?,
+        /** Of all lines, before any is left out. */
+        val count: Int,
+        val bytes: Long,
+        val isRunning: Boolean,
+    )
+
+    fun liveNow(query: String?): Live {
+        val kept = synchronized(ring) { ring.toList() }
+        val lines = if (query == null) kept else kept.filter { it.contains(query) }
+        val state = _state.value
+        return Live(
+            lines = lines,
+            crashAt = lines.indexOfLast { it.crash }.takeIf { it >= 0 },
+            count = kept.size,
+            bytes = state.bytes,
+            isRunning = state.running,
+        )
+    }
+
+    /** Lines that come faster than [LIVE_SPACING_MS] are shown together. */
+    fun live(query: String?): Flow<Live> =
+        changes.count
+            .transform { _ ->
+                emit(liveNow(query))
+                delay(LIVE_SPACING_MS)
+            }
+            .conflate()
+            .flowOn(Dispatchers.Default)
+
+    val lineCount: Int
+        get() = synchronized(ring) { ring.size }
 
     /** The newest [limit] of the lines after the one with id [after], or of all. */
     fun lines(after: Long?, limit: Int): List<Line> =
@@ -289,8 +341,9 @@ object Logcat {
     }
 
     private fun show(change: (State) -> State) {
-        _state.update(change)
+        val before = _state.getAndUpdate(change)
         changes.mark()
+        if (_state.value.copy(bytes = before.bytes) != before) turns.mark()
     }
 
     private fun directory(context: Context): File = STORED_RECORDINGS.file(context)

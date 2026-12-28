@@ -71,6 +71,8 @@ internal data class Stored(
 ) {
     /** UTF-8, as the file holds it: a device name or a legacy line can be outside ASCII. */
     val bytes: Int = body.encodeToByteArray().size + LINE_OVERHEAD
+
+    val line: String by lazy { decode(body)?.record?.readable() ?: event }
 }
 
 /** The `logcat` field and the newline a stored line adds to its body. */
@@ -186,18 +188,7 @@ internal class RecordStore(
     override fun entries(): List<Entry> {
         val snapshot = synchronized(lock) { loadLocked().toList() }
         val ended = snapshot.filter { it.event != BEGUN }.mapTo(HashSet()) { it.id }
-        return snapshot.map { stored ->
-            val decoded = decode(stored.body)
-            Entry(
-                id = stored.id,
-                level = stored.level,
-                timeMs = stored.timeMs,
-                event = stored.event,
-                line = decoded?.record?.readable() ?: stored.event,
-                json = fileLine(stored),
-                unfinished = stored.event == BEGUN && stored.id !in ended,
-            )
-        }
+        return snapshot.map { Entry(it, unfinished = it.event == BEGUN && it.id !in ended) }
     }
 
     override fun clear() =

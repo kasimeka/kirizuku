@@ -1101,6 +1101,12 @@
     <string name="shell_adb_host_transfer">That one needs a computer at one end. On the device, files are moved with <b>cp</b>, and the paths are the ones this shell can reach.</string>
     <string name="shell_adb_host_generic">That is the half of ADB that runs on a computer, and it has nothing to act on from inside the device. Run the device command itself here instead: <b>adb shell ps</b> and <b>ps</b> are the same thing.</string>
     <string name="shell_adb_host_help">This is the shell of the device itself rather than ADB on a computer: commands run as the UID Shizuku runs as, one at a time. Start with <b>pm list packages</b>, <b>dumpsys battery</b> or the Library above the input.</string>
+    <plurals name="live_log_lines">
+        <item quantity="one">%d line</item>
+        <item quantity="other">%d lines</item>
+    </plurals>
+    <!-- 1: how many lines, 2: their size. -->
+    <string name="live_log_status">%1$s · %2$s</string>
     <string name="shell_jump_to_newest">Jump to the newest output</string>
     <string name="shell_exit_note">There is no shell to exit because each command runs separately. Your current folder and environment variables are kept.</string>
 </resources>

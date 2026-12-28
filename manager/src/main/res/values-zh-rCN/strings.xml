@@ -1056,6 +1056,10 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="shell_adb_host_transfer">那个命令需要一端有电脑。在设备上，文件使用 <b>cp</b> 移动，路径是此 shell 能够访问的路径。</string>
     <string name="shell_adb_host_generic">那是 ADB 在电脑上运行的那一半，无法从设备内部对其进行操作。请直接在此处运行设备命令：<b>adb shell ps</b> 和 <b>ps</b> 是同一回事。</string>
     <string name="shell_adb_host_help">这是设备自身的 shell，而不是电脑上的 ADB：命令以 Shizuku 运行所用的 UID 身份逐条运行。可以从 <b>pm list packages</b>、<b>dumpsys battery</b> 或输入框上方的命令库开始。</string>
+    <plurals name="live_log_lines">
+        <item quantity="other">%d 行</item>
+    </plurals>
+    <string name="live_log_status">%1$s · %2$s</string>
     <string name="shell_jump_to_newest">跳到最新输出</string>
     <string name="shell_exit_note">没有可退出的 shell，因为每条命令都是单独运行的。你当前的文件夹和环境变量会被保留。</string>
 </resources>

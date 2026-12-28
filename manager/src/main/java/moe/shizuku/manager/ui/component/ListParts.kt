@@ -7,6 +7,8 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
@@ -14,6 +16,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
 /** The heading over a group of cards, in the accent, so a long page reads as deliberate groups. */
 @Composable
@@ -62,9 +65,17 @@ internal fun EmptyMessage(text: String, modifier: Modifier = Modifier, color: Co
     }
 }
 
+/** An indicator for a shorter wait would only flash. */
+private const val WAIT_UNNOTICED_MS = 200L
+
 /** The page's own loading state, centred where its list will be. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun LoadingMessage() {
-    CenteredMessage { LoadingIndicator() }
+    val isShown by
+        produceState(initialValue = false) {
+            delay(WAIT_UNNOTICED_MS)
+            value = true
+        }
+    CenteredMessage { if (isShown) LoadingIndicator() }
 }

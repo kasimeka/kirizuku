@@ -24,17 +24,21 @@ import moe.shizuku.manager.utils.shareFile
 internal fun appLogApi(app: Context): ApiNamespace =
     apiNamespace("app_log") {
         on("entries") {
-            Log.entries().withIndex().toList().pageOf(args.page(LIST_ROWS_MAX)) { (index, entry) ->
+            Log.entries().pageOf(args.page(LIST_ROWS_MAX)) { entry ->
                 record(
-                    "id" to index.lua(),
+                    "id" to entry.key.lua(),
                     "at" to entry.timeMs.lua(),
                     "time" to clockTime(entry.timeMs).lua(),
                     "level" to (if (entry.level == Level.ERROR) "error" else "info").lua(),
                     "event" to entry.event.lua(),
                     "line" to entry.line.lua(),
-                    "json" to entry.prettyJson().lua(),
                 )
             }
+        }
+        on("json") {
+            val id = args.text("id")
+            val entry = Log.entries().firstOrNull { it.key == id } ?: refuse(ApiErrorCode.NOT_FOUND, "no record is $id")
+            entry.prettyJson().lua()
         }
         on("collect") { collectSpooledRecords().lua() }
         on("export") {
@@ -52,7 +56,7 @@ internal fun appLogApi(app: Context): ApiNamespace =
 
 internal fun logcatApi(app: Context): ApiNamespace =
     apiNamespace("logcat") {
-        onFollowed("capture", { Logcat.followed }) {
+        onFollowed("capture", { if (args.linesMax() == 0) Logcat.followedTurns else Logcat.followed }) {
             val state = Logcat.state.value
             record(
                 "running" to state.running.lua(),
@@ -60,12 +64,8 @@ internal fun logcatApi(app: Context): ApiNamespace =
                 "bytes" to state.bytes.lua(),
                 "file_name" to state.file?.name?.lua(),
                 "stopped_by" to state.stoppedBy?.name?.lowercase()?.lua(),
-                "lines" to
-                    Logcat.lines(
-                            after = args.longOrNull("after"),
-                            limit = args.intOrNull("limit", 1..Logcat.MAX_LINES) ?: Logcat.MAX_LINES,
-                        )
-                        .lua(::lineRecord),
+                "line_count" to Logcat.lineCount.lua(),
+                "lines" to Logcat.lines(after = args.longOrNull("after"), limit = args.linesMax()).lua(::lineRecord),
             )
         }
         on("dismiss_stop") {
@@ -106,6 +106,8 @@ internal fun logcatApi(app: Context): ApiNamespace =
         on("share") { changed(shareFile(app, args.session(app).file), "no app takes it") }
         on("delete") { changed(Logcat.delete(args.session(app)), "it is still being written") }
     }
+
+private fun ApiArgs.linesMax(): Int = intOrNull("limit", 0..Logcat.MAX_LINES) ?: Logcat.MAX_LINES
 
 /** By name out of the listing, so that the name cannot lead to another file. */
 private fun ApiArgs.session(app: Context): Logcat.Session {

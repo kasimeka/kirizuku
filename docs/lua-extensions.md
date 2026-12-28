@@ -338,7 +338,7 @@ Closed sets of values are enums of their namespace, such as `kiri.files.sort.mod
 | `activities` | `activities` (elevated) | `apps`, `list`, `favorites`, `toggle_favorite`, `remove_favorite`, `flags`, `parse_uri`, `targets` | `launch`, `start`, `broadcast` |
 | `apks` | `mergesplits` (standard) | `open`, `merge`, `job`, `cancel` | – |
 | `app` | `app` (elevated) | `status`, `opened` | `add`, `remove` |
-| `app_log` | `logcat` (elevated) | `entries`, `export`, `share`, `clear` | `collect` |
+| `app_log` | `logcat` (elevated) | `entries`, `json`, `export`, `share`, `clear` | `collect` |
 | `appops` | `appops` (elevated) | `modes`, `denied` | `set_mode`, `set_modes`, `set_blocked` |
 | `apps` | `apps.read` (standard) | `installed`, `copies`, `launchable`, `background`, `open_settings` | – |
 | `apps` | `apps.manage` (high) | `uninstall` | `set_frozen`, `set_background_limit`, `set_battery_exempt`, `restore` |
@@ -561,6 +561,16 @@ kiri.logcat.start({ package_name = "com.example" })
 for result in kiri.follow(kiri.logcat.capture, { limit = 100 }) do
   if result.ok and #result.value.lines == 100 then kiri.logcat.stop() end
 end
+```
+
+A page that only shows the lines leaves them to kirizuku, and follows no more than the start and the end of the capture. That keeps the extension asleep while lines come in.
+
+```lua
+for result in kiri.follow(kiri.logcat.capture, { limit = 0 }) do
+  -- result.value.running, result.value.line_count
+end
+
+ui.live_log({ source = "logcat.capture", query = state.search, empty_text = "Nothing yet." })
 ```
 
 #### `kiri.monet`

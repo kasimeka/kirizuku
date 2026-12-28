@@ -559,6 +559,12 @@ function ui.badge(props) end
 ---@return KiriUiNode
 function ui.code_log(props) end
 
+--- A log that the app draws by itself as it grows: the extension neither reads its lines nor is woken by them.
+--- `query` leaves only the lines that contain it.
+---@param props { source: "logcat.capture", query?: string, empty_text?: string, jump_to_crash_label?: string }
+---@return KiriUiNode
+function ui.live_log(props) end
+
 ---@param props { text: string }
 ---@return KiriUiNode
 function ui.empty(props) end
@@ -842,13 +848,15 @@ function ui.drawer(props) end
 ---@alias KiriApkMergeJob KiriApkMergeRunning | KiriApkMergeDone | KiriJobFailed | KiriJobCancelled
 
 ---@class KiriAppLogEntry
----@field id integer
+---@field id string
 ---@field at integer Milliseconds since 1970.
 ---@field time string
 ---@field level "error" | "info"
 ---@field event string
 ---@field line string
----@field json string
+
+---@class KiriAppLogJsonArgs
+---@field id string
 
 ---@class KiriAppLogExport
 ---@field file_name string
@@ -1362,7 +1370,8 @@ function ui.drawer(props) end
 ---@field bytes integer
 ---@field file_name string?
 ---@field stopped_by ("size" | "time" | "ended")? Why the capture ended by itself.
----@field lines KiriLogcatLine[]
+---@field line_count integer How many the app keeps of it.
+---@field lines KiriLogcatLine[] The newest `limit` of them; none for a `limit` of 0.
 
 ---@class KiriLogcatLine
 ---@field id integer
@@ -1376,7 +1385,7 @@ function ui.drawer(props) end
 
 ---@class KiriLogcatCaptureArgs
 ---@field after integer? The id of the last line you have.
----@field limit integer?
+---@field limit integer? With 0, `kiri.follow` answers as a capture starts and ends, and not by its lines.
 
 ---@class KiriLogcatStartArgs
 ---@field package_name string? All of the device when left out.
@@ -1915,6 +1924,12 @@ local app_log = {}
 ---@param args? KiriPageArgs
 ---@return KiriOk<KiriPage<KiriAppLogEntry>> | KiriErr
 function app_log.entries(args) end
+
+--- An entry in full, one field per line.
+--- Needs `logcat`.
+---@param args KiriAppLogJsonArgs
+---@return KiriOk<string> | KiriErr
+function app_log.json(args) end
 
 --- Fetches what the server logged and answers with the number of entries.
 --- Needs `logcat`, and asks the user.

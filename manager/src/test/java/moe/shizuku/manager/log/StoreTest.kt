@@ -190,6 +190,15 @@ class StoreTest {
         assertEquals(listOf(false, true), begun.map { it.unfinished })
     }
 
+    @Test
+    fun `work that ended is stored twice, and each is found by its own key`() {
+        val store = store()
+        store.begun(RecordId(1), null, START)
+        store.work(RecordId(1), null, Start(WIRELESS, BOOT, outcome = STARTED), 10)
+
+        assertEquals(listOf("1 begun", "1 start"), store.entries().map { it.key })
+    }
+
     private fun spooled(timeMs: Long, mirror: Mirror, what: ServerWhat = CLIENT_ATTACHED): Stored {
         val id = RecordId.next()
         val stamp = Stamp(id, null, timeMs, 0, false, null)
