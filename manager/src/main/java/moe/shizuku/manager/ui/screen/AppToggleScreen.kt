@@ -29,9 +29,11 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -113,6 +115,7 @@ import moe.shizuku.manager.users.ui.rememberUserField
 import moe.shizuku.manager.users.ui.rowKey
 import moe.shizuku.manager.users.userPackageOrOwn
 import moe.shizuku.manager.utils.ShizukuStateMachine
+import moe.shizuku.manager.utils.beyondScreens
 
 private data class BulkToggleRequest(
     val block: Boolean,
@@ -134,6 +137,9 @@ private sealed interface BulkToggleState {
 
 /** A switched-off mode keeps its list, dimmed to this: out of effect, but still readable and editable. */
 internal const val GATE_OFF_ALPHA = 0.45f
+
+/** By list, and not a screen's: a change of many apps goes on when the page is left or drawn anew. */
+private val bulkToggles = mutableStateMapOf<String, BulkToggleState>()
 
 /** Coroutines run in the screen's [scope], so a write is not cancelled by a dialog or row leaving. */
 private class ToggleListState(
@@ -158,7 +164,13 @@ private class ToggleListState(
     var pinned by mutableStateOf(PinnedApps.all())
     var loadedPinned by mutableStateOf(pinned)
     val selection = SelectionState<UserPackage>()
-    var bulkToggle by mutableStateOf<BulkToggleState?>(null)
+    private var togglesUnderWay = 0
+
+    var bulkToggle: BulkToggleState?
+        get() = bulkToggles[feature.name]
+        set(value) {
+            if (value == null) bulkToggles -= feature.name else bulkToggles[feature.name] = value
+        }
 
     // Hiding this setting takes down the shell that hid it, so the list cannot be applied.
     val carriesSession: Boolean
@@ -174,10 +186,12 @@ private class ToggleListState(
     /** Every list acts per copy; an app without application info is read as this user's. */
     fun slotKey(pi: PackageInfo): UserPackage = pi.userPackageOrOwn()
 
+    /** With the gate off, a non-hiding list edits what is kept, not the platform. */
     private suspend fun writeBlocked(app: UserPackage, shouldBlock: Boolean): Boolean =
         when (feature) {
             is HidingList -> HidingLists.setOnList(feature.signal, app, shouldBlock)
-            is BlockList -> feature.setBlocked(context, app, shouldBlock)
+            is BlockList ->
+                BlockedGates.choose(feature.name, app, shouldBlock) { feature.setBlocked(context, app, shouldBlock) }
         }
 
     private suspend fun readBlockedOffMain() = withContext(Dispatchers.IO) { readBlocked(feature) }
@@ -209,6 +223,10 @@ private class ToggleListState(
         }
     }
 
+    suspend fun reread() {
+        blocked = readBlockedOffMain()
+    }
+
     suspend fun loadLauncherless() {
         val current = apps
         launcherless =
@@ -222,17 +240,11 @@ private class ToggleListState(
     /** The switch moves with the tap and the read-back settles it, so a refused change does not stick. */
     fun toggle(slot: UserPackage, shouldBlock: Boolean) {
         blocked = if (shouldBlock) blocked + slot else blocked - slot
-        scope.launch {
+        togglesUnderWay++
+        // The hiding watch is told even when the page is left at once.
+        beyondScreens.launch {
             val applied =
-                withContext(Dispatchers.IO) {
-                    // With the gate off, a non-hiding list edits what is kept, not the platform.
-                    if (feature is BlockList && !BlockedGates.isEnabled(feature.name)) {
-                        keep(listOf(slot), shouldBlock)
-                        true
-                    } else {
-                        writeBlocked(slot, shouldBlock)
-                    }
-                }
+                withContext(Dispatchers.IO) { runCatching { writeBlocked(slot, shouldBlock) }.getOrDefault(false) }
             if (!applied) {
                 Log.event(LabsEvent(TOGGLE_FAILED, feature.name))
                 Toast.makeText(context, R.string.app_action_failed, Toast.LENGTH_SHORT).show()
@@ -240,13 +252,9 @@ private class ToggleListState(
             if (feature is HidingList) {
                 withContext(Dispatchers.IO) { HidingWatchService.refresh(context) }
             }
-            blocked = readBlockedOffMain()
+            // Read before the last one is written, it would move the other rows back for a moment.
+            if (--togglesUnderWay == 0) blocked = readBlockedOffMain()
         }
-    }
-
-    private fun keep(apps: List<UserPackage>, block: Boolean) {
-        val kept = BlockedGates.kept(feature.name)
-        BlockedGates.setKept(feature.name, if (block) kept + apps else kept - apps.toSet())
     }
 
     fun setGate(checked: Boolean) {
@@ -285,26 +293,21 @@ private class ToggleListState(
 
     fun applyBulk(request: BulkToggleRequest) {
         bulkToggle = BulkToggleState.Running(request, 0, 0)
-        scope.launch {
+        beyondScreens.launch {
             var failed = 0
-            if (feature is BlockList && !BlockedGates.isEnabled(feature.name)) {
-                keep(request.packages, request.block)
-                bulkToggle = BulkToggleState.Running(request, request.packages.size, 0)
-            } else {
-                request.packages.forEachIndexed { index, app ->
-                    val applied =
-                        withContext(Dispatchers.IO) {
-                            runCatching { writeBlocked(app, request.block) }.getOrDefault(false)
-                        }
-                    if (!applied) {
-                        failed++
-                        Log.event(LabsEvent(BULK_TOGGLE_FAILED, feature.name, PackageName(app.packageName)))
+            request.packages.forEachIndexed { index, app ->
+                val applied =
+                    withContext(Dispatchers.IO) {
+                        runCatching { writeBlocked(app, request.block) }.getOrDefault(false)
                     }
-                    bulkToggle = BulkToggleState.Running(request, index + 1, failed)
+                if (!applied) {
+                    failed++
+                    Log.event(LabsEvent(BULK_TOGGLE_FAILED, feature.name, PackageName(app.packageName)))
                 }
-                if (feature is HidingList) {
-                    withContext(Dispatchers.IO) { HidingWatchService.refresh(context) }
-                }
+                bulkToggle = BulkToggleState.Running(request, index + 1, failed)
+            }
+            if (feature is HidingList) {
+                withContext(Dispatchers.IO) { HidingWatchService.refresh(context) }
             }
             blocked = readBlockedOffMain()
             selection.clear()
@@ -369,6 +372,14 @@ fun AppToggleScreen(
 
     LaunchedEffect(state.version) { state.load() }
     LaunchedEffect(state.apps) { state.loadLauncherless() }
+    val isBulkOver = state.bulkToggle is BulkToggleState.Finished
+    LaunchedEffect(isBulkOver) { if (isBulkOver) state.reread() }
+    // Without Shizuku most lists can only be looked at.
+    DisposableEffect(Unit) {
+        val listener: (ShizukuStateMachine.State) -> Unit = { state.running = it == RUNNING }
+        ShizukuStateMachine.addListener(listener)
+        onDispose { ShizukuStateMachine.removeListener(listener) }
+    }
     PackageChangesEffect { state.version++ }
 
     val rowUsers = remember(state.apps) { state.apps.mapTo(HashSet()) { state.slotKey(it).user } }

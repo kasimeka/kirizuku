@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
@@ -24,6 +25,7 @@ import moe.shizuku.manager.manage.LabsReapply
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.start.grantLocalHotspotPermissionIfNeeded
 import moe.shizuku.manager.start.grantWriteSecureSettingsIfNeeded
+import moe.shizuku.manager.start.letServerExit
 import rikka.shizuku.Shizuku
 
 private val appContext = ShizukuApplication.appContext
@@ -31,6 +33,7 @@ private val appContext = ShizukuApplication.appContext
 fun ShizukuStateMachine.State.logged(): ServerState =
     when (this) {
         ShizukuStateMachine.State.STARTING -> ServerState.STARTING
+        ShizukuStateMachine.State.CALLED_OFF -> ServerState.CALLED_OFF
         ShizukuStateMachine.State.RUNNING -> ServerState.RUNNING
         ShizukuStateMachine.State.STOPPING -> ServerState.STOPPING
         ShizukuStateMachine.State.EXITING -> ServerState.EXITING
@@ -52,6 +55,9 @@ object ShizukuStateMachine {
 
     enum class State {
         STARTING,
+
+        /** Stopped during the start; the starter is out of reach, so a server may still come of it and is sent away. */
+        CALLED_OFF,
         RUNNING,
 
         /** About to be told to exit, once the extensions that clean up are done; it still answers. */
@@ -69,7 +75,10 @@ object ShizukuStateMachine {
     @Volatile private var moment = ServerMoment(STOPPED, sinceMs = 0L, byUser = false)
     private val listeners = CopyOnWriteArrayList<(State) -> Unit>()
     private val transitionListeners = CopyOnWriteArrayList<(ServerMoment, ServerMoment) -> Unit>()
+    private val untold = ArrayDeque<Pair<State, State>>()
+    private var isTelling = false
 
+    // After every field: a server that runs already is told of from here.
     init {
         Shizuku.addBinderReceivedListener({ tell(BinderArrived) }, IncludeCurrent)
         Shizuku.addBinderDeadListener({ tell(BinderDied) })
@@ -88,48 +97,71 @@ object ShizukuStateMachine {
         transitionListeners.add(onTransition)
     }
 
-    private fun change(input: ServerInput): Pair<State, State> =
+    private fun change(input: ServerInput): Pair<State, State> {
+        val old = moment
+        val new = old.after(input, SystemClock.elapsedRealtime())
+        moment = new
+        // With the change, not its news: a stop asked for in between would be forgotten.
+        if (input is ServerInput.StopAsked) ShizukuSettings.setManuallyStopped(true)
+        if (new.state == RUNNING && old.state != RUNNING) ShizukuSettings.setManuallyStopped(false)
+        if (old.state != new.state) transitionListeners.forEach { it(old, new) }
+        return old.state to new.state
+    }
+
+    /**
+     * Whoever comes first tells every change there is, in order. Telling runs other code, so not under the lock; a
+     * change made on another thread meanwhile, or by a listener, waits for its turn.
+     */
+    internal fun tell(input: ServerInput) {
         synchronized(this) {
-            val old = moment
-            val new = old.after(input, SystemClock.elapsedRealtime())
-            moment = new
-            if (old.state != new.state) transitionListeners.forEach { it(old, new) }
-            old.state to new.state
+            val change = change(input)
+            if (change.first != change.second) untold.addLast(change)
+            if (isTelling) return
+            isTelling = true
+        }
+        while (true) {
+            val (oldState, newState) =
+                synchronized(this) { untold.removeFirstOrNull().also { isTelling = it != null } } ?: return
+            runCatching { announce(oldState, newState) }.onFailure { noteFailure(LISTENER_FAILED, it) }
+        }
+    }
+
+    private fun announce(oldState: State, newState: State) {
+        Log.event(ServerStateChange(oldState.logged(), newState.logged()))
+        if (newState == RUNNING) {
+            ShizukuSettings.noteServerRan()
+            grantWriteSecureSettingsIfNeeded()
+            // Android 17 asks for a different permission, leaving this one ungranted on a fresh install.
+            grantLocalHotspotPermissionIfNeeded()
+            grantHidingAccessIfListsAreInUse()
+            // Blocks are platform state lost with the framework; the lists are ours to put back.
+            LabsReapply.putBack()
+            // The earliest the server's and the starter's records can be read, a failed start's among them.
+            afterStartScope.launch { collectSpooledRecords() }
+            runCatching { ShizukuReceiverStarter.onServerRunning(appContext) }
+                .onFailure { noteFailure(QUEUED_START_DROP_FAILED, it) }
+        }
+        if (newState == STOPPING) letServerExit()
+        if (newState == CALLED_OFF) {
+            afterStartScope.launch {
+                delay(STARTING_GRACE_MS)
+                update()
+            }
+        }
+        if (oldState in LEAVING && newState == STOPPED) {
+            disableDebuggingTogglesIfAsked()
         }
 
-    internal fun tell(input: ServerInput) {
-        val (oldState, newState) = change(input)
-        if (oldState != newState) {
-            Log.event(ServerStateChange(oldState.logged(), newState.logged()))
-            if (newState == RUNNING) {
-                ShizukuSettings.setManuallyStopped(false)
-                ShizukuSettings.setServerRanSinceBoot(true)
-                grantWriteSecureSettingsIfNeeded()
-                // Android 17 asks for a different permission, leaving this one ungranted on a fresh install.
-                grantLocalHotspotPermissionIfNeeded()
-                grantHidingAccessIfListsAreInUse()
-                // Blocks are platform state lost with the framework; the lists are ours to put back.
-                LabsReapply.putBack()
-                // The earliest the server's and the starter's records can be read, a failed start's among them.
-                afterStartScope.launch { collectSpooledRecords() }
-                runCatching { ShizukuReceiverStarter.onServerRunning(appContext) }
-                    .onFailure { noteFailure(QUEUED_START_DROP_FAILED, it) }
-            }
-            if (oldState in LEAVING && newState == STOPPED) {
-                disableDebuggingTogglesIfAsked()
-            }
-
-            // The recorded transport is kept: a transient STOPPED mid-start would report a running server as Unknown.
-            // The broadcast goes first and listeners are guarded, so none can cancel it (#80).
-            when (newState) {
-                RUNNING,
-                STOPPED,
-                CRASHED -> sendShizukuChangedBroadcast(newState)
-                else -> Unit
-            }
-            listeners.forEach { listener ->
-                runCatching { listener(newState) }.onFailure { noteFailure(LISTENER_FAILED, it) }
-            }
+        // The recorded transport is kept: a transient STOPPED mid-start would report a running server as Unknown.
+        // The broadcast goes first and listeners are guarded, so none can cancel it (#80).
+        when (newState) {
+            RUNNING,
+            STOPPED,
+            CRASHED -> sendShizukuChangedBroadcast(newState)
+            else -> Unit
+        }
+        listeners.forEach { listener ->
+            runCatching { listener(newState) }.onFailure { noteFailure(LISTENER_FAILED, it) }
         }
     }
 
@@ -197,7 +229,7 @@ object ShizukuStateMachine {
     fun isRunning(): Boolean = get().let { it == RUNNING || it == STOPPING }
 
     /** Whether the server was told to stop. */
-    fun isStopping(): Boolean = get().let { it == STOPPING || it == EXITING }
+    fun isStopping(): Boolean = get().let { it == CALLED_OFF || it == STOPPING || it == EXITING }
 
     fun addListener(listener: (State) -> Unit) {
         listeners.add(listener)

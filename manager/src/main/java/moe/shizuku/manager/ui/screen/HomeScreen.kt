@@ -153,6 +153,7 @@ import moe.shizuku.manager.utils.SettingsHelper
 import moe.shizuku.manager.utils.SettingsPage
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.UpdateHelper
+import moe.shizuku.manager.utils.beyondScreens
 import moe.shizuku.manager.utils.permissionOwnership
 import moe.shizuku.manager.utils.readSelinuxMode
 import rikka.core.util.ClipboardUtils
@@ -338,7 +339,7 @@ private class HomeState(private val context: Context, private val scope: Corouti
             MoveActivity.offer(context, it)
             return
         }
-        scope.launch {
+        beyondScreens.launch {
             try {
                 val _ = runCatching { UpdateHelper.update(release) }
             } finally {
@@ -374,18 +375,37 @@ internal fun clearSettledStartStatus(running: Boolean) {
     }
 }
 
+/** A start asked for on this page. */
+private enum class StartRequest {
+    START,
+    RESTART,
+    WIRELESS,
+    LOOPBACK,
+    OPEN_ADB_PORT;
+
+    fun method(): ShizukuSettings.StartMethod =
+        when (this) {
+            START,
+            RESTART -> ShizukuSettings.getStartMethod()
+            WIRELESS -> ShizukuSettings.StartMethod.WIRELESS
+            LOOPBACK -> ShizukuSettings.StartMethod.LOOPBACK
+            OPEN_ADB_PORT -> ShizukuSettings.StartMethod.USB
+        }
+}
+
 /**
  * Asks for the runtime permissions a start needs before running it (Android 16+ local-network discovery, Android 13+
  * local-only hotspot), so a fresh install does not fail with only a denial in the log.
  */
 @Composable
-private fun rememberStartWithPermissions(): (method: ShizukuSettings.StartMethod, action: () -> Unit) -> Unit {
+private fun rememberStartWithPermissions(begin: (StartRequest) -> Unit): (StartRequest) -> Unit {
     val context = LocalContext.current
-    var pendingStartAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    // Saved: the activity may be drawn anew while Android asks.
+    var pending by rememberSaveable { mutableStateOf<StartRequest?>(null) }
     val launcher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
-            val action = pendingStartAction
-            pendingStartAction = null
+            val request = pending
+            pending = null
             val permanentlyDenied =
                 results.filterValues { !it }.keys.firstOrNull { context.isPermissionPermanentlyDenied(it) }
             if (permanentlyDenied != null) {
@@ -394,9 +414,10 @@ private fun rememberStartWithPermissions(): (method: ShizukuSettings.StartMethod
                 return@rememberLauncherForActivityResult
             }
             // A denial still starts: the failure card then explains it, rather than the tap doing nothing.
-            action?.invoke()
+            request?.let(begin)
         }
-    return { method, action ->
+    return { request ->
+        val method = request.method()
         val missing =
             listOfNotNull(
                     localNetworkPermission()?.takeIf { context.needsLocalNetworkPermissionFor(method) },
@@ -404,9 +425,9 @@ private fun rememberStartWithPermissions(): (method: ShizukuSettings.StartMethod
                 )
                 .distinct()
         if (missing.isEmpty()) {
-            action()
+            begin(request)
         } else {
-            pendingStartAction = action
+            pending = request
             launcher.launch(missing.toTypedArray())
         }
     }
@@ -505,15 +526,30 @@ private fun HomeList(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val move by Mover.move.collectAsState()
-    val startWithPermissions = rememberStartWithPermissions()
     val diagnosticsTitle = stringResource(R.string.diagnostics_title)
-    val startWith = { method: ShizukuSettings.StartMethod ->
-        ShizukuReceiverStarter.start(
-            context,
-            userInitiated = true,
-            startMethod = method,
-            trigger = HOME_METHOD,
-        )
+    val startWith: (ShizukuSettings.StartMethod) -> Unit = { method ->
+        val _ =
+            ShizukuReceiverStarter.start(
+                context,
+                userInitiated = true,
+                startMethod = method,
+                trigger = HOME_METHOD,
+            )
+    }
+    val startWithPermissions = rememberStartWithPermissions { request ->
+        when (request) {
+            START -> ShizukuReceiverStarter.start(context, userInitiated = true, trigger = HOME_START)
+            RESTART ->
+                ShizukuReceiverStarter.start(
+                    context,
+                    forceStart = true,
+                    userInitiated = true,
+                    trigger = HOME_RESTART,
+                )
+            WIRELESS,
+            LOOPBACK -> startWith(request.method())
+            OPEN_ADB_PORT -> scope.launch { openAdbPortAndStart(context) }
+        }
     }
 
     LazyColumn(
@@ -569,9 +605,7 @@ private fun HomeList(
                     developerOptionsOn = state.developerOptionsOn,
                     onTurnDeveloperOptionsOn = state::turnDeveloperOptionsBackOn,
                     onOpenAdbPort = {
-                        startWithPermissions(ShizukuSettings.StartMethod.USB) {
-                            scope.launch { openAdbPortAndStart(context) }
-                        }
+                        startWithPermissions(StartRequest.OPEN_ADB_PORT)
                     },
                 )
             }
@@ -608,21 +642,12 @@ private fun HomeList(
                 running = state.running,
                 starting = startStatus is Starting,
                 onStart = {
-                    startWithPermissions(ShizukuSettings.getStartMethod()) {
-                        ShizukuReceiverStarter.start(context, userInitiated = true, trigger = HOME_START)
-                    }
+                    startWithPermissions(StartRequest.START)
                 },
                 // The shared stop also cancels a queued start, which a bare Shizuku.exit() cannot reach.
                 onStop = { stopShizuku(context, byUser = true) },
                 onRestart = {
-                    startWithPermissions(ShizukuSettings.getStartMethod()) {
-                        ShizukuReceiverStarter.start(
-                            context,
-                            forceStart = true,
-                            userInitiated = true,
-                            trigger = HOME_RESTART,
-                        )
-                    }
+                    startWithPermissions(StartRequest.RESTART)
                 },
             )
         }
@@ -643,15 +668,11 @@ private fun HomeList(
                 startingWithoutNetwork =
                     startStatus is Starting && (state.startedWithoutNetwork || ShizukuSettings.startsOverLoopback()),
                 onStartWireless = {
-                    startWithPermissions(ShizukuSettings.StartMethod.WIRELESS) {
-                        startWith(ShizukuSettings.StartMethod.WIRELESS)
-                    }
+                    startWithPermissions(StartRequest.WIRELESS)
                 },
                 onStartLoopback = {
                     state.startedWithoutNetwork = true
-                    startWithPermissions(ShizukuSettings.StartMethod.LOOPBACK) {
-                        startWith(ShizukuSettings.StartMethod.LOOPBACK)
-                    }
+                    startWithPermissions(StartRequest.LOOPBACK)
                 },
                 onStartUsb = { startWith(ShizukuSettings.StartMethod.USB) },
                 onShowAdbCommand = onShowAdbCommand,

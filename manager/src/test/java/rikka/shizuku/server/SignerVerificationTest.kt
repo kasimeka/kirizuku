@@ -44,4 +44,43 @@ class SignerVerificationTest {
         assertEquals(SignerCheck.MissingPinned, verifyPinnedSigner(null, null))
         assertEquals(SignerCheck.Mismatch(signerA, signerB), verifyPinnedSigner(signerA, signerB))
     }
+
+    @Test
+    fun `a grant saved by the official server holds, for the signer the app has now`() {
+        val signer = computeCertSha256("a".toByteArray(Charsets.US_ASCII))
+        val saved =
+            ShizukuConfig.fromJson(
+                    """{"version":2,"packages":[{"uid":10234,"flags":2,"packages":["org.example.app"]}]}"""
+                )
+                .packages
+                .single()
+
+        assertEquals(ShizukuConfig.PackageEntry(10234, listOf("org.example.app"), Decision.Allowed(null)), saved)
+        assertEquals(SavedGrant.Adopt(signer), checkSavedGrant(pinned = null, signer))
+    }
+
+    @Test
+    fun `a grant of the official server holds only while the platform's does`() {
+        val signer = computeCertSha256("a".toByteArray(Charsets.US_ASCII))
+
+        assertEquals(SavedGrant.Adopt(signer), checkAppGrant(pinned = null, signer) { true })
+        assertEquals(SavedGrant.TakenBack, checkAppGrant(pinned = null, signer) { false })
+        assertEquals(SavedGrant.Unknown, checkAppGrant(pinned = null, signer) { null })
+        assertEquals(
+            "a record of ours outranks the platform",
+            SavedGrant.Holds,
+            checkAppGrant(signer, signer) { false },
+        )
+    }
+
+    @Test
+    fun `a signer that cannot be read takes nothing away, and another one does`() {
+        val signerA = computeCertSha256("a".toByteArray(Charsets.US_ASCII))
+        val signerB = computeCertSha256("b".toByteArray(Charsets.US_ASCII))
+
+        assertEquals(SavedGrant.Holds, checkSavedGrant(signerA, signerA))
+        assertEquals(SavedGrant.Unknown, checkSavedGrant(signerA, null))
+        assertEquals(SavedGrant.Unknown, checkSavedGrant(null, null))
+        assertEquals(SavedGrant.Void, checkSavedGrant(signerA, signerB))
+    }
 }

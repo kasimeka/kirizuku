@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import moe.shizuku.manager.MainActivity
@@ -27,9 +28,9 @@ class WatchdogAlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
         // Doze batches alarms and a restart can redeliver one.
-        val now = System.currentTimeMillis()
+        val now = SystemClock.elapsedRealtime()
         synchronized(FIRED_LOCK) {
-            if (now - lastFiredAt < DEBOUNCE_MS) {
+            if (lastFiredAt != 0L && now - lastFiredAt < DEBOUNCE_MS) {
                 Log.event(WatchdogServiceEvent(ALARM_REPEATED))
                 return
             }
@@ -101,7 +102,12 @@ class WatchdogAlarmReceiver : BroadcastReceiver() {
             val pending = pendingIntent(context)
             try {
                 // Non-wakeup: wireless debugging cannot recover with the screen off anyway.
-                manager.set(AlarmManager.ELAPSED_REALTIME, at, pending)
+                // Exact where that is granted: from Android 12 only an exact alarm may start the service it revives.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !manager.canScheduleExactAlarms()) {
+                    manager.set(AlarmManager.ELAPSED_REALTIME, at, pending)
+                } else {
+                    manager.setExact(AlarmManager.ELAPSED_REALTIME, at, pending)
+                }
                 Log.event(WatchdogServiceEvent(BACKSTOP_ARMED))
             } catch (e: SecurityException) {
                 Log.event(WatchdogServiceEvent(BACKSTOP_ARM_FAILED, ErrorClass.of(e)))

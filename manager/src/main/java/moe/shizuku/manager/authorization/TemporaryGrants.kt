@@ -65,11 +65,11 @@ object TemporaryGrants {
         }
     }
 
-    /** Active server-enforced temporary grant wall-clock expiry timestamps keyed by uid. */
-    // A binder call rethrows whatever the server threw; an empty map is the answer to any failure.
+    /** When each timed grant ends, by uid and in wall-clock time; null when the server could not be asked. */
+    // A binder call rethrows whatever the server threw.
     @Suppress("TooGenericExceptionCaught")
-    fun expiries(): Map<Int, Long> {
-        if (Shizuku.binder == null) return emptyMap()
+    fun expiries(): Map<Int, Long>? {
+        if (Shizuku.binder == null) return null
         return try {
             serverTransact(ServerConstants.BINDER_TRANSACTION_GET_TEMPORARY_GRANTS, {}) { reply ->
                 val uids = reply.createIntArray() ?: IntArray(0)
@@ -82,7 +82,7 @@ object TemporaryGrants {
                 }
             }
         } catch (_: Exception) {
-            emptyMap()
+            null
         }
     }
 }

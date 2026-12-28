@@ -2,6 +2,7 @@ package moe.shizuku.manager.files
 
 import android.content.Context
 import android.os.ParcelFileDescriptor
+import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.system.StructStat
@@ -63,7 +64,7 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
      * escaping in [escape] keeps a name from forging a record of its own.
      */
     override fun list(path: String): ParcelFileDescriptor {
-        val entries = File(path).listFiles().orEmpty()
+        val entries = File(path).listFiles() ?: error("cannot read the folder $path")
 
         // Directories first, then by name, so the screen and the service agree on the order and
         // the app is not sorting several hundred records it just paid a binder call for.
@@ -142,14 +143,14 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
         return reading
     }
 
-    override fun statRich(path: String): String? {
-        val name = File(path).name.ifEmpty { path }
-        return runCatching {
-                val st = Os.lstat(path)
-                formatRichRecord(name, path, st)
-            }
-            .getOrNull()
-    }
+    override fun statRich(path: String): String? =
+        try {
+            formatRichRecord(File(path).name.ifEmpty { path }, path, Os.lstat(path))
+        } catch (e: ErrnoException) {
+            // One of the few exceptions that a binder carries to its caller.
+            check(e.meansAbsent) { e.message ?: "$path cannot be read" }
+            null
+        }
 
     override fun createFile(path: String): Boolean {
         val fd = Os.open(path, OsConstants.O_CREAT or OsConstants.O_EXCL or OsConstants.O_WRONLY, DEFAULT_FILE_MODE)

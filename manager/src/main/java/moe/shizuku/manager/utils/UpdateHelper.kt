@@ -218,13 +218,18 @@ object UpdateHelper {
                     showToast(appContext.getString(R.string.update_success))
                 }
                 else ->
-                    appContext.installPackage(apk) { isSuccess, _ ->
-                        showToast(
-                            appContext.getString(if (isSuccess) R.string.update_success else R.string.update_failed)
-                        )
-                        if (isSuccess) UpdateNotifier.cancel(appContext)
+                    withContext(Dispatchers.IO) {
+                        appContext.installPackage(apk) { isSuccess, _ ->
+                            showToast(
+                                appContext.getString(if (isSuccess) R.string.update_success else R.string.update_failed)
+                            )
+                            if (isSuccess) UpdateNotifier.cancel(appContext)
+                        }
                     }
             }
+        } catch (e: IOException) {
+            Log.event(UpdateEvent(SESSION_FAILED, ErrorClass.of(e)))
+            showToast(appContext.getString(R.string.update_failed))
         } finally {
             _installProgress.value = InstallProgress.Idle
         }
@@ -246,7 +251,7 @@ object UpdateHelper {
                     return null
                 }
         _installProgress.value = InstallProgress.Installing(release)
-        return asThisPackage(downloaded)
+        return withContext(Dispatchers.IO) { asThisPackage(downloaded) }
             ?: run {
                 showToast(appContext.getString(R.string.update_failed))
                 null

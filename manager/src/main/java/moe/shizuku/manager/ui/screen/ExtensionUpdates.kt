@@ -14,7 +14,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -34,6 +33,7 @@ import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.ui.component.ReleaseNotes
 import moe.shizuku.manager.ui.component.SegmentedColumn
 import moe.shizuku.manager.ui.component.SegmentedListItem
+import moe.shizuku.manager.utils.beyondScreens
 import moe.shizuku.manager.utils.parseReleaseNotes
 
 /** What became of one update that the user asked for. */
@@ -129,30 +129,32 @@ internal fun ExtensionUpdateDialogs(
     onInstalled: () -> Unit = {},
     onFailed: (ExtensionUpdate) -> Unit = {},
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val context = LocalContext.current.applicationContext
 
     fun update(updates: List<ExtensionUpdate>) {
-        scope.launch {
+        beyondScreens.launch {
             state.installing = true
-            for (update in updates) {
-                val outcome = replace(context, update.extension, update.source)
-                say(context, outcome)
-                when (outcome) {
-                    is UpdateOutcome.Installed -> {
-                        state.drop(update)
-                        onInstalled()
-                    }
-                    is UpdateOutcome.Failed -> onFailed(update)
-                    is UpdateOutcome.NeedsReview -> {
-                        state.drop(update)
-                        state.review = outcome.install
-                        // The rest stay on offer behind the review.
-                        break
+            try {
+                for (update in updates) {
+                    val outcome = replace(context, update.extension, update.source)
+                    say(context, outcome)
+                    when (outcome) {
+                        is UpdateOutcome.Installed -> {
+                            state.drop(update)
+                            onInstalled()
+                        }
+                        is UpdateOutcome.Failed -> onFailed(update)
+                        is UpdateOutcome.NeedsReview -> {
+                            state.drop(update)
+                            state.review = outcome.install
+                            // The rest stay on offer behind the review.
+                            break
+                        }
                     }
                 }
+            } finally {
+                state.installing = false
             }
-            state.installing = false
         }
     }
 
@@ -163,7 +165,7 @@ internal fun ExtensionUpdateDialogs(
             onDismiss = { state.review = null },
             onConfirm = { parts ->
                 state.review = null
-                scope.launch {
+                beyondScreens.launch {
                     val outcome = review.install(context, parts).asOutcome()
                     say(context, outcome)
                     if (outcome is UpdateOutcome.Installed) onInstalled()

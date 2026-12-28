@@ -28,6 +28,7 @@ import moe.shizuku.manager.log.StartRequest
 import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter.WorkerState
+import moe.shizuku.manager.service.WatchdogService
 import moe.shizuku.manager.start.AdbStartRun
 import moe.shizuku.manager.start.StartRetryRule
 import moe.shizuku.manager.start.StartTransport
@@ -43,6 +44,7 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
         ShizukuSettings.StartMethod.fromStored(inputData.getInt(KEY_START_METHOD, default.stored)) ?: default
 
     override suspend fun doWork(): Result {
+        WatchdogService.queuedStartBegan()
         requestedMethod = inputMethod(WIRELESS)
         val trigger =
             inputData.getString(KEY_TRIGGER).let { name -> StartTrigger.entries.firstOrNull { it.name == name } }
@@ -56,7 +58,7 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 trigger ?: UNSPECIFIED,
                 request,
                 attempt = attempt,
-                lastAttempt = !StartRetryRule.shouldRetry(forced(), attempt),
+                lastAttempt = !StartRetryRule.shouldRetry(waitsForWifi(), attempt),
                 byUser = inputData.getBoolean(KEY_BY_USER, false),
             )
         return when (run.execute()) {
@@ -66,14 +68,15 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
     }
 
-    private fun forced(): Boolean = requestedMethod == LOOPBACK
+    /** Work that an older version queued does not say; what outlives an update is mostly waiting for Wi-Fi. */
+    private fun waitsForWifi(): Boolean = inputData.getBoolean(KEY_WAITS_FOR_WIFI, true)
 
     /**
-     * A forced start (no network constraint) is expensive, so its unattended retries are capped per request (#302). One
-     * with a network constraint retries freely: it waits for Wi-Fi instead. The start's record says which this was.
+     * A start with no network constraint is expensive, so its retries are capped per request (#302). One with a network
+     * constraint retries freely: it waits for Wi-Fi instead. The start's record says which this was.
      */
     private fun retryOrGiveUp(): Result {
-        if (StartRetryRule.shouldRetry(forced(), runAttemptCount + 1)) return Result.retry()
+        if (StartRetryRule.shouldRetry(waitsForWifi(), runAttemptCount + 1)) return Result.retry()
         applicationContext.notificationManager.cancel(ShizukuReceiverStarter.NOTIFICATION_ID)
         return Result.failure()
     }
@@ -94,7 +97,9 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
     }
 
     override fun stoppedState(): WorkerState =
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        if (ShizukuSettings.getManuallyStopped()) {
+            STOPPED
+        } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             AWAITING_RETRY
         } else {
             when (stopReason) {
@@ -135,6 +140,7 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
         private const val KEY_TRIGGER = "trigger"
         private const val KEY_REQUEST = "request"
         private const val KEY_BY_USER = "by_user"
+        private const val KEY_WAITS_FOR_WIFI = "waits_for_wifi"
 
         const val UNIQUE_WORK_NAME = "adb_start_worker"
 
@@ -154,7 +160,8 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     ShizukuSettings.getTcpMode(),
                     startMethod == LOOPBACK,
                 )
-            if (needsNetwork && !immediate) cb.setRequiredNetworkRequest(anyWifi(), NetworkType.CONNECTED)
+            val waitsForWifi = needsNetwork && !immediate
+            if (waitsForWifi) cb.setRequiredNetworkRequest(anyWifi(), NetworkType.CONNECTED)
             val constraints = cb.build()
 
             val inputData =
@@ -163,6 +170,7 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     KEY_TRIGGER to request.trigger.name,
                     KEY_REQUEST to requestId.value,
                     KEY_BY_USER to request.userInitiated,
+                    KEY_WAITS_FOR_WIFI to waitsForWifi,
                 )
 
             val requestBuilder =
@@ -194,6 +202,6 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 }
         }
 
-        const val NOTIFICATION_ID = AdbStartRun.NOTIFICATION_ID
+        val NOTIFICATION_ID = AdbStartRun.NOTIFICATION_ID
     }
 }

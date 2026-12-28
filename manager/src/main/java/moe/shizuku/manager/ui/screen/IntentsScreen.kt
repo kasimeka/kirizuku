@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,6 +39,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
@@ -265,26 +268,30 @@ private fun AutomationAppPickerDialog(
     val context = LocalContext.current
     val pm = context.packageManager
     var query by remember { mutableStateOf("") }
-    val installed =
-        remember(alreadyAllowed) {
-            // Only apps this app can see: ControlProvider pins a caller's signer through this same package manager.
-            @SuppressLint("QueryPermissionsNeeded")
-            val apps =
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0L))
-                } else {
-                    @Suppress("DEPRECATION") pm.getInstalledApplications(0)
+    val installed by
+        produceState(emptyList<Pair<String, String>>(), alreadyAllowed) {
+            value =
+                withContext(Dispatchers.IO) {
+                    // Only apps this app can see: ControlProvider pins a caller's signer through this same package
+                    // manager.
+                    @SuppressLint("QueryPermissionsNeeded")
+                    val apps =
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0L))
+                        } else {
+                            @Suppress("DEPRECATION") pm.getInstalledApplications(0)
+                        }
+                    apps
+                        .asSequence()
+                        .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 }
+                        .filter { it.packageName != context.packageName && it.packageName !in alreadyAllowed }
+                        .map { app ->
+                            val label = runCatching { app.loadLabel(pm).toString() }.getOrDefault(app.packageName)
+                            label to app.packageName
+                        }
+                        .sortedBy { it.first.lowercase() }
+                        .toList()
                 }
-            apps
-                .asSequence()
-                .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 }
-                .filter { it.packageName != context.packageName && it.packageName !in alreadyAllowed }
-                .map { app ->
-                    val label = runCatching { app.loadLabel(pm).toString() }.getOrDefault(app.packageName)
-                    label to app.packageName
-                }
-                .sortedBy { it.first.lowercase() }
-                .toList()
         }
     val filtered =
         remember(installed, query) {

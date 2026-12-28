@@ -16,6 +16,7 @@ import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.SettingsWrite
 import moe.shizuku.manager.start.isDeveloperOptionsEnabled
+import moe.shizuku.manager.users.UserId
 import rikka.shizuku.Shizuku
 
 object SettingsHelper {
@@ -61,14 +62,15 @@ object SettingsHelper {
      */
     fun requestIgnoreBatteryOptimizationsPrivileged(context: Context, onComplete: ((Boolean) -> Unit)? = null) {
         val pkg = context.packageName
+        val user = UserId.self().shellArg()
         val cmds =
             listOf(
                 "cmd deviceidle whitelist +$pkg",
                 "dumpsys deviceidle whitelist +$pkg",
-                "cmd appops set $pkg RUN_IN_BACKGROUND allow",
-                "cmd appops set $pkg RUN_ANY_IN_BACKGROUND allow",
-                "cmd appops set $pkg REQUEST_IGNORE_BATTERY_OPTIMIZATIONS allow",
-                "cmd appops set $pkg AUTO_START allow",
+                "cmd appops set $user $pkg RUN_IN_BACKGROUND allow",
+                "cmd appops set $user $pkg RUN_ANY_IN_BACKGROUND allow",
+                "cmd appops set $user $pkg REQUEST_IGNORE_BATTERY_OPTIMIZATIONS allow",
+                "cmd appops set $user $pkg AUTO_START allow",
             )
 
         CoroutineScope(Dispatchers.IO).launch {

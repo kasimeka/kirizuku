@@ -66,8 +66,8 @@ object AppInstall {
         onOutput: (String) -> Unit = {},
     ): Outcome =
         withContext(Dispatchers.IO) {
+            val work = "$ShellWorkspace/install-${System.currentTimeMillis()}"
             try {
-                val work = "$ShellWorkspace/install-${System.currentTimeMillis()}"
                 val apks =
                     if (isContainer(target)) {
                         unpackInto(target, work, onOutput)
@@ -91,7 +91,8 @@ object AppInstall {
                     if (apks.size == 1) {
                         single(apks.first(), options, work)
                     } else {
-                        session(apks, options, work, onOutput)
+                        onOutput("installing ${apks.size} apks as one package\n")
+                        session(apks.map { it to sizeOf(it) }, options, work)
                     }
 
                 val output = PrivilegedFiles.exec(script)
@@ -108,6 +109,8 @@ object AppInstall {
             } catch (t: Exception) {
                 Log.event(InstallEvent(FAILED, error = ErrorClass.of(t)))
                 Outcome.Failed(t.message ?: "the install failed")
+            } finally {
+                val _ = runCatching { PrivilegedFiles.exec("rm -rf ${shellQuote(work)}; exit 0") }
             }
         }
 
@@ -148,14 +151,14 @@ object AppInstall {
      * Copied into the shell's directory first: from shared storage the install is refused or its native libraries fail
      * to extract. No `-S`: with a path `pm` reads the size itself.
      */
-    private fun single(apk: String, options: Options, work: String): String {
-        // Already staged: not copied onto itself, and its caller removes it.
+    internal fun single(apk: String, options: Options, work: String): String {
+        // Already staged, maybe in [work] itself: not copied onto itself.
         val staged = apk.startsWith("$ShellWorkspace/")
         val source = if (staged) apk else "$work/${name(apk)}"
 
         return buildString {
             appendLine("W=${shellQuote(work)}")
-            appendLine("rm -rf \"\$W\"")
+            if (!staged) appendLine("rm -rf \"\$W\"")
             appendLine("mkdir -p \"\$W\" || { echo 'Failure: no working directory under $ShellWorkspace'; exit 1; }")
             if (!staged) {
                 appendLine(
@@ -169,32 +172,28 @@ object AppInstall {
         }
     }
 
-    /** One script, `sed` for the session id; an uncommitted session is cleaned up by the platform. */
-    private fun session(
-        apks: List<String>,
-        options: Options,
-        work: String,
-        onOutput: (String) -> Unit,
-    ): String {
-        val sizes = apks.map { it to sizeOf(it) }
+    /** One script, `sed` for the session id. [sizes] is in bytes, by the path of each part. */
+    internal fun session(sizes: List<Pair<String, Long>>, options: Options, work: String): String {
         val total = sizes.sumOf { it.second }
         val flagLine = flags(options).joinToString(" ")
 
         return buildString {
-                appendLine("W=${shellQuote(work)}")
-                appendLine("S=\$(pm install-create $flagLine -S $total | sed -n 's/.*\\[\\([0-9]*\\)\\].*/\\1/p')")
-                appendLine(
-                    "if [ -z \"\$S\" ]; then echo 'Failure: could not open an install session'; rm -rf \"\$W\"; exit 1; fi"
-                )
-                sizes.forEach { (path, size) ->
-                    appendLine("pm install-write -S $size \$S ${shellQuote(name(path))} ${shellQuote(path)}")
-                }
-                appendLine("pm install-commit \$S")
-                appendLine("rc=\$?")
-                appendLine("rm -rf \"\$W\"")
-                appendLine("exit \$rc")
+            appendLine("W=${shellQuote(work)}")
+            appendLine("S=\$(pm install-create $flagLine -S $total | sed -n 's/.*\\[\\([0-9]*\\)\\].*/\\1/p')")
+            appendLine(
+                "if [ -z \"\$S\" ]; then echo 'Failure: could not open an install session'; rm -rf \"\$W\"; exit 1; fi"
+            )
+            sizes.forEach { (path, size) ->
+                appendLine("pm install-write -S $size \$S ${shellQuote(name(path))} ${shellQuote(path)} || {")
+                // Android may accept the rest, and the app would then miss a part.
+                appendLine("echo 'Failure: a part of the package could not be written'")
+                appendLine("pm install-abandon \$S; rm -rf \"\$W\"; exit 1; }")
             }
-            .also { onOutput("installing ${apks.size} apks as one package\n") }
+            appendLine("pm install-commit \$S")
+            appendLine("rc=\$?")
+            appendLine("rm -rf \"\$W\"")
+            appendLine("exit \$rc")
+        }
     }
 
     private fun flags(options: Options): List<String> =

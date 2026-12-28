@@ -6,8 +6,7 @@ import moe.shizuku.manager.manage.AppFirewall
 import moe.shizuku.manager.manage.FirewallChain
 import moe.shizuku.manager.manage.FirewallList
 import moe.shizuku.manager.manage.gate.BlockedGates
-
-private const val GATE = "FIREWALL"
+import moe.shizuku.manager.manage.gate.FIREWALL_GATE
 
 internal fun firewallApi(app: Context): ApiNamespace =
     apiNamespace("firewall") {
@@ -16,7 +15,7 @@ internal fun firewallApi(app: Context): ApiNamespace =
                 "supported" to
                     (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU || FirewallChain.isAvailable()).lua(),
                 "mobile_only_supported" to AppFirewall.supportsMobileOnly().lua(),
-                "gate_on" to BlockedGates.isEnabled(GATE).lua(),
+                "gate_on" to BlockedGates.isEnabled(FIREWALL_GATE).lua(),
                 "chain_on" to FirewallChain.isOn()?.lua(),
                 "blocked_count" to FirewallList.readFirewallBlockedInstalled().size.lua(),
             )
@@ -35,7 +34,9 @@ internal fun firewallApi(app: Context): ApiNamespace =
             val blocked = args.flag("blocked")
             requireShizuku()
             changed(
-                AppFirewall.setNetworkBlocked(app, target, blocked),
+                BlockedGates.settle(FIREWALL_GATE, target, blocked) {
+                    AppFirewall.setNetworkBlocked(app, target, blocked)
+                },
                 "the rule of ${target.packageName} did not change",
             )
         }
@@ -57,7 +58,7 @@ internal fun firewallApi(app: Context): ApiNamespace =
             val enabled = args.flag("enabled")
             requireShizuku()
             val done =
-                BlockedGates.set(GATE, enabled, FirewallList::readFirewallBlockedInstalled) { target, block ->
+                BlockedGates.set(FIREWALL_GATE, enabled, FirewallList::readFirewallBlockedInstalled) { target, block ->
                     AppFirewall.setNetworkBlocked(app, target, block)
                 }
             changed(done, "not every app could be changed")

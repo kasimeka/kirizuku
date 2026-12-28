@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.StartRequest
 import moe.shizuku.manager.service.LockedBootStartService
@@ -17,6 +18,17 @@ class NotifAttemptReceiver : BroadcastReceiver() {
         val startMethod =
             ShizukuSettings.StartMethod.fromStored(intent.getIntExtra(AppConstants.EXTRA_START_METHOD, -1))
                 ?: ShizukuSettings.getStartMethod()
+
+        // WorkManager is out of reach then, so the start under way is kept, or one that needs no queue is made.
+        if (!context.isUserUnlockedCompat()) {
+            ShizukuReceiverStarter.start(
+                context,
+                userInitiated = true,
+                startMethod = startMethod,
+                trigger = NOTIFICATION_RETRY,
+            )
+            return
+        }
 
         // User-initiated ("Retry now") never wait for Wi-Fi. It replaces the start in flight, and
         // one the foreground service began before the unlock is not queued work for the enqueue

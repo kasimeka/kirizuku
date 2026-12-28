@@ -18,6 +18,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.MainActivity
@@ -26,10 +28,11 @@ import moe.shizuku.manager.ktx.registerNotExportedReceiver
 import moe.shizuku.manager.log.AccessibilityListEvent
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.createChannelCompat
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
-import moe.shizuku.manager.utils.startForegroundSpecialUse
+import moe.shizuku.manager.utils.tryStartForegroundSpecialUse
 
 /**
  * Keeps pinned accessibility services switched on.
@@ -47,8 +50,7 @@ class AccessibilityKeepAliveService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "accessibility"
-        private const val NOTIFICATION_ID = 1453
-        private const val MIN_GAP_MS = 3_000L
+        private val NOTIFICATION_ID = NotificationId.ACCESSIBILITY.value
 
         /** How long after the screen comes on, or the list changes, the look is taken: long enough to settle. */
         private const val SCREEN_ON_DELAY_MS = 1_500L
@@ -74,7 +76,7 @@ class AccessibilityKeepAliveService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var observer: ContentObserver? = null
-    private var lastCheck = 0L
+    private val looks = Channel<Unit>(Channel.CONFLATED)
 
     private val screenOn =
         object : BroadcastReceiver() {
@@ -89,6 +91,7 @@ class AccessibilityKeepAliveService : Service() {
         super.onCreate()
         channel()
         startAsForeground()
+        scope.launch { lookWhenAsked() }
 
         observer =
             object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -131,20 +134,24 @@ class AccessibilityKeepAliveService : Service() {
     internal fun schedule(delayMs: Long) {
         scope.launch {
             if (delayMs > 0) delay(delayMs)
-            check()
+            looks.send(Unit)
         }
     }
 
-    private fun check() {
-        // A restore writes the list, which notifies the observer, which would check again. Two
-        // seconds apart is enough for that second look to see the list already repaired.
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastCheck < MIN_GAP_MS) return
-        lastCheck = now
+    /** What is asked for meanwhile becomes one look, a gap after the last. */
+    private suspend fun lookWhenAsked() {
+        var pace = RestorePace.CALM
+        looks.consumeEach {
+            if (check()) pace = pace.afterRestore(SystemClock.elapsedRealtime())
+            delay(pace.gapMs(SystemClock.elapsedRealtime()))
+        }
+    }
 
+    /** Whether something had to be put back. */
+    private fun check(): Boolean {
         if (AccessibilityKeepAlive.wanted(this).isEmpty()) {
             stopSelf()
-            return
+            return false
         }
 
         val restored =
@@ -152,6 +159,7 @@ class AccessibilityKeepAliveService : Service() {
                 .onFailure { Log.event(AccessibilityListEvent(CHECK_FAILED, ErrorClass.of(it))) }
                 .getOrDefault(false)
         if (restored) Log.event(AccessibilityListEvent(PINNED_RESTORED))
+        return restored
     }
 
     private fun channel() {
@@ -177,6 +185,9 @@ class AccessibilityKeepAliveService : Service() {
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .build()
 
-        startForegroundSpecialUse(NOTIFICATION_ID, notification)
+        val _ =
+            tryStartForegroundSpecialUse(NOTIFICATION_ID, notification) {
+                Log.event(AccessibilityListEvent(CHECK_FAILED, ErrorClass.of(it)))
+            }
     }
 }

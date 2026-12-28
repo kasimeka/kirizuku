@@ -1,11 +1,15 @@
 package moe.shizuku.manager.files
 
 import android.os.ParcelFileDescriptor
+import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.system.StructStat
 import java.io.File
 import java.io.IOException
+
+internal val ErrnoException.meansAbsent: Boolean
+    get() = errno == OsConstants.ENOENT || errno == OsConstants.ENOTDIR
 
 /**
  * Unprivileged in-process filesystem backend used when Shizuku is stopped or ungranted. Mirrors [PrivilegedFiles] so
@@ -33,10 +37,15 @@ object LocalFilesBackend {
         return PrivilegedFiles.RichListing(entries, truncated = truncated)
     }
 
-    fun statRich(path: String): PrivilegedFiles.RichEntry? {
-        val name = File(path).name.ifEmpty { path }
-        return runCatching { statInternal(name, path) }.getOrNull()
-    }
+    @Throws(IOException::class)
+    fun statRich(path: String): PrivilegedFiles.RichEntry? =
+        try {
+            val _ = Os.lstat(path)
+            statInternal(File(path).name.ifEmpty { path }, path)
+        } catch (e: ErrnoException) {
+            if (!e.meansAbsent) throw IOException(e.message, e)
+            null
+        }
 
     @Throws(IOException::class)
     fun search(query: FileQuery, isWanted: () -> Boolean, onFound: (FoundFile) -> Unit): TreeSearch.End =

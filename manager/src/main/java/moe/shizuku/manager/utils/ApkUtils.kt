@@ -11,6 +11,9 @@ import androidx.core.content.IntentCompat
 import com.reandroid.apk.ApkModule
 import com.reandroid.archive.FileInputSource
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicInteger
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ktx.registerNotExportedReceiver
@@ -24,12 +27,15 @@ private const val STUB_VERSION_CODE = Int.MAX_VALUE
 private val app = ShizukuApplication.application
 private val appContext = ShizukuApplication.appContext
 
-val workDir by lazy {
+private val builds by lazy {
     File(appContext.cacheDir, "patcher").also {
-        it.deleteRecursively()
-        it.mkdirs()
+        val _ = it.deleteRecursively()
+        val _ = it.mkdirs()
     }
 }
+
+/** A folder of one build's own: two may go on at once. What a build leaves goes with the next start of the app. */
+private fun newBuildFolder(): File = Files.createTempDirectory(builds.toPath(), "build").toFile()
 
 fun File.changePackageName(
     newPkgName: String,
@@ -52,7 +58,7 @@ fun File.changePackageName(
     val keyInputSource = FileInputSource(keystore, "assets/${keystore.name}")
     module.add(keyInputSource)
 
-    val outFile = File(workDir, "signed.apk")
+    val outFile = File(newBuildFolder(), "signed.apk")
     return module.buildAndSign(outFile)
 }
 
@@ -82,11 +88,12 @@ private fun ApkModule.buildAndSign(
     outFile: File,
     maybeCreateSigningKey: Boolean = false,
 ): File {
-    val unsignedApk = File(workDir, "unsigned.apk")
+    val unsignedApk = File(newBuildFolder(), "unsigned.apk")
     writeApk(unsignedApk)
 
     val key = ApkSigner.getSigningKey(maybeCreateSigningKey)
     ApkSigner.sign(unsignedApk, outFile, key)
+    val _ = unsignedApk.delete()
 
     return outFile
 }
@@ -101,6 +108,7 @@ fun buildApkFilename(): String {
     return "$safeLabel-${getVersionName()}"
 }
 
+/** Throws an [IOException] when the install could not even be asked for; [cb] then hears nothing. */
 fun Context.installPackage(
     apk: File,
     cb: (Boolean, String?) -> Unit,
@@ -110,21 +118,32 @@ fun Context.installPackage(
     // Silent where allowed; a refused session is recreated in the asking shape, PENDING_USER_ACTION opens the dialog.
     val sessionId =
         runCatching { installer.createSession(silentSessionParams(apk)) }
-            .getOrElse { installer.createSession(plainSessionParams(apk)) }
-    val session = installer.openSession(sessionId)
+            .recoverCatching { installer.createSession(plainSessionParams(apk)) }
+            .getOrElse { throw it.asIOException() }
+    val answer = installerReceiver(cb)
+    runCatching {
+            installer.openSession(sessionId).use { session ->
+                session.write(apk)
+                session.commit(createInstallerPendingIntent(answer).intentSender)
+            }
+        }
+        .onFailure {
+            // A session that is only dropped keeps its files until the platform expires it.
+            val _ = runCatching { installer.abandonSession(sessionId) }
+            val _ = runCatching { unregisterReceiver(answer) }
+            throw it.asIOException()
+        }
+}
 
+private fun Throwable.asIOException(): IOException = this as? IOException ?: IOException(message, this)
+
+private fun PackageInstaller.Session.write(apk: File) =
     apk.inputStream().use { input ->
-        session.openWrite("base.apk", 0, apk.length()).use { output ->
-            input.copyTo(output)
-            session.fsync(output)
+        openWrite("base.apk", 0, apk.length()).use { output ->
+            val _ = input.copyTo(output)
+            fsync(output)
         }
     }
-
-    val pendingIntent = createInstallerPendingIntent(sessionId, cb)
-
-    session.commit(pendingIntent.intentSender)
-    session.close()
-}
 
 /** Silent only for a self update or the installer's own app; update ownership (14+) keeps later ones silent too. */
 private fun silentSessionParams(apk: File): PackageInstaller.SessionParams =
@@ -157,13 +176,12 @@ fun Context.uninstallPackage(
     cb: (Boolean, String?) -> Unit,
 ) {
     val installer = appContext.packageManager.packageInstaller
-    val pendingIntent = createInstallerPendingIntent(0, cb)
+    val pendingIntent = createInstallerPendingIntent(installerReceiver(cb))
     installer.uninstall(pkgName, pendingIntent.intentSender)
 }
 
-private var callback: ((Boolean, String?) -> Unit)? = null
-
-private val installerReceiver =
+/** Of one request, whose answers alone it hears. */
+private fun installerReceiver(onResult: (Boolean, String?) -> Unit) =
     object : BroadcastReceiver() {
         override fun onReceive(
             context: Context,
@@ -183,26 +201,24 @@ private val installerReceiver =
 
                 else -> {
                     val isSuccess = (status == PackageInstaller.STATUS_SUCCESS)
-                    callback?.invoke(isSuccess, msg)
                     context.unregisterReceiver(this)
+                    onResult(isSuccess, msg)
                 }
             }
         }
     }
 
-private fun Context.createInstallerPendingIntent(
-    sessionId: Int,
-    cb: (Boolean, String?) -> Unit,
-): PendingIntent {
-    callback = cb
+private val installerRequests = AtomicInteger()
 
-    val installerAction = "${app.packageName}.INSTALLER_RESULT"
+private fun Context.createInstallerPendingIntent(answer: BroadcastReceiver): PendingIntent {
+    val request = installerRequests.incrementAndGet()
+    val installerAction = "${app.packageName}.INSTALLER_RESULT.$request"
     val filter =
         IntentFilter().apply {
             addAction(installerAction)
         }
     registerNotExportedReceiver(
-        installerReceiver,
+        answer,
         filter,
         broadcastPermission = "moe.shizuku.manager.permission.MANAGER",
     )
@@ -221,7 +237,7 @@ private fun Context.createInstallerPendingIntent(
 
     return PendingIntent.getBroadcast(
         this,
-        sessionId,
+        request,
         callbackIntent,
         flags,
     )

@@ -17,6 +17,7 @@ import moe.shizuku.manager.service.WatchdogService
 import moe.shizuku.manager.start.DeveloperOptionsPreference
 import moe.shizuku.manager.storage.Keeping
 import moe.shizuku.manager.storage.KeyRule
+import moe.shizuku.manager.toolbox.ringerlock.RingerMode
 import moe.shizuku.manager.utils.EmptySharedPreferencesImpl
 import moe.shizuku.manager.utils.EnvironmentUtils
 
@@ -253,10 +254,12 @@ object ShizukuSettings {
 
     fun setRingerLock(enable: Boolean) = put(Keys.KEY_RINGER_LOCK, enable)
 
-    /** -1 when the watch is not holding one. */
-    fun getRingerLockMode(): Int = preferences.getInt(Keys.KEY_RINGER_LOCK_MODE, -1)
+    /** The one the watch holds. */
+    fun getRingerLockMode(): RingerMode? = RingerMode.of(preferences.getInt(Keys.KEY_RINGER_LOCK_MODE, NO_RINGER_MODE))
 
-    fun setRingerLockMode(mode: Int) = put(Keys.KEY_RINGER_LOCK_MODE, mode)
+    fun setRingerLockMode(mode: RingerMode?) = put(Keys.KEY_RINGER_LOCK_MODE, mode?.platform ?: NO_RINGER_MODE)
+
+    private const val NO_RINGER_MODE = -1
 
     /** The app that this one took over from, for as long as Home says what is left to do by hand. */
     fun getHandedOverBy(): String? = preferences.getString(Keys.KEY_HANDED_OVER_BY, null)
@@ -331,9 +334,12 @@ object ShizukuSettings {
     /** Tells a server that died from one never started this boot, which with start on boot off is not an outage. */
     fun getServerRanSinceBoot(): Boolean = bool(Keys.KEY_SERVER_RAN_SINCE_BOOT, false)
 
-    fun setServerRanSinceBoot(ran: Boolean) {
-        put(Keys.KEY_SERVER_RAN_SINCE_BOOT, ran)
-        if (ran) put(Keys.KEY_SERVER_EVER_RAN, true)
+    /** A start that was asked for counts: from there on a server that is gone is an outage. */
+    fun noteStartWantedSinceBoot() = put(Keys.KEY_SERVER_RAN_SINCE_BOOT, true)
+
+    fun noteServerRan() {
+        put(Keys.KEY_SERVER_RAN_SINCE_BOOT, true)
+        put(Keys.KEY_SERVER_EVER_RAN, true)
     }
 
     fun isWatchdogStartAllowed(): Boolean = startsOnBoot() || getServerRanSinceBoot()

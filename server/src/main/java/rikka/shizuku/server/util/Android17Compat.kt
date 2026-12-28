@@ -112,21 +112,25 @@ object Android17Compat {
                 ?.result as? PermissionInfo
         }
 
-    /** Whether the process with [uid] holds [permissionName]. */
+    /** Whether the process with [uid] holds [permissionName]; no answer reads as not granted. */
     fun checkPermission(permissionName: String, uid: Int): Int =
+        answeredPermission(permissionName, uid) ?: PackageManager.PERMISSION_DENIED
+
+    /** As [checkPermission], but null, with a record, when the platform gives no answer. */
+    fun answeredPermission(permissionName: String, uid: Int): Int? =
         try {
             PermissionManagerApis.checkPermission(permissionName, uid)
         } catch (_: NoSuchMethodError) {
             checkPermissionShaped(permissionName, uid)
         } catch (
-            // Any failure of the platform call reads as not granted, with a record.
+            // Any failure of the platform call: there is no answer.
             @Suppress("TooGenericExceptionCaught") tr: Throwable) {
             Log.event(ServerEvent.PermissionCheckFailed(uid, tr))
-            PackageManager.PERMISSION_DENIED
+            null
         }
 
-    private fun checkPermissionShaped(permissionName: String, uid: Int): Int {
-        val pm = permissionManager.get() ?: return PackageManager.PERMISSION_DENIED
+    private fun checkPermissionShaped(permissionName: String, uid: Int): Int? {
+        val pm = permissionManager.get() ?: return null
         val viaPermissions =
             ShapedCalls.overloads(IPermissionManager::class.java, "checkPermission").firstNotNullOfOrNull {
                 answer(
@@ -138,21 +142,19 @@ object Android17Compat {
                     )
                 )
             }
-        val viaPackages =
-            viaPermissions
-                ?: packageManager.get()?.let { npm ->
-                    ShapedCalls.overloads(IPackageManager::class.java, "checkUidPermission").firstNotNullOfOrNull {
-                        answer(
-                            ShapedCalls.invokeFirst(
-                                it,
-                                npm,
-                                arrayOf<Any>(uid, permissionName),
-                                arrayOf<Any>(permissionName, uid),
-                            )
+        return viaPermissions
+            ?: packageManager.get()?.let { npm ->
+                ShapedCalls.overloads(IPackageManager::class.java, "checkUidPermission").firstNotNullOfOrNull {
+                    answer(
+                        ShapedCalls.invokeFirst(
+                            it,
+                            npm,
+                            arrayOf<Any>(uid, permissionName),
+                            arrayOf<Any>(permissionName, uid),
                         )
-                    }
+                    )
                 }
-        return viaPackages ?: PackageManager.PERMISSION_DENIED
+            }
     }
 
     private fun answer(invocation: Invocation): Int? = (invocation as? Invocation.Ran)?.result as? Int

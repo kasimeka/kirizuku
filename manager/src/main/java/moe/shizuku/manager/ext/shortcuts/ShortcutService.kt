@@ -30,6 +30,7 @@ import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.ExtensionEvent
 import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.ShizukuShell
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.createChannelCompat
@@ -47,7 +48,7 @@ import moe.shizuku.manager.utils.tryStartForegroundSpecialUse
 class ShortcutService : Service() {
     companion object {
         private const val CHANNEL_ID = "ext_shortcuts"
-        private const val NOTIFICATION_ID = 1456
+        private val NOTIFICATION_ID = NotificationId.SHORTCUTS.value
         private val RETRY_PAUSE_MIN = 2.seconds
 
         internal fun refresh(context: Context) {

@@ -1,6 +1,5 @@
 package moe.shizuku.manager.files
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -20,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.manage.PackageTools
+import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
 import org.json.JSONArray
 import org.json.JSONObject
@@ -42,16 +42,16 @@ object AppDataArchive {
     private const val MANIFEST_READ_BYTES = 4096
     private const val MAX_MANIFEST = 64 * 1024
     private const val MANIFEST_INDENT = 2
+    private const val BACKUP_MARK = ".shizuku-import-"
     private const val WORKSPACE = "/data/local/tmp"
 
-    private data class Section(val key: String, val root: String)
+    /** [folder] is in the shared storage of the user the app runs for; `/sdcard` is always the shell's own. */
+    private data class Section(val key: String, val folder: String)
 
-    // The shell reads these paths, not this app.
-    @SuppressLint("SdCardPath")
     private val SECTIONS =
         listOf(
-            Section(DATA, "/sdcard/Android/data"),
-            Section(OBB, "/sdcard/Android/obb"),
+            Section(DATA, "Android/data"),
+            Section(OBB, "Android/obb"),
         )
     private val KEYS = SECTIONS.map { it.key }.toSet()
 
@@ -222,11 +222,10 @@ object AppDataArchive {
             try {
                 Task(onProgress, cancelled).importNow(context, packageName, uri, paths, targets)
             } catch (e: CancellationException) {
-                rollback(targets)
+                val _ = rollback(targets)
                 throw e
             } catch (e: Exception) {
-                rollback(targets)
-                Outcome.Failed(e.message ?: "could not import app data")
+                afterRollback(targets, Outcome.Failed(e.message ?: "could not import app data"))
             } finally {
                 listOf(paths.work, paths.staging).forEach { path ->
                     val _ = runCatching { if (PrivilegedFiles.exists(path)) PrivilegedFiles.delete(path) }
@@ -294,27 +293,39 @@ object AppDataArchive {
         // Everything is moved aside before anything is copied, so a failure leaves the device as it was.
         val stopped = moveAside(targets, paths.id) ?: copyIn(targets, paths.work)
         if (stopped != null) {
-            rollback(targets)
-            return stopped
+            return afterRollback(targets, stopped)
         }
 
-        targets.forEach { target ->
-            val _ = target.backup?.let { backup -> runCatching { PrivilegedFiles.delete(backup) } }
-        }
+        targets
+            .flatMap { leftBeside(it.path) }
+            .forEach { old ->
+                val _ = runCatching { PrivilegedFiles.delete(old) }
+            }
         return Done
     }
 
     private fun Task.moveAside(targets: List<Target>, id: String): Outcome? = targets.firstNotNullOfOrNull { target ->
-        val backup = "${target.path}.shizuku-import-$id"
+        val backup = target.path + BACKUP_MARK + id
         when {
             cancelled() -> Outcome.Cancelled
-            !PrivilegedFiles.exists(target.path) -> null
+            // Not `exists`, which is false too when the service cannot be asked.
+            PrivilegedFiles.statRich(target.path) == null -> null
             PrivilegedFiles.rename(target.path, backup) -> {
                 target.backup = backup
                 null
             }
             else -> Outcome.Failed("could not move ${target.path} aside")
         }
+    }
+
+    /** What earlier imports of [path] left beside it: the data from before one that was killed, for example. */
+    private fun leftBeside(path: String): List<String> {
+        val file = File(path)
+        val folder = file.parent ?: return emptyList()
+        return runCatching { PrivilegedFiles.list(folder) }
+            .getOrDefault(emptyList())
+            .filter { it.name.startsWith(file.name + BACKUP_MARK) }
+            .map { FileOperations.join(folder, it.name) }
     }
 
     private suspend fun Task.copyIn(targets: List<Target>, work: String): Outcome? =
@@ -400,25 +411,38 @@ object AppDataArchive {
     }
 
     private fun collect(path: String, cancelled: () -> Boolean, onEach: (String, Boolean) -> Unit) {
-        if (cancelled()) return
         val entry = entryOf(path) ?: throw IOException("$path is no longer there")
+        collect(path, entry, cancelled, onEach)
+    }
+
+    private fun collect(
+        path: String,
+        entry: PrivilegedFiles.Entry,
+        cancelled: () -> Boolean,
+        onEach: (String, Boolean) -> Unit,
+    ) {
+        if (cancelled()) return
         onEach(path, entry.directory)
         if (!entry.directory) return
 
         for (child in PrivilegedFiles.list(path)) {
             if (cancelled()) return
-            collect(FileOperations.join(path, child.name), cancelled, onEach)
+            collect(FileOperations.join(path, child.name), child, cancelled, onEach)
         }
     }
 
     private fun weigh(path: String, cancelled: () -> Boolean): Long {
-        if (cancelled()) return 0
         val entry = entryOf(path) ?: throw IOException("$path is no longer there")
+        return weigh(path, entry, cancelled)
+    }
+
+    private fun weigh(path: String, entry: PrivilegedFiles.Entry, cancelled: () -> Boolean): Long {
+        if (cancelled()) return 0
         return if (entry.directory) {
             PrivilegedFiles.list(path)
                 .asSequence()
                 .takeWhile { !cancelled() }
-                .sumOf { weigh(FileOperations.join(path, it.name), cancelled) }
+                .sumOf { weigh(FileOperations.join(path, it.name), it, cancelled) }
         } else {
             entry.size
         }
@@ -430,16 +454,21 @@ object AppDataArchive {
             }
             .getOrNull()
 
-    private fun rollback(targets: List<Target>) {
-        for (target in targets.asReversed()) {
+    /** Where the data from before still is when it could not be put back. */
+    private fun rollback(targets: List<Target>): List<String> =
+        targets.asReversed().mapNotNull { target ->
             val backup = target.backup
-            if (backup != null) {
-                val _ = runCatching { PrivilegedFiles.delete(target.path) }
-                val _ = runCatching { PrivilegedFiles.rename(backup, target.path) }
-            } else if (target.touched) {
+            if (backup != null || target.touched) {
                 val _ = runCatching { PrivilegedFiles.delete(target.path) }
             }
+            backup?.takeUnless { runCatching { PrivilegedFiles.rename(it, target.path) }.getOrDefault(false) }
         }
+
+    private fun afterRollback(targets: List<Target>, stopped: Outcome): Outcome {
+        val stranded = (rollback(targets) + targets.flatMap { leftBeside(it.path) }).distinct()
+        if (stranded.isEmpty()) return stopped
+        val reason = (stopped as? Outcome.Failed)?.message ?: "cancelled"
+        return Outcome.Failed("$reason; data from before is kept at ${stranded.joinToString()}")
     }
 
     private fun deleteDocument(context: Context, uri: Uri) {
@@ -451,7 +480,7 @@ object AppDataArchive {
         require(packageName.isNotBlank() && !packageName.contains('/') && !packageName.contains('\\')) {
             "invalid package name"
         }
-        return "${section.root}/$packageName"
+        return "/storage/emulated/${UserId.self().value}/${section.folder}/$packageName"
     }
 
     private fun targetFor(packageName: String, key: String): String {

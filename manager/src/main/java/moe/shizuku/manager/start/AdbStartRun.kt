@@ -23,6 +23,7 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.adb.AdbEndpoint
 import moe.shizuku.manager.adb.AdbEndpointRefusedException
+import moe.shizuku.manager.adb.AdbKeyException
 import moe.shizuku.manager.adb.AdbPairingRequiredException
 import moe.shizuku.manager.adb.AdbStarter
 import moe.shizuku.manager.adb.HotspotRefusal
@@ -46,6 +47,7 @@ import moe.shizuku.manager.service.WatchdogGuard
 import moe.shizuku.manager.settings.BugReportDialogActivity
 import moe.shizuku.manager.starter.Starter
 import moe.shizuku.manager.utils.EnvironmentUtils
+import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.STARTING_GRACE_MS
 import moe.shizuku.manager.utils.ServerInput
 import moe.shizuku.manager.utils.ShizukuStateMachine
@@ -115,8 +117,7 @@ class AdbStartRun(
                 }
             } finally {
                 releaseReservation()
-                WirelessDebuggingRequest.releaseHotspot()
-                WirelessDebuggingRequest.restoreClientWifi(applicationContext)
+                WirelessDebuggingRequest.release(applicationContext, record)
             }
         }
     }
@@ -250,7 +251,7 @@ class AdbStartRun(
         record.outcome = FAILED
         record.failure = USB_WITHOUT_PORT
         StartStatusReporter.failed(applicationContext.usbStartNoPortMessage(), PORT)
-        notify(AWAITING_RETRY)
+        clearProgress()
         return FAILURE
     }
 
@@ -535,12 +536,20 @@ class AdbStartRun(
             record.outcome = ALREADY_RUNNING
             record.error = null
             reconcileAndApplyTogglesLater()
-        } else {
-            record.outcome = if (lastAttempt) FAILED else FAILED_WILL_RETRY
-            notify(AWAITING_RETRY)
+            return SUCCESS
         }
-        return if (running) SUCCESS else RETRY
+        // Only pairing again helps, and the card offers that.
+        if (e is AdbPairingRequiredException) {
+            record.outcome = FAILED
+            clearProgress()
+            return FAILURE
+        }
+        record.outcome = if (lastAttempt) FAILED else FAILED_WILL_RETRY
+        notify(AWAITING_RETRY)
+        return RETRY
     }
+
+    private fun clearProgress() = applicationContext.notificationManager.cancel(ShizukuReceiverStarter.NOTIFICATION_ID)
 
     private fun failureOf(e: Exception): StartFailure =
         when (e) {
@@ -556,7 +565,9 @@ class AdbStartRun(
         fun generic(res: Int) = applicationContext.getString(res) to StartFailureKind.GENERIC
         val pairing = applicationContext.getString(R.string.start_failed_pairing_required) to StartFailureKind.PAIRING
         return when (e) {
-            is AdbPairingRequiredException -> pairing
+            is AdbPairingRequiredException,
+            // Pairing makes a new key where the old one cannot be read.
+            is AdbKeyException -> pairing
             is TimeoutException -> timeoutMessage()
             is AdbdLostException -> generic(R.string.start_failed_adbd_lost)
             is SecurityException -> generic(R.string.start_failed_no_auth)
@@ -873,6 +884,6 @@ class AdbStartRun(
                 AdbdLostException::class,
             )
 
-        const val NOTIFICATION_ID = 1448
+        val NOTIFICATION_ID = NotificationId.START_WORK.value
     }
 }

@@ -19,8 +19,8 @@ object ApkChangedObservers {
     /**
      * Starts watching the folder that holds [apkPath] and adds [listener].
      *
-     * Returns false when the folder is not there yet, so the caller can retry instead of leaving the watch
-     * unregistered.
+     * Returns false, watching nothing, when the APK is not there: its deletion has passed or it has not come yet, and
+     * no event would tell of either.
      */
     @JvmStatic
     fun start(apkPath: String, listener: ApkChangedListener): Boolean {
@@ -29,8 +29,11 @@ object ApkChangedObservers {
         val path = File(apkPath).parent ?: return false
         return synchronized(observers) {
             val observer = observers[path] ?: watch(path)
-            observer?.addListener(listener)
-            observer != null
+            val _ = observer?.addListener(listener)
+            // Asked once it is watched, so that a deletion before this is seen here and one after it is told.
+            val isThere = observer != null && File(apkPath).exists()
+            if (!isThere) stop(listener)
+            isThere
         }
     }
 

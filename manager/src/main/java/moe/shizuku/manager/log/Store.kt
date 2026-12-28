@@ -80,6 +80,9 @@ private const val LINE_OVERHEAD = 20
 
 internal const val MAX_STORE_BYTES = 1024 * 1024
 
+/** A rewrite frees a quarter, so that the records after it are only added to the file's end. */
+private const val PRUNED_SHARE = 4
+
 internal const val MAX_AGE_MS = 24 * 60 * 60 * 1000L
 
 /**
@@ -99,6 +102,8 @@ internal class RecordStore(
 ) : Sink {
 
     private val lock = Any()
+
+    private val ageSlackMs = maxAgeMs / PRUNED_SHARE
 
     /** Null until the file is first read: the read happens on the first use, not at construction. */
     private var stored: ArrayDeque<Stored>? = null
@@ -165,8 +170,9 @@ internal class RecordStore(
     }
 
     private fun pruneLocked(entries: ArrayDeque<Stored>, nowMs: Long): Boolean {
-        val kept = prune(entries, nowMs, maxBytes, maxAgeMs)
-        if (kept.size == entries.size) return false
+        val isOver = entries.sumOf { it.bytes } > maxBytes || entries.any { nowMs - it.timeMs > maxAgeMs + ageSlackMs }
+        if (!isOver) return false
+        val kept = prune(entries, nowMs, maxBytes - maxBytes / PRUNED_SHARE, maxAgeMs)
         entries.replaceWith(kept)
         return true
     }
@@ -186,7 +192,8 @@ internal class RecordStore(
     }
 
     override fun entries(): List<Entry> {
-        val snapshot = synchronized(lock) { loadLocked().toList() }
+        val nowMs = host.wallMs()
+        val snapshot = synchronized(lock) { loadLocked().filter { nowMs - it.timeMs <= maxAgeMs } }
         val ended = snapshot.filter { it.event != BEGUN }.mapTo(HashSet()) { it.id }
         return snapshot.map { Entry(it, unfinished = it.event == BEGUN && it.id !in ended) }
     }
@@ -198,7 +205,8 @@ internal class RecordStore(
         }
 
     override fun export(file: File): Boolean {
-        val lines = synchronized(lock) { loadLocked().map(::fileLine) }
+        val nowMs = host.wallMs()
+        val lines = synchronized(lock) { loadLocked().filter { nowMs - it.timeMs <= maxAgeMs }.map(::fileLine) }
         return runCatching {
                 file.writeText(lines.joinToString("\n", postfix = "\n"))
                 true

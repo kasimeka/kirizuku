@@ -25,9 +25,6 @@ import rikka.shizuku.Shizuku
  */
 object RingerLock {
 
-    /** No mode is being held, and the current one is the user's to change. */
-    const val NO_MODE = -1
-
     /** `cmd audio set-ringer-mode` exists from Android 15. */
     fun isSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
 
@@ -37,34 +34,26 @@ object RingerLock {
 
     fun setEnabled(context: Context, enabled: Boolean) {
         ShizukuSettings.setRingerLock(enabled)
-        if (!enabled) ShizukuSettings.setRingerLockMode(NO_MODE)
+        if (!enabled) ShizukuSettings.setRingerLockMode(null)
         RingerLockService.refresh(context)
     }
 
-    fun currentMode(context: Context): Int = context.getSystemService(AudioManager::class.java)?.ringerMode ?: NO_MODE
+    fun currentMode(context: Context): RingerMode? =
+        context.getSystemService(AudioManager::class.java)?.ringerMode?.let(RingerMode::of)
 
     /** Whether the keyguard is up, which is when the mode is held. */
     fun locked(context: Context): Boolean =
         (context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isKeyguardLocked == true
-
-    fun modeName(mode: Int): String? =
-        when (mode) {
-            AudioManager.RINGER_MODE_NORMAL -> "NORMAL"
-            AudioManager.RINGER_MODE_VIBRATE -> "VIBRATE"
-            AudioManager.RINGER_MODE_SILENT -> "SILENT"
-            else -> null
-        }
 
     /**
      * Puts the ringer back in [mode] through the shell, answering whether the command exited 0.
      *
      * Called off the main thread: the shell call blocks until the command is done.
      */
-    fun setMode(mode: Int): Boolean {
-        val name = modeName(mode) ?: return false
+    fun setMode(mode: RingerMode): Boolean {
         if (!Shizuku.pingBinder()) return false
 
-        val process = newShellProcess("cmd audio set-ringer-mode $name") ?: return false
+        val process = newShellProcess("cmd audio set-ringer-mode ${mode.name}") ?: return false
         return try {
             process.waitFor() == 0
         } catch (e: InterruptedException) {

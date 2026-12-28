@@ -43,9 +43,20 @@ class StoreTest {
         store.write(BootEvent(LOCKED_BOOT_COMPLETED))
         host.wallMs += MAX_AGE_MS + 1
         store.write(BootEvent(BOOT_COMPLETED))
-
-        assertEquals(listOf("boot_completed"), files.lines.map { field(it, "what") })
         assertEquals(1, store.entries().size)
+
+        host.wallMs += MAX_AGE_MS / 2
+        store.write(BootEvent(BOOT_COMPLETED))
+        assertEquals(listOf("boot_completed", "boot_completed"), files.lines.map { field(it, "what") })
+    }
+
+    @Test
+    fun `a full store is not written anew for each record`() {
+        val files = FakeFiles()
+        val one = render(sampleEnvelope(), BootEvent(BOOT_COMPLETED)).line.length + 20
+        val store = store(files, maxBytes = one * 40)
+        repeat(400) { store.write(BootEvent(BOOT_COMPLETED)) }
+        assertTrue("written anew ${files.replaced} times", files.replaced in 1..60)
     }
 
     @Test

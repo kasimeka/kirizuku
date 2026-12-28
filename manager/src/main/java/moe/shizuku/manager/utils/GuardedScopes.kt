@@ -17,3 +17,6 @@ fun guardedScope(
         Log.event(StateMachineEvent(StateMachineWhat.BACKGROUND_TASK_FAILED, error = ErrorClass.of(error)))
     },
 ): CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher + CoroutineExceptionHandler { _, e -> onError(e) })
+
+/** For what a user started on a screen and expects to finish though the screen is left or drawn anew. */
+val beyondScreens: CoroutineScope = guardedScope(Dispatchers.Main.immediate)

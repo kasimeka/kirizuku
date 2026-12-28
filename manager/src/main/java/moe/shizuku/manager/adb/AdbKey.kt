@@ -25,6 +25,7 @@ import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.RSAKeyGenParameterSpec
 import java.security.spec.RSAPublicKeySpec
 import java.util.Date
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.spec.GCMParameterSpec
@@ -44,7 +45,23 @@ import moe.shizuku.manager.storage.StoredValue
 import moe.shizuku.manager.utils.SelfSignedX509
 import rikka.core.ktx.unsafeLazy
 
-fun appAdbKey(): AdbKey = AdbKey(PreferenceAdbKeyStore(ShizukuSettings.getPreferences()), "kirizuku")
+/** What to do with a stored key that cannot be read. */
+enum class UnreadableKey {
+    /** It is what this phone was paired with, and may be read the next time. */
+    KEEP,
+
+    /** Pairing makes the new one count, so the old one is not missed. */
+    REPLACE,
+}
+
+/** Throws an [AdbKeyException] when there is none to be had. */
+@Suppress("TooGenericExceptionCaught") // Keystores throw vendor-specific runtime exceptions too.
+fun appAdbKey(unreadable: UnreadableKey = KEEP): AdbKey =
+    try {
+        AdbKey(PreferenceAdbKeyStore(ShizukuSettings.getPreferences()), "kirizuku", unreadable)
+    } catch (e: Exception) {
+        throw AdbKeyException(e)
+    }
 
 /** The key that this phone's adbd was paired with, out of the encryption that only this install can undo. */
 internal val STORED_ADB_KEY =
@@ -52,12 +69,17 @@ internal val STORED_ADB_KEY =
         "adb_key",
         Keeping.PRIVATE,
         read = {
-            if (PreferenceAdbKeyStore(ShizukuSettings.getPreferences()).get() == null) null else appAdbKey().encoded
+            try {
+                if (PreferenceAdbKeyStore(ShizukuSettings.getPreferences()).get() == null) null else appAdbKey().encoded
+            } catch (_: AdbKeyException) {
+                // The rest of a backup is worth having without it; the phone is then paired once more.
+                null
+            }
         },
-        write = { appAdbKey().replaceWith(it) },
+        write = { appAdbKey(REPLACE).replaceWith(it) },
     )
 
-class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
+class AdbKey(private val adbKeyStore: AdbKeyStore, name: String, private val unreadable: UnreadableKey) {
 
     companion object {
 
@@ -128,6 +150,8 @@ class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
             runCatching { getOrCreateKeyStoreKey() }
                 .onFailure {
                     Log.event(AdbEvent(KEY_STORE_UNAVAILABLE, ErrorClass.of(it)))
+                    // A software key could not decrypt what is stored, which would then be made anew.
+                    if (adbKeyStore.get() != null && unreadable == KEEP) throw it
                 }
                 .getOrNull()
         if (fromKeyStore != null) {
@@ -143,7 +167,18 @@ class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
     private fun getOrCreateKeyStoreKey(): Key {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE)
         keyStore.load(null)
-        return keyStore.getKey(ENCRYPTION_KEY_ALIAS, null) ?: generateKeyStoreKey(keyStore, KEYSTORE_ATTEMPTS)
+        return retrying { keyStore.getKey(ENCRYPTION_KEY_ALIAS, null) }
+            ?: generateKeyStoreKey(keyStore, KEYSTORE_ATTEMPTS)
+    }
+
+    private fun <T> retrying(attempt: () -> T): T {
+        repeat(KEYSTORE_ATTEMPTS - 1) {
+            runCatching(attempt).onSuccess {
+                return it
+            }
+            Thread.sleep(KEYSTORE_RETRY_DELAY_MS)
+        }
+        return attempt()
     }
 
     private tailrec fun generateKeyStoreKey(keyStore: KeyStore, attemptsLeft: Int): Key {
@@ -212,19 +247,21 @@ class AdbKey(private val adbKeyStore: AdbKeyStore, name: String) {
         return adbKeyStore.get()?.let { readPrivateKey(it, KEY_AAD) } ?: createPrivateKey(KEY_AAD)
     }
 
-    /** Null when it cannot be decrypted. Keystores throw vendor-specific runtime exceptions too. */
+    /** Null when it is to be replaced. Keystores throw vendor-specific runtime exceptions too. */
     @Suppress("TooGenericExceptionCaught")
     private fun readPrivateKey(ciphertext: ByteArray, aad: ByteArray): RSAPrivateKey? =
         try {
-            val plaintext = decrypt(ciphertext, aad)
+            val plaintext = retrying { decrypt(ciphertext, aad) }
             KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(plaintext)) as RSAPrivateKey
+        } catch (e: AEADBadTagException) {
+            // Encrypted with a key that is gone for good, which no other try brings back.
+            if (ShizukuApplication.appContext.isUserUnlockedCompat()) null else unread(e)
         } catch (e: Exception) {
-            // Before the unlock the keystore may not read it yet; a new key would overwrite the paired one.
-            if (!ShizukuApplication.appContext.isUserUnlockedCompat()) {
-                throw IllegalStateException("The ADB key could not be read while the user is locked", e)
-            }
-            null
+            unread(e)
         }
+
+    private fun unread(e: Exception): RSAPrivateKey? =
+        if (unreadable == KEEP) throw IllegalStateException("The ADB key could not be read", e) else null
 
     internal val encoded: ByteArray
         get() = privateKey.encoded

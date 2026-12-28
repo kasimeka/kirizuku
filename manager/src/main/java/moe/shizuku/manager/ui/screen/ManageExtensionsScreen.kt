@@ -45,6 +45,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ext.app.ExtensionAppPart
@@ -112,6 +114,8 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
     var switching by remember { mutableStateOf<ExtensionId?>(null) }
     var checkingUpdates by remember { mutableStateOf(false) }
     val updates = remember { ExtensionUpdatesState() }
+    val appChanges = remember { Mutex() }
+    var appChangesUnderWay by remember { mutableIntStateOf(0) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
     LaunchedEffect(refresh) {
@@ -127,7 +131,8 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
             }
         allExtensions = loaded
         extensionGrants = grants
-        appParts = parts
+        // Those that were tapped meanwhile are not installed yet, and would be switched back.
+        if (appChangesUnderWay == 0) appParts = parts
     }
 
     val query = searchQuery.trim()
@@ -364,9 +369,19 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                             app.parts.forEach { part ->
                                 item {
                                     ExtensionAppPartRow(app, part, checked = part in chosen) { wanted ->
+                                        val before = appParts[extId].orEmpty()
+                                        val parts = if (wanted) before + part else before - part
+                                        appParts = appParts + (extId to parts)
+                                        appChangesUnderWay++
                                         scope.launch {
-                                            val parts = if (wanted) chosen + part else chosen - part
-                                            chooseExtensionApp(context, ext.manifest, parts)
+                                            try {
+                                                // One after another, each with what is chosen by then.
+                                                appChanges.withLock {
+                                                    chooseExtensionApp(context, ext.manifest, appParts[extId].orEmpty())
+                                                }
+                                            } finally {
+                                                appChangesUnderWay--
+                                            }
                                             refresh++
                                         }
                                     }

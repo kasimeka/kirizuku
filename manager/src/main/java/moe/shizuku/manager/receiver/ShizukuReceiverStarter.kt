@@ -16,6 +16,7 @@ import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.RecordId
+import moe.shizuku.manager.log.RequestHandling
 import moe.shizuku.manager.log.StartRequest
 import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.log.StateMachineEvent
@@ -30,6 +31,7 @@ import moe.shizuku.manager.start.needsWriteSecureSettingsFor
 import moe.shizuku.manager.start.startMethodLabelRes
 import moe.shizuku.manager.start.startMethodOf
 import moe.shizuku.manager.utils.EnvironmentUtils
+import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.STARTING_GRACE_MS
 import moe.shizuku.manager.utils.SettingsPage
 import moe.shizuku.manager.utils.ShizukuStateMachine
@@ -43,7 +45,7 @@ import rikka.shizuku.Shizuku
 
 object ShizukuReceiverStarter {
 
-    const val NOTIFICATION_ID = 1447
+    val NOTIFICATION_ID = NotificationId.STARTING.value
     internal const val CHANNEL_ID = "AdbStartWorker"
 
     enum class WorkerState {
@@ -70,7 +72,7 @@ object ShizukuReceiverStarter {
         startMethod: ShizukuSettings.StartMethod = ShizukuSettings.getStartMethod(),
         trigger: StartTrigger = UNSPECIFIED,
         replaceInFlight: Boolean = false,
-    ) = start(context, Request(forceStart, userInitiated, startMethod, trigger, replaceInFlight))
+    ): RequestHandling? = start(context, Request(forceStart, userInitiated, startMethod, trigger, replaceInFlight))
 
     private data class Request(
         val forceStart: Boolean,
@@ -81,7 +83,8 @@ object ShizukuReceiverStarter {
         val afterCancellingStartBeforeUnlock: Boolean = false,
     )
 
-    private fun start(context: Context, request: Request) {
+    /** What became of the request; null for one that was not needed. */
+    private fun start(context: Context, request: Request): RequestHandling? {
         val record =
             StartRequest(
                 trigger = request.trigger,
@@ -92,11 +95,12 @@ object ShizukuReceiverStarter {
                 afterCancellingStartBeforeUnlock = request.afterCancellingStartBeforeUnlock,
             )
         Log.work(record) { id -> decide(context, request, record, id) }
+        return record.handling
     }
 
     private fun decide(context: Context, request: Request, record: StartRequest, id: RecordId) {
         ShizukuSettings.setManuallyStopped(false)
-        ShizukuSettings.setServerRanSinceBoot(true)
+        ShizukuSettings.noteStartWantedSinceBoot()
 
         // The binder, not this process's belief; and before anything is marked, so a joining request changes nothing.
         val inFlightAgeMs =
@@ -143,7 +147,7 @@ object ShizukuReceiverStarter {
         if (LockedBootStartService.isRunning()) {
             record.handling = REPLACING_START_BEFORE_UNLOCK
             LockedBootStartService.cancelRun(REPLACED_BY_RESTART) {
-                start(context, request.copy(replaceInFlight = false, afterCancellingStartBeforeUnlock = true))
+                val _ = start(context, request.copy(replaceInFlight = false, afterCancellingStartBeforeUnlock = true))
             }
         } else {
             begin(context, request, lockedStart = false, record, id)

@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
@@ -64,7 +65,14 @@ object WirelessDebuggingRequest {
     private const val DISPLACEMENT_CONFIRM_MS = 1_000L
     private const val DISPLACEMENT_POLL_MS = 250L
 
-    @Volatile private var reservation: WifiManager.LocalOnlyHotspotReservation? = null
+    /** @param start whose it is: a cancelled start can still be on its way out when the next one has its own. */
+    private class HeldHotspot(
+        val reservation: WifiManager.LocalOnlyHotspotReservation,
+        val start: Start,
+        val tookWifiDown: Boolean,
+    )
+
+    @Volatile private var held: HeldHotspot? = null
 
     enum class HotspotFailure {
         NONE,
@@ -79,9 +87,7 @@ object WirelessDebuggingRequest {
     var lastFailure: HotspotFailure = NONE
         private set
 
-    @Volatile private var clientWifiWasOn = false
-
-    /** Runs until cancelled. The hotspot outlives it: [releaseHotspot] when the start is finished. */
+    /** Runs until cancelled. The hotspot outlives it: [release] when the start is finished. */
     suspend fun nudge(
         context: Context,
         start: Start,
@@ -111,7 +117,11 @@ object WirelessDebuggingRequest {
                 onFailFast(lastRefusal ?: "no hotspot")
                 return@withContext
             }
-            if (hotspotUp && wifiEnabledBefore == true) clientWifiWasOn = true
+            if (hotspotUp && wifiEnabledBefore == true) {
+                synchronized(this@WirelessDebuggingRequest) {
+                    held = held?.let { HeldHotspot(it.reservation, it.start, tookWifiDown = true) }
+                }
+            }
             // The platform claims the radio does both; if the client drops anyway, the build is remembered.
             val displaced = AtomicBoolean(false)
             val watch =
@@ -127,9 +137,8 @@ object WirelessDebuggingRequest {
 
             if (asked && displaced.get()) {
                 ClientWifi.rememberDisplacement()
-                releaseHotspot()
                 // Now: the start goes on to wait for this Wi-Fi.
-                restoreClientWifi(context)
+                release(context, start)
                 start.hotspot = GIVEN_UP_IT_DISPLACED_WIFI
                 awaitWifiAndAsk(context, cr, start, onNetworkChanged)
             }
@@ -146,7 +155,7 @@ object WirelessDebuggingRequest {
 
         if (!pass()) return false
 
-        val deadline = System.currentTimeMillis() + WINDOW_MS
+        val deadline = SystemClock.elapsedRealtime() + WINDOW_MS
         var burst = 1
         while (burst < BURST_COUNT && !displaced.get()) {
             currentCoroutineContext().ensureActive()
@@ -154,7 +163,7 @@ object WirelessDebuggingRequest {
             delay(BURST_INTERVAL_MS)
             burst++
         }
-        while (currentCoroutineContext().isActive && System.currentTimeMillis() < deadline && !displaced.get()) {
+        while (currentCoroutineContext().isActive && SystemClock.elapsedRealtime() < deadline && !displaced.get()) {
             pass()
             delay(INTERVAL_MS)
         }
@@ -168,10 +177,10 @@ object WirelessDebuggingRequest {
         start: Start,
         onNetworkChanged: () -> Unit,
     ) {
-        val deadline = System.currentTimeMillis() + WINDOW_MS
+        val deadline = SystemClock.elapsedRealtime() + WINDOW_MS
         var connected = false
         start.wifiWaitAsks = 0
-        while (currentCoroutineContext().isActive && System.currentTimeMillis() < deadline) {
+        while (currentCoroutineContext().isActive && SystemClock.elapsedRealtime() < deadline) {
             val now = ClientWifi.isConnected(context)
             if (now && !connected) {
                 start.wifiWaitAsks = (start.wifiWaitAsks ?: 0) + 1
@@ -190,10 +199,10 @@ object WirelessDebuggingRequest {
     }
 
     private suspend fun watchForDisplacement(context: Context): Boolean {
-        val start = System.currentTimeMillis()
+        val start = SystemClock.elapsedRealtime()
         var offSince: Long? = null
         while (true) {
-            val now = System.currentTimeMillis()
+            val now = SystemClock.elapsedRealtime()
             offSince = if (displacementObserved(true, ClientWifi.isEnabled(context))) offSince ?: now else null
             displacementVerdict(now - start, offSince?.let { now - it })?.let {
                 return it
@@ -211,16 +220,15 @@ object WirelessDebuggingRequest {
             else -> null
         }
 
-    fun releaseHotspot() {
-        runCatching { reservation?.close() }.onFailure { Log.event(ClientWifiEvent(HOTSPOT_CLOSE_FAILED)) }
-        reservation = null
+    /** Lets go of the hotspot of [start], if it holds one, and puts back a Wi-Fi client that it took down. */
+    fun release(context: Context, start: Start) {
+        val hotspot = synchronized(this) { held?.takeIf { it.start === start }?.also { held = null } } ?: return
+        close(hotspot.reservation)
+        if (hotspot.tookWifiDown) ClientWifi.restoreAfterHotspot(context)
     }
 
-    /** After [releaseHotspot]: puts back a Wi-Fi client the hotspot took down. */
-    fun restoreClientWifi(context: Context) {
-        if (!clientWifiWasOn) return
-        clientWifiWasOn = false
-        ClientWifi.restoreAfterHotspot(context)
+    internal fun close(reservation: WifiManager.LocalOnlyHotspotReservation) {
+        runCatching { reservation.close() }.onFailure { Log.event(ClientWifiEvent(HOTSPOT_CLOSE_FAILED)) }
     }
 
     private fun writeOnce(cr: ContentResolver, start: Start): Boolean = writeValue(cr, 1, start)
@@ -237,7 +245,7 @@ object WirelessDebuggingRequest {
     private suspend fun startHotspot(context: Context, start: Start, attempts: Int): Boolean {
         val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         return when {
-            reservation != null -> true
+            takesOver(start) -> true
             wifi == null -> {
                 start.hotspot = NO_WIFI_SERVICE
                 false
@@ -245,6 +253,13 @@ object WirelessDebuggingRequest {
             else -> requestHotspot(wifi, start, attempts)
         }
     }
+
+    /** Another start's, which is on its way out and may let go of it at the same moment. */
+    private fun takesOver(start: Start): Boolean =
+        synchronized(this) {
+            held = held?.let { HeldHotspot(it.reservation, start, it.tookWifiDown) }
+            held != null
+        }
 
     private suspend fun requestHotspot(wifi: WifiManager, start: Start, attempts: Int): Boolean {
         lastRefusal = null
@@ -261,10 +276,12 @@ object WirelessDebuggingRequest {
     }
 
     private fun settle(result: HotspotAttempt, start: Start): Boolean {
-        val held = result.reservation
-        if (held != null) reservation = held
-        start.hotspot = if (held == null) REFUSED else UP
-        return held != null
+        val reservation = result.reservation
+        if (reservation != null) {
+            synchronized(this) { held = HeldHotspot(reservation, start, tookWifiDown = false) }
+        }
+        start.hotspot = if (reservation == null) REFUSED else UP
+        return reservation != null
     }
 
     @Suppress("TooGenericExceptionCaught") // Whatever the platform throws at the request ends that attempt.
@@ -291,7 +308,8 @@ object WirelessDebuggingRequest {
                                 object : WifiManager.LocalOnlyHotspotCallback() {
                                     override fun onStarted(res: WifiManager.LocalOnlyHotspotReservation) {
                                         answered = true
-                                        if (cont.isActive) cont.resume(res)
+                                        // When nobody waits for it any more it would stay up until collected.
+                                        cont.resume(res) { _, unused, _ -> close(unused) }
                                     }
 
                                     override fun onStopped() {

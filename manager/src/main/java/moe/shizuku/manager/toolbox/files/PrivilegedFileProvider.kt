@@ -75,7 +75,7 @@ class PrivilegedFileProvider : ContentProvider() {
         val row = columns.map { column ->
             when (column) {
                 OpenableColumns.DISPLAY_NAME -> path.substringAfterLast('/')
-                OpenableColumns.SIZE -> FilesBackend.statRich(path)?.size
+                OpenableColumns.SIZE -> runCatching { FilesBackend.statRich(path) }.getOrNull()?.size
                 else -> null
             }
         }

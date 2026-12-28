@@ -430,6 +430,7 @@ object Hiding {
     private const val LOOPBACK_STOP_SLACK_MS = 3_000L
 
     /** Originals are recorded before the first write and never overwritten, so a second hide cannot record the lie. */
+    @Synchronized
     internal fun hide(signal: Signal, app: UserPackage): Boolean {
         val record = intervalFor(app)
         val hidden = hideSignal(signal)
@@ -479,7 +480,8 @@ object Hiding {
         if (!saved.containsKey(key.id)) return bringRedactedBack(key)
 
         val value = saved.remove(key.id)
-        val restored = writeBack(key, value)
+        val wanted = if (isRedacted(key)) value else valueAfterHiding(key, value, readKey(key))
+        val restored = writeBack(key, wanted)
         if (!restored) saved[key.id] = value
         return restored
     }
@@ -554,6 +556,9 @@ object Hiding {
                     }
         }
 
+    /** Whether anything this app hid is still to be put back. */
+    fun isAnyHeld(): Boolean = Signal.entries.any(::hasRecord)
+
     fun isHeld(signal: Signal): Boolean = hasRecord(signal) || isHidden(signal)
 
     private fun originals(signal: Signal): MutableMap<String, String?> =
@@ -569,7 +574,8 @@ object Hiding {
 
     private fun writeOriginals(signal: Signal, saved: Map<String, String?>) {
         val entries = saved.entries.map { (id, value) -> if (value == null) id else "$id=$value" }
-        ShizukuSettings.getPreferences().edit { putStringSet(originalsPref(signal), entries.toSet()) }
+        // On disk before the setting changes, or a process killed in between would leave it hidden for good.
+        ShizukuSettings.getPreferences().edit(commit = true) { putStringSet(originalsPref(signal), entries.toSet()) }
     }
 
     /** Null deletes the key: the only way back to one that was never set, since empty is a value somebody chose. */
@@ -592,6 +598,18 @@ object Hiding {
             }
             .getOrDefault(false)
 }
+
+/**
+ * What [key] is to be after the hide: its [original], unless [current] shows that somebody changed it meanwhile. A
+ * service turned on during the hide joins those that were on before.
+ */
+internal fun valueAfterHiding(key: SettingKey, original: String?, current: String?): String? =
+    when {
+        current == null || sameSettingValue(key.readBack, current, key.hidden) -> original
+        key.readBack == ReadBack.COMPONENT_LIST ->
+            (original.orEmpty().split(':') + current.split(':')).filter { it.isNotEmpty() }.distinct().joinToString(":")
+        else -> current
+    }
 
 /** Whether [read] is the [written] value the platform kept. */
 internal fun sameSettingValue(readBack: ReadBack, read: String?, written: String?): Boolean =

@@ -20,10 +20,12 @@ object BinderSender {
 
     @Volatile private var handover: BinderHandover? = null
 
-    private class ProcessObserver : ProcessObserverAdapter() {
+    /** [onForegroundChanged] hears of every app that comes to the front or leaves it. */
+    private class ProcessObserver(private val onForegroundChanged: () -> Unit) : ProcessObserverAdapter() {
         private val pids = HashSet<Int>()
 
         override fun onForegroundActivitiesChanged(pid: Int, uid: Int, foregroundActivities: Boolean) {
+            onForegroundChanged()
             if (foregroundActivities) firstSeen(pid, uid)
         }
 
@@ -74,7 +76,7 @@ object BinderSender {
                 }
             } else if (ServerConstants.PERMISSION in requested) {
                 if (handover.servesUser(userId)) {
-                    val _ = handover.toApp(packageName, userId, APP, APP_STARTED, attempt = 1)
+                    handover.toStartedApp(packageName, userId)
                 }
                 return
             }
@@ -88,11 +90,11 @@ object BinderSender {
         return result == PackageManager.PERMISSION_GRANTED
     }
 
-    fun register(handover: BinderHandover) {
+    fun register(handover: BinderHandover, onForegroundChanged: () -> Unit) {
         this.handover = handover
 
         try {
-            ActivityManagerApis.registerProcessObserver(ProcessObserver())
+            ActivityManagerApis.registerProcessObserver(ProcessObserver(onForegroundChanged))
         } catch (
             // Apps then get the binder only at the start.
             @Suppress("TooGenericExceptionCaught") tr: Throwable) {

@@ -34,6 +34,7 @@ import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.ExtensionEvent
 import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.createChannelCompat
 import moe.shizuku.manager.utils.notificationManager
@@ -44,7 +45,7 @@ import moe.shizuku.manager.utils.tryStartForegroundSpecialUse
 class SettingsWatchService : Service() {
     companion object {
         private const val CHANNEL_ID = "ext_settings"
-        private const val NOTIFICATION_ID = 1459
+        private val NOTIFICATION_ID = NotificationId.SETTINGS_WATCH.value
 
         internal fun refresh(context: Context) {
             val intent = Intent(context, SettingsWatchService::class.java)

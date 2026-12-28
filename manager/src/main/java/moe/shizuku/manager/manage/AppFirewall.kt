@@ -91,6 +91,12 @@ object AppFirewall {
         }
     }
 
+    /** False while that cannot be told. */
+    fun isUninstalled(app: UserPackage): Boolean {
+        val found = ShizukuSystemApis.queryPackageInfoAsShell(app.packageName, 0L, app.user.value)
+        return found.isSuccess && found.getOrNull() == null
+    }
+
     /** Through the shell, so hidden and other-user packages resolve. */
     private fun uidOf(context: Context, app: UserPackage): Int? = lookupUid(context, app).uid
 

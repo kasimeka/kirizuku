@@ -59,6 +59,7 @@ enum class UpdateWhat(override val text: String, override val failed: Boolean = 
     REBUILD_FAILED("the update could not be rebuilt under this app's name", failed = true),
     SERVER_REFUSED("Shizuku did not install the update", failed = true),
     SERVER_FAILED("Shizuku could not install the update", failed = true),
+    SESSION_FAILED("the update could not be handed to Android's installer", failed = true),
     DOWNLOAD_FAILED("the update could not be downloaded", failed = true),
     DIGEST_MISMATCH("the downloaded update does not match the digest GitHub reports", failed = true),
     CHECK_FAILED("the background update check failed", failed = true),

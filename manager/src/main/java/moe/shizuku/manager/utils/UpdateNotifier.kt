@@ -12,7 +12,7 @@ import moe.shizuku.manager.R
 object UpdateNotifier {
 
     private const val CHANNEL_ID = "updates"
-    private const val NOTIFICATION_ID = 1454
+    private val NOTIFICATION_ID = NotificationId.UPDATE.value
 
     /**
      * Shows the update notification, or reports that it could not be shown.

@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -90,8 +91,8 @@ object ClientWifi {
     fun restoreAfterHotspot(context: Context) {
         val appContext = context.applicationContext
         scope.launch {
-            val end = System.currentTimeMillis() + RESTORE_GRACE_MS
-            while (System.currentTimeMillis() < end) {
+            val end = SystemClock.elapsedRealtime() + RESTORE_GRACE_MS
+            while (SystemClock.elapsedRealtime() < end) {
                 if (isEnabled(appContext) != false) {
                     Log.event(ClientWifiEvent(ON_AFTER_HOTSPOT))
                     return@launch

@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.log.HidingEvent
 import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.utils.runShellCommand
 import rikka.shizuku.Shizuku
 
@@ -69,15 +70,16 @@ object HidingGrants {
         if (!canGrant()) return false
 
         val packageName = ShizukuApplication.application.packageName
+        val user = UserId.self().shellArg()
 
         if (!usageAccess()) {
-            runShellCommand("cmd appops set --user current $packageName GET_USAGE_STATS allow")
+            runShellCommand("cmd appops set $user $packageName GET_USAGE_STATS allow")
         }
         if (!dump()) {
-            runShellCommand("pm grant $packageName android.permission.DUMP")
+            runShellCommand("pm grant $user $packageName android.permission.DUMP")
         }
         if (!writeSecureSettings()) {
-            runShellCommand("pm grant $packageName android.permission.WRITE_SECURE_SETTINGS")
+            runShellCommand("pm grant $user $packageName android.permission.WRITE_SECURE_SETTINGS")
         }
 
         val done = all()

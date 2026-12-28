@@ -46,7 +46,10 @@ internal fun appOpsApi(): ApiNamespace =
             val op = args.op()
             val blocked = args.flag("blocked")
             requireShizuku()
-            changed(AppOps.setOpBlocked(app, op, blocked), "Android kept $op of ${app.packageName} as it was")
+            val done =
+                if (op == AutoStartGate.OP) AutoStartGate.choose(app, blocked)
+                else AppOps.setOpBlocked(app, op, blocked)
+            changed(done, "Android kept $op of ${app.packageName} as it was")
         }
     }
 

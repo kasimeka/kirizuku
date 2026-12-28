@@ -104,6 +104,8 @@ class MainActivity : ComponentActivity() {
         if (intent == null) return
 
         if (intent.getBooleanExtra(AppConstants.EXTRA_START_SERVICE_VIA_WADB, false)) {
+            // Drawn anew, the activity gets the same intent again.
+            intent.removeExtra(AppConstants.EXTRA_START_SERVICE_VIA_WADB)
             notificationManager.cancel(AdbPairingService.NOTIFICATION_ID)
             ShizukuReceiverStarter.start(
                 this,

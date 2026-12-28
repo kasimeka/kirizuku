@@ -12,15 +12,9 @@ import java.nio.charset.CharacterCodingException
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.concurrent.thread
-import kotlinx.coroutines.runBlocking
 import moe.shizuku.manager.ext.api.PickedUris
 import moe.shizuku.manager.ext.app.ExtensionApps
 import moe.shizuku.manager.ext.manifest.OpenAction
-import moe.shizuku.manager.files.FileOperations
 import moe.shizuku.manager.files.FilesBackend
 import moe.shizuku.manager.files.PrivilegedFiles
 import moe.shizuku.manager.log.FilesEvent
@@ -171,83 +165,5 @@ private fun previewOf(input: InputStream): FilePreview {
         FilePreview.Binary
     } else {
         FilePreview.Shown(head.toString(Charsets.UTF_8), truncated = head.size == PREVIEW_LIMIT)
-    }
-}
-
-internal data class FileOpStatus(
-    val running: Boolean,
-    val stage: String,
-    val name: String,
-    val done: Int,
-    val total: Int,
-    val fraction: Float?,
-    val outcome: String?,
-    val error: String?,
-)
-
-internal object FileOpRunner {
-    private val nextId = AtomicInteger(1)
-    private val cancelling = ConcurrentHashMap<Int, AtomicBoolean>()
-    private val statuses = ConcurrentHashMap<Int, FileOpStatus>()
-
-    fun start(kind: String, paths: List<String>, target: String): Int {
-        val id = nextId.getAndIncrement()
-        val cancelFlag = AtomicBoolean(false)
-        cancelling[id] = cancelFlag
-        statuses[id] = FileOpStatus(true, kind, "", 0, paths.size, null, null, null)
-        thread(name = "kiri-fileop-$id") {
-            val onProgress: (FileOperations.Progress) -> Unit = { p ->
-                statuses[id] =
-                    FileOpStatus(
-                        running = true,
-                        stage = p.stage.name.lowercase(),
-                        name = p.name,
-                        done = p.done.toInt(),
-                        total = p.total.toInt(),
-                        fraction = p.fraction,
-                        outcome = null,
-                        error = null,
-                    )
-            }
-            val cancelled: () -> Boolean = { cancelFlag.get() }
-            val result = runBlocking {
-                when (kind) {
-                    "copy" -> FileOperations.copy(paths, target, onProgress, cancelled)
-                    "move" -> FileOperations.move(paths, target, onProgress, cancelled)
-                    "delete" -> FileOperations.remove(paths, onProgress)
-                    "compress" -> FileOperations.compress(paths, target, onProgress, cancelled)
-                    "extract" -> FileOperations.extract(paths.singleOrNull().orEmpty(), target, onProgress, cancelled)
-                    else -> FileOperations.Outcome.Failed("unknown file operation: $kind")
-                }
-            }
-            val (outcome, error) =
-                when (result) {
-                    FileOperations.Outcome.Done -> "done" to null
-                    FileOperations.Outcome.Cancelled -> "cancelled" to null
-                    is FileOperations.Outcome.Failed -> "failed" to result.message
-                }
-            val prev = statuses[id]
-            statuses[id] =
-                FileOpStatus(
-                    running = false,
-                    stage = prev?.stage ?: kind,
-                    name = prev?.name.orEmpty(),
-                    done = prev?.done ?: 0,
-                    total = prev?.total ?: paths.size,
-                    fraction = prev?.fraction,
-                    outcome = outcome,
-                    error = error,
-                )
-            cancelling.remove(id)
-        }
-        return id
-    }
-
-    fun status(id: Int): FileOpStatus? = statuses[id]
-
-    fun cancel(id: Int): Boolean {
-        val flag = cancelling[id] ?: return false
-        flag.set(true)
-        return true
     }
 }

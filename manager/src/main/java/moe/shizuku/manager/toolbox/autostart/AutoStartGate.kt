@@ -3,6 +3,7 @@ package moe.shizuku.manager.toolbox.autostart
 import moe.shizuku.manager.manage.AppOps
 import moe.shizuku.manager.manage.gate.BlockedGates
 import moe.shizuku.manager.users.UserId
+import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.users.Users
 import moe.shizuku.manager.utils.Shell
 import moe.shizuku.manager.utils.ShizukuShell
@@ -27,7 +28,15 @@ object AutoStartGate {
         shell: Shell = ShizukuShell,
         users: () -> Collection<UserId> = { Users.all().map { it.id } },
     ): Boolean =
-        BlockedGates.set(KEY, on, { AppOps.readOpDeniedInstalled(OP, users(), shell) }) { app, block ->
+        BlockedGates.set(KEY, on, { readBlocked(users(), shell) }) { app, block ->
             AppOps.setOpBlocked(app, OP, block, shell)
         }
+
+    /** The user's own choice for one app, on the platform. */
+    fun choose(app: UserPackage, block: Boolean): Boolean =
+        BlockedGates.settle(KEY, app, block) { AppOps.setOpBlocked(app, OP, block) }
+
+    /** Null without an answer, which an empty list would hide. */
+    private fun readBlocked(users: Collection<UserId>, shell: Shell): Set<UserPackage>? =
+        if (shell.ok("cmd appops query-op $OP deny")) AppOps.readOpDeniedInstalled(OP, users, shell) else null
 }

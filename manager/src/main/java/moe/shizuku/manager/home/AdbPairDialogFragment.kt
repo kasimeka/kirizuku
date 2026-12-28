@@ -150,14 +150,13 @@ class ViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // The keystore and its ciphers fail in ways of their own; every failure is the same answer to the user.
-    @Suppress("TooGenericExceptionCaught")
     private fun loadKey(record: Pairing): AdbKey? =
         try {
-            appAdbKey()
-        } catch (e: Exception) {
+            appAdbKey(REPLACE)
+        } catch (e: AdbKeyException) {
             record.outcome = KEY_STORE
-            record.error = ErrorClass.of(e)
-            _result.postValue(AdbKeyException(e))
+            record.error = ErrorClass.of(e.cause ?: e)
+            _result.postValue(e)
             null
         }
 

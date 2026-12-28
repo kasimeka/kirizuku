@@ -28,11 +28,12 @@ object FilesBackend : FileStore {
         }
     }
 
+    @Throws(IOException::class)
     override fun statRich(path: String): PrivilegedFiles.RichEntry? =
         if (runCatching { PrivatePaths.requireOutside(path) }.isFailure) {
             null
         } else if (PrivilegedFiles.isAvailable()) {
-            runCatching { PrivilegedFiles.statRich(path) }.getOrNull()
+            PrivilegedFiles.statRich(path)
         } else {
             LocalFilesBackend.statRich(path)
         }
@@ -47,6 +48,7 @@ object FilesBackend : FileStore {
         }
     }
 
+    @Throws(IOException::class)
     override fun exists(path: String): Boolean =
         if (PrivilegedFiles.isAvailable()) {
             PrivilegedFiles.exists(path)

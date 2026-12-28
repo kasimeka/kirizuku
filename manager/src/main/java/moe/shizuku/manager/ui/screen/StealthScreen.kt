@@ -2,10 +2,6 @@
 
 package moe.shizuku.manager.ui.screen
 
-import android.content.ContentResolver
-import android.content.Context
-import android.net.Uri
-import android.provider.DocumentsContract
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,11 +27,11 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,11 +41,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import java.io.File
 import moe.shizuku.manager.R
-import moe.shizuku.manager.log.AppEvent
-import moe.shizuku.manager.log.ErrorClass
-import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.stealth.Action
 import moe.shizuku.manager.stealth.MAX_DISPLAY_NAME_LENGTH
 import moe.shizuku.manager.stealth.StealthTutorialViewModel
@@ -67,10 +59,7 @@ import moe.shizuku.manager.ui.component.SegmentedColumn
 import moe.shizuku.manager.ui.component.SegmentedListItem
 import moe.shizuku.manager.ui.component.televisionTextInput
 import moe.shizuku.manager.utils.ORIGINAL_PACKAGE_NAME
-import moe.shizuku.manager.utils.buildApkFilename
-import moe.shizuku.manager.utils.installPackage
 import moe.shizuku.manager.utils.uninstallPackage
-import moe.shizuku.manager.utils.wakeStub
 import rikka.core.util.ClipboardUtils
 
 private const val CODE_SNIPPET =
@@ -97,30 +86,17 @@ fun StealthScreen(onBack: () -> Unit) {
     val vm: StealthTutorialViewModel = viewModel()
     val state by vm.uiState.observeAsState(UiState.Idle(HIDE))
 
-    var packageName by remember { mutableStateOf("") }
-    var displayName by remember { mutableStateOf("") }
-    var outDir by remember { mutableStateOf<Uri?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var pendingUninstall by remember { mutableStateOf(false) }
+    var packageName by rememberSaveable { mutableStateOf("") }
+    var displayName by rememberSaveable { mutableStateOf("") }
+    val asksToUninstall by vm.asksToUninstall.collectAsState()
 
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-            if (tree != null) {
-                outDir = tree
-                vm.createApk(CLONE)
-            }
+            if (tree != null) vm.hide(tree)
         }
 
-    ApkStateEffect(
-        state = state,
-        vm = vm,
-        outDir = outDir,
-        onSaved = { pendingUninstall = true },
-        onError = { error = it },
-    )
-
     val action = (state as? Idle)?.action ?: Action.HIDE
-    val busy = state is Loading || state is Pending
+    val busy = state is Loading
     val packageNameError = packageName.validatePackageName()
     val displayNameError = displayName.validateDisplayName()
     val fieldsValid = packageNameError == null && displayNameError == null
@@ -163,12 +139,11 @@ fun StealthScreen(onBack: () -> Unit) {
                         onClick = {
                             when (action) {
                                 HIDE -> {
-                                    vm.setPackageName(packageName.ifEmpty { null })
-                                    vm.setDisplayName(displayName.ifEmpty { null })
+                                    vm.setNames(packageName.ifEmpty { null }, displayName.ifEmpty { null })
                                     picker.launch(null)
                                 }
 
-                                UNHIDE -> vm.createApk(STUB)
+                                UNHIDE -> vm.unhide()
 
                                 REHIDE ->
                                     context.uninstallPackage(ORIGINAL_PACKAGE_NAME) { _, _ ->
@@ -191,15 +166,15 @@ fun StealthScreen(onBack: () -> Unit) {
         }
     }
 
-    if (pendingUninstall) {
+    if (asksToUninstall) {
         AppAlertDialog(
-            onDismissRequest = { pendingUninstall = false },
+            onDismissRequest = { vm.settleUninstall() },
             title = { Text(stringResource(R.string.stealth_uninstall_required)) },
             text = { Text(stringResource(R.string.stealth_uninstall_message)) },
             confirmButton = {
                 PillButton(
                     onClick = {
-                        pendingUninstall = false
+                        vm.settleUninstall()
                         context.uninstallPackage(ORIGINAL_PACKAGE_NAME) { _, _ -> vm.refresh() }
                     }
                 ) {
@@ -207,57 +182,22 @@ fun StealthScreen(onBack: () -> Unit) {
                 }
             },
             dismissButton = {
-                PillButtonQuiet(onClick = { pendingUninstall = false }) {
+                PillButtonQuiet(onClick = { vm.settleUninstall() }) {
                     Text(stringResource(android.R.string.cancel))
                 }
             },
         )
     }
 
-    error?.let { message ->
+    (state as? UiState.Error)?.error?.let { failure ->
         AppAlertDialog(
-            onDismissRequest = { error = null },
+            onDismissRequest = { vm.refresh() },
             title = { Text(stringResource(R.string.error)) },
-            text = { Text(message) },
+            text = { Text(failure.message ?: failure.javaClass.simpleName) },
             confirmButton = {
-                PillButton(onClick = { error = null }) { Text(stringResource(android.R.string.ok)) }
+                PillButton(onClick = { vm.refresh() }) { Text(stringResource(android.R.string.ok)) }
             },
         )
-    }
-}
-
-@Composable
-private fun ApkStateEffect(
-    state: UiState,
-    vm: StealthTutorialViewModel,
-    outDir: Uri?,
-    onSaved: () -> Unit,
-    onError: (String) -> Unit,
-) {
-    val context = LocalContext.current
-    LaunchedEffect(state) {
-        when (val s = state) {
-            is Pending ->
-                when (s.apkType) {
-                    CLONE -> {
-                        outDir?.let { dir ->
-                            saveClone(context, dir, s.apk)
-                                .onFailure { onError(it.message ?: it.javaClass.simpleName) }
-                                .onSuccess { onSaved() }
-                        }
-                        vm.refresh()
-                    }
-
-                    STUB -> installStub(context, s.apk, onDone = vm::refresh, onError = onError)
-                }
-
-            is UiState.Error -> {
-                onError(s.error.message ?: s.error.javaClass.simpleName)
-                vm.refresh()
-            }
-
-            else -> Unit
-        }
     }
 }
 
@@ -362,47 +302,3 @@ private fun DisplayNameField(value: String, onValue: (String) -> Unit, @PluralsR
         singleLine = true,
     )
 }
-
-private fun saveClone(context: Context, dir: Uri, apk: File): Result<Unit> =
-    runCatching { exportApk(context, dir, apk) }
-        .onFailure {
-            Log.event(AppEvent(STEALTH_SAVE_FAILED, ErrorClass.of(it)))
-        }
-
-private fun installStub(context: Context, apk: File, onDone: () -> Unit, onError: (String) -> Unit) {
-    context.installPackage(apk) { ok, msg ->
-        onDone()
-        if (ok) {
-            // A never-started stub counts as stopped and gets no broadcasts, so it is woken now (see wakeStub).
-            wakeStub(context, ORIGINAL_PACKAGE_NAME)
-        } else {
-            onError(msg ?: "Install failed")
-        }
-    }
-}
-
-private fun exportApk(context: Context, outDir: Uri, apk: File) {
-    val cr = context.contentResolver
-
-    // Only a tree the platform can name by id can be written; checking here makes the failure a sentence.
-    val treeDocumentId =
-        try {
-            DocumentsContract.getTreeDocumentId(outDir)
-        } catch (e: IllegalArgumentException) {
-            throw IllegalStateException("That folder cannot be written to. Pick one on internal storage.", e)
-        }
-    val docUri = DocumentsContract.buildDocumentUriUsingTree(outDir, treeDocumentId)
-    val doc = createApkDocument(cr, docUri) ?: error("Could not create a file in the selected folder")
-
-    val output = checkNotNull(cr.openOutputStream(doc)) { "The new file could not be opened for writing" }
-    output.use { out -> apk.inputStream().use { input -> input.copyTo(out) } }
-}
-
-// The folder's provider runs in another process, and whatever it throws arrives here.
-@Suppress("TooGenericExceptionCaught")
-private fun createApkDocument(cr: ContentResolver, docUri: Uri): Uri? =
-    try {
-        DocumentsContract.createDocument(cr, docUri, "application/vnd.android.package-archive", buildApkFilename())
-    } catch (e: Exception) {
-        throw IllegalStateException("The folder refused a new file: ${e.message}", e)
-    }

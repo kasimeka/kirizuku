@@ -107,15 +107,85 @@ class FileJobRunnerTest {
         assertEquals("mine", same.readText())
     }
 
+    private class BrokenStream : InputStream() {
+        override fun read(): Int = throw java.io.IOException("gone")
+    }
+
     @Test
     fun `a file that stops coming leaves nothing behind`() {
-        val broken =
-            object : InputStream() {
-                override fun read(): Int = throw java.io.IOException("gone")
-            }
-        val state = save("half.bin", ConflictPlan.Action.SKIP) { broken }
+        val state = save("half.bin", ConflictPlan.Action.SKIP) { BrokenStream() }
         assertEquals(FileJobRunner.JobState.Failed(FileJobRunner.Op.SAVE, "gone"), state)
         assertFalse(File(path("half.bin")).exists())
+    }
+
+    @Test
+    fun `what a file was to replace stays when the new one stops coming`() {
+        val old = file("a.txt", "old")
+        val broken = java.io.SequenceInputStream("ne".byteInputStream(), BrokenStream())
+        assertEquals(
+            FileJobRunner.JobState.Failed(FileJobRunner.Op.SAVE, "gone"),
+            save("a.txt", ConflictPlan.Action.REPLACE) { broken },
+        )
+        assertEquals("old", old.readText())
+        assertEquals(listOf("a.txt"), folder.root.list().orEmpty().asList())
+    }
+
+    @Test
+    fun `a folder that is moved over another takes its place whole`() {
+        file("from/docs/new.txt", "new")
+        file("into/docs/old.txt", "old")
+        val request = FileJobRunner.Request.Move(listOf(path("from/docs")), path("into"))
+        val state = runner.perform(request, ConflictPlan.Action.REPLACE)
+        assertEquals(FileJobRunner.JobState.Done(FileJobRunner.Op.MOVE, 1, 0), state)
+        assertEquals(listOf("docs"), File(path("into")).list().orEmpty().asList())
+        assertEquals(listOf("new.txt"), File(path("into/docs")).list().orEmpty().asList())
+        assertFalse(File(path("from/docs")).exists())
+    }
+
+    /** Refuses, or fails, the renames that [refuses] names. */
+    private class StubbornStore(private val refuses: (from: String, to: String) -> Boolean?) :
+        FileStore by TempFileStore() {
+        override fun rename(from: String, to: String): Boolean =
+            when (refuses(from, to)) {
+                null -> File(from).renameTo(File(to))
+                true -> false
+                false -> throw java.io.IOException("disconnected")
+            }
+    }
+
+    /** Whatever goes wrong, both folders have what they had, and nothing is left beside them. */
+    private fun checkFailedMove(refuses: (from: String, to: String) -> Boolean?) {
+        file("from/docs/new.txt", "new")
+        file("into/docs/old.txt", "old")
+        val request = FileJobRunner.Request.Move(listOf(path("from/docs")), path("into"))
+        val state = FileJobRunner(StubbornStore(refuses)).perform(request, ConflictPlan.Action.REPLACE)
+        assertTrue("$state", state is FileJobRunner.JobState.Failed)
+        assertEquals("new", File(path("from/docs/new.txt")).readText())
+        assertEquals("old", File(path("into/docs/old.txt")).readText())
+        assertEquals(listOf("docs"), File(path("into")).list().orEmpty().asList())
+    }
+
+    @Test
+    fun `a folder that cannot be moved out of the way costs neither folder`() = checkFailedMove { from, _ ->
+        true.takeIf { from == path("into/docs") }
+    }
+
+    @Test
+    fun `a move that breaks off between its two steps costs neither folder`() = checkFailedMove { from, to ->
+        false.takeIf { to == path("into/docs") && File(from, "new.txt").exists() }
+    }
+
+    @Test
+    fun `a file that is moved to another disk over one there is copied in its place`() {
+        val source = file("from/a.txt", "new")
+        file("into/a.txt", "old")
+        val request = FileJobRunner.Request.Move(listOf(source.path), path("into"))
+        val state =
+            FileJobRunner(StubbornStore { from, _ -> true.takeIf { from == source.path } })
+                .perform(request, ConflictPlan.Action.REPLACE)
+        assertEquals(FileJobRunner.JobState.Done(FileJobRunner.Op.MOVE, 1, 0), state)
+        assertEquals("new", File(path("into/a.txt")).readText())
+        assertFalse(source.exists())
     }
 
     /** Files whose content does not come before [open] says so. */

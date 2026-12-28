@@ -146,6 +146,12 @@ object HidingOpening {
     /** Between the hide and the watch's next pass, the only record that a debugging toggle is held off. */
     fun pendingOpening(): UserPackage? = openingPackage()
 
+    /** How long the hold of an opening still lasts without a sign of the app; null when none is held. */
+    fun pendingOpeningLeftMs(): Long? =
+        openingHold()?.let { (_, sinceMs) ->
+            (sinceMs + OPENING_GRACE_MS + 1 - System.currentTimeMillis()).coerceAtLeast(1)
+        }
+
     private fun forgetOpening() {
         openingRef.set(null)
     }

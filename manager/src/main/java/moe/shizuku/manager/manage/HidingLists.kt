@@ -69,6 +69,7 @@ object HidingLists {
      * Membership is a rule, so it is written down whether or not the setting is hidden at this moment: whether it
      * should be hidden is a question only the foreground can answer.
      */
+    @Synchronized
     fun setOnList(signal: Signal, app: UserPackage, listed: Boolean): Boolean {
         val apps = if (listed) appsFor(signal) + app else appsFor(signal) - app
         ShizukuSettings.getPreferences().edit { putUserPackages(appsPref(signal), apps) }
@@ -81,6 +82,7 @@ object HidingLists {
     }
 
     /** Drops the copies of [gone] users from every list; [UserRecords] decides who is gone. */
+    @Synchronized
     fun forgetUsers(gone: Set<UserId>) {
         Signal.entries.forEach { signal ->
             val apps = appsFor(signal)

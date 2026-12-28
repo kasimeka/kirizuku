@@ -6,11 +6,10 @@ import moe.shizuku.manager.manage.FirewallList
 import moe.shizuku.manager.manage.RotationLock
 import moe.shizuku.manager.manage.RotationOverride
 import moe.shizuku.manager.manage.gate.BlockedGates
+import moe.shizuku.manager.manage.gate.FIREWALL_GATE
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.toolbox.forcedark.ForceDark
 import moe.shizuku.manager.toolbox.forcedark.ForceDarkHold
-
-private const val FIREWALL_GATE = "FIREWALL"
 
 /** What stays in force while App manager is closed, until its switch or App manager itself is turned off. */
 internal enum class AppManagerFeature(val startsOn: Boolean) {

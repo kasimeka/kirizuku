@@ -1,0 +1,54 @@
+package moe.shizuku.manager.authorization
+
+import kotlin.time.Duration.Companion.milliseconds
+
+/** What a uid may do, as it was before a change of many and as Undo gives it back. */
+internal sealed interface HeldAccess {
+    data object None : HeldAccess
+
+    data object Permanent : HeldAccess
+
+    data class Until(val expiryMs: Long) : HeldAccess
+
+    /** It could not be asked. */
+    data object Unknown : HeldAccess
+}
+
+/** Blocking: a server round trip per uid. */
+internal fun heldAccess(uids: List<Int>): Map<Int, HeldAccess> {
+    val expiries = TemporaryGrants.expiries()
+    return uids.associateWith { uid ->
+        val isPermanent = runCatching { AuthorizationManager.granted(uid) }.getOrNull()
+        val expiryMs = expiries?.get(uid)
+        when {
+            isPermanent == true -> HeldAccess.Permanent
+            expiryMs != null -> HeldAccess.Until(expiryMs)
+            isPermanent == null || expiries == null -> HeldAccess.Unknown
+            else -> HeldAccess.None
+        }
+    }
+}
+
+/** Those that granting, or revoking, may change. */
+internal fun Map<Int, HeldAccess>.changedBy(grant: Boolean): Map<Int, HeldAccess> = filterValues {
+    it != if (grant) HeldAccess.Permanent else HeldAccess.None
+}
+
+/** What Undo gives back: not what nobody knows. */
+internal fun Map<Int, HeldAccess>.undone(): Map<Int, HeldAccess> = filterValues { it != HeldAccess.Unknown }
+
+/** Blocking. Time that ran out meanwhile is not given again. */
+internal fun HeldAccess.giveTo(uid: Int) {
+    when (this) {
+        HeldAccess.Unknown -> Unit
+        HeldAccess.None -> AuthorizationManager.revoke(uid)
+        HeldAccess.Permanent -> AuthorizationManager.grant(uid)
+        is HeldAccess.Until -> {
+            AuthorizationManager.revoke(uid)
+            val left = (expiryMs - System.currentTimeMillis()).milliseconds
+            if (left.isPositive()) {
+                val _ = TemporaryGrants.grant(uid, GrantLifetime.Timed(left), prompt = null)
+            }
+        }
+    }
+}

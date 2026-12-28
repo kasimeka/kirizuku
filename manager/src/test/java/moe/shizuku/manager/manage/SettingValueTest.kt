@@ -42,4 +42,23 @@ class SettingValueTest {
         assertFalse(sameSettingValue(ReadBack.EXACT, read = "1", written = "01"))
         assertFalse(sameSettingValue(ReadBack.EXACT, read = null, written = ""))
     }
+
+    private val exact = SettingKey("global", "private_dns_mode", hidden = "off")
+    private val list = SettingKey("secure", "services", hidden = "", readBack = services)
+
+    @Test
+    fun `what was hidden goes back to what it was`() {
+        assertEquals("hostname", valueAfterHiding(exact, original = "hostname", current = "off"))
+        assertEquals("hostname", valueAfterHiding(exact, original = "hostname", current = null))
+        assertEquals(null, valueAfterHiding(exact, original = null, current = "off"))
+        assertEquals("com.a/.A", valueAfterHiding(list, original = "com.a/.A", current = ""))
+    }
+
+    @Test
+    fun `what somebody chose while it was hidden stays`() =
+        assertEquals("opportunistic", valueAfterHiding(exact, original = "hostname", current = "opportunistic"))
+
+    @Test
+    fun `an accessibility service turned on while the others were hidden joins them`() =
+        assertEquals("com.a/.A:com.b/.B", valueAfterHiding(list, original = "com.a/.A", current = "com.b/.B"))
 }

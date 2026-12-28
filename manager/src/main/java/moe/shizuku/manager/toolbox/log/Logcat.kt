@@ -110,22 +110,25 @@ object Logcat {
     }
 
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var job: Job? = null
-    private var process: Process? = null
+
+    private class Capture(val process: Process, val file: File, val startedAt: Long) {
+        @Volatile var written = 0L
+        var reader: Job? = null
+    }
+
+    /** Changed under this object's lock; a reader that is not of this one has nothing more to say. */
+    @Volatile private var current: Capture? = null
 
     private val ids = AtomicLong()
 
     internal fun nextId(): Long = ids.incrementAndGet()
 
     private val ring = ArrayDeque<Line>()
-    private var startedAt = 0L
-    private var written = 0L
-    private var outFile: File? = null
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
 
-    fun isRunning(): Boolean = job != null
+    fun isRunning(): Boolean = current != null
 
     private val changes = Changes()
 
@@ -180,8 +183,9 @@ object Logcat {
         synchronized(ring) { ring.takeLastWhile { after == null || it.id > after } }.takeLast(limit)
 
     /** False when one is already running or there is no shell. */
+    @Synchronized
     fun start(context: Context, scope: Scope): Boolean {
-        if (job != null) return false
+        if (current != null) return false
         val process = newShellProcess(command(scope)) ?: return false
 
         val dir = directory(context)
@@ -195,49 +199,51 @@ object Logcat {
             return false
         }
 
-        this.process = process
-        this.outFile = file
-        startedAt = started
-        written = 0
+        val capture = Capture(process, file, started)
+        current = capture
         synchronized(ring) { ring.clear() }
         show { State(running = true, scopeLabel = scope.label, file = file) }
 
         Log.event(CaptureEvent(STARTED))
 
-        job = work.launch {
-            var writer: Writer? = null
-            try {
-                writer = file.bufferedWriter()
-                process.inputStream.bufferedReader().forEachLine { raw ->
-                    val line = parse(raw, System.currentTimeMillis()).copy(id = nextId())
-                    append(line, writer)
-
-                    if (written >= MAX_BYTES) {
-                        stop(SIZE)
-                    } else if (System.currentTimeMillis() - startedAt >= MAX_MILLIS) {
-                        stop(TIME)
-                    }
-                }
-                if (job != null) stop(ENDED)
-            } catch (tr: IOException) {
-                Log.event(CaptureEvent(READ_FAILED, error = ErrorClass.of(tr)))
-                if (job != null) stop(ENDED)
-            } finally {
-                val _ = runCatching { writer?.close() }
-            }
-        }
-
+        capture.reader = work.launch { read(capture) }
         return true
     }
 
-    fun stop(reason: StopReason? = null) {
-        val stopped = job ?: return
-        job = null
+    private fun read(capture: Capture) {
+        try {
+            capture.file.bufferedWriter().use { writer ->
+                capture.process.inputStream.bufferedReader().forEachLine { raw ->
+                    val line = parse(raw, System.currentTimeMillis()).copy(id = nextId())
+                    append(capture, line, writer)
 
-        val _ = runCatching { process?.destroy() }
-        process = null
+                    if (capture.written >= MAX_BYTES) {
+                        stop(capture, SIZE)
+                    } else if (System.currentTimeMillis() - capture.startedAt >= MAX_MILLIS) {
+                        stop(capture, TIME)
+                    }
+                }
+            }
+        } catch (tr: IOException) {
+            Log.event(CaptureEvent(READ_FAILED, error = ErrorClass.of(tr)))
+        } finally {
+            stop(capture, ENDED)
+        }
+    }
 
-        show { it.copy(running = false, bytes = written, stoppedBy = reason) }
+    fun stop() {
+        current?.let { stop(it, reason = null) }
+    }
+
+    /** Does nothing about one that is over already. */
+    @Synchronized
+    private fun stop(capture: Capture, reason: StopReason?) {
+        if (current !== capture) return
+        current = null
+
+        val _ = runCatching { capture.process.destroy() }
+
+        show { it.copy(running = false, bytes = capture.written, stoppedBy = reason) }
         val what =
             when (reason) {
                 SIZE -> CaptureWhat.STOPPED_SIZE
@@ -245,10 +251,10 @@ object Logcat {
                 ENDED -> CaptureWhat.STOPPED_ENDED
                 null -> CaptureWhat.STOPPED
             }
-        Log.event(CaptureEvent(what, kilobytes = written / BYTES_PER_KB))
+        Log.event(CaptureEvent(what, kilobytes = capture.written / BYTES_PER_KB))
 
         // Also for a reader parked on a stream that never ends.
-        stopped.cancel()
+        capture.reader?.cancel()
     }
 
     fun clearStopReason() {
@@ -324,20 +330,21 @@ object Logcat {
 
     private val STAMP = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
 
-    private fun append(line: Line, writer: Writer?) {
+    private fun append(capture: Capture, line: Line, writer: Writer) {
         synchronized(ring) {
+            if (current !== capture) return
             ring.addLast(line)
             if (ring.size > MAX_LINES) ring.removeFirst()
         }
 
         val text = (line.raw.ifEmpty { line.text }) + "\n"
-        written += text.length
+        capture.written += text.length
         val _ = runCatching {
-            writer?.write(text)
-            writer?.flush()
+            writer.write(text)
+            writer.flush()
         }
 
-        show { it.copy(bytes = written) }
+        show { if (current === capture) it.copy(bytes = capture.written) else it }
     }
 
     private fun show(change: (State) -> State) {
@@ -371,7 +378,7 @@ object Logcat {
     }
 
     fun delete(session: Session): Boolean {
-        if (isRunning() && session.file == outFile) return false
+        if (session.file == current?.file) return false
         return runCatching { session.file.delete() }.getOrDefault(false)
     }
 

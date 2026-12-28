@@ -89,8 +89,9 @@ object HidingVpn {
 
     internal fun rememberedVpnClient(): String? = ShizukuSettings.getPreferences().getString(PREF_VPN_CLIENT, null)
 
+    /** On disk before the tunnel goes, or a process killed in between would not know of it. */
     private fun rememberVpnClient(packageName: String) {
-        ShizukuSettings.getPreferences().edit { putString(PREF_VPN_CLIENT, packageName) }
+        ShizukuSettings.getPreferences().edit(commit = true) { putString(PREF_VPN_CLIENT, packageName) }
     }
 
     private fun forgetVpnClient() {
@@ -107,6 +108,8 @@ object HidingVpn {
      * nothing to remember and nothing to put back later.
      */
     internal fun takeVpnDown(): Boolean {
+        // Again for the next page of the same app: the record is what brings the tunnel back.
+        if (vpnTakenDown()) return true
         if (!vpnUp()) {
             forgetVpnClient()
             return true

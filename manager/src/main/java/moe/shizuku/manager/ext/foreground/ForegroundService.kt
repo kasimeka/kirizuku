@@ -44,6 +44,7 @@ import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.ExtensionEvent
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.users.labelOf
+import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.createChannelCompat
 import moe.shizuku.manager.utils.notificationManager
@@ -55,9 +56,9 @@ import moe.shizuku.manager.utils.tryStartForegroundSpecialUse
 class ForegroundService : Service() {
     companion object {
         private const val CHANNEL_ID = "ext_foreground"
-        private const val NOTIFICATION_ID = 1457
+        private val NOTIFICATION_ID = NotificationId.APP_WATCH.value
         private const val GRACE_CHANNEL_ID = "ext_foreground_grace"
-        private const val GRACE_NOTIFICATION_ID = 1458
+        private val GRACE_NOTIFICATION_ID = NotificationId.APP_WATCH_GRACE.value
         private val RETRY_PAUSE_MIN = 10.seconds
         private const val ACTION_SKIP_GRACE = "moe.shizuku.manager.action.SKIP_EXTENSION_GRACE"
         private const val ACTION_ADD_MINUTE = "moe.shizuku.manager.action.ADD_EXTENSION_GRACE_MINUTE"

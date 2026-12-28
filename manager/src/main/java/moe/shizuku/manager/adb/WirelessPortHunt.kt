@@ -224,6 +224,12 @@ class WirelessPortHunt(
             startDiscovery()
             return
         }
+        // Loopback keeps discovering through reverts, and adbd can be up while the setting reads 0. First, as the limit
+        // on the question ends when a search begins.
+        if (enabling is WirelessEnabling.Toggle) {
+            state.update { it.copy(discovering = false) }
+            synchronized(lock) { mdns }?.stop()
+        }
         // Once: Loopback changes the setting over and over.
         synchronized(lock) {
             if (unlockReceiver != null || closed) return
@@ -243,16 +249,17 @@ class WirelessPortHunt(
                     }
                 unlockReceiver = receiver
                 appContext.registerReceiver(receiver, IntentFilter(Intent.ACTION_USER_PRESENT))
-            } else {
+            } else if (!awaitingAuth) {
                 awaitingAuth = true
+                if (enabling is WirelessEnabling.Toggle) scope.launch { giveUpOnAuthorization() }
             }
         }
+    }
 
-        // Loopback keeps discovering through reverts, and adbd can be up while the setting reads 0.
-        if (enabling is WirelessEnabling.Toggle) {
-            state.update { it.copy(discovering = false) }
-            synchronized(lock) { mdns }?.stop()
-        }
+    /** The framework writes 0 over 0 when its question is refused, which tells nobody. */
+    private suspend fun giveUpOnAuthorization() {
+        val isAnswered = withTimeoutOrNull(AUTHORIZATION_MS_MAX) { state.first { it.discovering } } != null
+        if (!isAnswered) fail(SecurityException("Network is not authorized for wireless debugging"))
     }
 
     fun close() {
@@ -275,6 +282,9 @@ class WirelessPortHunt(
 
     private companion object {
         const val TLS_PROPERTY_POLL_MS = 1_000L
+
+        /** For the user to answer whether wireless debugging is allowed on this network. */
+        const val AUTHORIZATION_MS_MAX = 60_000L
     }
 }
 

@@ -16,8 +16,11 @@ import android.os.Parcelable
 import android.os.Process
 import android.os.ServiceManager
 import android.os.SystemClock
+import android.system.Os
+import android.system.OsConstants
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.stream.Collectors
 import kirizuku.kish.KishLibrary
 import kirizuku.log.AppVersion
@@ -57,8 +60,7 @@ private constructor(
 
     private val server = ShizukuServer(this, UserServiceRegistry(ShizukuUserServiceManager(manager), mainHandler))
     private val clients = server.clients
-    private val handover =
-        BinderHandover(server, manager, ::servesUser, ::verifyManagerSignerOrExit, ::isManagerAttached)
+    private val handover = BinderHandover(server, manager, ::servesUser, ::isManagerGenuineOrExit, ::isManagerAttached)
 
     /** Each user's kind, read once: [accessFor] asks on every call an app makes. A user added later is read then. */
     private val userKinds = ConcurrentHashMap<Int, UserKind>()
@@ -93,6 +95,11 @@ private constructor(
 
     private val expiryRunner = Runnable { sweepExpiredLeases() }
 
+    /** Hands the binder to apps, one pass at a time. */
+    private val clientPasses = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "BinderToClients").apply { isDaemon = true }
+    }
+
     private fun nowElapsed(): ElapsedMs = ElapsedMs(SystemClock.elapsedRealtime())
 
     private fun nowWall(): WallMs = WallMs(System.currentTimeMillis())
@@ -117,9 +124,17 @@ private constructor(
                 clients.setAllowed(client.id, false)
                 ActivityManagerApis.forceStopPackageNoThrow(client.packageName, userId)
             }
-            val _ = server.userServices.removeOwnedBy { it == uid }
+            server.stopWorkOf { it == uid }
         }
         scheduleNextExpiry()
+    }
+
+    /** The delay below stands still while the phone sleeps, so what ended meanwhile is found when it is used again. */
+    private fun sweepIfDue() {
+        val leases = configManager.activeLeases()
+        if (leases.isEmpty()) return
+        if (expiredLeaseUids(leases, nowElapsed(), nowWall(), configManager.bootId).isEmpty()) return
+        val _ = workerHandler.post(expiryRunner)
     }
 
     private fun scheduleNextExpiry() {
@@ -156,7 +171,7 @@ private constructor(
         apkWatch.watch(managerApk)
         scheduleNextExpiry()
 
-        BinderSender.register(handover)
+        BinderSender.register(handover, ::sweepIfDue)
 
         // Before the hand-over: a hung looper is invisible to the manager's watchdog unless it becomes a binder death.
         ServerWatchdog.start(mainHandler)
@@ -164,14 +179,17 @@ private constructor(
         // The manager first: it is waiting on the start screen, and the clients' pass is the slow one.
         val _ = mainHandler.post {
             UsersCompat.getUserIdsNoThrow().forEach { handover.toManager(it, START) }
-            val handed = sendBinderToClients()
-            val taken = handed.count { it == TAKEN }
-            val _ =
-                Log.started(
-                    ServerStart.Running(manager, servicesWaitMs, configManager.listing, taken, handed.size - taken)
-                )
-            scheduleBinderSweepAfterUnlock()
+            clientPasses.execute(::startWithClients)
         }
+    }
+
+    private fun startWithClients() {
+        // Asked for before the pass, which takes as long as the slowest app; it waits for its turn behind it.
+        scheduleBinderSweepAfterUnlock()
+        val handed = sendBinderToClients()
+        val taken = handed.count { it == TAKEN }
+        val _ =
+            Log.started(ServerStart.Running(manager, servicesWaitMs, configManager.listing, taken, handed.size - taken))
     }
 
     /**
@@ -196,14 +214,17 @@ private constructor(
             }
             return
         }
-        UsersCompat.getUserIdsNoThrow().forEach {
-            val _ = sendBinderToClients(it, null, UNLOCKED)
+        clientPasses.execute {
+            UsersCompat.getUserIdsNoThrow().forEach {
+                val _ = sendBinderToClients(it, null, UNLOCKED)
+            }
         }
     }
 
     private fun onManagerInstalled(installed: ApplicationInfo) {
-        val _ = verifyManagerSignerOrExit()
-        val _ = updateManagerAppId(installed)
+        if (isManagerGenuineOrExit()) {
+            val _ = updateManagerAppId(installed)
+        }
     }
 
     private fun updateManagerAppId(ai: ApplicationInfo): Boolean {
@@ -233,12 +254,16 @@ private constructor(
         return true
     }
 
-    private fun verifyManagerSignerOrExit(): Boolean =
-        when (verifyPinnedSigner(pinnedManagerSigner, resolvePackageSigner(manager, 0))) {
-            SignerCheck.Match -> true
-            SignerCheck.MissingPinned,
-            SignerCheck.MissingActual,
-            is SignerCheck.Mismatch -> exitManagerSignerMismatch()
+    /**
+     * False when it cannot be told now: another app in the manager's place ends the server, one failed read does not.
+     */
+    private fun isManagerGenuineOrExit(): Boolean =
+        when (checkSavedGrant(pinnedManagerSigner, resolvePackageSigner(manager, 0))) {
+            SavedGrant.Holds -> true
+            SavedGrant.Unknown -> false
+            is SavedGrant.Adopt,
+            SavedGrant.TakenBack,
+            SavedGrant.Void -> exitManagerSignerMismatch()
         }
 
     private fun exitManagerSignerMismatch(): Nothing {
@@ -250,8 +275,7 @@ private constructor(
 
     private fun recheckManager() {
         val ai = ManagerApp.applicationInfo(manager) ?: return
-        val _ = verifyManagerSignerOrExit()
-        if (updateManagerAppId(ai)) apkWatch.watch(ai.sourceDir)
+        if (isManagerGenuineOrExit() && updateManagerAppId(ai)) apkWatch.watch(ai.sourceDir)
     }
 
     override val managerPackageName: String
@@ -272,20 +296,29 @@ private constructor(
     override fun storedGrant(uid: Int): Grant? {
         if (expireLeaseIfDue(uid)) return null
         val entry = configManager.find(uid) ?: return null
-        val grant = PermissionFlags.grantOf(entry.flags)
-        if (grant != Allowed) return grant
+        val pinned =
+            when (val decision = entry.decision) {
+                Decision.Undecided -> return null
+                Decision.Denied -> return Denied
+                is Decision.Allowed -> decision.signer
+                is Decision.Timed -> decision.signer
+            }
         // Always intersect with live packages for this UID so recycled UIDs cannot inherit an old package's signer.
         val livePackages = PackageManagerApis.getPackagesForUidNoThrow(uid)
-        val recordedPackages = entry.packages.orEmpty()
         val matchingPackages =
-            if (recordedPackages.isEmpty()) livePackages else livePackages.filter { it in recordedPackages }
-        return when (
-            verifyPinnedSigner(SignerSha256.parseOrNull(entry.signerSha256), resolveUidSigner(uid, matchingPackages))
-        ) {
-            SignerCheck.Match -> Allowed
-            SignerCheck.MissingPinned,
-            SignerCheck.MissingActual,
-            is SignerCheck.Mismatch -> {
+            if (entry.packages.isEmpty()) livePackages else livePackages.filter { it in entry.packages }
+        return when (val saved = checkAppGrant(pinned, resolveUidSigner(uid, matchingPackages)) { isApiGranted(uid) }) {
+            SavedGrant.Holds -> Allowed
+            is SavedGrant.Adopt -> {
+                configManager.pinSigner(uid, saved.signer)
+                Allowed
+            }
+            SavedGrant.Unknown -> null
+            SavedGrant.TakenBack -> {
+                configManager.update(uid, emptyList(), PermissionFlags.MASK_PERMISSION, 0)
+                null
+            }
+            SavedGrant.Void -> {
                 updateFlagsForUid(uid, PermissionFlags.MASK_PERMISSION, PermissionFlags.DENIED)
                 null
             }
@@ -322,7 +355,7 @@ private constructor(
     /** Hand-overs skip unserved users, so their apps already running would otherwise wait for their next start. */
     private fun sendBinderToNewlyServed(kinds: Set<UserKind>) {
         if (kinds.isEmpty()) return
-        val _ = mainHandler.post {
+        clientPasses.execute {
             // Refreshes the kinds servesUser reads, so a stale cached kind cannot skip a user this pass picked.
             readUsers()
                 .onEach { userKinds[it.id] = it.kind }
@@ -334,14 +367,14 @@ private constructor(
     }
 
     override fun exit() {
+        configManager.flush()
         Log.ended(ServerExit.managerAsked())
         ServerWatchdog.stop()
         exitProcess(0)
     }
 
     override fun onAttached(client: Client) {
-        if (client.packageName != manager) return
-        val _ = verifyManagerSignerOrExit()
+        if (client.packageName != manager || !isManagerGenuineOrExit()) return
         val userId = Uids.userId(client.id.uid)
         managerAttachPermissions(Build.VERSION.SDK_INT).forEach { permission ->
             val _ = Android17Compat.grantRuntimePermission(manager, permission, userId)
@@ -375,8 +408,10 @@ private constructor(
     }
 
     override fun onPermanentDecision(uid: Int, packages: List<String>, grant: Grant) {
-        val signer = if (grant == Allowed) resolveUidSigner(uid, packages) ?: return else null
-        configManager.update(uid, packages, PermissionFlags.MASK_PERMISSION, PermissionFlags.flagsOf(grant), signer)
+        // The app may have died while the question was open, which leaves no client to name its packages.
+        val named = (packages + packagesRequestingPermission(uid)).distinct()
+        val signer = if (grant == Allowed) resolveUidSigner(uid, named) ?: return else null
+        configManager.update(uid, named, PermissionFlags.MASK_PERMISSION, PermissionFlags.flagsOf(grant), signer)
         scheduleNextExpiry()
         if (grant != Allowed) return
         val userId = Uids.userId(uid)
@@ -392,21 +427,10 @@ private constructor(
             entry != null -> entry.flags and mask
             (mask and PermissionFlags.MASK_PERMISSION) != 0 &&
                 packagesRequestingPermission(uid).isNotEmpty() &&
-                grantedNow(uid) -> PermissionFlags.ALLOWED
+                isApiGranted(uid) == true -> PermissionFlags.ALLOWED
             else -> 0
         }
     }
-
-    /** Whether the platform holds the API permission granted to [uid] now; a failure reads as not, with a record. */
-    private fun grantedNow(uid: Int): Boolean =
-        try {
-            Android17Compat.checkPermission(PERMISSION, uid) == PackageManager.PERMISSION_GRANTED
-        } catch (
-            // Any failure of the platform call reads as not granted, with a record.
-            @Suppress("TooGenericExceptionCaught") tr: Throwable) {
-            Log.event(ServerEvent.PermissionCheckFailed(uid, tr))
-            false
-        }
 
     override fun updateFlagsForUid(uid: Int, mask: Int, value: Int) {
         val touchingPermission = (mask and PermissionFlags.MASK_PERMISSION) != 0
@@ -414,24 +438,27 @@ private constructor(
         val packages = if (touchingPermission) packagesRequestingPermission(uid) else emptyList()
         val signer = if (allowed) resolveUidSigner(uid, packages) ?: return else null
 
+        // First, so that an app that attaches meanwhile reads the answer it would otherwise not be told.
+        configManager.update(uid, packages, mask, value, signer)
         if (touchingPermission) {
             val userId = Uids.userId(uid)
             clients.ofUid(uid).forEach { client ->
                 clients.setAllowed(client.id, allowed)
-                if (!allowed) {
-                    ActivityManagerApis.forceStopPackageNoThrow(client.packageName, userId)
-                    server.userServices.removeForPackage(client.packageName)
-                }
+                if (!allowed) ActivityManagerApis.forceStopPackageNoThrow(client.packageName, userId)
             }
-
             // The app list and start-up clean-up read the record's packages; an empty one hides granted apps.
             packages.forEach {
                 val _ =
                     if (allowed) Android17Compat.grantRuntimePermission(it, PERMISSION, userId)
                     else Android17Compat.revokeRuntimePermission(it, PERMISSION, userId)
             }
+            // A permission that Android did not take back would let the app in again, and be read as a grant.
+            if (!allowed && isApiGranted(uid) == true) {
+                configManager.update(uid, packages, PermissionFlags.MASK_PERMISSION, PermissionFlags.DENIED, null)
+            }
+            // Not only the work of clients: a daemon outlives the app that started it. Last, when no more can start.
+            if (!allowed) server.stopWorkOf { it == uid }
         }
-        configManager.update(uid, packages, mask, value, signer)
         scheduleNextExpiry()
     }
 
@@ -453,10 +480,7 @@ private constructor(
         if (pi.packageName == manager || app == null) return false
 
         val entry = configManager.find(app.uid)
-        val recorded =
-            entry != null &&
-                entry.packages?.contains(pi.packageName) != false &&
-                (entry.flags and PermissionFlags.MASK_PERMISSION) != 0
+        val recorded = entry != null && pi.packageName in entry.packages && entry.decision != Decision.Undecided
 
         val client = app.metaData?.getBoolean("moe.shizuku.client.V3_SUPPORT", false) == true && requestsPermission(pi)
 
@@ -486,7 +510,8 @@ private constructor(
     private fun stopClientProcess(uid: Int, pid: Int): Boolean {
         if (clients.find(uid, pid) == null || pid == Process.myPid()) return false
         return try {
-            Process.killProcess(pid)
+            // Not Process.killProcess, which keeps a refusal to itself: the shell may not end another app's process.
+            Os.kill(pid, OsConstants.SIGKILL)
             true
         } catch (
             // Any failure of the kill: the process was not stopped, with a record.
@@ -632,7 +657,7 @@ private constructor(
                     )
             all.filter(::requestsPermission)
                 .parallelStream()
-                .map { handover.toApp(it.packageName, userId, APP, trigger, attempt = 1) }
+                .map { handover.toClient(it.packageName, userId, trigger) }
                 .collect(Collectors.toList())
         } catch (
             // Any failure while handing over: none of this user's apps are counted, with a record.

@@ -10,13 +10,15 @@ interface FileStore {
     @Throws(IOException::class)
     fun listRich(path: String, maxEntries: Int = PrivilegedFiles.DIR_ENTRIES_MAX): PrivilegedFiles.RichListing
 
-    fun statRich(path: String): PrivilegedFiles.RichEntry?
+    /** Null when nothing is there; it throws when that cannot be told. */
+    @Throws(IOException::class) fun statRich(path: String): PrivilegedFiles.RichEntry?
 
     /** Blocks until the search ends; [onFound] gets each file as it is found. */
     @Throws(IOException::class)
     fun search(query: FileQuery, isWanted: () -> Boolean, onFound: (FoundFile) -> Unit): TreeSearch.End
 
-    fun exists(path: String): Boolean
+    /** A path that may not be looked at reads as absent. */
+    @Throws(IOException::class) fun exists(path: String): Boolean
 
     @Throws(IOException::class) fun mkdir(path: String)
 

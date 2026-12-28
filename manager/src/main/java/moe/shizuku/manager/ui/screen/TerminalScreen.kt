@@ -1,5 +1,6 @@
 package moe.shizuku.manager.ui.screen
 
+import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -24,8 +25,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import moe.shizuku.manager.Helps
 import moe.shizuku.manager.R
+import moe.shizuku.manager.log.AppEvent
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.ui.component.BarNavigation
 import moe.shizuku.manager.ui.component.BarTitle
 import moe.shizuku.manager.ui.component.ScreenTopBar
@@ -33,6 +41,7 @@ import moe.shizuku.manager.ui.component.ScrollToTopButton
 import moe.shizuku.manager.ui.component.SegmentedColumn
 import moe.shizuku.manager.ui.component.SegmentedListItem
 import moe.shizuku.manager.utils.CustomTabsHelper
+import moe.shizuku.manager.utils.beyondScreens
 import rikka.compatibility.DeviceCompatibility
 import rikka.core.util.ClipboardUtils
 
@@ -48,7 +57,12 @@ fun TerminalScreen(onBack: () -> Unit) {
 
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-            if (tree != null) writeKish(context, tree)
+            if (tree != null) {
+                beyondScreens.launch {
+                    val isWritten = withContext(Dispatchers.IO) { writeKish(context.applicationContext, tree) }
+                    if (!isWritten) Toast.makeText(context, R.string.app_action_failed, Toast.LENGTH_LONG).show()
+                }
+            }
         }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -151,55 +165,47 @@ fun TerminalScreen(onBack: () -> Unit) {
     }
 }
 
-private fun writeKish(context: Context, tree: Uri) {
-    val cr = context.contentResolver
-    val doc = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-    val child = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-
-    val _ = runCatching {
-        cr.query(
-                child,
-                arrayOf(
-                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                ),
-                null,
-                null,
-                null,
-            )
-            ?.use { cursor ->
-                while (cursor.moveToNext()) {
-                    val id = cursor.getString(0)
-                    val name = cursor.getString(1)
-                    if (name == SH_NAME || name == DEX_NAME) {
-                        val _ = runCatching {
-                            DocumentsContract.deleteDocument(
-                                cr,
-                                DocumentsContract.buildDocumentUriUsingTree(tree, id),
-                            )
-                        }
-                    }
-                }
-            }
+/** Over the files of an earlier export, which stay as they are when the folder cannot be written. */
+// The folder's provider runs in another process, and whatever it throws arrives here.
+@Suppress("TooGenericExceptionCaught")
+private fun writeKish(context: Context, tree: Uri): Boolean =
+    try {
+        val present = documentsIn(context.contentResolver, tree)
+        listOf(SH_NAME, DEX_NAME).forEach { name -> writeKishFile(context, tree, name, present[name]) }
+        true
+    } catch (e: Exception) {
+        Log.event(AppEvent(KISH_EXPORT_FAILED, ErrorClass.of(e)))
+        false
     }
 
-    fun writeToDocument(name: String) {
-        val _ = runCatching {
-            val created = DocumentsContract.createDocument(cr, doc, "application/octet-stream", name) ?: return
-            cr.openOutputStream(created)?.use { output ->
-                context.assets.open(name).use { input ->
-                    if (name == SH_NAME) {
-                        input.bufferedReader().use {
-                            output.write(it.readText().replace("MANAGER_PKG", context.packageName).toByteArray())
-                        }
-                    } else {
-                        input.copyTo(output)
-                    }
-                }
+/** By name. */
+private fun documentsIn(cr: ContentResolver, tree: Uri): Map<String, Uri> {
+    val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+    val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+    return cr.query(children, columns, null, null, null)
+        ?.use { cursor ->
+            generateSequence { if (cursor.moveToNext()) cursor.getString(1) to cursor.getString(0) else null }
+                .associate { (name, id) -> name to DocumentsContract.buildDocumentUriUsingTree(tree, id) }
+        }
+        .orEmpty()
+}
+
+private fun writeKishFile(context: Context, tree: Uri, name: String, present: Uri?) {
+    val cr = context.contentResolver
+    val folder = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+    val document =
+        present
+            ?: DocumentsContract.createDocument(cr, folder, "application/octet-stream", name)
+            ?: throw IOException("the folder refused a new file")
+    val output = cr.openOutputStream(document, "wt") ?: throw IOException("the file could not be opened")
+    output.use {
+        context.assets.open(name).use { input ->
+            if (name == SH_NAME) {
+                val script = input.bufferedReader().readText().replace("MANAGER_PKG", context.packageName)
+                output.write(script.toByteArray())
+            } else {
+                val _ = input.copyTo(output)
             }
         }
     }
-
-    writeToDocument(SH_NAME)
-    writeToDocument(DEX_NAME)
 }

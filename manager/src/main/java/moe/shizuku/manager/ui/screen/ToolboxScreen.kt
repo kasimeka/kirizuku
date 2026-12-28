@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -110,8 +111,14 @@ fun ToolboxScreen(
                     withContext(Dispatchers.IO) {
                         val name = queryDisplayName(context, uri) ?: "extension.zip"
                         val data =
-                            context.contentResolver.openInputStream(uri)?.use {
-                                ExtensionStore.readBounded(it, ExtensionStore.ARCHIVE_BYTES_MAX)
+                            try {
+                                context.contentResolver.openInputStream(uri)?.use {
+                                    ExtensionStore.readBounded(it, ExtensionStore.ARCHIVE_BYTES_MAX)
+                                }
+                            } catch (_: IOException) {
+                                null
+                            } catch (_: SecurityException) {
+                                null
                             }
                         name to data
                     }

@@ -5,6 +5,10 @@ import android.content.ServiceConnection
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicReference
 import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.ShizukuApplication
@@ -73,10 +77,7 @@ object HidingActivityWatcher {
                 val app =
                     HidingWatchCore.fastHideFor(packageName, wantedApps.get(), HidingLists.isPaused(), UserId.self())
                         ?: return
-                if (HidingOpening.hideAllFor(app)) {
-                    Log.event(HidingEvent(PRE_LAUNCH_HIDDEN, app = PackageName(app.packageName)))
-                }
-                wakeHandler.get()?.invoke()
+                hideWithinTheHook(app)
             }
 
             override fun onForegroundActivitiesChanged(uid: Int) {
@@ -86,6 +87,34 @@ object HidingActivityWatcher {
                 mainHandler.postDelayed({ wake() }, LEAVE_RECHECK_MS)
             }
         }
+
+    /**
+     * The platform waits for the hook's answer with its window lock held, which the shell commands of a hide, or of a
+     * pass that the hide waits for, may need themselves. So the wait is short; the hide goes on after it.
+     */
+    internal fun hideWithinTheHook(app: UserPackage) {
+        val hide = hides.submit {
+            try {
+                if (HidingOpening.hideAllFor(app)) {
+                    Log.event(HidingEvent(PRE_LAUNCH_HIDDEN, app = PackageName(app.packageName)))
+                }
+            } finally {
+                // Not at the end of the wait below: a pass before the hide is done would find nothing to look after.
+                wakeHandler.get()?.invoke()
+            }
+        }
+        try {
+            val _ = hide.get(HOOK_WAIT_MS_MAX, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            // It is still under way.
+        } catch (e: ExecutionException) {
+            Log.event(HidingEvent(PASS_FAILED, error = ErrorClass.of(e.cause ?: e)))
+        }
+    }
+
+    private const val HOOK_WAIT_MS_MAX = 1_000L
+
+    private val hides = Executors.newSingleThreadExecutor { Thread(it, "HideBeforeLaunch").apply { isDaemon = true } }
 
     private val connection =
         object : ServiceConnection {

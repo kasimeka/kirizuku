@@ -48,7 +48,7 @@ internal class ManagerApkWatch(
         val _ =
             mainHandler.postDelayed(
                 {
-                    val installed = ManagerApp.applicationInfo(manager) ?: return@postDelayed ManagerApp.exitMissing()
+                    val installed = ManagerApp.applicationInfo(manager) ?: return@postDelayed exitMissing()
                     onInstalled(installed)
                     if (sourceDir != installed.sourceDir || !File(sourceDir).exists()) {
                         onManagerApkChanged()
@@ -84,7 +84,7 @@ internal class ManagerApkWatch(
                 val _ = mainHandler.postDelayed({ onManagerApkChanged(settleRetry + 1) }, delay)
                 return
             }
-            ManagerApp.exitMissing()
+            exitMissing()
         }
         onInstalled(installed)
         ManagerApp.linkStarter(manager)
@@ -157,6 +157,11 @@ internal class ManagerApkWatch(
                 onKept()
             }
         }
+    }
+
+    private fun exitMissing(): Nothing {
+        configManager.flush()
+        ManagerApp.exitMissing()
     }
 
     private fun exitOutdatedServer(): Nothing {

@@ -13,16 +13,16 @@ import org.junit.Test
 class StartRetryRuleTest {
 
     @Test
-    fun `an unforced start keeps retrying`() {
-        assertTrue(StartRetryRule.shouldRetry(forced = false, attemptsMade = 1))
-        assertTrue(StartRetryRule.shouldRetry(forced = false, attemptsMade = 20))
+    fun `a start that waits for Wi-Fi keeps retrying`() {
+        assertTrue(StartRetryRule.shouldRetry(waitsForWifi = true, attemptsMade = 1))
+        assertTrue(StartRetryRule.shouldRetry(waitsForWifi = true, attemptsMade = 20))
     }
 
     @Test
-    fun `a forced start gets three attempts and then stops`() {
-        assertTrue(StartRetryRule.shouldRetry(forced = true, attemptsMade = 1))
-        assertTrue(StartRetryRule.shouldRetry(forced = true, attemptsMade = 2))
-        assertFalse(StartRetryRule.shouldRetry(forced = true, attemptsMade = 3))
-        assertFalse(StartRetryRule.shouldRetry(forced = true, attemptsMade = 4))
+    fun `any other start gets three attempts and then stops`() {
+        assertTrue(StartRetryRule.shouldRetry(waitsForWifi = false, attemptsMade = 1))
+        assertTrue(StartRetryRule.shouldRetry(waitsForWifi = false, attemptsMade = 2))
+        assertFalse(StartRetryRule.shouldRetry(waitsForWifi = false, attemptsMade = 3))
+        assertFalse(StartRetryRule.shouldRetry(waitsForWifi = false, attemptsMade = 4))
     }
 }

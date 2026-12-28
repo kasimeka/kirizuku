@@ -28,15 +28,13 @@ import rikka.shizuku.server.util.UsersCompat
  */
 class ShizukuConfigManager(private val managerPackage: String?) {
 
-    private val config: ShizukuConfig = load()
+    private val config = load()
 
-    private val entriesWereMissing = config.packages == null
+    /** By uid. Of two for one uid in the file, the first counts. */
+    private val entries: MutableMap<Int, ShizukuConfig.PackageEntry> =
+        config.packages.asReversed().associateByTo(LinkedHashMap()) { it.uid }
 
-    /** The config's entries, filled in on load. */
-    private val entries: MutableList<ShizukuConfig.PackageEntry> =
-        config.packages ?: ArrayList<ShizukuConfig.PackageEntry>().also { config.packages = it }
-
-    private val writeRunner = Runnable { write(config) }
+    private val writeRunner = Runnable { flush() }
 
     /** Handed on once ([takeInstalledSnapshot]), so start-up lists packages only once. */
     private var installedSnapshot: Map<Int, List<PackageInfo>>?
@@ -49,8 +47,22 @@ class ShizukuConfigManager(private val managerPackage: String?) {
     /** What was listed at start-up, over every user. */
     val listing: Listing
 
+    /** Read on every call an app makes, so kept as a value and replaced whole. */
+    @Volatile
+    var accessPolicy: AccessPolicy =
+        AccessPolicy(
+            paused = config.accessPaused,
+            served =
+                config.servedUserKinds?.mapNotNull(UserKind::fromWire)?.toSet()?.plus(UserKind.MAIN)
+                    ?: UserKind.SERVED_BY_DEFAULT,
+        )
+        private set
+
+    /** Whether the kinds of users to serve were ever chosen: the file leaves out what was not. */
+    private var hasChosenUsers = config.servedUserKinds != null
+
     init {
-        var changed = entriesWereMissing
+        var changed = entries.size < config.packages.size
 
         // Only a non-empty list counts as read: an unreadable one also comes back empty.
         val installed = LinkedHashMap<Int, List<PackageInfo>>()
@@ -67,8 +79,7 @@ class ShizukuConfigManager(private val managerPackage: String?) {
         // Before a user's first unlock only direct-boot aware apps are listed, so removing records (grants) then
         // would revoke every other app. Those users are cleaned up by the next start.
         val believable = LinkedHashMap<Int, Boolean>()
-        for (entry in entries.toList()) {
-            val packages = entry.packages ?: ArrayList<String>().also { entry.packages = it }
+        for (entry in entries.values.toList()) {
             val entryUser = Uids.userId(entry.uid)
             val believed =
                 believable.getOrPut(entryUser) {
@@ -76,38 +87,22 @@ class ShizukuConfigManager(private val managerPackage: String?) {
                         if (!it) Log.event(ServerEvent.ConfigCleanupPutOff(entryUser))
                     }
                 }
-            if (believed && cleanUp(entry, packages, installed)) {
-                changed = true
-            } else if (believed && entry.isAllowed) {
-                val pinned = SignerSha256.parseOrNull(entry.signerSha256)
-                val actual = resolveUidSigner(entry.uid, packages)
-                when (verifyPinnedSigner(pinned, actual)) {
-                    SignerCheck.Match -> Unit
-                    SignerCheck.MissingPinned,
-                    SignerCheck.MissingActual,
-                    is SignerCheck.Mismatch -> {
-                        val _ = clearTimedLeaseLocked(entry)
-                        entry.flags = entry.flags and PermissionFlags.MASK_PERMISSION.inv()
-                        entry.signerSha256 = null
-                        packages.forEach {
-                            val _ = Android17Compat.revokeRuntimePermission(it, ServerConstants.PERMISSION, entryUser)
-                        }
-                        changed = true
-                    }
-                }
-            }
+            if (!believed) continue
+            val kept = cleanedUp(entry, installed)?.let(::withCheckedSigner)
+            if (kept == entry) continue
+            if (kept == null) entries.remove(entry.uid) else entries[entry.uid] = kept
+            changed = true
         }
 
         val nowElapsed = ElapsedMs(SystemClock.elapsedRealtime())
         val nowWall = WallMs(System.currentTimeMillis())
-        for (entry in entries.toList()) {
-            val persisted = entry.persistedLease ?: continue
-            val restored = restoreLease(persisted, nowElapsed, nowWall, bootId)
-            if (restored != null && entry.isAllowed && timedLeases.size < MAX_ACTIVE_LEASES) {
+        for (entry in entries.values.toList()) {
+            val timed = entry.decision as? Decision.Timed ?: continue
+            val restored = restoreLease(timed.lease, nowElapsed, nowWall, bootId)
+            if (restored != null && timedLeases.size < MAX_ACTIVE_LEASES) {
                 timedLeases[entry.uid] = restored
             } else {
-                val _ = clearTimedLeaseLocked(entry)
-                entry.flags = entry.flags and PermissionFlags.MASK_PERMISSION.inv()
+                entries[entry.uid] = entry.copy(decision = Decision.Undecided)
                 changed = true
             }
         }
@@ -130,41 +125,60 @@ class ShizukuConfigManager(private val managerPackage: String?) {
     }
 
     /**
-     * Drops [entry] when its app is gone or its apps changed, and duplicate package names from [packages], its list;
-     * whether the entry was dropped. An entry whose apps could not be read is kept.
+     * [entry] with each package once, or null when its app is gone or its apps are others. One whose apps could not be
+     * read is kept.
      */
-    private fun cleanUp(
+    private fun cleanedUp(
         entry: ShizukuConfig.PackageEntry,
-        packages: MutableList<String>,
         installed: Map<Int, List<PackageInfo>>,
-    ): Boolean {
+    ): ShizukuConfig.PackageEntry? {
         val stillThere = packagesStillThere(entry.uid, installed)
-        val dropped =
-            when {
-                stillThere == null -> {
-                    Log.event(ServerEvent.ConfigEntryKept(entry.uid))
-                    false
-                }
-                stillThere.isEmpty() -> {
-                    Log.event(ServerEvent.ConfigEntryRemoved(entry.uid))
-                    true
-                }
-                else -> {
-                    val packagesChanged = packages.none { it in stillThere }
-                    val unique = packages.distinct()
-                    if (unique.size < packages.size) {
-                        Log.event(ServerEvent.ConfigEntryDeduped(entry.uid, packages.size - unique.size))
-                    }
-                    packages.clear()
-                    val _ = packages.addAll(unique)
-                    if (packagesChanged) Log.event(ServerEvent.ConfigEntryChanged(entry.uid))
-                    packagesChanged
-                }
+        val unique = entry.packages.distinct()
+        return when {
+            stillThere == null -> {
+                Log.event(ServerEvent.ConfigEntryKept(entry.uid))
+                entry
             }
-        if (dropped) {
-            val _ = entries.remove(entry)
+            stillThere.isEmpty() -> {
+                Log.event(ServerEvent.ConfigEntryRemoved(entry.uid))
+                null
+            }
+            unique.none { it in stillThere } -> {
+                Log.event(ServerEvent.ConfigEntryChanged(entry.uid))
+                null
+            }
+            unique.size < entry.packages.size -> {
+                Log.event(ServerEvent.ConfigEntryDeduped(entry.uid, entry.packages.size - unique.size))
+                entry.copy(packages = unique)
+            }
+            else -> entry
         }
-        return dropped
+    }
+
+    /** [entry] tied to its app's signer, or without its grant when the app has another one. */
+    private fun withCheckedSigner(entry: ShizukuConfig.PackageEntry): ShizukuConfig.PackageEntry {
+        val pinned =
+            when (val decision = entry.decision) {
+                Decision.Undecided,
+                Decision.Denied -> return entry
+                is Decision.Allowed -> decision.signer
+                is Decision.Timed -> decision.signer
+            }
+        return when (
+            val saved = checkAppGrant(pinned, resolveUidSigner(entry.uid, entry.packages)) { isApiGranted(entry.uid) }
+        ) {
+            SavedGrant.Holds,
+            SavedGrant.Unknown -> entry
+            is SavedGrant.Adopt -> entry.copy(decision = Decision.Allowed(saved.signer))
+            SavedGrant.TakenBack -> entry.copy(decision = Decision.Undecided)
+            SavedGrant.Void -> {
+                entry.packages.forEach {
+                    val _ =
+                        Android17Compat.revokeRuntimePermission(it, ServerConstants.PERMISSION, Uids.userId(entry.uid))
+                }
+                entry.copy(decision = Decision.Undecided)
+            }
+        }
     }
 
     /**
@@ -175,35 +189,24 @@ class ShizukuConfigManager(private val managerPackage: String?) {
         val uid = pi.applicationInfo?.uid ?: return false
         if (pi.requestedPermissions?.contains(ServerConstants.PERMISSION) != true) return false
         // A timed grant is the record's own, never the platform's to adopt.
-        if (findLocked(uid)?.isTimed == true) return false
+        if (entries[uid]?.decision is Decision.Timed) return false
 
-        val allowed =
-            try {
-                Android17Compat.checkPermission(ServerConstants.PERMISSION, uid) == PackageManager.PERMISSION_GRANTED
-            } catch (
-                // Any failure of the platform call: the app is left as it is.
-                @Suppress("TooGenericExceptionCaught") tr: Throwable) {
-                Log.event(ServerEvent.PermissionCheckFailed(uid, tr))
-                null
-            }
-
-        return when (allowed) {
+        return when (isApiGranted(uid)) {
             true -> {
                 val signer = resolvePackageSigner(pi.packageName, Uids.userId(uid))
-                if (signer != null) {
-                    updateLocked(
-                        uid,
-                        listOf(pi.packageName),
-                        PermissionFlags.MASK_PERMISSION,
-                        PermissionFlags.ALLOWED,
-                        signer,
-                    )
-                }
-                signer != null
+                signer != null &&
+                    change(uid) {
+                        it.changed(
+                            listOf(pi.packageName),
+                            PermissionFlags.MASK_PERMISSION,
+                            PermissionFlags.ALLOWED,
+                            signer,
+                        )
+                    }
             }
             false -> {
                 // A record is a decision and outranks the platform's state, which can lose grants (#145).
-                if (find(uid)?.isAllowed == true) {
+                if (entries[uid]?.decision is Decision.Allowed) {
                     val _ =
                         Android17Compat.grantRuntimePermission(
                             pi.packageName,
@@ -221,7 +224,7 @@ class ShizukuConfigManager(private val managerPackage: String?) {
     @Synchronized
     fun takeInstalledSnapshot(): Map<Int, List<PackageInfo>>? = installedSnapshot.also { installedSnapshot = null }
 
-    @Synchronized fun find(uid: Int): ShizukuConfig.PackageEntry? = findLocked(uid)
+    @Synchronized fun find(uid: Int): ShizukuConfig.PackageEntry? = entries[uid]
 
     fun timedLease(uid: Int): TimedLease? = timedLeases[uid]
 
@@ -235,16 +238,16 @@ class ShizukuConfigManager(private val managerPackage: String?) {
     @Synchronized
     fun setTimedGrant(uid: Int, packages: List<String>, lease: TimedLease, signer: SignerSha256): Boolean {
         if (!timedLeases.containsKey(uid) && timedLeases.size >= MAX_ACTIVE_LEASES) return false
-        val entry = findLocked(uid) ?: ShizukuConfig.PackageEntry(uid, 0).also { entries += it }
-        entry.flags = (entry.flags and PermissionFlags.MASK_PERMISSION.inv()) or PermissionFlags.ALLOWED
-        entry.signerSha256 = signer.hex
-        entry.timedDeadlineElapsedMs = lease.deadline.value
-        entry.timedExpiresAtWallMs = lease.displayExpiry.value
-        entry.timedBootId = lease.bootId.value
-        val names = entry.packages ?: ArrayList<String>().also { entry.packages = it }
-        packages.filterNot { it in names }.forEach { names += it }
+        val entry = entries[uid] ?: ShizukuConfig.PackageEntry(uid)
+        val saved = PersistedLease(lease.deadline.value, lease.displayExpiry.value, lease.bootId.value)
+        entries[uid] =
+            entry.copy(
+                packages = (entry.packages + packages).distinct(),
+                decision = Decision.Timed(signer, saved),
+            )
         timedLeases[uid] = lease
-        scheduleWriteLocked()
+        // A permanent grant that came back after a sudden end would outlive the time that replaced it.
+        if (entry.decision is Decision.Allowed) writeSoonLocked() else scheduleWriteLocked()
         return true
     }
 
@@ -253,96 +256,70 @@ class ShizukuConfigManager(private val managerPackage: String?) {
         val lease = timedLeases[uid] ?: return false
         if (checkLease(lease, nowElapsed, nowWall, bootId) != LeaseCheck.EXPIRED) return false
         val _ = timedLeases.remove(uid)
-        findLocked(uid)?.let { entry ->
-            val _ = clearTimedLeaseLocked(entry)
-            entry.flags = entry.flags and PermissionFlags.MASK_PERMISSION.inv()
-            entry.signerSha256 = null
-        }
+        entries[uid]?.let { entries[uid] = it.copy(decision = Decision.Undecided) }
         scheduleWriteLocked()
         return true
     }
 
-    /** Read on every call an app makes, so kept as a value and replaced whole. */
-    @Volatile
-    var accessPolicy: AccessPolicy =
-        AccessPolicy(
-            paused = config.accessPaused,
-            served =
-                config.servedUserKinds?.mapNotNull(UserKind::fromWire)?.toSet()?.plus(UserKind.MAIN)
-                    ?: UserKind.SERVED_BY_DEFAULT,
-        )
-        private set
-
     @Synchronized
     fun setAccessPolicy(policy: AccessPolicy) {
         accessPolicy = policy
-        config.accessPaused = policy.paused
-        config.servedUserKinds = policy.served.map { it.wire }
+        hasChosenUsers = true
+        writeSoonLocked()
+    }
+
+    @Synchronized
+    fun update(uid: Int, packages: List<String>, mask: Int, values: Int, signer: SignerSha256? = null) {
+        val wasAllowed = PermissionFlags.grantOf(entries[uid]?.flags ?: 0) == Allowed
+        if (!change(uid) { it.changed(packages, mask, values, signer) }) return
+        val isAllowed = PermissionFlags.grantOf(entries[uid]?.flags ?: 0) == Allowed
+        if (wasAllowed && !isAllowed) writeSoonLocked() else scheduleWriteLocked()
+    }
+
+    /** Whether [edit] changed the record of [uid]. */
+    private inline fun change(uid: Int, edit: (ShizukuConfig.PackageEntry) -> ShizukuConfig.PackageEntry): Boolean {
+        val before = entries[uid]
+        val after = edit(before ?: ShizukuConfig.PackageEntry(uid))
+        if (after.decision !is Decision.Timed) {
+            val _ = timedLeases.remove(uid)
+        }
+        if (after == (before ?: ShizukuConfig.PackageEntry(uid))) return false
+        entries[uid] = after
+        return true
+    }
+
+    /** Ties the grant of [uid] to [signer], which it had none of. */
+    @Synchronized
+    fun pinSigner(uid: Int, signer: SignerSha256) {
+        val entry = entries[uid]?.takeIf { it.decision == Decision.Allowed(signer = null) } ?: return
+        entries[uid] = entry.copy(decision = Decision.Allowed(signer))
         scheduleWriteLocked()
     }
 
     @Synchronized
-    fun update(uid: Int, packages: List<String>, mask: Int, values: Int, signer: SignerSha256? = null) =
-        updateLocked(uid, packages, mask, values, signer)
+    private fun snapshot(): ShizukuConfig =
+        config.copy(
+            packages = entries.values.toList(),
+            accessPaused = accessPolicy.paused,
+            servedUserKinds = if (hasChosenUsers) accessPolicy.served.map { it.wire } else null,
+        )
 
-    private fun findLocked(uid: Int): ShizukuConfig.PackageEntry? = entries.firstOrNull { it.uid == uid }
-
-    private fun updateLocked(uid: Int, packages: List<String>, mask: Int, values: Int, signer: SignerSha256? = null) {
-        val touchingPermission = (mask and PermissionFlags.MASK_PERMISSION) != 0
-        val granting = touchingPermission && PermissionFlags.grantOf(mask and values) == Allowed
-        if (granting && signer == null) return
-
-        val existing = findLocked(uid)
-        val entry = existing ?: ShizukuConfig.PackageEntry(uid, mask and values).also { entries += it }
-        val flagsChanged = applyFlagsLocked(entry, mask, values)
-        val permissionChanged = touchingPermission && applyPermissionLocked(entry, if (granting) signer else null)
-        val packagesAdded = addPackagesLocked(entry, packages)
-        val changed = existing == null || flagsChanged || permissionChanged || packagesAdded
-        if (changed) scheduleWriteLocked()
-    }
-
-    private fun applyFlagsLocked(entry: ShizukuConfig.PackageEntry, mask: Int, values: Int): Boolean {
-        val flags = (entry.flags and mask.inv()) or (mask and values)
-        val changed = flags != entry.flags
-        entry.flags = flags
-        return changed
-    }
-
-    /** [signer] is the grant's, or null when the permission is not granted; a lease goes either way. */
-    private fun applyPermissionLocked(entry: ShizukuConfig.PackageEntry, signer: SignerSha256?): Boolean {
-        val signerChanged = entry.signerSha256 != signer?.hex
-        entry.signerSha256 = signer?.hex
-        val leaseCleared = clearTimedLeaseLocked(entry)
-        return signerChanged || leaseCleared
-    }
-
-    private fun addPackagesLocked(entry: ShizukuConfig.PackageEntry, packages: List<String>): Boolean {
-        val names = entry.packages ?: ArrayList<String>().also { entry.packages = it }
-        val added = packages.filterNot { it in names }
-        names += added
-        return added.isNotEmpty()
-    }
-
-    private fun clearTimedLeaseLocked(entry: ShizukuConfig.PackageEntry): Boolean {
-        val removed = timedLeases.remove(entry.uid) != null
-        val hadFields =
-            entry.timedDeadlineElapsedMs != null || entry.timedExpiresAtWallMs != null || entry.timedBootId != null
-        entry.timedDeadlineElapsedMs = null
-        entry.timedExpiresAtWallMs = null
-        entry.timedBootId = null
-        return removed || hadFields
-    }
-
-    /** Persists any pending changes immediately before the server hands over to an upgraded process. */
+    /** Writes what is there now. In one piece with the reading of it: an older state would overwrite a newer one. */
     @Synchronized
     fun flush() {
         workerHandler.removeCallbacks(writeRunner)
-        write(config)
+        write(snapshot())
     }
 
     private fun scheduleWriteLocked() {
         if (workerHandler.hasCallbacks(writeRunner)) return
         val _ = workerHandler.postDelayed(writeRunner, WRITE_DELAY_MS)
+    }
+
+    /** What takes something away is not left to a server that may be stopped or killed first. */
+    private fun writeSoonLocked() {
+        workerHandler.removeCallbacks(writeRunner)
+        val _ = workerHandler.post(writeRunner)
     }
 
     private companion object {
@@ -402,25 +379,23 @@ class ShizukuConfigManager(private val managerPackage: String?) {
         }
 
         fun write(config: ShizukuConfig) {
-            synchronized(ATOMIC_FILE) {
-                val stream =
-                    try {
-                        ATOMIC_FILE.startWrite()
-                    } catch (e: IOException) {
-                        Log.event(ServerEvent.ConfigWriteFailed(e))
-                        return
-                    }
+            val stream =
                 try {
-                    Os.fchmod(stream.fd, CONFIG_FILE_MODE)
-                    stream.write(config.toJson().toString().toByteArray())
-                    ATOMIC_FILE.finishWrite(stream)
-                    Os.chmod(CONFIG_FILE.path, CONFIG_FILE_MODE)
-                } catch (
-                    // Any failure of the write leaves the old file in place.
-                    @Suppress("TooGenericExceptionCaught") tr: Throwable) {
-                    Log.event(ServerEvent.ConfigWriteFailed(tr))
-                    ATOMIC_FILE.failWrite(stream)
+                    ATOMIC_FILE.startWrite()
+                } catch (e: IOException) {
+                    Log.event(ServerEvent.ConfigWriteFailed(e))
+                    return
                 }
+            try {
+                Os.fchmod(stream.fd, CONFIG_FILE_MODE)
+                stream.write(config.toJson().toString().toByteArray())
+                ATOMIC_FILE.finishWrite(stream)
+                Os.chmod(CONFIG_FILE.path, CONFIG_FILE_MODE)
+            } catch (
+                // Any failure of the write leaves the old file in place.
+                @Suppress("TooGenericExceptionCaught") tr: Throwable) {
+                Log.event(ServerEvent.ConfigWriteFailed(tr))
+                ATOMIC_FILE.failWrite(stream)
             }
         }
 

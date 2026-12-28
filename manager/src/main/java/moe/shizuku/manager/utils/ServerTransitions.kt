@@ -27,17 +27,35 @@ internal sealed interface ServerInput {
     data class Polled(val isAlive: Boolean) : ServerInput
 }
 
-/** @param byUser whether the user asked for the start or the stop that led here. */
-internal data class ServerMoment(val state: State, val sinceMs: Long, val byUser: Boolean) {
+/**
+ * @param byUser whether the user asked for the start or the stop that led here.
+ * @param calledOffAtMs when a start was called off that a server may still come of. Kept apart from the state: the
+ *   server that was to be replaced may answer, stop and die before the new one arrives.
+ */
+internal data class ServerMoment(
+    val state: State,
+    val sinceMs: Long,
+    val byUser: Boolean,
+    val calledOffAtMs: Long? = null,
+) {
     fun after(input: ServerInput, nowMs: Long): ServerMoment {
-        val next = state.after(input, ageMs = nowMs - sinceMs)
+        val calledOff = calledOffAtMs?.takeIf { nowMs - it < STARTING_GRACE_MS && input !is ServerInput.StartBegan }
+        val reached = state.after(input, ageMs = nowMs - sinceMs)
+        val isUnwanted =
+            calledOff != null && reached == RUNNING && (state in SERVERLESS || input == ServerInput.BinderArrived)
+        val next = if (isUnwanted) STOPPING else reached
         val isAskedByUser =
             when (input) {
                 is ServerInput.StartBegan -> input.byUser
-                is ServerInput.StopAsked if next == State.STOPPING && state != State.STOPPING -> input.byUser
+                is ServerInput.StopAsked if next != state -> input.byUser
                 else -> if (next == state || state in ASKED_FOR) byUser else false
             }
-        return ServerMoment(next, if (next == state) sinceMs else nowMs, isAskedByUser)
+        return ServerMoment(
+            next,
+            if (next == state) sinceMs else nowMs,
+            isAskedByUser,
+            if (state == STARTING && next == CALLED_OFF) nowMs else calledOff,
+        )
     }
 }
 
@@ -47,14 +65,21 @@ internal const val STARTING_GRACE_MS = 60_000L
 /** Covers the wait for extensions and the server's exit; a server that answers after it did not stop. */
 internal const val LEAVING_GRACE_MS = 10_000L
 
-private val ASKED_FOR = setOf(State.STARTING, State.STOPPING, State.EXITING)
+private val SERVERLESS = setOf(State.STOPPED, State.CRASHED)
+
+private val ASKED_FOR = setOf(State.STARTING, State.CALLED_OFF, State.STOPPING, State.EXITING)
 
 internal fun State.after(input: ServerInput, ageMs: Long): State =
     when (input) {
         is ServerInput.StartBegan -> STARTING
         is ServerInput.StartFailed ->
-            if (this != STARTING) polled(input.isAlive, ageMs) else if (input.isAlive) RUNNING else STOPPED
-        ServerInput.BinderArrived -> if (this == STOPPING) this else RUNNING
+            when {
+                this == CALLED_OFF -> if (input.isAlive) STOPPING else STOPPED
+                this != STARTING -> polled(input.isAlive, ageMs)
+                input.isAlive -> RUNNING
+                else -> STOPPED
+            }
+        ServerInput.BinderArrived -> if (this == STOPPING || this == CALLED_OFF) STOPPING else RUNNING
         ServerInput.BinderDied ->
             when (this) {
                 RUNNING -> CRASHED
@@ -62,10 +87,21 @@ internal fun State.after(input: ServerInput, ageMs: Long): State =
                 EXITING,
                 PORT_CLOSING -> STOPPED
                 STARTING,
+                CALLED_OFF,
                 STOPPED,
                 CRASHED -> this
             }
-        is ServerInput.StopAsked -> if (this == RUNNING || this == PORT_CLOSING) STOPPING else this
+        is ServerInput.StopAsked ->
+            when (this) {
+                RUNNING,
+                PORT_CLOSING -> STOPPING
+                STARTING -> CALLED_OFF
+                CALLED_OFF,
+                STOPPING,
+                EXITING,
+                STOPPED,
+                CRASHED -> this
+            }
         ServerInput.ExitSent -> if (this == STOPPING) EXITING else this
         ServerInput.PortClosing -> if (this == RUNNING) PORT_CLOSING else this
         is ServerInput.PortClosed ->
@@ -82,6 +118,12 @@ private fun State.polled(isAlive: Boolean, ageMs: Long): State =
         STARTING ->
             when {
                 isAlive -> RUNNING
+                ageMs < STARTING_GRACE_MS -> this
+                else -> STOPPED
+            }
+        CALLED_OFF ->
+            when {
+                isAlive -> STOPPING
                 ageMs < STARTING_GRACE_MS -> this
                 else -> STOPPED
             }

@@ -41,8 +41,12 @@ class AdbMdns(
     private val resolveQueue = ConcurrentLinkedQueue<NsdServiceInfo>()
     private val resolveLock = Any()
 
-    private fun newDiscoveryListener() =
-        DiscoveryListener(onFound = { onServiceFound(it) }, onLost = { onServiceLost(it) })
+    private fun newDiscoveryListener(): DiscoveryListener =
+        DiscoveryListener(
+            onFound = { onServiceFound(it) },
+            onLost = { onServiceLost(it) },
+            onRefused = { if (listener === it) running = false },
+        )
 
     // NsdManager documents IllegalArgumentException, and rethrows a system server failure as
     // whatever runtime exception it was: either way discovery is not running.
@@ -129,8 +133,8 @@ class AdbMdns(
     }
 
     private fun onServiceResolved(resolvedService: NsdServiceInfo) {
-        val host = resolvedService.hostAddress() ?: return
-        if (running && isLocalAddress(host) && isPortAvailable(host, resolvedService.port)) {
+        val host = resolvedService.hostAddress()?.takeIf(::isLocalAddress)
+        if (running && host != null && isPortAvailable(host, resolvedService.port)) {
             serviceName = resolvedService.serviceName
             observer.onChanged(host to resolvedService.port)
         }
@@ -163,11 +167,14 @@ class AdbMdns(
     private class DiscoveryListener(
         private val onFound: (NsdServiceInfo) -> Unit,
         private val onLost: (NsdServiceInfo) -> Unit,
+        private val onRefused: (DiscoveryListener) -> Unit,
     ) : NsdManager.DiscoveryListener {
         override fun onDiscoveryStarted(serviceType: String) = Unit
 
-        override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) =
+        override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
             Log.event(AdbEvent(MDNS_START_FAILED))
+            onRefused(this)
+        }
 
         override fun onDiscoveryStopped(serviceType: String) = Unit
 

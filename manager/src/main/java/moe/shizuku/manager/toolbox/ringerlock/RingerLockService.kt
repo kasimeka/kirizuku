@@ -28,6 +28,7 @@ import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.RingerLockEvent
 import moe.shizuku.manager.log.WatchCause
+import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.createChannelCompat
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
@@ -43,14 +44,14 @@ class RingerLockService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "ringer_lock"
-        private const val NOTIFICATION_ID = 1453
+        private val NOTIFICATION_ID = NotificationId.RINGER_LOCK.value
         private const val RETRY_DELAY_MS = 1_000L
 
         /** Starts the watch when the feature is on, or stops it and clears the held mode. */
         fun refresh(context: Context) {
             val intent = Intent(context, RingerLockService::class.java)
             if (!ExtensionHost.isExtensionEnabled(context, "ringerlock") || !RingerLock.hasWorkToDo()) {
-                ShizukuSettings.setRingerLockMode(RingerLock.NO_MODE)
+                ShizukuSettings.setRingerLockMode(null)
                 val _ = runCatching { context.stopService(intent) }
                 return
             }
@@ -83,7 +84,7 @@ class RingerLockService : Service() {
     private val events = Channel<Unit>(Channel.CONFLATED)
 
     /** The mode the notification currently describes, so it is not posted on every pass. */
-    private var shownMode = RingerLock.NO_MODE
+    private var shownMode: RingerMode? = null
 
     private val receiver =
         object : BroadcastReceiver() {
@@ -98,7 +99,7 @@ class RingerLockService : Service() {
         super.onCreate()
         channel()
 
-        val notification = notification(RingerLock.NO_MODE)
+        val notification = notification(null)
         if (
             !tryStartForegroundSpecialUse(NOTIFICATION_ID, notification) {
                 Log.event(RingerLockEvent(START_FAILED, error = ErrorClass.of(it)))
@@ -139,7 +140,7 @@ class RingerLockService : Service() {
 
         while (events.receiveCatching().isSuccess) {
             if (!RingerLock.hasWorkToDo()) {
-                ShizukuSettings.setRingerLockMode(RingerLock.NO_MODE)
+                ShizukuSettings.setRingerLockMode(null)
                 stopSelf()
                 return
             }
@@ -149,29 +150,30 @@ class RingerLockService : Service() {
 
             if (!locked) {
                 lastUnlocked = current
-                if (held != RingerLock.NO_MODE) {
-                    ShizukuSettings.setRingerLockMode(RingerLock.NO_MODE)
-                    held = RingerLock.NO_MODE
+                if (held != null) {
+                    ShizukuSettings.setRingerLockMode(null)
+                    held = null
                 }
-                notify(RingerLock.NO_MODE)
+                notify(null)
                 continue
             }
 
-            if (held == RingerLock.NO_MODE) {
-                held = ShizukuSettings.getRingerLockMode().takeIf { it != RingerLock.NO_MODE } ?: lastUnlocked
+            if (held == null) {
+                held = ShizukuSettings.getRingerLockMode() ?: lastUnlocked
                 ShizukuSettings.setRingerLockMode(held)
             }
 
-            if (current != RingerLock.NO_MODE && current != held) putBack(held, current)
+            val mode = held
+            if (mode != null && current != null && current != mode) putBack(mode, current)
 
             notify(held)
         }
     }
 
-    private suspend fun putBack(held: Int, current: Int) {
-        Log.event(RingerLockEvent(PUTTING_BACK, held = held, current = current))
+    private suspend fun putBack(held: RingerMode, current: RingerMode) {
+        Log.event(RingerLockEvent(PUTTING_BACK, held = held.platform, current = current.platform))
         if (RingerLock.setMode(held)) return
-        Log.event(RingerLockEvent(PUT_BACK_FAILED, held = held, current = current))
+        Log.event(RingerLockEvent(PUT_BACK_FAILED, held = held.platform, current = current.platform))
         delay(RETRY_DELAY_MS)
         if (RingerLock.locked(this) && RingerLock.currentMode(this) != held) RingerLock.setMode(held)
     }
@@ -185,7 +187,7 @@ class RingerLockService : Service() {
         )
     }
 
-    private fun notify(mode: Int) {
+    private fun notify(mode: RingerMode?) {
         if (mode == shownMode) return
         shownMode = mode
         val _ = runCatching {
@@ -193,14 +195,14 @@ class RingerLockService : Service() {
         }
     }
 
-    private fun notification(mode: Int): Notification {
+    private fun notification(mode: RingerMode?): Notification {
         val open = pendingActivity(0, Intent(this, MainActivity::class.java))
 
         val text =
-            if (mode == RingerLock.NO_MODE) {
+            if (mode == null) {
                 getString(R.string.ringer_lock_notification_watching)
             } else {
-                getString(R.string.ringer_lock_notification_text, modeLabel(mode))
+                getString(R.string.ringer_lock_notification_text, getString(mode.labelRes))
             }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
@@ -212,13 +214,4 @@ class RingerLockService : Service() {
             .setSilent(true)
             .build()
     }
-
-    private fun modeLabel(mode: Int): String =
-        getString(
-            when (mode) {
-                AudioManager.RINGER_MODE_NORMAL -> R.string.ringer_lock_mode_normal
-                AudioManager.RINGER_MODE_VIBRATE -> R.string.vibrate
-                else -> R.string.ringer_lock_mode_silent
-            }
-        )
 }

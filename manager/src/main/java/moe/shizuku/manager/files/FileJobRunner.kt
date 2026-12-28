@@ -1,8 +1,10 @@
 package moe.shizuku.manager.files
 
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -220,13 +222,7 @@ class FileJobRunner(private val files: FileStore) {
                     ConflictPlan.Action.MERGE -> freeName(into, incoming.name)
                     ConflictPlan.Action.REPLACE -> wanted
                 }
-            if (dest == wanted && existing != null) files.delete(wanted, recursive = true)
-            val whole = runCatching { files.write(dest).use { pump(content, it) } }
-            if (whole.isFailure || cancelled.get()) {
-                val _ = runCatching { files.delete(dest, recursive = false) }
-            }
-            whole.getOrThrow()
-            !cancelled.get()
+            put(dest) { part -> files.write(part).use { pump(content, it) } }
         }
 
     /** False when [source] stayed where it was. */
@@ -260,7 +256,7 @@ class FileJobRunner(private val files: FileStore) {
                     check(placement != ConflictPlan.Placement.HOLDS_SOURCE) {
                         "cannot replace the folder that holds $name"
                     }
-                    files.delete(dest, recursive = true)
+                    return replace(source, dest, isDirectory, move)
                 }
                 ConflictPlan.Action.MERGE -> Unit
             }
@@ -272,6 +268,64 @@ class FileJobRunner(private val files: FileStore) {
             else -> transferFile(source, dest, move)
         }
     }
+
+    private fun Job.replace(source: String, dest: String, isDirectory: Boolean, move: Boolean): Boolean {
+        if (move && swapIn(source, dest)) return true
+        val isPut =
+            put(dest) { part ->
+                if (isDirectory) {
+                    // The source goes last and whole, so that it is all there if this one fails.
+                    val _ = transferFolder(source, part, move = false)
+                } else {
+                    files.read(source).use { input -> files.write(part).use { pump(input, it) } }
+                }
+            }
+        if (isPut && move) files.delete(source, recursive = true)
+        return isPut
+    }
+
+    /** What [make] makes under a hidden name takes the place of what is at [dest] once it is whole. */
+    private fun Job.put(dest: String, make: (part: String) -> Unit): Boolean {
+        val part = hiddenBeside(dest)
+        val isPut = runCatching {
+            make(part)
+            !cancelled.get() &&
+                (swapIn(part, dest) || throw IOException("could not put ${File(dest).name} in its place"))
+        }
+        if (isPut.getOrDefault(false)) return true
+        val _ = runCatching { files.delete(part, recursive = true) }
+        return isPut.getOrThrow()
+    }
+
+    /**
+     * Renames [from] to [dest], in the place of what is there. False, or an exception, when both stayed as they were.
+     */
+    private fun swapIn(from: String, dest: String): Boolean {
+        val old = files.statRich(dest)
+        val hasFolder = listOf(old, files.statRich(from)).any { it?.kind == ModeBits.EntryKind.DIRECTORY }
+        // A file replaces a file in one step.
+        if (old == null || !hasFolder) return files.rename(from, dest)
+
+        val aside = hiddenBeside(dest)
+        if (!files.rename(dest, aside)) return false
+        val renamed = runCatching { files.rename(from, dest) }
+        if (!renamed.getOrDefault(false)) {
+            if (!runCatching { files.rename(aside, dest) }.getOrDefault(false)) {
+                throw IOException(
+                    "${File(dest).name} was not replaced, and is now at $aside",
+                    renamed.exceptionOrNull(),
+                )
+            }
+            return renamed.getOrThrow()
+        }
+        if (runCatching { files.delete(aside, recursive = true) }.isFailure) {
+            throw IOException("${File(dest).name} was replaced, but the old one could not be deleted from $aside")
+        }
+        return true
+    }
+
+    private fun hiddenBeside(path: String): String =
+        FsPath.join(FsPath.parentOf(path) ?: "/", ".kirizuku-${UUID.randomUUID()}")
 
     private fun Job.transferFolder(source: String, dest: String, move: Boolean): Boolean {
         files.mkdir(dest)
@@ -290,13 +344,12 @@ class FileJobRunner(private val files: FileStore) {
     }
 
     private fun Job.transferFile(source: String, dest: String, move: Boolean): Boolean {
-        files.read(source).use { input -> files.write(dest).use { output -> pump(input, output) } }
-        if (cancelled.get()) {
-            val _ = runCatching { files.delete(dest, recursive = false) }
-            return false
-        }
-        if (move) files.delete(source, recursive = false)
-        return true
+        val isPut =
+            put(dest) { part ->
+                files.read(source).use { input -> files.write(part).use { output -> pump(input, output) } }
+            }
+        if (isPut && move) files.delete(source, recursive = false)
+        return isPut
     }
 
     private fun Job.pump(input: InputStream, output: OutputStream) {
@@ -311,7 +364,7 @@ class FileJobRunner(private val files: FileStore) {
     }
 
     private fun Job.archive(request: Request.Archive) {
-        check(!files.exists(request.dest)) { "${File(request.dest).name} already exists" }
+        check(files.statRich(request.dest) == null) { "${File(request.dest).name} already exists" }
         val entries = ArrayList<ArchiveCodec.Source>()
         request.sources.forEach { collect(it, File(it).name, entries) }
         if (cancelled.get()) return
@@ -375,6 +428,7 @@ class FileJobRunner(private val files: FileStore) {
         info: ArchiveCodec.ArchiveEntryInfo,
         content: InputStream,
     ): Boolean {
+        if (info.kind == ArchiveCodec.ArchiveEntryInfo.Kind.OTHER) return false
         var dest = FsPath.join(request.into, info.path.trimEnd('/'))
         val existing = files.statRich(dest)
         if (info.directory && existing?.opensAsDirectory == true) return true
@@ -386,20 +440,17 @@ class FileJobRunner(private val files: FileStore) {
                 ConflictPlan.Action.SKIP -> return false
                 ConflictPlan.Action.KEEP_BOTH,
                 ConflictPlan.Action.MERGE -> dest = freeName(parent, File(dest).name)
-                ConflictPlan.Action.REPLACE -> files.delete(dest, recursive = true)
+                ConflictPlan.Action.REPLACE -> Unit
             }
         }
-        if (info.directory) {
-            files.mkdir(dest)
-        } else {
-            if (!files.exists(parent)) files.mkdir(parent)
-            files.write(dest).use { pump(content, it) }
+        if (!files.exists(parent)) files.mkdir(parent)
+        return put(dest) { part ->
+            if (info.directory) files.mkdir(part) else files.write(part).use { pump(content, it) }
         }
-        return !cancelled.get()
     }
 
     private fun freeName(folder: String, name: String): String =
-        FsPath.join(folder, ConflictPlan.keepBothName(name) { files.exists(FsPath.join(folder, it)) })
+        FsPath.join(folder, ConflictPlan.keepBothName(name) { files.statRich(FsPath.join(folder, it)) != null })
 
     private fun canonical(path: String): String = runCatching { File(path).canonicalPath }.getOrDefault(path)
 

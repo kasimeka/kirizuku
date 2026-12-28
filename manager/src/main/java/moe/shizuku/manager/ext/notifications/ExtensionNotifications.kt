@@ -15,6 +15,7 @@ import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import moe.shizuku.manager.ext.stored.ExtensionFiles
 import moe.shizuku.manager.toolbox.files.shareChooser
+import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
 import moe.shizuku.manager.utils.pendingBroadcast
@@ -36,7 +37,7 @@ internal data class ExtensionNotification(
 
 /** Each extension has a channel of its own, so that the user can switch one off in Android's settings. */
 internal object ExtensionNotifications {
-    private const val NOTIFICATION_ID = 1457
+    private val NOTIFICATION_ID = NotificationId.EXTENSION.value
     private const val IMAGE_PX_MAX = 1_280
 
     fun areAllowed(context: Context, manifest: ExtensionManifest): Boolean =

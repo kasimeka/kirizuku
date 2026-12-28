@@ -3,6 +3,9 @@ package rikka.shizuku.server
 import android.content.IContentProvider
 import android.os.Binder
 import android.os.IBinder
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kirizuku.log.BinderTrigger
 import kirizuku.log.Handover
 import kirizuku.log.Log
@@ -53,6 +56,8 @@ class BinderHandover(
     // getContentProviderExternal / removeContentProviderExternal with a null token.
     private val managerLock = Any()
 
+    private val waits = Executors.newCachedThreadPool { Thread(it, "BinderToClient").apply { isDaemon = true } }
+
     fun toManager(userId: Int, trigger: BinderTrigger) {
         synchronized(managerLock) {
             val alreadyThere = trigger == BinderTrigger.APP_STARTED && isManagerAttached(userId)
@@ -89,6 +94,44 @@ class BinderHandover(
             @Suppress("TooGenericExceptionCaught") ignored: Throwable) {
             true
         }
+
+    /**
+     * A hand-over to an app, waited for only so long: its provider may never answer, and the other apps would then
+     * never get theirs. The call itself cannot be ended and keeps its thread.
+     */
+    fun toClient(packageName: String, userId: Int, trigger: BinderTrigger): Handover {
+        val answer =
+            waits.submit<Handover> {
+                if (trigger == START) toRunningApp(packageName, userId)
+                else toApp(packageName, userId, APP, trigger, attempt = 1)
+            }
+        return try {
+            answer.get(APP_WAIT_SECONDS_MAX, TimeUnit.SECONDS)
+        } catch (e: TimeoutException) {
+            Log.event(ServerBinder.of(packageName, userId, APP, trigger, attempt = 1, FAILED).withError(e))
+            FAILED
+        }
+    }
+
+    /**
+     * Not waited for: an app whose provider never answers would hold up the platform's news of every other app. At most
+     * one is under way for each process, as the call ends with it.
+     */
+    fun toStartedApp(packageName: String, userId: Int) = waits.execute {
+        val _ = toApp(packageName, userId, APP, APP_STARTED, attempt = 1)
+    }
+
+    /**
+     * The start's hand-over to an app that was running before it. One whose provider is dead is stopped and asked once
+     * more, as the official server does: nothing else would reach it until it starts again by itself.
+     */
+    private fun toRunningApp(packageName: String, userId: Int): Handover {
+        val first = toApp(packageName, userId, APP, START, attempt = 1)
+        if (first != PROVIDER_DEAD) return first
+        ActivityManagerApis.forceStopPackageNoThrow(packageName, userId)
+        Thread.sleep(APP_RESTART_WAIT_MS)
+        return toApp(packageName, userId, APP, START, attempt = 2)
+    }
 
     /** One hand-over, written as one record. */
     fun toApp(packageName: String, userId: Int, to: Recipient, trigger: BinderTrigger, attempt: Int): Handover {
@@ -156,6 +199,11 @@ class BinderHandover(
 
     private companion object {
         const val MANAGER_RESTART_WAIT_MS = 1000L
+
+        const val APP_RESTART_WAIT_MS = 1000L
+
+        /** Longer than the platform waits for an app's provider to start (20 s), twice. */
+        const val APP_WAIT_SECONDS_MAX = 45L
 
         const val POWER_SAVE_WHITELIST_MS = 30 * 1000L
 

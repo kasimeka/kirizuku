@@ -7,14 +7,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.adb.AdbKeyException
 import moe.shizuku.manager.adb.AdbPairingRequiredException
 import moe.shizuku.manager.adb.AdbStarter
 import moe.shizuku.manager.ext.server.ServerEvents
+import moe.shizuku.manager.ktx.ensureWorkManager
+import moe.shizuku.manager.log.CancelReason
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.Start
 import moe.shizuku.manager.log.StartMethod
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.service.LockedBootStartService
+import moe.shizuku.manager.service.WatchdogService
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.LEAVING_GRACE_MS
 import moe.shizuku.manager.utils.ServerInput
@@ -23,14 +27,6 @@ import moe.shizuku.manager.utils.guardedScope
 import moe.shizuku.manager.worker.AdbStartWorker
 import rikka.shizuku.ShizukuManager
 
-/**
- * The one-tap repair behind the "no ADB port" card: open the port and then start over it, so the user doesn't have to
- * go and run a command on a computer.
- *
- * The port can only be created over a live connection and the only one the app can raise by itself is the wireless one,
- * which needs Wi-Fi so when there is no network this reports back with the Wi-Fi kind, which turns the card's action
- * into "Connect" and leaves the user one tap from the actual fix.
- */
 /**
  * Stops the server the way the app's own stop button does.
  *
@@ -44,18 +40,35 @@ import rikka.shizuku.ShizukuManager
  * Returns at once: the server goes when the extensions that clean up after it are done, or after [EXTENSIONS_MS_MAX].
  */
 fun stopShizuku(context: Context, byUser: Boolean) {
+    callOffStarts(context, STOPPED_BY_USER)
+
+    askToStop(byUser)
+}
+
+/** Whatever would start a server, or bring it back, does not any more. */
+internal fun callOffStarts(context: Context, reason: CancelReason) {
     ShizukuSettings.setManuallyStopped(true)
-    WorkManager.getInstance(context).cancelUniqueWork(AdbStartWorker.UNIQUE_WORK_NAME)
+    // Best effort: a stop must still happen where there is no WorkManager.
+    if (context.ensureWorkManager()) {
+        val _ = runCatching { WorkManager.getInstance(context).cancelUniqueWork(AdbStartWorker.UNIQUE_WORK_NAME) }
+    }
     // And the start the foreground service began before the unlock, if it is still going.
-    LockedBootStartService.cancelRun(STOPPED_BY_USER) {}
-
+    LockedBootStartService.cancelRun(reason) {}
+    WatchdogService.callOffRestart()
     clearStartingStatus()
+}
 
-    // Asked again while it is stopping, it changes nothing: one exit is under way.
-    if (ShizukuStateMachine.get() != RUNNING) return
-
+internal fun askToStop(byUser: Boolean) {
     ShizukuStateMachine.tell(ServerInput.StopAsked(byUser))
-    stopScope.launch {
+    // A start that was to replace a server leaves that one, and nothing tells of it again.
+    if (ShizukuStateMachine.get() == CALLED_OFF) {
+        val _ = ShizukuStateMachine.update()
+    }
+}
+
+/** For the state machine, on its way into STOPPING, which happens once for a stop. */
+internal fun letServerExit() {
+    val _ = stopScope.launch {
         val _ = withTimeoutOrNull(EXTENSIONS_MS_MAX) { ServerEvents.awaitHeard() }
         // Not when a start was asked for meanwhile.
         if (ShizukuStateMachine.get() != STOPPING) return@launch
@@ -84,6 +97,14 @@ fun clearStartingStatus() {
     }
 }
 
+/**
+ * The one-tap repair behind the "no ADB port" card: open the port and then start over it, so the user doesn't have to
+ * go and run a command on a computer.
+ *
+ * The port can only be created over a live connection and the only one the app can raise by itself is the wireless one,
+ * which needs Wi-Fi so when there is no network this reports back with the Wi-Fi kind, which turns the card's action
+ * into "Connect" and leaves the user one tap from the actual fix.
+ */
 suspend fun openAdbPortAndStart(context: Context) {
     StartStatusReporter.starting()
 
@@ -108,7 +129,7 @@ suspend fun openAdbPortAndStart(context: Context) {
 
     val message = context.usbStartNoPortMessage()
     when {
-        result.exceptionOrNull() is AdbPairingRequiredException ->
+        result.exceptionOrNull().let { it is AdbPairingRequiredException || it is AdbKeyException } ->
             StartStatusReporter.failed(
                 context.getString(R.string.start_failed_pairing_required),
                 PAIRING,

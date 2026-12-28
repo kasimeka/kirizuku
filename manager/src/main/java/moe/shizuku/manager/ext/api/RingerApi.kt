@@ -12,8 +12,8 @@ internal fun ringerApi(app: Context): ApiNamespace =
                 "enabled" to RingerLock.isEnabled().lua(),
                 "locked" to RingerLock.locked(app).lua(),
                 "has_work" to RingerLock.hasWorkToDo().lua(),
-                "current_mode" to RingerLock.modeName(RingerLock.currentMode(app))?.lowercase()?.lua(),
-                "held_mode" to RingerLock.modeName(ShizukuSettings.getRingerLockMode())?.lowercase()?.lua(),
+                "current_mode" to RingerLock.currentMode(app)?.name?.lowercase()?.lua(),
+                "held_mode" to ShizukuSettings.getRingerLockMode()?.name?.lowercase()?.lua(),
                 "shizuku_running" to isShizukuRunning().lua(),
             )
         }

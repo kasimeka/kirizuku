@@ -68,6 +68,13 @@ object HidingWatchCore {
             else -> WatchDelay.PollAfter(IDLE_POLL_MS)
         }
 
+    /**
+     * Whether the watch may sleep until the server is back: when no pass can do anything before. The VPN alone is
+     * hidden through the shell, everything else with a permission of this app's own.
+     */
+    fun canWaitForServer(hasShell: Boolean, listed: Set<Signal>, isAnyHeld: Boolean, hasPassed: Boolean): Boolean =
+        !hasShell && hasPassed && !isAnyHeld && (listed - Signal.VPN).isEmpty()
+
     /** The sooner of two waits; waiting for an event is the latest of all. */
     fun earliest(a: WatchDelay, b: WatchDelay): WatchDelay =
         when (a) {

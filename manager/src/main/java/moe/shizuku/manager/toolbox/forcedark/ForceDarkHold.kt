@@ -40,6 +40,9 @@ object ForceDarkHold {
 
     private const val PREF_APPLIED = "force_dark_applied"
 
+    /** Printed after the last command: an answer without it was cut off. */
+    private const val DONE = "switched"
+
     /** What is on hold now, which only an app that takes over on this phone can let go of. */
     internal val KEY_RULES: List<KeyRule> =
         listOf(KeyRule.Keys(setOf(PREF_APPLIED, PREF_SAVED_NIGHT_MODE), Keeping.PRIVATE))
@@ -54,16 +57,17 @@ object ForceDarkHold {
 
     private fun apply(on: Boolean) {
         Log.event(HidingEvent(if (on) FORCE_DARK_ON else FORCE_DARK_OFF))
-        runShellCommand(switches(on) + if (on) "" else releaseTheme())
-        prefs().edit { putBoolean(PREF_APPLIED, on) }
+        val commands = listOfNotNull(switches(on), if (on) null else releaseTheme(), "echo $DONE")
+        // Without an answer it stands as it was, and the next pass tries again.
+        if (runShellCommand(commands.joinToString("; "))?.endsWith(DONE) != true) return
+        prefs().edit {
+            putBoolean(PREF_APPLIED, on)
+            if (!on) remove(PREF_SAVED_NIGHT_MODE)
+        }
     }
 
     /** A system dark theme held by an earlier version, which also darkened the system theme, is let go once. */
-    private fun releaseTheme(): String {
-        val saved = savedNightMode() ?: return ""
-        prefs().edit { remove(PREF_SAVED_NIGHT_MODE) }
-        return "; cmd uimode night " + nightModeArgument(saved)
-    }
+    private fun releaseTheme(): String? = savedNightMode()?.let { "cmd uimode night " + nightModeArgument(it) }
 
     /** Only when this app holds it. */
     fun restore() {

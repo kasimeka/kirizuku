@@ -28,6 +28,7 @@ import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.Pairing
 import moe.shizuku.manager.log.PairingEvent
 import moe.shizuku.manager.log.PairingOutcome
+import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
 import rikka.core.ktx.unsafeLazy
@@ -40,7 +41,7 @@ class AdbPairingService : Service() {
     companion object {
 
         const val NOTIFICATION_CHANNEL = "adb_pairing"
-        const val NOTIFICATION_ID = 1
+        val NOTIFICATION_ID = NotificationId.PAIRING.value
 
         private const val REPLY_REQUEST_ID = 1
         private const val STOP_REQUEST_ID = 2
@@ -180,10 +181,10 @@ class AdbPairingService : Service() {
             val record = Pairing(NOTIFICATION)
             Log.work(record) {
                 val key =
-                    runCatching { appAdbKey() }
+                    runCatching { appAdbKey(REPLACE) }
                         .getOrElse {
                             record.outcome = KEY_STORE
-                            record.error = ErrorClass.of(it)
+                            record.error = ErrorClass.of(it.cause ?: it)
                             return@launch
                         }
                 record.steps.add(KEY_LOADED)

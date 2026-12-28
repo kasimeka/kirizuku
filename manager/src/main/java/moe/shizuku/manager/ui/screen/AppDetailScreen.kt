@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
@@ -62,6 +63,8 @@ import moe.shizuku.manager.manage.PackageTools
 import moe.shizuku.manager.manage.RotationMode
 import moe.shizuku.manager.manage.RotationOverride
 import moe.shizuku.manager.manage.StandbyBucket
+import moe.shizuku.manager.manage.gate.BlockedGates
+import moe.shizuku.manager.manage.gate.FIREWALL_GATE
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.AppIcon
@@ -92,6 +95,7 @@ import moe.shizuku.manager.ui.theme.LocalWatch
 import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.users.ui.line
 import moe.shizuku.manager.utils.ShizukuStateMachine
+import moe.shizuku.manager.utils.beyondScreens
 
 private class PendingConfirm(
     @param:StringRes val title: Int,
@@ -102,9 +106,16 @@ private class PendingConfirm(
 )
 
 private data class DataJob(
+    val packageName: String,
     val export: Boolean,
     val progress: FileOperations.Progress?,
 )
+
+/** One at a time, and not a screen's: it goes on when the page is left or drawn anew. */
+private object DataJobs {
+    var current by mutableStateOf<DataJob?>(null)
+    var isCancelled by mutableStateOf(false)
+}
 
 private val ArchiveMimeTypes =
     arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*")
@@ -124,15 +135,16 @@ private class AppDetailState(
     var detail by mutableStateOf<AppDetail?>(null)
     var loading by mutableStateOf(true)
     var version by mutableIntStateOf(0)
-    var busy by mutableStateOf(false)
+    private var acting by mutableStateOf(false)
+    val busy: Boolean
+        get() = acting || DataJobs.current != null
+
     var confirmGrant by mutableStateOf<AppPermission?>(null)
     var opPicker by mutableStateOf<AppOp?>(null)
     var rotationPicker by mutableStateOf(false)
     var bucketPicker by mutableStateOf(false)
     var confirm by mutableStateOf<PendingConfirm?>(null)
     var pendingImport by mutableStateOf<Uri?>(null)
-    var dataJob by mutableStateOf<DataJob?>(null)
-    var cancelData by mutableStateOf(false)
 
     suspend fun load() {
         loading = detail == null
@@ -149,9 +161,9 @@ private class AppDetailState(
     /** Re-reads the app afterwards, so the screen shows what the platform reports rather than what was asked. */
     fun runAction(@StringRes done: Int, block: (Context) -> Boolean) {
         scope.launch {
-            busy = true
+            acting = true
             val ok = withContext(Dispatchers.IO) { runCatching { block(context) }.getOrDefault(false) }
-            busy = false
+            acting = false
             version++
             onChanged()
             report(ok, done)
@@ -166,13 +178,13 @@ private class AppDetailState(
 
     fun changeRotationMode(mode: RotationMode) {
         scope.launch {
-            busy = true
+            acting = true
             val changed =
                 withContext(Dispatchers.IO) {
                     runCatching { RotationOverride.setMode(packageName, mode) }.getOrDefault(false)
                 }
             withContext(Dispatchers.IO) { HidingWatchService.refresh(context) }
-            busy = false
+            acting = false
             version++
             onChanged()
             report(changed, R.string.app_rotation_changed)
@@ -194,53 +206,56 @@ private class AppDetailState(
     /** The archive code reads the cancel flag between chunks, so cancelling never stops mid zip entry. */
     fun startDataJob(export: Boolean, uri: Uri) {
         if (busy) return
-        busy = true
-        cancelData = false
-        dataJob = DataJob(export, null)
-        scope.launch {
-            val onProgress = { progress: FileOperations.Progress -> dataJob = dataJob?.copy(progress = progress) }
-            val outcome =
-                if (export) {
-                    AppDataArchive.export(
-                        context,
-                        packageName,
-                        uri,
-                        onProgress = onProgress,
-                        cancelled = { cancelData },
-                    )
-                } else {
-                    AppDataArchive.import(
-                        context,
-                        packageName,
-                        uri,
-                        onProgress = onProgress,
-                        cancelled = { cancelData },
-                    )
-                }
-            busy = false
-            dataJob = null
-            cancelData = false
-
-            val message =
-                when (outcome) {
-                    is Done -> context.getString(if (export) R.string.app_data_exported else R.string.app_data_imported)
-                    is Failed ->
-                        context.getString(
-                            if (export) R.string.app_data_export_failed else R.string.app_data_import_failed,
-                            outcome.message,
+        DataJobs.isCancelled = false
+        DataJobs.current = DataJob(packageName, export, null)
+        beyondScreens.launch {
+            val onProgress = { progress: FileOperations.Progress ->
+                DataJobs.current = DataJob(packageName, export, progress)
+            }
+            try {
+                val outcome =
+                    if (export) {
+                        AppDataArchive.export(
+                            context.applicationContext,
+                            packageName,
+                            uri,
+                            onProgress = onProgress,
+                            cancelled = { DataJobs.isCancelled },
                         )
-                    Cancelled -> context.getString(R.string.app_data_cancelled)
-                }
-            snackbarHostState.showSnackbar(message)
+                    } else {
+                        AppDataArchive.import(
+                            context.applicationContext,
+                            packageName,
+                            uri,
+                            onProgress = onProgress,
+                            cancelled = { DataJobs.isCancelled },
+                        )
+                    }
+                val message =
+                    when (outcome) {
+                        is Done ->
+                            context.getString(if (export) R.string.app_data_exported else R.string.app_data_imported)
+                        is Failed ->
+                            context.getString(
+                                if (export) R.string.app_data_export_failed else R.string.app_data_import_failed,
+                                outcome.message,
+                            )
+                        Cancelled -> context.getString(R.string.app_data_cancelled)
+                    }
+                // The page it was started from may be gone.
+                Toast.makeText(context.applicationContext, message, Toast.LENGTH_LONG).show()
+            } finally {
+                DataJobs.current = null
+            }
         }
     }
 
     fun beginExport(launch: (fileName: String) -> Unit) {
         if (busy) return
         scope.launch {
-            busy = true
+            acting = true
             val sections = withContext(Dispatchers.IO) { AppDataArchive.availableSections(packageName) }
-            busy = false
+            acting = false
             if (sections.isEmpty()) {
                 snackbarHostState.showSnackbar(context.getString(R.string.app_data_none))
             } else {
@@ -660,7 +675,9 @@ private fun LazyListScope.networkSection(app: AppDetail, state: AppDetailState, 
                             enabled = !state.busy,
                         ) { checked ->
                             state.runAction(R.string.app_network_block) {
-                                AppFirewall.setNetworkBlocked(it, state.app, checked)
+                                BlockedGates.settle(FIREWALL_GATE, state.app, checked) {
+                                    AppFirewall.setNetworkBlocked(it, state.app, checked)
+                                }
                             }
                         }
                     }
@@ -759,7 +776,9 @@ private fun AppDetailDialogs(state: AppDetailState, label: String) {
         )
     }
 
-    state.dataJob?.let { job -> DataJobDialog(job, onCancel = { state.cancelData = true }) }
+    DataJobs.current
+        ?.takeIf { it.packageName == state.packageName }
+        ?.let { job -> DataJobDialog(job, onCancel = { DataJobs.isCancelled = true }) }
 }
 
 @Composable

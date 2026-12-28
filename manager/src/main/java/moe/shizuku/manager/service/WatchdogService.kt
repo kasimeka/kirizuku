@@ -15,6 +15,7 @@ import androidx.core.net.toUri
 import androidx.work.WorkManager
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -36,8 +37,10 @@ import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.QueuedStartCancel
 import moe.shizuku.manager.log.RecordId
+import moe.shizuku.manager.log.RequestHandling
 import moe.shizuku.manager.log.Start
 import moe.shizuku.manager.log.StartMethod
+import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.log.Watchdog
 import moe.shizuku.manager.log.WatchdogDecision
 import moe.shizuku.manager.log.WatchdogRestart
@@ -54,6 +57,7 @@ import moe.shizuku.manager.start.runningAsLabel
 import moe.shizuku.manager.start.runningAsSuffix
 import moe.shizuku.manager.starter.Starter
 import moe.shizuku.manager.utils.EnvironmentUtils
+import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.SettingsPage
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.createChannelCompat
@@ -70,6 +74,13 @@ class WatchdogService : Service() {
     private val serviceScope = guardedScope(Dispatchers.Main)
     private var recoveryJob: Job? = null
     private var pendingRestart = false
+
+    /**
+     * The queue holds the last restart back until there is Wi-Fi. Over when the queued start begins, however it ends.
+     */
+    @Volatile private var isQueuedForWifi = false
+
+    @Volatile private var restartJob: Job? = null
 
     /** Set while the user owes a notification that an outage is over. */
     @Volatile private var awaitingRecovery = false
@@ -118,6 +129,7 @@ class WatchdogService : Service() {
             RUNNING -> {
                 syncRecoveryLoop(running = true)
                 pendingRestart = false
+                isQueuedForWifi = false
                 // Unconditional: a server back by any route proves the counted failures were not permanent.
                 breaker.reset()
                 if (awaitingRecovery) {
@@ -126,7 +138,11 @@ class WatchdogService : Service() {
                 }
             }
 
-            else -> syncRecoveryLoop(running = false)
+            else -> {
+                // Another start than the queued one.
+                if (state == STARTING) isQueuedForWifi = false
+                syncRecoveryLoop(running = false)
+            }
         }
     }
 
@@ -169,6 +185,7 @@ class WatchdogService : Service() {
             when (ShizukuStateMachine.get()) {
                 // Waited on rather than skipped: a state stuck there would otherwise disable this check forever.
                 STARTING,
+                CALLED_OFF,
                 STOPPING,
                 EXITING,
                 PORT_CLOSING -> {
@@ -189,10 +206,11 @@ class WatchdogService : Service() {
 
     /**
      * Polls only while the server is down: a phone in use is never unlocked, so the unlock trigger alone misses it. Not
-     * after a deliberate stop, which only a start ends: polling then would wake every 30 s just to skip.
+     * after a deliberate stop, or once it has given up or waits for Wi-Fi, which only a start ends: polling then would
+     * wake every 30 s just to skip.
      */
     private fun syncRecoveryLoop(running: Boolean) {
-        if (running || ShizukuSettings.getManuallyStopped()) {
+        if (running || !mayRecover()) {
             recoveryJob?.cancel(null)
             recoveryJob = null
             return
@@ -200,21 +218,24 @@ class WatchdogService : Service() {
         if (recoveryJob != null) return
         recoveryJob = serviceScope.launch {
             try {
-                while (isActive && !ShizukuStateMachine.isRunning() && !ShizukuSettings.getManuallyStopped()) {
+                while (isActive && !ShizukuStateMachine.isRunning() && mayRecover()) {
                     delay(RECOVERY_POLL_MS)
-                    if (
-                        !ShizukuSettings.getManuallyStopped() &&
-                            ShizukuSettings.isWatchdogStartAllowed() &&
-                            !ShizukuStateMachine.isRunning()
-                    ) {
+                    if (mayRecover() && !ShizukuStateMachine.isRunning()) {
                         checkServerAndRestartIfDead(RECOVERY_POLL)
                     }
                 }
             } finally {
-                recoveryJob = null
+                // Unless the next loop is already there.
+                if (recoveryJob === coroutineContext.job) recoveryJob = null
             }
         }
     }
+
+    private fun mayRecover(): Boolean =
+        !ShizukuSettings.getManuallyStopped() &&
+            ShizukuSettings.isWatchdogStartAllowed() &&
+            !breaker.open &&
+            !isQueuedForWifi
 
     private class Skip(val decision: WatchdogDecision, val armsRetry: Boolean = false)
 
@@ -242,12 +263,17 @@ class WatchdogService : Service() {
         record.breakerAttempts = breaker.count
         val restart = WatchdogRestart(queuedStart = cancelQueuedStart())
 
-        serviceScope.launch {
+        val hasBegun = AtomicBoolean()
+        val job = serviceScope.launch {
+            hasBegun.set(true)
             Log.work(restart, id) { restartId ->
                 restartNow(restart, restartId)
                 verifyRestart(restart)
             }
         }
+        restartJob = job
+        // One called off before it began never gets to its own release.
+        val _ = job.invokeOnCompletion { if (!hasBegun.get()) restartClaim.release() }
     }
 
     private fun skipReason(now: Long): Skip? {
@@ -283,6 +309,9 @@ class WatchdogService : Service() {
     private fun laterSkipReason(now: Long): Skip? =
         when {
             breaker.open -> Skip(SKIP_BREAKER_OPEN)
+
+            // It runs by itself once there is Wi-Fi; asking again would only count as one more failure.
+            isQueuedForWifi -> Skip(SKIP_WAITING_FOR_WIFI)
 
             HidingWatchService.holding() -> Skip(SKIP_HIDING, armsRetry = true)
 
@@ -342,27 +371,25 @@ class WatchdogService : Service() {
             } else {
                 pendingRestart = true
                 restart.route = QUEUED
-                ShizukuReceiverStarter.start(
-                    applicationContext,
-                    forceStart = true,
-                    trigger = WATCHDOG_RESTART,
-                )
+                queueStart(WATCHDOG_RESTART)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             restart.directError = ErrorClass.of(e)
             restart.route = FALLBACK_QUEUED
             pendingRestart = true
             // Otherwise the fallback would join the failed start still inside its STARTING grace.
-            if (ShizukuStateMachine.markStartFailed() != RUNNING) {
-                ShizukuReceiverStarter.start(
-                    applicationContext,
-                    forceStart = true,
-                    trigger = WATCHDOG_FALLBACK,
-                )
-            }
+            if (ShizukuStateMachine.markStartFailed() != RUNNING) queueStart(WATCHDOG_FALLBACK)
         } finally {
             restartClaim.release()
         }
+    }
+
+    private fun queueStart(trigger: StartTrigger) {
+        val handling = ShizukuReceiverStarter.start(applicationContext, forceStart = true, trigger = trigger)
+        isQueuedForWifi = handling == RequestHandling.QUEUED_WAITING_FOR_WIFI && !EnvironmentUtils.isWifiConnected()
+        syncRecoveryLoop(running = ShizukuStateMachine.isRunning())
     }
 
     /** Counted from the start's end, not the request: through the worker the request returns at once. */
@@ -409,6 +436,7 @@ class WatchdogService : Service() {
         super.onCreate()
         isRunning.set(true)
         currentBreaker.set(breaker)
+        current.set(this)
         sendWatchdogChangedBroadcast(applicationContext, true)
         Log.event(
             Watchdog(
@@ -435,6 +463,7 @@ class WatchdogService : Service() {
                 userInitiated = true,
                 trigger = WATCHDOG_NOTIFICATION,
             )
+            syncRecoveryLoop(running = ShizukuStateMachine.isRunning())
             return START_STICKY
         }
         if (intent?.action == ACTION_STOP_SERVICE) {
@@ -464,6 +493,7 @@ class WatchdogService : Service() {
         val _ = runCatching { unregisterReceiver(shutdownReceiver) }
         isRunning.set(false)
         currentBreaker.set(null)
+        current.set(null)
         sendWatchdogChangedBroadcast(applicationContext, false)
         // Not persisted here: a manual stop of Shizuku also lands here and is temporary.
         super.onDestroy()
@@ -594,12 +624,12 @@ class WatchdogService : Service() {
          */
         internal const val BREAKER_WINDOW_MS = 20 * 60_000L
 
-        private const val NOTIFICATION_ID_WATCHDOG = 1001
-        private const val NOTIFICATION_ID_CRASH = 1002
-        private const val NOTIFICATION_ID_RECOVERY = 1003
-        private const val NOTIFICATION_ID_GAVE_UP = 1004
+        private val NOTIFICATION_ID_WATCHDOG = NotificationId.WATCHDOG.value
+        private val NOTIFICATION_ID_CRASH = NotificationId.CRASHED.value
+        private val NOTIFICATION_ID_RECOVERY = NotificationId.RECOVERING.value
+        private val NOTIFICATION_ID_GAVE_UP = NotificationId.GAVE_UP.value
         /** Posted by the alarm backstop when a revive was refused; cleared by [onCreate]. */
-        const val NOTIFICATION_ID_NOT_RUNNING = 1005
+        val NOTIFICATION_ID_NOT_RUNNING = NotificationId.NOT_RUNNING.value
         const val CRASH_CHANNEL_ID = "crash_reports"
 
         /** For the watchdog no longer bringing the server back, which needs the user, unlike a crash it answered. */
@@ -617,6 +647,24 @@ class WatchdogService : Service() {
         private const val EXTRA_WATCHDOG_STATUS = "status"
 
         private val isRunning = AtomicBoolean(false)
+        private val current = AtomicReference<WatchdogService?>(null)
+
+        /** A start out of the queue ends its wait for Wi-Fi; from then on the watchdog looks after the server again. */
+        internal fun queuedStartBegan() {
+            current.get()?.run {
+                isQueuedForWifi = false
+                syncRecoveryLoop(running = ShizukuStateMachine.isRunning())
+            }
+        }
+
+        /** For a stop: a restart under way would start the server again when it fails. */
+        internal fun callOffRestart() {
+            current.get()?.run {
+                isQueuedForWifi = false
+                restartJob?.cancel(null)
+            }
+        }
+
         private val currentBreaker = AtomicReference<StartCircuitBreaker?>(null)
 
         /** For automation apps (MacroDroid, Tasker). */

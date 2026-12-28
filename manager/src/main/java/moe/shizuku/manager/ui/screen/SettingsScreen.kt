@@ -151,6 +151,7 @@ import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.SettingsHelper
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.UpdateHelper
+import moe.shizuku.manager.utils.beyondScreens
 import moe.shizuku.manager.utils.findActivity
 import moe.shizuku.manager.utils.readSelinuxMode
 import moe.shizuku.manager.worker.UpdateCheckWorker
@@ -464,13 +465,16 @@ fun SettingsScreen(
             CoreSwitch.platformSettingChanges(context).collect { state.readLive() }
         }
     }
-    // A start and the setup screen write these behind this screen, which stays alive across tabs.
+    // A start, the setup screen, tiles and automation write these behind this screen, which stays alive across tabs.
     DisposableEffect(Unit) {
         val preferences = ShizukuSettings.getPreferences()
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when (key) {
                 ShizukuSettings.Keys.KEY_TCP_MODE -> state.tcpMode = ShizukuSettings.getTcpMode()
                 ShizukuSettings.Keys.KEY_START_METHOD -> state.startMethod = ShizukuSettings.getStartMethod()
+                ShizukuSettings.Keys.KEY_WATCHDOG -> state.watchdog = ShizukuSettings.getWatchdog()
+                ShizukuSettings.Keys.KEY_ADB_WITHOUT_DEVELOPER_OPTIONS ->
+                    state.adbWithoutDeveloperOptions = ShizukuSettings.getAdbWithoutDeveloperOptions()
             }
         }
         preferences.registerOnSharedPreferenceChangeListener(listener)
@@ -1130,7 +1134,7 @@ private fun AboutSection(state: SettingsState) {
                     MoveActivity.offer(context, newApp)
                     return@UpdateDialog
                 }
-                state.scope.launch {
+                beyondScreens.launch {
                     try {
                         val _ = runCatching { UpdateHelper.update(offer) }
                     } finally {

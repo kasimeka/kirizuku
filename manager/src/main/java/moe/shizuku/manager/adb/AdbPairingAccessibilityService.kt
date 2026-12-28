@@ -111,6 +111,15 @@ class AdbPairingAccessibilityService : AccessibilityService() {
         }
 
         handler.postDelayed(driveAgain, DRIVE_INITIAL_DELAY_MS)
+        leaveWhenAbandoned()
+    }
+
+    private val leave = Runnable { if (!pairing) disableSelf() }
+
+    /** From the last thing the user or the service did here. */
+    private fun leaveWhenAbandoned() {
+        handler.removeCallbacks(leave)
+        val _ = handler.postDelayed(leave, ABANDONED_AFTER_MS)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -180,6 +189,7 @@ class AdbPairingAccessibilityService : AccessibilityService() {
         if (++driveAttempts < DRIVE_ATTEMPTS) {
             handler.postDelayed(driveAgain, DRIVE_INTERVAL_MS)
         } else {
+            driveDone = true
             // Tells a Settings that names the rows differently from one the service never saw.
             Log.event(PairingEvent(NO_PAIRING_ROW))
         }
@@ -394,10 +404,10 @@ class AdbPairingAccessibilityService : AccessibilityService() {
         val (host, port) = endpoint
 
         val key =
-            runCatching { appAdbKey() }
+            runCatching { appAdbKey(REPLACE) }
                 .getOrElse { e ->
                     record.outcome = KEY_STORE
-                    record.error = ErrorClass.of(e)
+                    record.error = ErrorClass.of(e.cause ?: e)
                     finish(getString(R.string.adb_error_key_store))
                     return
                 }
@@ -451,6 +461,7 @@ class AdbPairingAccessibilityService : AccessibilityService() {
 
     private fun finish(message: String) {
         pairing = false
+        if (!isTelevision) leaveWhenAbandoned()
         StartStatusReporter.failed(message, PAIRING)
         toast(message)
     }
@@ -469,6 +480,7 @@ class AdbPairingAccessibilityService : AccessibilityService() {
         driveAttempts = 0
         handler.removeCallbacks(driveAgain)
         handler.postDelayed(driveAgain, DRIVE_INITIAL_DELAY_MS)
+        leaveWhenAbandoned()
     }
 
     private fun hostsPairingDialog(packageName: String?): Boolean =
@@ -488,6 +500,9 @@ class AdbPairingAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TV_TIMEOUT_MS = 3 * 60_000L
+
+        /** Long enough to find the page by hand; left on, it would tap in Settings days later. */
+        private const val ABANDONED_AFTER_MS = 10 * 60_000L
 
         /** Consumed on connect, so it can neither expire during a slow bind nor swallow a later manual re-enable. */
         private val serviceEnabledByApp = AtomicBoolean(false)

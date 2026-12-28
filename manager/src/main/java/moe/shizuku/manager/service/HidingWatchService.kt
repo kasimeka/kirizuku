@@ -61,11 +61,14 @@ import moe.shizuku.manager.manage.HidingWatchCore
 import moe.shizuku.manager.manage.HoldNotice
 import moe.shizuku.manager.manage.RotationLock
 import moe.shizuku.manager.manage.RotationOverride
+import moe.shizuku.manager.manage.Signal
 import moe.shizuku.manager.receiver.HidingRestoreReceiver
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.toolbox.ForegroundHold
 import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.users.labelOf
+import moe.shizuku.manager.utils.NotificationId
+import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.createChannelCompat
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
@@ -84,8 +87,8 @@ class HidingWatchService : Service() {
         private const val CHANNEL_ID = "hiding"
         /** The service's ongoing "watching" and "hidden" notices: created off, so they show only if turned on. */
         private const val STATUS_CHANNEL_ID = "hiding_status"
-        private const val NOTIFICATION_ID = 1452
-        private const val HOLD_NOTIFICATION_ID = 1453
+        private val NOTIFICATION_ID = NotificationId.HIDING.value
+        private val HOLD_NOTIFICATION_ID = NotificationId.HIDING_HOLDS.value
 
         private const val RESTORE_NOW_REQUEST = 2
         private const val ADD_MINUTE_REQUEST = 3
@@ -94,7 +97,6 @@ class HidingWatchService : Service() {
         private const val POLL_MS = 1200L
 
         private const val IDLE_MS = 1500L
-        private const val START_RETRY_MS = 20_000L
 
         /** Starts or stops (restoring everything) the watch after a list changes. Runs shell commands: not on main. */
         fun refresh(context: Context) {
@@ -173,7 +175,8 @@ class HidingWatchService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private var lastStartAttempt = 0L
+    /** Once for each time that it is gone; a start that fails has retries of its own. */
+    private var hasAskedForServer = false
 
     /**
      * Restarted once per launch, not on a cooldown: the relaunch comes straight back to the front. Cleared when another
@@ -185,12 +188,16 @@ class HidingWatchService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /** Some things are hidden and watched through the server only. */
+    private val onServerChange: (ShizukuStateMachine.State) -> Unit = { wake() }
+
     override fun onCreate() {
         super.onCreate()
         running.set(true)
         channel()
 
         scope.launch { HidingGrants.ensureQuietly() }
+        ShizukuStateMachine.addListener(onServerChange)
 
         val first = if (HidingLists.isPaused()) WatchNotice.Paused else WatchNotice.Watching
         if (
@@ -209,11 +216,15 @@ class HidingWatchService : Service() {
 
     override fun onDestroy() {
         running.set(false)
+        ShizukuStateMachine.removeListener(onServerChange)
         hidingFor.set(emptySet())
         showHolds(GraceState.EMPTY)
         val _ = runCatching { HidingActivityWatcher.detach() }
         // Device-wide; without a shell restore keeps its saved base for the next watch.
-        val _ = runCatching { RotationLock.restore() }
+        val _ =
+            thread(name = "rotation-restore") {
+                val _ = runCatching { RotationLock.restore() }
+            }
         scope.cancel()
         super.onDestroy()
     }
@@ -309,7 +320,7 @@ class HidingWatchService : Service() {
             notify(notification(WatchNotice.Paused))
             paused = true
         }
-        return Next.Wait(HidingWatchCore.WatchDelay.PollAfter(IDLE_MS))
+        return Next.Wait(if (hasAuxWork()) HidingWatchCore.WatchDelay.PollAfter(IDLE_MS) else WaitForEvent)
     }
 
     private fun activePass(foreground: UserPackage?, restoreTrigger: HidingWatchCore.RestoreTrigger): Next {
@@ -340,14 +351,28 @@ class HidingWatchService : Service() {
         askForTheServerBack(hiding.isNotEmpty())
 
         val watch =
-            HidingWatchCore.nextWatchDelay(
-                // Only the app in front is watched for leaving; a hold waits for its deadline, not a poll.
-                holding = reconciled?.front in hiding || HidingOpening.pendingOpening() != null,
-                hook = HidingActivityWatcher.hook(),
-                hasAuxWork = hasAuxWork(),
-                trigger = restoreTrigger,
+            if (
+                !hasAuxWork() &&
+                    HidingWatchCore.canWaitForServer(
+                        hasShell = Hiding.shellAvailable(),
+                        listed = Signal.entries.filterTo(mutableSetOf()) { HidingLists.appsFor(it).isNotEmpty() },
+                        isAnyHeld = Hiding.isAnyHeld(),
+                        hasPassed = reconciled != null,
+                    )
             )
-        return Next.Wait(HidingWatchCore.earliest(watch, reconciled?.grace?.next ?: WaitForEvent))
+                WaitForEvent
+            else
+                HidingWatchCore.nextWatchDelay(
+                    // Only the app in front is watched for leaving; a hold waits for its deadline, not a poll.
+                    holding = reconciled?.front in hiding || HidingOpening.pendingOpening() != null,
+                    hook = HidingActivityWatcher.hook(),
+                    hasAuxWork = hasAuxWork(),
+                    trigger = restoreTrigger,
+                )
+        // An app that was opened and left before it was seen in front gives no other sign.
+        val opening = HidingOpening.pendingOpeningLeftMs()?.let(HidingWatchCore.WatchDelay::PollAfter) ?: WaitForEvent
+        val grace = reconciled?.grace?.next ?: WaitForEvent
+        return Next.Wait(HidingWatchCore.earliest(HidingWatchCore.earliest(watch, opening), grace))
     }
 
     /**
@@ -453,14 +478,14 @@ class HidingWatchService : Service() {
      * knows the transport is back.
      */
     private fun askForTheServerBack(hiding: Boolean) {
-        if (hiding) return
-        if (Hiding.shellAvailable()) return
+        if (hiding || Hiding.shellAvailable()) {
+            hasAskedForServer = false
+            return
+        }
+        if (hasAskedForServer) return
         // The starter clears this flag, so asking would turn the user's stop into a start.
-        if (ShizukuSettings.getManuallyStopped()) return
-
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastStartAttempt < START_RETRY_MS) return
-        lastStartAttempt = now
+        if (ShizukuSettings.getManuallyStopped() || !ShizukuSettings.isWatchdogStartAllowed()) return
+        hasAskedForServer = true
 
         Log.event(HidingEvent(SERVER_ASKED_BACK))
         runCatching {

@@ -141,8 +141,8 @@ object PrivilegedFiles {
 
     @Throws(IOException::class) fun exec(command: String): String = call { it.exec(command) }
 
-    /** An unreadable path reads as absent. */
-    fun exists(path: String): Boolean = runCatching { call { it.exists(path) } }.getOrDefault(false)
+    /** A path that may not be looked at reads as absent; a service that does not answer throws. */
+    @Throws(IOException::class) fun exists(path: String): Boolean = call { it.exists(path) }
 
     @Throws(IOException::class)
     fun mkdir(path: String) {

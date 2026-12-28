@@ -63,15 +63,20 @@ import moe.shizuku.manager.authorization.AuthorizationManager
 import moe.shizuku.manager.authorization.ClientProcessInfo
 import moe.shizuku.manager.authorization.GrantAuthenticator
 import moe.shizuku.manager.authorization.GrantLifetime
+import moe.shizuku.manager.authorization.HeldAccess
 import moe.shizuku.manager.authorization.RemainingTime
 import moe.shizuku.manager.authorization.TemporaryGrantPreset
 import moe.shizuku.manager.authorization.TemporaryGrants
+import moe.shizuku.manager.authorization.changedBy
 import moe.shizuku.manager.authorization.disableOverlayProtection
 import moe.shizuku.manager.authorization.enableOverlayProtection
 import moe.shizuku.manager.authorization.findActivity
+import moe.shizuku.manager.authorization.giveTo
+import moe.shizuku.manager.authorization.heldAccess
 import moe.shizuku.manager.authorization.labelRes
 import moe.shizuku.manager.authorization.remainingTime
 import moe.shizuku.manager.authorization.showGrantUntilPicker
+import moe.shizuku.manager.authorization.undone
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.AppIcon
@@ -161,7 +166,7 @@ private class AppsState(
         if (!isRefresh && loadedFor == Triple(running, version, servedUsers)) return
 
         loading = true
-        val expiries = withContext(Dispatchers.IO) { TemporaryGrants.expiries() }
+        val expiries = withContext(Dispatchers.IO) { TemporaryGrants.expiries().orEmpty() }
         val loaded =
             withContext(Dispatchers.IO) {
                 runCatching { AuthorizationManager.getPackages(exclude = listOf(context.packageName)) }
@@ -187,10 +192,8 @@ private class AppsState(
 
     /** A server round trip per app, so once per loaded list and version, off the main thread. */
     suspend fun deriveGranted(enabled: Boolean) {
-        if (!enabled || all.isEmpty()) {
-            permanentGrantedUids = emptySet()
-            return
-        }
+        if (all.isEmpty()) permanentGrantedUids = emptySet()
+        if (!enabled || all.isEmpty()) return
         val apps = all
         permanentGrantedUids =
             withContext(Dispatchers.IO) {
@@ -246,6 +249,8 @@ private class AppsState(
             scope.launch {
                 val result = withContext(Dispatchers.IO) { runCatching { AuthorizationManager.revoke(uid) } }
                 if (result.exceptionOrNull() is SecurityException) permissionLimited = true
+                // The list is read again an app at a time; the switch does not wait for that.
+                if (result.isSuccess) permanentGrantedUids = permanentGrantedUids - uid
                 version++
             }
             return
@@ -271,6 +276,8 @@ private class AppsState(
                     }
                 }
             if (result.exceptionOrNull() is SecurityException) permissionLimited = true
+            if (result.isSuccess && lifetime == GrantLifetime.Permanent)
+                permanentGrantedUids = permanentGrantedUids + uid
             version++
         }
     }
@@ -280,7 +287,13 @@ private class AppsState(
         scope.launch {
             val host = context as? ComponentActivity ?: return@launch
             if (grant && !GrantAuthenticator.authenticate(host)) return@launch
-            val limited = withContext(Dispatchers.IO) { setGrants(apps, grant) }
+            val uids = apps.map { it.applicationInfo!!.uid }
+            val (before, limited) =
+                withContext(Dispatchers.IO) {
+                    val before = heldAccess(uids).changedBy(grant)
+                    val wanted = if (grant) HeldAccess.Permanent else HeldAccess.None
+                    before.undone() to setAccess(before.mapValues { wanted })
+                }
             if (limited) permissionLimited = true
             version++
             if (limited) return@launch
@@ -300,19 +313,16 @@ private class AppsState(
                 )
             if (result != SnackbarResult.ActionPerformed) return@launch
             // Undoing a revoke is a new grant, so it is authenticated too.
-            if (!grant && !GrantAuthenticator.authenticate(host)) return@launch
-            withContext(Dispatchers.IO) { setGrants(apps, !grant) }
+            if (before.values.any { it != HeldAccess.None } && !GrantAuthenticator.authenticate(host)) return@launch
+            val _ = withContext(Dispatchers.IO) { setAccess(before) }
             version++
         }
     }
 
     /** Whether the server refused any for lack of permission. */
-    private fun setGrants(apps: List<PackageInfo>, grant: Boolean): Boolean =
-        apps
-            .map { pi ->
-                val uid = pi.applicationInfo!!.uid
-                runCatching { if (grant) AuthorizationManager.grant(uid) else AuthorizationManager.revoke(uid) }
-            }
+    private fun setAccess(wanted: Map<Int, HeldAccess>): Boolean =
+        wanted
+            .map { (uid, access) -> runCatching { access.giveTo(uid) } }
             .any { it.exceptionOrNull() is SecurityException }
 }
 
@@ -576,10 +586,7 @@ private fun AppsSelectionBar(state: AppsState, shown: List<Int>) {
 private fun AppRow(state: AppsState, pi: PackageInfo, oneTime: Boolean) {
     val pm = LocalContext.current.packageManager
     val uid = pi.applicationInfo!!.uid
-    val permanentGranted =
-        remember(uid, state.version) {
-            runCatching { AuthorizationManager.granted(uid) }.getOrDefault(false)
-        }
+    val permanentGranted = uid in state.permanentGrantedUids
     // On for either kind of access, so turning it off revokes a temporary grant too.
     val granted = permanentGranted || oneTime
     val selectionMode = state.selection.active

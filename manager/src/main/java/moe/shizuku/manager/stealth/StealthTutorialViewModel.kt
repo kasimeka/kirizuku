@@ -1,32 +1,40 @@
 package moe.shizuku.manager.stealth
 
 import android.app.Application
+import android.content.ContentResolver
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.annotation.PluralsRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 import moe.shizuku.manager.log.AppEvent
+import moe.shizuku.manager.log.AppWhat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.utils.ORIGINAL_PACKAGE_NAME
+import moe.shizuku.manager.utils.buildApkFilename
 import moe.shizuku.manager.utils.changePackageName
 import moe.shizuku.manager.utils.createStubApk
-import moe.shizuku.manager.utils.workDir
+import moe.shizuku.manager.utils.installPackage
+import moe.shizuku.manager.utils.wakeStub
 
 sealed class UiState {
     data class Idle(val action: Action) : UiState()
 
     object Loading : UiState()
-
-    data class Pending(
-        val apk: File,
-        val apkType: ApkType,
-    ) : UiState()
 
     data class Error(val error: Exception) : UiState()
 }
@@ -37,20 +45,20 @@ enum class Action {
     REHIDE,
 }
 
-enum class ApkType {
-    CLONE,
-    STUB,
-}
-
-class StealthTutorialViewModel(application: Application) : AndroidViewModel(application) {
+class StealthTutorialViewModel(application: Application, private val saved: SavedStateHandle) :
+    AndroidViewModel(application) {
     private val app: Application = getApplication()
     private val appContext = app.applicationContext
 
     private val _uiState = MutableLiveData<UiState>(UiState.Idle(HIDE))
     val uiState: LiveData<UiState> = _uiState
 
-    private var _packageName: String? = null
-    private var _displayName: String? = null
+    /** The copy is saved, and the app under the old name is to go. Kept when the process goes, as the names are. */
+    val asksToUninstall: StateFlow<Boolean> = saved.getStateFlow(ASKS_TO_UNINSTALL, false)
+
+    fun settleUninstall() {
+        saved[ASKS_TO_UNINSTALL] = false
+    }
 
     private fun isShizukuHidden() =
         runCatching {
@@ -69,49 +77,66 @@ class StealthTutorialViewModel(application: Application) : AndroidViewModel(appl
         _uiState.value = UiState.Idle(action)
     }
 
-    fun setPackageName(packageName: String?) {
-        _packageName = packageName ?: app.packageName.appendRandomSuffix()
+    /** Null for a name made up here; [displayName] null for the one the app already has. */
+    fun setNames(packageName: String?, displayName: String?) {
+        saved[PACKAGE_NAME] = packageName ?: app.packageName.appendRandomSuffix()
+        saved[DISPLAY_NAME] = displayName
     }
 
-    /** The name the copy is listed under, or null for the one it already has. */
-    fun setDisplayName(displayName: String?) {
-        _displayName = displayName
+    /** Builds the copy and saves it to [folder]. */
+    fun hide(folder: Uri) = change {
+        val packageName = checkNotNull(saved.get<String>(PACKAGE_NAME)) { "The new package name got lost" }
+        val apk =
+            File(app.applicationInfo.sourceDir)
+                .changePackageName(packageName, maybeCreateSigningKey = true, displayName = saved[DISPLAY_NAME])
+        failing = STEALTH_SAVE_FAILED
+        try {
+            exportApk(appContext, folder, apk)
+        } finally {
+            val _ = apk.delete()
+        }
+        withContext(Dispatchers.Main) { saved[ASKS_TO_UNINSTALL] = true }
     }
+
+    /** The stub holds the name clients still ask for and passes what it receives to this app, the installed copy. */
+    fun unhide() = change {
+        val stub = createStubApk(ORIGINAL_PACKAGE_NAME, app.packageName)
+        val refusal = CompletableDeferred<String?>()
+        appContext.installPackage(stub) { isInstalled, message ->
+            // Here, as the page may be gone by the time Android's own dialog is answered. A stub that never ran counts
+            // as stopped and gets no broadcasts.
+            if (isInstalled) wakeStub(appContext, ORIGINAL_PACKAGE_NAME)
+            val _ = refusal.complete(if (isInstalled) null else message ?: "Install failed")
+        }
+        refusal.await()?.let { throw IOException(it) }
+    }
+
+    /** What a change that fails now is recorded as. */
+    private class Step(var failing: AppWhat = STEALTH_PREPARE_FAILED)
 
     // The repackaging libraries throw whatever their parsers meet; every failure is shown and logged alike.
     @Suppress("TooGenericExceptionCaught")
-    fun createApk(apkType: ApkType) {
-        viewModelScope.launch(Dispatchers.IO) {
+    private fun change(step: suspend Step.() -> Unit) {
+        _uiState.value = Loading
+        val at = Step()
+        viewModelScope.launch {
             try {
-                _uiState.postValue(Loading)
-
-                val apk =
-                    when (apkType) {
-                        CLONE -> {
-                            File(app.applicationInfo.sourceDir)
-                                .changePackageName(
-                                    _packageName!!,
-                                    maybeCreateSigningKey = true,
-                                    displayName = _displayName,
-                                )
-                        }
-                        STUB ->
-                            // The stub holds the name clients still ask for and passes what it
-                            // receives to this app, which is the copy that is installed.
-                            createStubApk(ORIGINAL_PACKAGE_NAME, app.packageName)
-                    }
-
-                _uiState.postValue(UiState.Pending(apk, apkType))
+                withContext(Dispatchers.IO) { at.step() }
+                refresh()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _uiState.postValue(UiState.Error(e))
+                _uiState.value = UiState.Error(e)
                 // The dialog can show the sentence; the log keeps the exception's class.
-                Log.event(AppEvent(STEALTH_PREPARE_FAILED, ErrorClass.of(e)))
+                Log.event(AppEvent(at.failing, ErrorClass.of(e)))
             }
         }
     }
 
-    override fun onCleared() {
-        workDir.deleteRecursively()
+    private companion object {
+        const val PACKAGE_NAME = "package_name"
+        const val DISPLAY_NAME = "display_name"
+        const val ASKS_TO_UNINSTALL = "asks_to_uninstall"
     }
 }
 
@@ -152,3 +177,29 @@ internal fun String.appendRandomSuffix(): String {
 
     return "$this.$randomSuffix"
 }
+
+internal fun exportApk(context: Context, outDir: Uri, apk: File) {
+    val cr = context.contentResolver
+
+    // Only a tree the platform can name by id can be written; checking here makes the failure a sentence.
+    val treeDocumentId =
+        try {
+            DocumentsContract.getTreeDocumentId(outDir)
+        } catch (e: IllegalArgumentException) {
+            throw IllegalStateException("That folder cannot be written to. Pick one on internal storage.", e)
+        }
+    val docUri = DocumentsContract.buildDocumentUriUsingTree(outDir, treeDocumentId)
+    val doc = createApkDocument(cr, docUri) ?: error("Could not create a file in the selected folder")
+
+    val output = checkNotNull(cr.openOutputStream(doc)) { "The new file could not be opened for writing" }
+    output.use { out -> apk.inputStream().use { input -> input.copyTo(out) } }
+}
+
+// The folder's provider runs in another process, and whatever it throws arrives here.
+@Suppress("TooGenericExceptionCaught")
+private fun createApkDocument(cr: ContentResolver, docUri: Uri): Uri? =
+    try {
+        DocumentsContract.createDocument(cr, docUri, "application/vnd.android.package-archive", buildApkFilename())
+    } catch (e: Exception) {
+        throw IllegalStateException("The folder refused a new file: ${e.message}", e)
+    }

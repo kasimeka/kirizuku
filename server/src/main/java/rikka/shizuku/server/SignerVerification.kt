@@ -59,4 +59,45 @@ fun verifyPinnedSigner(pinned: SignerSha256?, actual: SignerSha256?): SignerChec
         else -> SignerCheck.Mismatch(expected = pinned, actual = actual)
     }
 
+/** What a saved grant is worth, by the signer it was given to and the app's own signer now. */
+sealed interface SavedGrant {
+    data object Holds : SavedGrant
+
+    /**
+     * Saved by a server that keeps no signers, as the official one's are: [signer] is the one it holds for from here.
+     */
+    data class Adopt(val signer: SignerSha256) : SavedGrant
+
+    /** The app's signer cannot be read now: nothing may be used on the strength of it, and nothing is taken away. */
+    data object Unknown : SavedGrant
+
+    /** Ended outside of the record, which then says nothing. */
+    data object TakenBack : SavedGrant
+
+    /** Another app than the one that was allowed. */
+    data object Void : SavedGrant
+}
+
+fun checkSavedGrant(pinned: SignerSha256?, actual: SignerSha256?): SavedGrant =
+    when (verifyPinnedSigner(pinned, actual)) {
+        SignerCheck.Match -> SavedGrant.Holds
+        SignerCheck.MissingPinned -> actual?.let(SavedGrant::Adopt) ?: SavedGrant.Unknown
+        SignerCheck.MissingActual -> SavedGrant.Unknown
+        is SignerCheck.Mismatch -> SavedGrant.Void
+    }
+
+/**
+ * An app's saved grant. One without a signer is the official server's, whose rule is that the platform's permission
+ * decides: taken away in Android's settings, it is over. [isHeld] is null when that cannot be told.
+ */
+fun checkAppGrant(pinned: SignerSha256?, actual: SignerSha256?, isHeld: () -> Boolean?): SavedGrant {
+    val saved = checkSavedGrant(pinned, actual)
+    if (saved !is SavedGrant.Adopt) return saved
+    return when (isHeld()) {
+        true -> saved
+        false -> SavedGrant.TakenBack
+        null -> SavedGrant.Unknown
+    }
+}
+
 private fun isLowerHex(ch: Char): Boolean = ch in '0'..'9' || ch in 'a'..'f'

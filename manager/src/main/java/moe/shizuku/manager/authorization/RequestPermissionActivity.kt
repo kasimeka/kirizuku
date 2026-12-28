@@ -14,7 +14,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import moe.shizuku.manager.Helps
@@ -97,34 +96,42 @@ class RequestPermissionActivity : AppActivity() {
         return false
     }
 
-    private fun waitForBinder(): Boolean {
-        return runBlocking {
-            try {
+    /** Suspends rather than blocks: the binder of a manager that was just started is told of on this thread. */
+    private suspend fun waitForBinder(): Boolean =
+        try {
+            val _ =
                 withTimeout(BINDER_WAIT_MS) {
                     ShizukuStateMachine.asFlow().first { it == RUNNING }
                 }
-                true
-            } catch (e: TimeoutCancellationException) {
-                Log.event(ClientEvent(BINDER_TIMEOUT, error = ErrorClass.of(e)))
-                false
-            }
+            true
+        } catch (e: TimeoutCancellationException) {
+            Log.event(ClientEvent(BINDER_TIMEOUT, error = ErrorClass.of(e)))
+            false
         }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.enableOverlayProtection()
 
         val request = intent.permissionRequest()
-        if (request == null || !waitForBinder()) {
+        if (request == null) {
             finish()
             return
         }
-        if (checkSelfPermission()) {
-            showConfirmation(request)
-        } else {
-            val _ = setResult(request, allowed = false, onetime = true)
+        lifecycleScope.launch {
+            when {
+                !waitForBinder() -> {
+                    if (Shizuku.binder != null) refuse(request)
+                    finish()
+                }
+                checkSelfPermission() -> showConfirmation(request)
+                else -> refuse(request)
+            }
         }
+    }
+
+    private fun refuse(request: PermissionRequest) {
+        val _ = setResult(request, allowed = false, onetime = true)
     }
 
     private fun showConfirmation(request: PermissionRequest) {
@@ -142,7 +149,7 @@ class RequestPermissionActivity : AppActivity() {
                     }
                 }
                 button3.setOnClickListener {
-                    setResult(request, allowed = false, onetime = true)
+                    refuse(request)
                     dialog.dismiss()
                 }
                 title.text =
@@ -175,7 +182,8 @@ class RequestPermissionActivity : AppActivity() {
                             val _ = setResult(request, allowed = true, onetime = false)
                         }
                         is GrantLifetime.Timed -> {
-                            val _ = TemporaryGrants.grant(request.uid, lifetime, request.prompt)
+                            // The server answers the app only for a grant that it made.
+                            if (!TemporaryGrants.grant(request.uid, lifetime, request.prompt)) refuse(request)
                         }
                     }
                 }

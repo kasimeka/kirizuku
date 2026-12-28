@@ -6,12 +6,31 @@ import moe.shizuku.manager.manage.HidingWatchCore.WatchDelay
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HidingWatchCoreTest {
 
     private val owner = UserId(0)
+
+    @Test
+    fun `without a server the watch sleeps only while no pass could do anything`() {
+        fun canWait(
+            hasShell: Boolean = false,
+            listed: Set<Signal> = setOf(Signal.VPN),
+            isAnyHeld: Boolean = false,
+            hasPassed: Boolean = true,
+        ) = HidingWatchCore.canWaitForServer(hasShell, listed, isAnyHeld, hasPassed)
+
+        assertTrue("only the shell can hide a VPN", canWait())
+        assertTrue("nothing is listed", canWait(listed = emptySet()))
+        assertFalse("written without the shell", canWait(listed = setOf(Signal.VPN, Signal.DEVELOPER_OPTIONS)))
+        assertFalse("something is still to be put back", canWait(isAnyHeld = true))
+        assertFalse("the pass is to be tried again", canWait(hasPassed = false))
+        assertFalse("there is a server", canWait(hasShell = true))
+    }
 
     @Test
     fun `prefers accessibility restore when enabled and not hidden`() {

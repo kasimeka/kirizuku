@@ -26,6 +26,21 @@ object ArchiveCodec {
     private const val TAR_FILE_MODE = 0x1A4L
 
     /** Where a ustar header keeps what, in bytes. */
+    private const val TAR_LONG_NAME = 'L'
+    private const val TAR_LONG_LINK = 'K'
+    private const val TAR_PAX = 'x'
+    private const val TAR_PAX_FOR_ALL = 'g'
+    private const val TAR_FOLDER = '5'
+    private val TAR_NOT_UNPACKED = setOf('1', '2', '3', '4', '6', 'D', 'V')
+
+    /** A file with holes and one that goes on in another archive: their bytes are not the file's. */
+    private val TAR_REFUSED = setOf('S', 'M')
+    private const val PAX_SPARSE = "GNU.sparse."
+
+    /** Entries about the one after them. */
+    private const val TAR_NOTES_MAX = 8
+    private const val TAR_NOTE_BYTES_MAX = 1024L * 1024
+
     private enum class TarField(val offset: Int, val length: Int) {
         NAME(0, 100),
         MODE(100, 8),
@@ -75,10 +90,23 @@ object ArchiveCodec {
 
     data class ArchiveEntryInfo(
         val path: String,
-        val directory: Boolean,
+        val kind: Kind,
         val size: Long,
         val modifiedMs: Long,
-    )
+    ) {
+        enum class Kind {
+            FILE,
+            FOLDER,
+
+            /** A link, a device or a label, which is not unpacked. */
+            OTHER,
+        }
+
+        val directory: Boolean
+            get() = kind == Kind.FOLDER
+    }
+
+    private fun kindOf(directory: Boolean): ArchiveEntryInfo.Kind = if (directory) FOLDER else FILE
 
     fun isSafeRelativePath(path: String): Boolean {
         if (path.isEmpty() || path.startsWith("/") || path.startsWith("\\")) return false
@@ -208,7 +236,7 @@ object ArchiveCodec {
                 out.add(
                     ArchiveEntryInfo(
                         path = entry.name,
-                        directory = entry.isDirectory,
+                        kind = kindOf(entry.isDirectory),
                         size = maxOf(0L, entry.size),
                         modifiedMs = maxOf(0L, entry.time),
                     )
@@ -238,7 +266,7 @@ object ArchiveCodec {
                 val info =
                     ArchiveEntryInfo(
                         path = entry.name,
-                        directory = entry.isDirectory,
+                        kind = kindOf(entry.isDirectory),
                         size = maxOf(0L, entry.size),
                         modifiedMs = maxOf(0L, entry.time),
                     )
@@ -256,12 +284,11 @@ object ArchiveCodec {
     private fun listTar(input: InputStream): List<ArchiveEntryInfo> {
         val out = ArrayList<ArchiveEntryInfo>()
         val header = ByteArray(TAR_BLOCK_BYTES)
-        while (readFully(input, header)) {
-            if (isZeroBlock(header)) break
+        while (true) {
+            val info = nextTarEntry(input, header) ?: break
             if (out.size >= ARCHIVE_ENTRIES_MAX) {
                 throw IOException("archive exceeds $ARCHIVE_ENTRIES_MAX entries")
             }
-            val info = parseTarHeader(header)
             if (isSafeRelativePath(info.path)) {
                 out.add(info)
             }
@@ -279,13 +306,12 @@ object ArchiveCodec {
         val header = ByteArray(TAR_BLOCK_BYTES)
         var count = 0
         var totalBytes = 0L
-        while (readFully(input, header)) {
-            if (isZeroBlock(header)) break
+        while (true) {
+            val info = nextTarEntry(input, header) ?: break
             count++
             if (count > ARCHIVE_ENTRIES_MAX) {
                 throw IOException("archive exceeds $ARCHIVE_ENTRIES_MAX entries")
             }
-            val info = parseTarHeader(header)
             if (!isSafeRelativePath(info.path)) {
                 throw IOException("unsafe archive path: ${info.path}")
             }
@@ -311,14 +337,74 @@ object ArchiveCodec {
         val size = parseOctal(header, TarField.SIZE)
         val mtimeSec = parseOctal(header, TarField.MODIFIED)
         val typeFlag = header[TarField.TYPE.offset].toInt().toChar()
-        val isDir = typeFlag == '5' || fullName.endsWith("/")
-        return ArchiveEntryInfo(
-            path = fullName,
-            directory = isDir,
-            size = if (isDir) 0L else size,
-            modifiedMs = mtimeSec * MS_PER_SECOND,
-        )
+        if (typeFlag in TAR_REFUSED) throw IOException("$fullName is of a kind ($typeFlag) that cannot be unpacked")
+        val kind: ArchiveEntryInfo.Kind =
+            when {
+                typeFlag in TAR_NOT_UNPACKED -> OTHER
+                typeFlag == TAR_FOLDER || fullName.endsWith("/") -> FOLDER
+                else -> FILE
+            }
+        return ArchiveEntryInfo(fullName, kind, if (kind == FOLDER) 0L else size, mtimeSec * MS_PER_SECOND)
     }
+
+    /** The next entry under its full name, which other tools put into entries of their own before it. */
+    @Throws(IOException::class)
+    private fun nextTarEntry(input: InputStream, header: ByteArray): ArchiveEntryInfo? {
+        var name: String? = null
+        var size: Long? = null
+        repeat(TAR_NOTES_MAX) {
+            if (!readFully(input, header) || isZeroBlock(header)) return null
+            val info = parseTarHeader(header)
+            when (header[TarField.TYPE.offset].toInt().toChar()) {
+                TAR_LONG_NAME -> name = readNote(input, info.size).decodeToString().trimEnd('\u0000')
+                TAR_PAX -> {
+                    val fields = paxFields(readNote(input, info.size))
+                    if (fields.keys.any { it.startsWith(PAX_SPARSE) }) {
+                        throw IOException("${fields["path"] ?: info.path} has holes, and cannot be unpacked")
+                    }
+                    name = fields["path"] ?: name
+                    size = fields["size"]?.toLongOrNull() ?: size
+                }
+                TAR_LONG_LINK,
+                TAR_PAX_FOR_ALL -> {
+                    val _ = readNote(input, info.size)
+                }
+                else -> {
+                    val path = name ?: info.path
+                    val kind = if (info.kind == FILE && path.endsWith("/")) FOLDER else info.kind
+                    val bytes = if (kind == FOLDER) 0L else size ?: info.size
+                    if (bytes < 0L) throw IOException("damaged tar: $path of $bytes bytes")
+                    return info.copy(path = path, kind = kind, size = bytes)
+                }
+            }
+        }
+        throw IOException("damaged tar: a file with no end of names")
+    }
+
+    private fun readNote(input: InputStream, size: Long): ByteArray {
+        if (size !in 0..TAR_NOTE_BYTES_MAX) throw IOException("damaged tar: a name of $size bytes")
+        val note = ByteArray(size.toInt())
+        if (!readFully(input, note)) throw IOException("truncated tar")
+        skipBytes(input, (TAR_BLOCK_BYTES - (size % TAR_BLOCK_BYTES)) % TAR_BLOCK_BYTES)
+        return note
+    }
+
+    /** Records of `length key=value\n`, the length counting itself in bytes. A value may be no text. */
+    @Throws(IOException::class)
+    private fun paxFields(note: ByteArray): Map<String, String> = buildMap {
+        var at = 0
+        while (at < note.size) {
+            val space = (at until note.size).firstOrNull { note[it] == ' '.code.toByte() } ?: throw damagedPax()
+            val length = note.decodeToString(at, space).toIntOrNull() ?: throw damagedPax()
+            val end = at + length
+            if (length <= space - at || end > note.size) throw damagedPax()
+            val record = note.decodeToString(space + 1, end).removeSuffix("\n")
+            put(record.substringBefore('='), record.substringAfter('=', ""))
+            at = end
+        }
+    }
+
+    private fun damagedPax() = IOException("damaged tar: a note that cannot be read")
 
     private fun readCString(buf: ByteArray, field: TarField): String {
         var end = field.offset
@@ -327,15 +413,24 @@ object ArchiveCodec {
         return String(buf, field.offset, end - field.offset, Charsets.UTF_8)
     }
 
+    /** GNU tar writes what octal digits cannot hold as a binary number, marked by the first bit. */
     private fun parseOctal(buf: ByteArray, field: TarField): Long =
-        readCString(buf, field).trim().toLongOrNull(OCTAL) ?: 0L
+        if (buf[field.offset] < 0) {
+            (field.offset + 1 until field.offset + field.length).fold(0L) { value, at ->
+                (value shl Byte.SIZE_BITS) or (buf[at].toLong() and BYTE_MASK.toLong())
+            }
+        } else {
+            readCString(buf, field).trim().toLongOrNull(OCTAL) ?: 0L
+        }
 
     private fun writeAscii(buf: ByteArray, field: TarField, text: String) {
         text.toByteArray(Charsets.US_ASCII).copyInto(buf, field.offset)
     }
 
     private fun writeOctal(buf: ByteArray, field: TarField, value: Long) {
-        writeAscii(buf, field, value.toString(OCTAL).padStart(field.length - 1, '0').take(field.length - 1))
+        val digits = value.toString(OCTAL)
+        if (digits.length >= field.length) throw IOException("a tar cannot hold a file this large")
+        writeAscii(buf, field, digits.padStart(field.length - 1, '0'))
     }
 
     private fun isZeroBlock(block: ByteArray): Boolean = block.all { it == 0.toByte() }

@@ -16,22 +16,22 @@ package moe.shizuku.manager.start
 internal object StartRetryRule {
 
     /**
-     * How many attempts a forced start gets before it gives up.
+     * How many attempts a start that waits for nothing gets before it gives up.
      *
      * Three: the first is the one the request was for, and the two after it cover the transient refusals that are the
      * point of retrying at all. Whether it works is decided by the framework and the network, neither of which changes
      * in the next couple of minutes without somebody doing something - and when somebody does something, they can press
      * Start.
      */
-    const val LOOPBACK_ATTEMPTS = 3
+    const val ATTEMPTS_WITHOUT_WAIT = 3
 
     /**
      * Whether a failed start should be retried after it made [attemptsMade] attempts.
      *
-     * An unforced start is unchanged: its worker carries a Wi-Fi constraint, so a retry is a wait for the network as
-     * much as another attempt, and a start that cannot succeed now may well succeed once the phone has one. A Loopback
-     * start has no such constraint - Loopback is exactly the promise that no network is needed - so what is left of its
-     * retries is the heavy attempt itself, and there is a limit past which it is only repeating that.
+     * With a Wi-Fi constraint ([waitsForWifi]) a retry is a wait for the network as much as another attempt, and a
+     * start that cannot succeed now may well succeed once the phone has one. The others, Loopback's and the user's own
+     * among them, only repeat the attempt itself, and there is a limit past which that is all they do.
      */
-    fun shouldRetry(forced: Boolean, attemptsMade: Int): Boolean = !forced || attemptsMade < LOOPBACK_ATTEMPTS
+    fun shouldRetry(waitsForWifi: Boolean, attemptsMade: Int): Boolean =
+        waitsForWifi || attemptsMade < ATTEMPTS_WITHOUT_WAIT
 }

@@ -26,6 +26,9 @@ object RotationLock {
     /** Auto-rotate, user rotation, fixed-to-user and the user rotation mode. */
     private const val DISPLAY_FIELDS = 4
 
+    /** Printed after the last command, so an answer without it is one that was cut off. */
+    private const val DONE = "restored"
+
     private data class DisplayState(
         val autoRotate: String?,
         val userRotation: String?,
@@ -42,6 +45,7 @@ object RotationLock {
      * Applies the lock for [foreground], or puts the display back when that app has no forced mode. Called from the
      * watch every pass, so it has to be cheap when nothing changed.
      */
+    @Synchronized
     fun applyFor(foreground: String?) {
         val wanted =
             foreground
@@ -78,6 +82,7 @@ object RotationLock {
      * Safe to call every pass: with no saved base there is nothing to restore. The order is the one measured on the
      * device: fixed-to-user first, then the two settings, then the user rotation mode that was in force.
      */
+    @Synchronized
     fun restore() {
         val base = readBase()
         if (base == null) {
@@ -96,7 +101,7 @@ object RotationLock {
             // Without a shell the lock cannot be undone. Keeping the saved base is what lets
             // the next watch pass put the display back instead of forgetting what it replaced.
             if (!ShizukuStateMachine.isRunning()) return
-            runShellCommand(commands.joinToString("; "))
+            if (runShellCommand((commands + "echo $DONE").joinToString("; "))?.endsWith(DONE) != true) return
         }
 
         clearBase()

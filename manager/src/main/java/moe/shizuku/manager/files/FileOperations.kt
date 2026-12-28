@@ -159,8 +159,11 @@ object FileOperations {
     /** Bytes moved, or null when cancelled. */
     private fun Transfer.copy(from: String, to: String, alreadyMoved: Long): Long? {
         val entry = entryOf(from) ?: return if (cancelled()) null else fail(from)
-        return if (entry.directory) copyDirectory(from, to, alreadyMoved) else copyFile(from, to, alreadyMoved)
+        return copy(from, entry, to, alreadyMoved)
     }
+
+    private fun Transfer.copy(from: String, entry: PrivilegedFiles.Entry, to: String, alreadyMoved: Long): Long? =
+        if (entry.directory) copyDirectory(from, to, alreadyMoved) else copyFile(from, to, alreadyMoved)
 
     private fun Transfer.copyFile(from: String, to: String, alreadyMoved: Long): Long? =
         ParcelFileDescriptor.AutoCloseInputStream(PrivilegedFiles.openRead(from))
@@ -178,8 +181,9 @@ object FileOperations {
         val finished =
             PrivilegedFiles.list(from).all { child ->
                 !cancelled() &&
-                    copy(join(from, child.name), join(to, child.name), alreadyMoved + moved)?.also { moved += it } !=
-                        null
+                    copy(join(from, child.name), child, join(to, child.name), alreadyMoved + moved)?.also {
+                        moved += it
+                    } != null
             }
         return if (finished) moved else null
     }
@@ -276,10 +280,16 @@ object FileOperations {
     private fun fail(path: String): Nothing = throw IOException("$path is no longer there")
 
     private fun weigh(path: String, cancelled: () -> Boolean): Long {
-        if (cancelled()) return 0
         val entry = entryOf(path) ?: return 0
+        return weigh(path, entry, cancelled)
+    }
+
+    private fun weigh(path: String, entry: PrivilegedFiles.Entry, cancelled: () -> Boolean): Long {
+        if (cancelled()) return 0
         return if (entry.directory) {
-            runCatching { PrivilegedFiles.list(path).sumOf { child -> weigh(join(path, child.name), cancelled) } }
+            runCatching {
+                    PrivilegedFiles.list(path).sumOf { child -> weigh(join(path, child.name), child, cancelled) }
+                }
                 .getOrDefault(0)
         } else {
             entry.size
@@ -287,16 +297,22 @@ object FileOperations {
     }
 
     private fun collect(path: String, cancelled: () -> Boolean, onEach: (String, Boolean) -> Unit) {
+        collect(path, entryOf(path) ?: fail(path), cancelled, onEach)
+    }
+
+    private fun collect(
+        path: String,
+        entry: PrivilegedFiles.Entry,
+        cancelled: () -> Boolean,
+        onEach: (String, Boolean) -> Unit,
+    ) {
         if (cancelled()) return
-        val entry = entryOf(path) ?: return
         onEach(path, entry.directory)
         if (!entry.directory) return
 
-        val _ = runCatching {
-            PrivilegedFiles.list(path).forEach { child ->
-                if (cancelled()) return@forEach
-                collect(join(path, child.name), cancelled, onEach)
-            }
+        PrivilegedFiles.list(path).forEach { child ->
+            if (cancelled()) return
+            collect(join(path, child.name), child, cancelled, onEach)
         }
     }
 

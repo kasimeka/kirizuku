@@ -291,6 +291,7 @@
                     "settings_page_failed",
                     "work_manager_missing",
                     "stealth_save_failed",
+                    "kish_export_failed",
                     "stealth_prepare_failed",
                     "start_failure_dropped",
                     "shell_output_copy_failed",
@@ -1193,6 +1194,7 @@
                 "type": "enum",
                 "values": [
                     "starting",
+                    "called_off",
                     "running",
                     "stopping",
                     "exiting",
@@ -1206,6 +1208,7 @@
                 "type": "enum",
                 "values": [
                     "starting",
+                    "called_off",
                     "running",
                     "stopping",
                     "exiting",
@@ -1895,6 +1898,7 @@
                     "rebuild_failed",
                     "server_refused",
                     "server_failed",
+                    "session_failed",
                     "download_failed",
                     "digest_mismatch",
                     "check_failed",
@@ -1943,6 +1947,7 @@
                 "type": "enum",
                 "values": [
                     "starting",
+                    "called_off",
                     "running",
                     "stopping",
                     "exiting",
@@ -1969,6 +1974,7 @@
                     "skip_not_run_since_boot",
                     "defer_until_unlock",
                     "skip_breaker_open",
+                    "skip_waiting_for_wifi",
                     "skip_hiding",
                     "skip_start_in_flight",
                     "skip_cooldown",

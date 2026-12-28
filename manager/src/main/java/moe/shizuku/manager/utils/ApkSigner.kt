@@ -5,6 +5,7 @@ import com.android.apksig.ApkSigner
 import com.android.apksig.KeyConfig
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.math.BigInteger
 import java.security.KeyPairGenerator
 import java.security.KeyStore
@@ -47,9 +48,10 @@ object ApkSigner {
             .sign()
     }
 
+    @Synchronized
     fun getSigningKey(createIfNeeded: Boolean): PrivateKeyEntry =
         if (keystoreFile.exists()) {
-            loadKey()
+            loadKey(keystoreFile)
         } else {
             try {
                 getSelfSigningKey()
@@ -59,21 +61,18 @@ object ApkSigner {
         }
 
     private fun getSelfSigningKey(): PrivateKeyEntry {
-        appContext.assets.open(KEYSTORE_NAME).use { input ->
-            keystoreFile.outputStream().use { output ->
-                input.copyTo(output)
+        store(isOwn = true) { output ->
+            appContext.assets.open(KEYSTORE_NAME).use { input ->
+                val _ = input.copyTo(output)
             }
         }
-
-        val key = loadKey()
-        check(key.matchesAppCert()) { "Signing key does not match app certificate" }
-        return key
+        return loadKey(keystoreFile)
     }
 
     private fun createSigningKey(): PrivateKeyEntry {
         val keystoreParameters = generatePrivateKeyAndCert()
         writeKeyStore(keystoreParameters)
-        return loadKey()
+        return loadKey(keystoreFile)
     }
 
     val keystoreFile by lazy {
@@ -116,15 +115,24 @@ object ApkSigner {
                 )
             }
 
-        keystoreFile.outputStream().use {
-            ks.store(it, KEYSTORE_PASS.toCharArray())
-        }
+        store(isOwn = false) { ks.store(it, KEYSTORE_PASS.toCharArray()) }
     }
 
-    private fun loadKey(): PrivateKeyEntry {
+    /**
+     * Beside its place until it is whole, and [isOwn] only if it signed this app: a file that is there is trusted for
+     * good.
+     */
+    private fun store(isOwn: Boolean, write: (OutputStream) -> Unit) {
+        val next = File(keystoreFile.parentFile, "${keystoreFile.name}.next")
+        next.outputStream().use(write)
+        check(!isOwn || loadKey(next).matchesAppCert()) { "Signing key does not match app certificate" }
+        if (!next.renameTo(keystoreFile)) throw IOException("could not keep the signing key")
+    }
+
+    private fun loadKey(file: File): PrivateKeyEntry {
         val ks =
             KeyStore.getInstance("BKS").apply {
-                load(keystoreFile.inputStream(), KEYSTORE_PASS.toCharArray())
+                file.inputStream().use { load(it, KEYSTORE_PASS.toCharArray()) }
             }
 
         return ks.getEntry(KEY_ALIAS, KeyStore.PasswordProtection(KEY_PASS.toCharArray())) as PrivateKeyEntry

@@ -62,7 +62,7 @@ object AdbStarter {
         ShizukuStateMachine.tell(ServerInput.StartBegan(byUser))
 
         withContext(Dispatchers.IO) {
-            val key = loadKey()
+            val key = appAdbKey()
 
             // Only with USB debugging already on, or restarts get tied to a toggle that is off; and only for a USB
             // start, or a wireless one gets reported as USB debugging.
@@ -84,10 +84,6 @@ object AdbStarter {
             recordStart(context, active, start)
         }
     }
-
-    private fun loadKey(): AdbKey =
-        runCatching { appAdbKey() }
-            .getOrElse { if (it is CancellationException) throw it else throw AdbKeyException(it) }
 
     private suspend fun switchToTcpMode(key: AdbKey, endpoint: AdbEndpoint, tcpPort: Port, start: Start) {
         AdbClient(LOCALHOST, endpoint, key).use { client ->
@@ -385,8 +381,8 @@ object AdbStarter {
         timeoutMs: Long = 15_000L,
     ): Boolean =
         withContext(Dispatchers.IO) {
-            val deadline = System.currentTimeMillis() + timeoutMs
-            while (System.currentTimeMillis() < deadline) {
+            val deadline = SystemClock.elapsedRealtime() + timeoutMs
+            while (SystemClock.elapsedRealtime() < deadline) {
                 try {
                     Socket(host, port).use {
                         return@withContext true
@@ -398,24 +394,14 @@ object AdbStarter {
             false
         }
 
-    private fun Throwable.isCertificateUnknown(): Boolean {
-        val text = message ?: return false
-        return text.contains("CERTIFICATE_UNKNOWN", ignoreCase = true) ||
-            text.contains("SSLV3_ALERT", ignoreCase = true)
-    }
-
-    /** Every connection goes through here, so a TLS rejection always surfaces as [AdbPairingRequiredException]. */
+    /** Every connection goes through here, so a rejected key always surfaces as [AdbPairingRequiredException]. */
     private fun AdbClient.connectForPairing() {
         try {
             connect()
-        } catch (e: SSLException) {
-            throw pairingRequired(e)
         } catch (e: IOException) {
-            throw if (e.isCertificateUnknown()) pairingRequired(e) else e
+            throw if (e.isKeyRejection()) AdbPairingRequiredException(e.message, e) else e
         }
     }
-
-    private fun pairingRequired(e: Exception): AdbPairingRequiredException = AdbPairingRequiredException(e.message, e)
 
     private const val CONNECT_ATTEMPTS = 5
 

@@ -70,6 +70,7 @@ enum class AppWhat(override val text: String, override val failed: Boolean = fal
     SETTINGS_PAGE_FAILED("a Settings page could not be opened", failed = true),
     WORK_MANAGER_MISSING("WorkManager is not available in this process", failed = true),
     STEALTH_SAVE_FAILED("the repackaged APK could not be saved", failed = true),
+    KISH_EXPORT_FAILED("kish could not be written to the chosen folder", failed = true),
     STEALTH_PREPARE_FAILED("the repackaged APK could not be prepared", failed = true),
     START_FAILURE_DROPPED("a start failure whose cause is gone was dropped"),
     SHELL_OUTPUT_COPY_FAILED("the shell output could not be copied", failed = true),
@@ -110,6 +111,7 @@ enum class UnlockWhat(override val text: String, override val failed: Boolean = 
 
 enum class ServerState {
     STARTING,
+    CALLED_OFF,
     RUNNING,
     STOPPING,
     EXITING,
