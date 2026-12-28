@@ -15,6 +15,13 @@ Keeps `moe.shizuku.privileged.api` and the Shizuku wire protocol, so existing Sh
 
 Starts via ADB only (Wireless debugging, Loopback, or USB debugging) — no root/system start paths.
 
+<p align="center">
+  <img src="docs/screenshots/home.png" width="24%" alt="Home, with Shizuku running">
+  <img src="docs/screenshots/extensions.png" width="24%" alt="Extensions, each with its own switch">
+  <img src="docs/screenshots/app-manager.png" width="24%" alt="App manager, with what it can do to apps">
+  <img src="docs/screenshots/performance.png" width="24%" alt="Performance and throttling, with Android's and MIUI's performance modes">
+</p>
+
 ## Install
 
 Requires Android 11+. Grab an APK from [Releases](https://github.com/kasimeka/kirizuku/releases).
