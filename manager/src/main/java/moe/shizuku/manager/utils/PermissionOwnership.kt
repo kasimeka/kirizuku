@@ -10,8 +10,8 @@ package moe.shizuku.manager.utils
  * reinstall can leave behind the same way.
  *
  * Neither of those stops Shizuku itself from running: the app knows the name of its own permission, the server grants
- * it by that name, and the two look-ups below are only ever used to tell the user what another app would find. So they
- * are a warning, not a gate.
+ * it by that name, and the look-up below is only ever used to tell the user what another app would find. So they are a
+ * warning, not a gate.
  */
 sealed interface PermissionOwnership {
 
@@ -21,28 +21,21 @@ sealed interface PermissionOwnership {
     /** Another package declares it: a copy of Shizuku, or what is left of one. */
     data class Other(val packageName: String) : PermissionOwnership
 
-    /** Nothing by that name is registered, or the group it belongs to is not there either. */
+    /** Nothing by that name is registered. */
     object NotRegistered : PermissionOwnership
 }
 
 /**
- * The reading of the two look-ups the Home screen makes.
- *
  * [ownerPackage] is who `PackageManager.getPermissionInfo` says declares the permission, or null when that look-up
- * found nothing. [groupResolved] is whether the group the permission belongs to is registered as well, which is the
- * second half of what a reinstall can leave unprocessed.
- *
- * Another package owning the name is reported ahead of the group, because it is the one the user can act on: uninstall
- * it, and reboot.
+ * found nothing. The permission's group is left out: Android can keep the one of an app that is gone until a reboot,
+ * and nothing looks Shizuku up by it.
  */
 fun permissionOwnership(
     ourPackage: String,
     ownerPackage: String?,
-    groupResolved: Boolean,
 ): PermissionOwnership =
     when {
         ownerPackage == null -> NotRegistered
         ownerPackage != ourPackage -> PermissionOwnership.Other(ownerPackage)
-        !groupResolved -> NotRegistered
         else -> Ours
     }

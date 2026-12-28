@@ -20,11 +20,14 @@ class UpdateOfferTest {
             htmlUrl = "https://github.com/kasimeka/kirizuku/releases/tag/$tag",
         )
 
+    private fun offer(releases: List<GitHubRelease>, installed: Version?) =
+        offerFrom(releases, installed, InstallKind.HiddenCopy)
+
     private val v150 = Version.parse("v1.5.0")
 
     @Test
     fun `the newest release is offered with the notes of each release since the installed one, newest first`() {
-        val offer = offerFrom(listOf(release("v1.5.0"), release("v1.6.0"), release("v1.5.1")), installed = v150)!!
+        val offer = offer(listOf(release("v1.5.0"), release("v1.6.0"), release("v1.5.1")), installed = v150)!!
 
         assertEquals("1.6.0", offer.version.toString())
         assertEquals("https://github.com/kasimeka/kirizuku/releases/tag/v1.6.0", offer.pageUrl)
@@ -34,7 +37,7 @@ class UpdateOfferTest {
 
     @Test
     fun `a release without an APK still says what it changed, but is not the one installed`() {
-        val offer = offerFrom(listOf(release("v1.6.0"), release("v1.6.1", apk = false)), installed = v150)!!
+        val offer = offer(listOf(release("v1.6.0"), release("v1.6.1", apk = false)), installed = v150)!!
 
         assertEquals("1.6.0", offer.version.toString())
         assertEquals(listOf("1.6.0"), offer.changes.map { it.version.toString() })
@@ -42,7 +45,7 @@ class UpdateOfferTest {
 
     @Test
     fun `an unknown installed version gets only the newest release's notes`() {
-        val offer = offerFrom(listOf(release("v1.5.0"), release("v1.6.0")), installed = null)!!
+        val offer = offer(listOf(release("v1.5.0"), release("v1.6.0")), installed = null)!!
 
         assertEquals(listOf("1.6.0"), offer.changes.map { it.version.toString() })
     }
@@ -50,7 +53,7 @@ class UpdateOfferTest {
     @Test
     fun `missing notes are empty, and long ones are cut`() {
         val offer =
-            offerFrom(listOf(release("v1.6.0", notes = null), release("v1.5.1", notes = "x".repeat(20_000))), v150)!!
+            offer(listOf(release("v1.6.0", notes = null), release("v1.5.1", notes = "x".repeat(20_000))), v150)!!
 
         assertEquals("", offer.changes[0].notes)
         assertEquals(8_000, offer.changes[1].notes.length)
@@ -60,12 +63,12 @@ class UpdateOfferTest {
     fun `at most ten releases' notes are kept`() {
         val releases = (1..15).map { release("v1.5.$it") }
 
-        assertEquals(10, offerFrom(releases, v150)!!.changes.size)
+        assertEquals(10, offer(releases, v150)!!.changes.size)
     }
 
     @Test
     fun `no release with an APK means nothing to offer`() {
-        assertNull(offerFrom(listOf(release("v1.6.0", apk = false)), v150))
+        assertNull(offer(listOf(release("v1.6.0", apk = false)), v150))
     }
 
     @Test

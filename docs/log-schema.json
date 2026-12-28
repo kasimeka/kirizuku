@@ -1891,7 +1891,6 @@
             "what": {
                 "type": "enum",
                 "values": [
-                    "offer_handed_back",
                     "installed_through_server",
                     "rebuild_failed",
                     "server_refused",
@@ -1899,12 +1898,29 @@
                     "download_failed",
                     "digest_mismatch",
                     "check_failed",
-                    "schedule_failed"
+                    "schedule_failed",
+                    "move_step_begun",
+                    "move_step_failed",
+                    "move_access_not_given",
+                    "handover_failed"
                 ],
                 "required": true
             },
             "error": {
                 "type": "string",
+                "required": false
+            },
+            "move": {
+                "type": "enum",
+                "values": [
+                    "offered",
+                    "downloading",
+                    "installing",
+                    "handing_over",
+                    "setting_up",
+                    "confirmed",
+                    "removing"
+                ],
                 "required": false
             }
         },

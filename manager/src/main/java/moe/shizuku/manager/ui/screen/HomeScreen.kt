@@ -99,8 +99,16 @@ import moe.shizuku.manager.log.AppEvent
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.manage.CoreSwitch
 import moe.shizuku.manager.manage.HidingLists
+import moe.shizuku.manager.move.Move
+import moe.shizuku.manager.move.MoveActivity
+import moe.shizuku.manager.move.Mover
+import moe.shizuku.manager.move.isUnderWay
+import moe.shizuku.manager.move.newApp
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.service.HidingWatchService
+import moe.shizuku.manager.settings.ByHandList
+import moe.shizuku.manager.settings.PackageNameRow
+import moe.shizuku.manager.settings.RemoveOldApp
 import moe.shizuku.manager.start.AdbEnvironment
 import moe.shizuku.manager.start.StartConfigPolicy
 import moe.shizuku.manager.start.StartFailureKind
@@ -190,6 +198,7 @@ private class HomeState(private val context: Context, private val scope: Corouti
     var permissionWarningDismissed by mutableStateOf<PermissionOwnership?>(null)
     var updateOffer by mutableStateOf<UpdateHelper.Release?>(null)
     var updateDialogOpen by mutableStateOf(false)
+    var handedOverBy by mutableStateOf(ShizukuSettings.getHandedOverBy())
     var startMethod by mutableStateOf(ShizukuSettings.getStartMethod())
     var developerOptionsOn by mutableStateOf(context.isDeveloperOptionsEnabled())
     // Android 17 redacts these and reading them asks the shell, so they start off and are read on Dispatchers.IO.
@@ -306,9 +315,11 @@ private class HomeState(private val context: Context, private val scope: Corouti
         val offer =
             runCatching { if (UpdateHelper.isCheckForUpdatesEnabled()) UpdateHelper.newOffer() else null }.getOrNull()
         updateOffer = offer
-        if (offer != null) {
-            val _ = runCatching { UpdateHelper.updateLastPromptedVersion(offer) }
-        }
+    }
+
+    fun putHandoverNoteAway() {
+        ShizukuSettings.setHandedOverBy(null)
+        handedOverBy = null
     }
 
     fun resumeAccess() {
@@ -322,12 +333,16 @@ private class HomeState(private val context: Context, private val scope: Corouti
     }
 
     fun update(release: UpdateHelper.Release) {
+        release.newApp()?.let {
+            updateDialogOpen = false
+            MoveActivity.offer(context, it)
+            return
+        }
         scope.launch {
             try {
                 val _ = runCatching { UpdateHelper.update(release) }
             } finally {
                 updateDialogOpen = false
-                updateOffer = null
             }
         }
     }
@@ -489,6 +504,7 @@ private fun HomeList(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val move by Mover.move.collectAsState()
     val startWithPermissions = rememberStartWithPermissions()
     val diagnosticsTitle = stringResource(R.string.diagnostics_title)
     val startWith = { method: ShizukuSettings.StartMethod ->
@@ -511,12 +527,39 @@ private fun HomeList(
             item { PermissionWarningCard(ownership, onDismiss = { state.permissionWarningDismissed = ownership }) }
         }
 
-        state.updateOffer?.let { offer ->
-            item { UpdateCard(version = offer.version.toString(), onOpen = { state.updateDialogOpen = true }) }
+        val unfinished = move?.takeIf(Move::isUnderWay)
+        if (unfinished != null) {
+            item {
+                ActionNote(
+                    text = stringResource(R.string.move_unfinished, unfinished.app.versionName),
+                    action = stringResource(R.string.continue_label),
+                    onAction = { MoveActivity.open(context) },
+                )
+            }
+        } else {
+            state.updateOffer?.let { offer ->
+                item {
+                    ActionNote(
+                        text = stringResource(R.string.update_available_version, offer.version.toString()),
+                        action = stringResource(R.string.update_whats_new),
+                        onAction = { state.updateDialogOpen = true },
+                    )
+                }
+            }
+        }
+
+        state.handedOverBy?.let { from ->
+            item { HandoverNote(from, onDone = state::putHandoverNoteAway) }
         }
 
         if (state.accessPaused) {
-            item { AccessPausedCard(onResume = state::resumeAccess) }
+            item {
+                ActionNote(
+                    text = stringResource(R.string.access_paused_home),
+                    action = stringResource(R.string.access_resume),
+                    onAction = state::resumeAccess,
+                )
+            }
         }
 
         (startStatus as? Failed)?.let { failed ->
@@ -669,35 +712,31 @@ private fun TertiaryNote(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun UpdateCard(version: String, onOpen: () -> Unit) {
+private fun ActionNote(text: String, action: String, onAction: () -> Unit) {
     TertiaryNote {
         Row(
             modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = stringResource(R.string.update_available_version, version),
+                text = text,
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
             )
-            PillButton(onClick = onOpen) { Text(stringResource(R.string.update_whats_new)) }
+            PillButton(onClick = onAction) { Text(action) }
         }
     }
 }
 
 @Composable
-private fun AccessPausedCard(onResume: () -> Unit) {
+private fun HandoverNote(from: String, onDone: () -> Unit) {
     TertiaryNote {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.access_paused_home),
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            PillButton(onClick = onResume) { Text(stringResource(R.string.access_resume)) }
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.handover_note_title), style = MaterialTheme.typography.titleSmall)
+            RemoveOldApp(from)
+            ByHandList()
+            PackageNameRow(stringResource(R.string.move_new_id), LocalContext.current.packageName)
+            PillButton(onClick = onDone) { Text(stringResource(R.string.done)) }
         }
     }
 }
@@ -1319,13 +1358,9 @@ private fun RowScope.ServerButton(
     )
 }
 
-/**
- * Both look-ups are wrapped because the platform says "not there" by throwing. The group is asked as well because a
- * reinstall can leave either unprocessed, and the two together tell the states apart.
- */
+/** The platform says "not there" by throwing. */
 private fun readPermissionOwnership(context: Context): PermissionOwnership {
     val manager = context.packageManager
     val owner = runCatching { manager.getPermissionInfo(Manifest.permission.API_V23, 0).packageName }.getOrNull()
-    val groupResolved = runCatching { manager.getPermissionGroupInfo(Manifest.permission_group.API, 0) }.isSuccess
-    return permissionOwnership(context.packageName, owner, groupResolved)
+    return permissionOwnership(context.packageName, owner)
 }

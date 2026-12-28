@@ -87,6 +87,18 @@ class BackupArchive(
         }
     }
 
+    /** The names of the items that [write] would write now. */
+    fun carried(destination: Destination): Set<String> =
+        items
+            .filter {
+                when (it) {
+                    is StoredPreferences -> true
+                    is StoredFiles -> it.keeping in destination.carries
+                    is StoredValue -> it.keeping in destination.carries && it.read() != null
+                }
+            }
+            .mapTo(sortedSetOf(), StoredItem::name)
+
     private fun ZipOutputStream.item(item: StoredItem, destination: Destination) =
         when (item) {
             is StoredPreferences -> entry(item.path()) { write(item.json(destination).encodeToByteArray()) }
@@ -158,6 +170,9 @@ class BackupArchive(
                         left -= zip.copyBounded(target, left) ?: return Refusal.TOO_LARGE
                     }
                 }
+            // The zip's own index follows the last entry, and whoever writes it into a pipe fails when nobody reads it.
+            val rest = ByteArray(DEFAULT_BUFFER_SIZE)
+            generateSequence { input.read(rest).takeIf { it >= 0 } }.forEach { _ -> }
         }
         return if (entries == 0) Refusal.NOT_A_BACKUP else null
     }

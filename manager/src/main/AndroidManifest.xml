@@ -210,6 +210,23 @@
         <activity
             android:name=".adb.AdbPairingTutorialActivity"
             android:label="@string/adb_pairing" />
+        <activity
+            android:name=".move.MoveActivity"
+            android:exported="false" />
+        <!-- Streams the whole backup, the wireless debugging key too: only to an app with the same signature. -->
+        <provider
+            android:name=".move.HandoverProvider"
+            android:authorities="${applicationId}.handover"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <!-- Takes over from an app with the same signature, which it checks: a signature permission would belong to
+             whichever of the two was installed first. Not recreated for a change, as it is only a message. -->
+        <activity
+            android:name=".settings.RestoreActivity"
+            android:configChanges="colorMode|density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            tools:ignore="ExportedActivity" />
         <!-- Started by the shell to hide the settings and reopen an app on a hiding list. DUMP is
              held by the shell and not by ordinary apps, so nothing else can start it. -->
         <activity

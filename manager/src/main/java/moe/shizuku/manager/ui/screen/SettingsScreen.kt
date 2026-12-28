@@ -104,9 +104,12 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.adb.AdbStarter
 import moe.shizuku.manager.manage.CoreSwitch
+import moe.shizuku.manager.move.MoveActivity
+import moe.shizuku.manager.move.newApp
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.settings.AppBackup
 import moe.shizuku.manager.settings.BugReportDialogActivity
+import moe.shizuku.manager.settings.message
 import moe.shizuku.manager.start.AdbEnvironment
 import moe.shizuku.manager.start.AdbPortPersistence
 import moe.shizuku.manager.start.applyAdbWithoutDeveloperOptions
@@ -120,7 +123,6 @@ import moe.shizuku.manager.start.turnOffTcpMode
 import moe.shizuku.manager.start.turnOnTcpMode
 import moe.shizuku.manager.storage.ReadBackup
 import moe.shizuku.manager.storage.ReadOutcome
-import moe.shizuku.manager.storage.Refusal
 import moe.shizuku.manager.ui.Detail
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.BarNavigation
@@ -1122,6 +1124,12 @@ private fun AboutSection(state: SettingsState) {
             release = offer,
             installProgress = installProgress,
             onUpdate = {
+                val newApp = offer.newApp()
+                if (newApp != null) {
+                    state.updateOffer = null
+                    MoveActivity.offer(context, newApp)
+                    return@UpdateDialog
+                }
                 state.scope.launch {
                     try {
                         val _ = runCatching { UpdateHelper.update(offer) }
@@ -1577,12 +1585,3 @@ private fun ChoiceDialog(
         }
     }
 }
-
-@StringRes
-private fun Refusal.message(): Int =
-    when (this) {
-        NOT_A_BACKUP -> R.string.settings_backup_unreadable
-        TOO_NEW -> R.string.settings_backup_too_new
-        DAMAGED -> R.string.settings_backup_damaged
-        TOO_LARGE -> R.string.settings_backup_too_large
-    }

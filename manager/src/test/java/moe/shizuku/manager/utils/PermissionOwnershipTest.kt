@@ -16,34 +16,20 @@ class PermissionOwnershipTest {
     private val copy = "moe.morphe.shizuku.privileged.api"
 
     @Test
-    fun `our own permission with its group registered is nothing to say`() {
-        assertEquals(PermissionOwnership.Ours, permissionOwnership(ours, ours, true))
+    fun `our own permission is nothing to say`() {
+        assertEquals(PermissionOwnership.Ours, permissionOwnership(ours, ours))
     }
 
     @Test
     fun `another package owning the name is named`() {
         assertEquals(
             PermissionOwnership.Other(copy),
-            permissionOwnership(ours, copy, true),
-        )
-    }
-
-    @Test
-    fun `another package is reported even when the group is missing too`() {
-        // The actionable one wins: the copy has to be uninstalled either way.
-        assertEquals(
-            PermissionOwnership.Other(copy),
-            permissionOwnership(ours, copy, false),
+            permissionOwnership(ours, copy),
         )
     }
 
     @Test
     fun `a look-up that found no permission at all is not registered`() {
-        assertEquals(PermissionOwnership.NotRegistered, permissionOwnership(ours, null, true))
-    }
-
-    @Test
-    fun `our own permission without its group is not registered yet`() {
-        assertEquals(PermissionOwnership.NotRegistered, permissionOwnership(ours, ours, false))
+        assertEquals(PermissionOwnership.NotRegistered, permissionOwnership(ours, null))
     }
 }

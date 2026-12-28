@@ -15,6 +15,7 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.adb.STORED_ADB_KEY
 import moe.shizuku.manager.ext.app.STORED_APP_OFFERS
+import moe.shizuku.manager.ext.app.STORED_EXTENSION_APPS
 import moe.shizuku.manager.ext.cap.ExtensionPrefs
 import moe.shizuku.manager.ext.cap.STORED_EXTENSION_DATA
 import moe.shizuku.manager.ext.foreground.STORED_FOREGROUND
@@ -34,6 +35,7 @@ import moe.shizuku.manager.log.STORED_LOG_FILES
 import moe.shizuku.manager.manage.AppFirewall
 import moe.shizuku.manager.manage.Hiding
 import moe.shizuku.manager.manage.RotationLock
+import moe.shizuku.manager.move.STORED_MOVE
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.storage.AndroidFiles
 import moe.shizuku.manager.storage.Area
@@ -42,6 +44,7 @@ import moe.shizuku.manager.storage.Destination
 import moe.shizuku.manager.storage.ReadBackup
 import moe.shizuku.manager.storage.ReadOutcome
 import moe.shizuku.manager.storage.Receipt
+import moe.shizuku.manager.storage.Refusal
 import moe.shizuku.manager.storage.StoredItem
 import moe.shizuku.manager.storage.StoredPreferences
 import moe.shizuku.manager.toolbox.accessibility.STORED_KEEP_ALIVE
@@ -87,6 +90,7 @@ internal enum class BackupPart(@StringRes val label: Int, val items: List<Stored
             STORED_SYSTEM_ACTIONS,
             STORED_UPDATE_OFFERS,
             STORED_APP_OFFERS,
+            STORED_EXTENSION_APPS,
         ),
     ),
     SHELL(R.string.backup_part_shell, listOf(STORED_BOOKMARKS, STORED_HISTORY)),
@@ -97,7 +101,16 @@ internal enum class BackupPart(@StringRes val label: Int, val items: List<Stored
 
 /** Everything the app stores: add what a feature starts to store to a [BackupPart], or here when it is never copied. */
 internal val STORED_ITEMS: List<StoredItem> =
-    BackupPart.entries.flatMap(BackupPart::items) + STORED_LOG_FILES + STORED_SIGNING_KEY + STORED_STUB
+    BackupPart.entries.flatMap(BackupPart::items) + STORED_LOG_FILES + STORED_SIGNING_KEY + STORED_STUB + STORED_MOVE
+
+@StringRes
+internal fun Refusal.message(): Int =
+    when (this) {
+        NOT_A_BACKUP -> R.string.settings_backup_unreadable
+        TOO_NEW -> R.string.settings_backup_too_new
+        DAMAGED -> R.string.settings_backup_damaged
+        TOO_LARGE -> R.string.settings_backup_too_large
+    }
 
 /** The app's data in one file that the user keeps, and back from it. */
 object AppBackup {
@@ -120,6 +133,9 @@ object AppBackup {
         ExtensionHost.store(context).listEffective().forEach { ExtensionPrefs(context).use(it.manifest.id) {} }
         archive(context).write(out, destination, BuildConfig.VERSION_NAME)
     }
+
+    /** The names of the items that [write] puts in a backup now. */
+    fun carried(context: Context, destination: Destination): Set<String> = archive(context).carried(destination)
 
     fun read(context: Context, uri: Uri): ReadOutcome =
         try {

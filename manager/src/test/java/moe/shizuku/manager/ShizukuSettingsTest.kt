@@ -77,7 +77,7 @@ class ShizukuSettingsTest {
                 "automation_enabled",
                 "automation_allowlist",
                 "setup_done",
-                "lastPromptedVersion",
+                "handed_over_by",
             ),
             listOf(
                 Keys.KEY_START_ON_BOOT,
@@ -125,7 +125,7 @@ class ShizukuSettingsTest {
                 Keys.KEY_AUTOMATION_ENABLED,
                 Keys.KEY_AUTOMATION_ALLOWLIST,
                 Keys.KEY_SETUP_DONE,
-                Keys.KEY_LAST_PROMPTED_VERSION,
+                Keys.KEY_HANDED_OVER_BY,
             ),
         )
         assertEquals("settings", ShizukuSettings.NAME)

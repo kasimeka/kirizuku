@@ -203,7 +203,7 @@ fun StealthScreen(onBack: () -> Unit) {
                         context.uninstallPackage(ORIGINAL_PACKAGE_NAME) { _, _ -> vm.refresh() }
                     }
                 ) {
-                    Text(stringResource(R.string.stealth_uninstall))
+                    Text(stringResource(R.string.uninstall))
                 }
             },
             dismissButton = {

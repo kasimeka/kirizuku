@@ -355,7 +355,7 @@ fun ToolboxScreen(
     if (removing.isNotEmpty()) {
         ConfirmDialog(
             title = pluralStringResource(R.plurals.ext_uninstall_title, removing.size, removing.size),
-            confirmLabel = stringResource(R.string.stealth_uninstall),
+            confirmLabel = stringResource(R.string.uninstall),
             onDismiss = { removing = emptyList() },
             onConfirm = {
                 removing = emptyList()
@@ -420,7 +420,7 @@ private fun ExtensionSelectionActions(
     )
     IconAction(
         icon = Icons.Outlined.Delete,
-        contentDescription = stringResource(R.string.stealth_uninstall),
+        contentDescription = stringResource(R.string.uninstall),
         onClick = onUninstall,
     )
     IconMenu(

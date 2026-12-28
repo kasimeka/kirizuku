@@ -2,6 +2,7 @@ package moe.shizuku.manager.log
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import moe.shizuku.manager.move.MoveStep
 
 /** A secure setting or permission the app wrote or granted for itself, when it did not take, or did. */
 @Serializable
@@ -46,15 +47,14 @@ enum class InstallWhat(override val text: String, override val failed: Boolean =
 
 @Serializable
 @SerialName("update")
-data class UpdateEvent(val what: UpdateWhat, val error: ErrorClass? = null) : Record {
+data class UpdateEvent(val what: UpdateWhat, val error: ErrorClass? = null, val move: MoveStep? = null) : Record {
     override val level
         get() = level(what.failed)
 
-    override fun readable() = describe(what, "error" to error?.value)
+    override fun readable() = describe(what, "step" to move?.name, "error" to error?.value)
 }
 
 enum class UpdateWhat(override val text: String, override val failed: Boolean = false) : Happening {
-    OFFER_HANDED_BACK("the update offer was handed back after an attempt that did not install"),
     INSTALLED_THROUGH_SERVER("the update was installed through Shizuku, with no prompt"),
     REBUILD_FAILED("the update could not be rebuilt under this app's name", failed = true),
     SERVER_REFUSED("Shizuku did not install the update", failed = true),
@@ -63,6 +63,10 @@ enum class UpdateWhat(override val text: String, override val failed: Boolean = 
     DIGEST_MISMATCH("the downloaded update does not match the digest GitHub reports", failed = true),
     CHECK_FAILED("the background update check failed", failed = true),
     SCHEDULE_FAILED("background update checks could not be scheduled", failed = true),
+    MOVE_STEP_BEGUN("the move to the new package id came to a step"),
+    MOVE_STEP_FAILED("a step of the move to the new package id failed", failed = true),
+    MOVE_ACCESS_NOT_GIVEN("Shizuku could not give the new app one of the permissions of this one", failed = true),
+    HANDOVER_FAILED("the backup could not be handed to the new app", failed = true),
 }
 
 @Serializable

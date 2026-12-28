@@ -87,12 +87,17 @@ fun UpdateDialog(
                         )
                     }
                 }
+                if (release.move != null) {
+                    Text(stringResource(R.string.move_update_note), style = MaterialTheme.typography.bodyMedium)
+                }
                 UpdateProgressSection(installProgress)
             }
         },
         confirmButton = {
             if (!inProgress) {
-                PillButton(onClick = onUpdate) { Text(stringResource(R.string.update)) }
+                PillButton(onClick = onUpdate) {
+                    Text(stringResource(if (release.move == null) R.string.update else R.string.continue_label))
+                }
             }
         },
         dismissButton = {
@@ -104,7 +109,7 @@ fun UpdateDialog(
 }
 
 @Composable
-private fun UpdateProgressSection(installProgress: UpdateHelper.InstallProgress) {
+internal fun UpdateProgressSection(installProgress: UpdateHelper.InstallProgress) {
     val context = LocalContext.current
     when (installProgress) {
         UpdateHelper.InstallProgress.Idle -> Unit

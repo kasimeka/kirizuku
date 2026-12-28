@@ -111,6 +111,19 @@ class BackupArchiveTest {
     private val index = "backup.json" to """{"format":"kirizuku-backup","version":2}"""
 
     @Test
+    fun `a backup is read to its very end, as the other app is still writing it`() {
+        val old = Install()
+        // More than one buffer of the zip's own index.
+        repeat(1_000) { old.put(EXTENSIONS, "files/$it.lua", "") }
+        val input = ByteArrayInputStream(old.backup())
+
+        val outcome = Install().run { archive.read(input, Destination.FILE, staging) }
+
+        assertTrue(outcome is ReadOutcome.Ok)
+        assertEquals(0, input.available())
+    }
+
+    @Test
     fun `every type of value and every file arrives, in place of what was there`() {
         val old = Install()
         old.settings +=

@@ -415,7 +415,7 @@
     </plurals>
     <string name="stealth_uninstall_required">Uninstall required</string>
     <string name="stealth_uninstall_message">The system will now prompt you to uninstall Shizuku. Then, install the clone.</string>
-    <string name="stealth_uninstall">Uninstall</string>
+    <string name="uninstall">Uninstall</string>
     <string name="stealth_unhide">Unhide with stub</string>
     <string name="stealth_stub_note">Unhide creates a small stub at Shizuku’s original package name so apps looking for it can still work. The stub forwards requests to the hidden kirizuku app. It is not a second copy. Hide removes the stub.</string>
 
@@ -556,6 +556,37 @@
 
     <string name="snackbar_battery_optimization_settings">Turn off battery optimization to use this feature.</string>
     <string name="snackbar_action_fix">Fix</string>
+    <string name="move_title">Move to kirizuku %1$s</string>
+    <string name="move_intro">From this version on, kirizuku has a package name of its own instead of Shizuku’s. To Android that is another app, so kirizuku installs it, moves everything over and then removes itself.</string>
+    <string name="move_old_id">Package name now</string>
+    <string name="move_new_id">New package name</string>
+    <string name="move_moves_title">Moves by itself</string>
+    <string name="move_moves">Settings, extensions with their data and permissions, the apps you allowed, wireless debugging pairing, shell history and logs.</string>
+    <string name="move_by_hand_title">To do yourself afterwards</string>
+    <string name="move_without_service">Shizuku is not running. If you start it first, Android asks you less and you don’t have to restart the phone afterwards.</string>
+    <string name="move_start_first">Start Shizuku</string>
+    <string name="move_now">Move</string>
+    <string name="move_update_note">This version is installed as a new app. The next screen shows what changes.</string>
+    <string name="move_unfinished">The move to kirizuku %1$s is not finished</string>
+    <string name="move_step_download">Download</string>
+    <string name="move_step_hand_over">Move your data</string>
+    <string name="move_step_set_up">Give it the same access</string>
+    <string name="move_step_remove">Remove this app</string>
+    <string name="move_remove_note">The new app has everything. This one is no longer needed.</string>
+    <string name="move_nothing_lost">This app still has everything.</string>
+    <string name="move_try_again">Try again</string>
+    <string name="move_problem_download">The new version could not be downloaded.</string>
+    <string name="move_problem_wrong_apk">The downloaded app is not the one that kirizuku’s developer signed, so it was deleted.</string>
+    <string name="move_problem_install">The new version was not installed. %1$s</string>
+    <string name="move_problem_no_answer">The new app did not answer.</string>
+    <string name="move_problem_missing">The new app could not take over: %1$s</string>
+    <string name="by_hand_home_screen">Put icons, widgets and shortcuts on the home screen again</string>
+    <string name="by_hand_kish">Export your kish files again</string>
+    <string name="by_hand_remove_old">Remove the old kirizuku, %1$s</string>
+    <string name="by_hand_automations">Use the new package name in automations, such as Tasker</string>
+    <string name="copy_package_name">Copy package name</string>
+    <string name="handover_receiving">Taking over from the other kirizuku…</string>
+    <string name="handover_note_title">Everything has moved here. Left to do:</string>
     <string name="update_available_version">kirizuku %1$s is available</string>
     <string name="update_whats_new">What’s new</string>
     <string name="update_notification_channel">App updates</string>

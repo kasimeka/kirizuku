@@ -140,8 +140,21 @@ internal object ExtensionApps {
             .filter { manifest -> manifest.app?.opens?.none { it.accepts(action, mimeType, fileName) } == true }
             .map { ComponentName(extensionPackage(context.packageName, it.id), EXTENSION_ACTIVITY_CLASS) }
 
-    /** Rebuilds the apps whose extension changed and removes those left by a copy of this app that is gone. */
+    /**
+     * Makes the apps that an earlier install had, rebuilds those whose extension changed, and removes those left by a
+     * copy of this app that is gone.
+     */
     suspend fun tidy(context: Context, manifests: List<ExtensionManifest>) {
+        val prompt = ExtensionAppPrompt(context)
+        val wanted = prompt.wanted
+        if (wanted.isNotEmpty()) {
+            manifests.forEach { manifest ->
+                wanted[manifest.id]?.let {
+                    val _ = set(context, manifest, it)
+                }
+            }
+            prompt.wanted = emptyMap()
+        }
         manifests
             .filter { state(context, it) == ExtensionAppState.OUTDATED }
             .forEach {

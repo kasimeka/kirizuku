@@ -41,11 +41,12 @@ object ShizukuSettings {
                     "adbkey_software_key",
                     // Left behind by earlier versions.
                     "auth_token",
+                    "lastPromptedVersion",
                     "mode",
                     "running_start_method",
                     Keys.KEY_BOOT_COUNT,
                     Keys.KEY_HOTSPOT_DISPLACES_WIFI_BUILD,
-                    Keys.KEY_LAST_PROMPTED_VERSION,
+                    Keys.KEY_HANDED_OVER_BY,
                     Keys.KEY_LAST_NOTIFIED_UPDATE,
                     Keys.KEY_LAST_ADB_PORT,
                     Keys.KEY_LAST_ADB_PORT_BOOT,
@@ -116,7 +117,7 @@ object ShizukuSettings {
         const val KEY_AUTOMATION_ALLOWLIST = "automation_allowlist"
         const val KEY_SETUP_DONE = "setup_done"
 
-        internal const val KEY_LAST_PROMPTED_VERSION = "lastPromptedVersion"
+        internal const val KEY_HANDED_OVER_BY = "handed_over_by"
     }
 
     /** What every start follows (button, boot, watchdog, intents), rather than whichever method worked last. */
@@ -257,9 +258,10 @@ object ShizukuSettings {
 
     fun setRingerLockMode(mode: Int) = put(Keys.KEY_RINGER_LOCK_MODE, mode)
 
-    fun getLastPromptedVersion(): String = preferences.getString(Keys.KEY_LAST_PROMPTED_VERSION, "").orEmpty()
+    /** The app that this one took over from, for as long as Home says what is left to do by hand. */
+    fun getHandedOverBy(): String? = preferences.getString(Keys.KEY_HANDED_OVER_BY, null)
 
-    fun setLastPromptedVersion(version: String) = put(Keys.KEY_LAST_PROMPTED_VERSION, version)
+    fun setHandedOverBy(packageName: String?) = put(Keys.KEY_HANDED_OVER_BY, packageName)
 
     fun getLastNotifiedUpdate(): String = preferences.getString(Keys.KEY_LAST_NOTIFIED_UPDATE, "").orEmpty()
 

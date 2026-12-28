@@ -303,7 +303,7 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                                                             if (ext.builtIn) {
                                                                 R.string.ext_remove
                                                             } else {
-                                                                R.string.stealth_uninstall
+                                                                R.string.uninstall
                                                             }
                                                         ),
                                                 ) {

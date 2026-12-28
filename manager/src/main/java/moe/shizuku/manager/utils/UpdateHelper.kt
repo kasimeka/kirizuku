@@ -1,10 +1,13 @@
 package moe.shizuku.manager.utils
 
+import android.content.pm.PackageManager
 import android.widget.Toast
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.security.MessageDigest
+import java.security.PublicKey
+import java.security.cert.CertificateFactory
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +24,8 @@ import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.UpdateEvent
+import moe.shizuku.manager.move.MoveMarker
+import moe.shizuku.manager.move.moveMarkerIn
 
 object UpdateHelper {
     private val app = ShizukuApplication.application
@@ -70,6 +75,8 @@ object UpdateHelper {
         val pageUrl: String,
         val changes: List<Change>,
         val sizeBytes: Long? = null,
+        /** Set when this release is an app of another package id, which this one moves to instead of updating. */
+        val move: MoveMarker? = null,
     )
 
     @Serializable
@@ -150,13 +157,7 @@ object UpdateHelper {
 
     fun isCheckForUpdatesEnabled(): Boolean = ShizukuSettings.isCheckForUpdatesEnabled()
 
-    /** The newer release, if the home card has not offered it yet. */
-    suspend fun newOffer(): Release? {
-        val lastPromptedVersion =
-            Version.parse(ShizukuSettings.getLastPromptedVersion()) ?: Version.parse(getVersionName()) ?: return null
-        val result = check()
-        return (result as? Available)?.release?.takeIf { it.version > lastPromptedVersion }
-    }
+    suspend fun newOffer(): Release? = (check() as? Available)?.release
 
     /** Recorded separately from the home card's prompt, and only after the post succeeds. */
     suspend fun checkAndNotify(): Boolean {
@@ -197,16 +198,9 @@ object UpdateHelper {
             CheckResult.Failed(appContext.getString(R.string.update_check_failed))
         }
 
-    fun updateLastPromptedVersion(release: Release) = ShizukuSettings.setLastPromptedVersion(release.version.toString())
-
-    /** A failed install must not spend the prompt, or the update never comes back. */
-    fun clearPromptedVersion() {
-        Log.event(UpdateEvent(OFFER_HANDED_BACK))
-        ShizukuSettings.setLastPromptedVersion("")
-    }
-
     /** Installs [release], the one the user confirmed after reading its changes. */
     suspend fun update(release: Release) {
+        require(release.move == null) { "a release of another package id is moved to" }
         if (_installProgress.value != InstallProgress.Idle) return
         _installProgress.value =
             InstallProgress.Downloading(
@@ -216,9 +210,9 @@ object UpdateHelper {
         try {
             val apk = prepareApk(release)
             when {
-                apk == null -> clearPromptedVersion()
+                apk == null -> Unit
                 // The server installs without a dialog; the session installer always asks.
-                installWithShizuku(release, apk) -> {
+                installWithShizuku(apk) -> {
                     Log.event(UpdateEvent(INSTALLED_THROUGH_SERVER))
                     UpdateNotifier.cancel(appContext)
                     showToast(appContext.getString(R.string.update_success))
@@ -229,13 +223,20 @@ object UpdateHelper {
                             appContext.getString(if (isSuccess) R.string.update_success else R.string.update_failed)
                         )
                         if (isSuccess) UpdateNotifier.cancel(appContext)
-                        if (!isSuccess) clearPromptedVersion()
                     }
             }
         } finally {
             _installProgress.value = InstallProgress.Idle
         }
     }
+
+    /** Downloads the APK of [release] into the cache and checks its digest; null when either fails. */
+    internal suspend fun fetch(release: Release): File? =
+        try {
+            release.download()
+        } finally {
+            _installProgress.value = InstallProgress.Idle
+        }
 
     private suspend fun prepareApk(release: Release): File? {
         val downloaded =
@@ -258,6 +259,8 @@ object UpdateHelper {
         val pm = appContext.packageManager
         val apkPackageName = pm.getPackageArchiveInfo(apk.path, 0)?.packageName
         if (app.packageName == apkPackageName) return apk
+        // Only a hidden copy goes by another name than its updates.
+        if (app.packageName == ORIGINAL_PACKAGE_NAME) return null
         return try {
             // Rebuilding resets the label, which would undo the name chosen when hiding.
             apk.changePackageName(
@@ -277,9 +280,8 @@ object UpdateHelper {
     /** Over stdin (`-S` size), leaving no copy behind; `-d` allows going back to a release. False on any failure. */
     // A remote process: its calls are binder calls, which rethrow whatever the server threw.
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun installWithShizuku(release: Release, apk: File): Boolean =
+    internal suspend fun installWithShizuku(apk: File): Boolean =
         withContext(Dispatchers.IO) {
-            _installProgress.value = InstallProgress.Installing(release)
             val process =
                 newShellProcess(selfInstallCommand(apk.length(), UserHandleCompat.myUserId()))
                     ?: return@withContext false
@@ -331,8 +333,16 @@ object UpdateHelper {
         val body =
             SimpleHttp.get(url = RELEASES_URL, headers = mapOf("Accept" to "application/vnd.github+json"))
                 .use(::releaseListBody)
-        return offerFrom(decodeReleases(body), installed = Version.parse(getVersionName()))
+        return offerFrom(decodeReleases(body), Version.parse(getVersionName()), installKind())
             ?: throw UpdateCheckException(appContext.getString(R.string.update_check_no_release))
+    }
+
+    private fun installKind(): InstallKind {
+        if (app.packageName != ORIGINAL_PACKAGE_NAME) return InstallKind.HiddenCopy
+        val own = appContext.packageManager.getPackageInfo(app.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        val signer = checkNotNull(own.signingInfo).apkContentsSigners.first().toByteArray()
+        val certificate = CertificateFactory.getInstance("X.509").generateCertificate(signer.inputStream())
+        return InstallKind.Original(certificate.publicKey)
     }
 
     private fun releaseListBody(response: SimpleHttp.Response): String {
@@ -435,15 +445,30 @@ internal fun selfInstallCommand(size: Long, userId: Int): String = "pm install -
 private const val MAX_CHANGES = 10
 private const val MAX_NOTES_CHARS = 8_000
 
+/** The first version that has another package id. */
+private const val MOVED_MAJOR = 4
+
+private val COMMENT = Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL)
+
+/** What a release can do for this install. */
+sealed interface InstallKind {
+    /** Has an id and a key of its own, and rebuilds every release under them. */
+    data object HiddenCopy : InstallKind
+
+    /** Updates to releases of its own id, and moves to one that is signed for as its successor. */
+    data class Original(val releaseKey: PublicKey) : InstallKind
+}
+
 /**
  * The newest release with an APK, carrying the notes of every release since [installed]; just its own when the
- * installed version is unknown. Null when no release has an APK.
+ * installed version is unknown. Null when no release has an APK that [kind] can take.
  */
 internal fun offerFrom(
     releases: List<UpdateHelper.GitHubRelease>,
     installed: UpdateHelper.Version?,
+    kind: InstallKind,
 ): UpdateHelper.Release? {
-    val newest = releases.mapNotNull(::installable).maxByOrNull { it.version } ?: return null
+    val newest = releases.mapNotNull { offered(it, kind) }.maxByOrNull { it.version } ?: return null
     val changes =
         releases
             .mapNotNull { release -> UpdateHelper.Version.parse(release.tagName)?.let { it to release } }
@@ -453,10 +478,25 @@ internal fun offerFrom(
             .sortedByDescending { (version, _) -> version }
             .take(MAX_CHANGES)
             .map { (version, release) ->
-                UpdateHelper.Change(version, release.body.orEmpty().trim().take(MAX_NOTES_CHARS), release.htmlUrl)
+                val notes = release.body.orEmpty().replace(COMMENT, "").trim().take(MAX_NOTES_CHARS)
+                UpdateHelper.Change(version, notes, release.htmlUrl)
             }
     return newest.copy(changes = changes)
 }
+
+private fun offered(release: UpdateHelper.GitHubRelease, kind: InstallKind): UpdateHelper.Release? {
+    val update = installable(release) ?: return null
+    if (kind !is InstallKind.Original) return update
+    val marker = moveMarkerIn(release.body.orEmpty(), kind.releaseKey)
+    return when {
+        marker == null -> update.takeIf { it.version.major < MOVED_MAJOR }
+        marker.isOf(update) -> update.copy(move = marker)
+        else -> null
+    }
+}
+
+private fun MoveMarker.isOf(release: UpdateHelper.Release): Boolean =
+    version == release.version && apkName == release.filename && "sha256:$sha256" == release.digest
 
 private fun installable(release: UpdateHelper.GitHubRelease): UpdateHelper.Release? {
     val version = UpdateHelper.Version.parse(release.tagName) ?: return null
