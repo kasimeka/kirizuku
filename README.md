@@ -13,14 +13,7 @@ Keeps `moe.shizuku.privileged.api` and the Shizuku wire protocol, so existing Sh
 
 </div>
 
-Starts via ADB only (Wireless debugging, Loopback, or USB debugging) — no root/system start paths. See [differences from Shizuku-Next](docs/differences-from-shizuku-next.md) for the full list of changes.
-
-<p align="center">
-  <img src="docs/screenshots/home.png" width="24%" alt="Home, with Shizuku running, in the light theme">
-  <img src="docs/screenshots/app-manager.png" width="24%" alt="App manager, with everything it can do to apps, in the black theme">
-  <img src="docs/screenshots/hiding.png" width="24%" alt="Hiding, with the settings that chosen apps don't get to see, in the dark theme">
-  <img src="docs/screenshots/extensions.png" width="24%" alt="Extensions, each with its own switch, in the light theme">
-</p>
+Starts via ADB only (Wireless debugging, Loopback, or USB debugging) — no root/system start paths.
 
 ## Install
 
