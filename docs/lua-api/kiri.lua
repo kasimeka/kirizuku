@@ -138,7 +138,8 @@
 ---@class KiriBackEvent
 ---@field type "back"
 
---- The screen came back to the front.
+--- The screen came back to the front, or something changed that it did not do itself: a hook of the extension ran, a
+--- button of its notification deleted a file, or the Shizuku service started or stopped. Read again what it shows.
 ---@class KiriResumeEvent
 ---@field type "resume"
 

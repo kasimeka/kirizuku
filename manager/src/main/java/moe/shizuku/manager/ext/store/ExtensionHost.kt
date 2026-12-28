@@ -427,6 +427,7 @@ object ExtensionHost {
             val _ = callHookById(id, hookName, arg, context)
             val worked = SystemClock.currentThreadTimeMillis().milliseconds - startedAt
             share.work.take(SystemClock.elapsedRealtime().milliseconds, worked / 1.seconds)
+            ExtensionNews.tell(id)
         }
     }
 

@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
+import moe.shizuku.manager.ext.store.ExtensionNews
 
 /** The Delete button of an extension's notification: the file goes, and the notification with it. */
 class NotificationDeleteReceiver : BroadcastReceiver() {
@@ -23,6 +24,7 @@ class NotificationDeleteReceiver : BroadcastReceiver() {
                 val done = runCatching { context.contentResolver.delete(file, null, null) }.isSuccess
                 if (done) {
                     ExtensionNotifications.cancel(context, tag)
+                    ExtensionNotifications.extensionOf(tag)?.let(ExtensionNews::tell)
                 } else {
                     withContext(Dispatchers.Main) {
                         Toast.makeText(context, R.string.ext_notification_delete_failed, Toast.LENGTH_SHORT).show()

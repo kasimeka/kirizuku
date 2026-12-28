@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ext.api.ApiContract
@@ -108,6 +110,12 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
             onStopOrDispose {
                 session.setShown(false)
                 ExtensionReviews.setShown(extension.manifest.id, false)
+            }
+        }
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(session, lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                ExtensionNews.of(extension.manifest.id).collect { session.dispatchNews() }
             }
         }
         val state by session.state.collectAsState()

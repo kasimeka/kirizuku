@@ -11,6 +11,7 @@ import android.util.Size
 import androidx.core.app.NotificationCompat
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ext.app.ExtensionOpenActivity
+import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import moe.shizuku.manager.ext.stored.ExtensionFiles
 import moe.shizuku.manager.toolbox.files.shareChooser
@@ -142,4 +143,6 @@ internal object ExtensionNotifications {
     private fun channelOf(extensionId: String) = "extension:$extensionId"
 
     private fun tagOf(extensionId: String, id: String) = "$extensionId:$id"
+
+    fun extensionOf(tag: String): ExtensionId? = ExtensionId.parse(tag.substringBefore(':'))
 }
