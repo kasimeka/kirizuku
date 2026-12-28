@@ -61,7 +61,9 @@ internal object ExtensionTestHarness {
                 .filter { it.namespace == name }
                 .forEach { method ->
                     if (method.isFollowed) {
-                        onFollowed(method.name, { Followed(Changes()) { true } }) { handler(method.name, args) }
+                        onFollowed(method.name, { Followed.Changing(Changes()) { true } }) {
+                            handler(method.name, args)
+                        }
                     } else if (method.needs == ApiMethod.Needs.BY_ARGUMENTS) {
                         onNeeding(method.name, { setOf(method.capability) }) { handler(method.name, args) }
                     } else {
@@ -79,7 +81,6 @@ internal object ExtensionTestHarness {
             "languages" -> LuaValue.array(LuaValue.of("en"))
             "plural_form" -> LuaValue.of(if (args.asMapOrNull()?.get("count").asIntOrNull() == 1) "one" else "other")
             "clipboard_copy" -> LuaValue.Bool(true)
-            "sleep" -> LuaValue.Bool(false)
             else -> LuaValue.Nil
         }
     }

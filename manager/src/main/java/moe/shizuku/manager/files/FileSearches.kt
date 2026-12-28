@@ -61,7 +61,9 @@ class FileSearches(private val files: FileStore) {
 
     /** Null for a search that is not this owner's latest. */
     fun followed(owner: String, id: Int): Followed? =
-        find(owner, id)?.let { search -> Followed(search.changes) { search.read { it.state } != State.Running } }
+        find(owner, id)?.let { search ->
+            Followed.Changing(search.changes) { search.read { it.state } != State.Running }
+        }
 
     @Synchronized
     fun stop(owner: String, id: Int): Boolean {

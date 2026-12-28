@@ -49,7 +49,7 @@ private class Merge(
             changes.mark()
         }
 
-    val followed = Followed(changes) { state !is State.Running }
+    val followed = Followed.Changing(changes) { state !is State.Running }
 
     /** Taken note of between two stages. */
     fun cancel() {

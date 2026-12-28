@@ -2,7 +2,7 @@
 return {
   id = "display",
   name = "Display",
-  version = "1.2.0",
+  version = "1.3.0",
   repo = "kasimeka/kirizuku-extensions",
   description = "Override screen resolution, density, and refresh rate bounds",
   translations = {
@@ -12,6 +12,6 @@ return {
     },
   },
   icon = "outlined.aspect_ratio",
-  api = 5,
+  api = 6,
   capabilities = { "display" },
 }

@@ -1,8 +1,15 @@
 package moe.shizuku.manager.ext.store
 
 import android.content.Context
+import android.os.SystemClock
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ext.api.publicApi
@@ -18,6 +25,7 @@ import moe.shizuku.manager.ext.foreground.ForegroundService
 import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.notifications.ExtensionNotifications
 import moe.shizuku.manager.ext.review.ExtensionReviews
+import moe.shizuku.manager.ext.runtime.Allowance
 import moe.shizuku.manager.ext.runtime.ExtensionHeadlessRunner
 import moe.shizuku.manager.ext.runtime.ExtensionLogEvent
 import moe.shizuku.manager.ext.runtime.ExtensionLogger
@@ -55,6 +63,12 @@ interface ExtensionLifecycle {
     fun start(context: Context, cause: WatchCause)
 }
 
+/** The processor time that the hooks of one extension may use, one at a time. */
+private class HookShare {
+    val turn = Mutex()
+    val work = Allowance.ofWork()
+}
+
 /** Single host facade for loading, executing, and managing Lua extensions across UI, tiles, and widgets. */
 object ExtensionHost {
     private val switchRegistry = mutableMapOf<String, LabSwitch>()
@@ -62,6 +76,7 @@ object ExtensionHost {
     private val restoredRegistry = mutableListOf<(Context) -> Unit>()
     private val lifecycleRegistry = mutableListOf<Pair<ExtensionId, ExtensionLifecycle>>()
     private val activeSessions = mutableMapOf<ExtensionId, ExtensionSession>()
+    private val hookShares = ConcurrentHashMap<ExtensionId, HookShare>()
     private val extensionLogger = ExtensionLogger { event, id, ctx ->
         val what =
             when (event) {
@@ -70,6 +85,7 @@ object ExtensionHost {
                 ExtensionLogEvent.LOAD_FAILED -> ExtensionWhat.LOAD_FAILED
                 ExtensionLogEvent.RUNTIME_ERROR -> ExtensionWhat.RUNTIME_ERROR
                 ExtensionLogEvent.BUDGET_EXCEEDED -> ExtensionWhat.BUDGET_EXCEEDED
+                ExtensionLogEvent.SLOWED -> ExtensionWhat.SLOWED
                 ExtensionLogEvent.HOST_CALL_FAILED -> ExtensionWhat.HOST_CALL_FAILED
                 ExtensionLogEvent.PERMISSION_PROMPTED -> ExtensionWhat.PERMISSION_PROMPTED
                 ExtensionLogEvent.PERMISSION_GRANTED -> ExtensionWhat.PERMISSION_GRANTED
@@ -397,6 +413,21 @@ object ExtensionHost {
             extStore.listEffective().firstOrNull { it.manifest.id == id }
                 ?: return LuaResult.Err(LuaError.RuntimeError("extension '${id.value}' not found"))
         return callHook(extension, hookName, arg, context)
+    }
+
+    /**
+     * A hook for something that happened, which the hook may cause again by itself. So that it cannot keep the phone
+     * busy, it waits here once the extension has used up its share.
+     */
+    suspend fun tell(id: ExtensionId, hookName: String, arg: LuaValue, context: Context) {
+        val share = hookShares.computeIfAbsent(id) { HookShare() }
+        share.turn.withLock {
+            delay(share.work.wait(SystemClock.elapsedRealtime().milliseconds))
+            val startedAt = SystemClock.currentThreadTimeMillis().milliseconds
+            val _ = callHookById(id, hookName, arg, context)
+            val worked = SystemClock.currentThreadTimeMillis().milliseconds - startedAt
+            share.work.take(SystemClock.elapsedRealtime().milliseconds, worked / 1.seconds)
+        }
     }
 
     fun callHook(

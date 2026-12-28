@@ -176,13 +176,23 @@ local function render_apps_tab(state)
       end
       items[#items + 1] = ui.section_header { text = t("apps") }
     end
-    local count = 0
+    local shown = {}
     for i, app in ipairs(state.apps or {}) do
       local include = (not state.picking or app.own_user)
         and (filter_text(app.label, q) or filter_text(app.package_name, q))
-      if include then
-        count = count + 1
-        items[#items + 1] = ui.app_row {
+      if include then shown[#shown + 1] = i end
+    end
+    if #shown == 0 then
+      items[#items + 1] = ui.empty { text = q ~= "" and t("apps_no_match") or t("apps_empty") }
+    end
+    return ui.rows {
+      id = "apps",
+      head = items,
+      count = #shown,
+      row = function(index)
+        local i = shown[index]
+        local app = state.apps[i]
+        return ui.app_row {
           id = "app:" .. i,
           package_name = app.package_name,
           user_id = app.user_id,
@@ -192,12 +202,8 @@ local function render_apps_tab(state)
           trailing_text = tostring(app.activity_count),
           trailing_chevron = true,
         }
-      end
-    end
-    if count == 0 then
-      items[#items + 1] = ui.empty { text = q ~= "" and t("apps_no_match") or t("apps_empty") }
-    end
-    return ui.list { items = items }
+      end,
+    }
   end
 
   local app = state.chosen_app
@@ -215,16 +221,24 @@ local function render_apps_tab(state)
   items[#items + 1] =
     ui.note { text = state.picking and t("intent_picking") or t("activities_long_press") }
 
-  local count = 0
+  local shown = {}
   for i, act in ipairs(state.activities or {}) do
-    if filter_text(act.title, q) or filter_text(act.name, q) then
-      count = count + 1
+    if filter_text(act.title, q) or filter_text(act.name, q) then shown[#shown + 1] = i end
+  end
+  if #shown == 0 then items[#items + 1] = ui.empty { text = t("activities_empty") } end
+  return ui.rows {
+    id = "activities:" .. app.package_name .. ":" .. app.user_id,
+    head = items,
+    count = #shown,
+    row = function(index)
+      local i = shown[index]
+      local act = state.activities[i]
       local chip_text = act.launcher and t("activities_launcher")
         or (act.exported and t("activities_exported") or t("activities_not_exported"))
       local chip_emp = (act.launcher or not act.exported) and "soft" or "none"
       local saved_now = is_saved(state.saved, act)
       local can_start = act.exported or act.launcher or app.own_user
-      items[#items + 1] = ui.segmented_card {
+      return ui.segmented_card {
         dimmed = not can_start,
         child = ui.list_item {
           id = "act_open:" .. i,
@@ -237,10 +251,8 @@ local function render_apps_tab(state)
           action_label = saved_now and t("activities_unsave") or t("save"),
         },
       }
-    end
-  end
-  if count == 0 then items[#items + 1] = ui.empty { text = t("activities_empty") } end
-  return ui.list { items = items }
+    end,
+  }
 end
 
 local function render_builder_tab(state)

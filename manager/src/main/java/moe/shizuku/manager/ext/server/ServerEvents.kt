@@ -164,7 +164,7 @@ internal object ServerEvents {
         scope.launch {
             for (delivery in deliveries) {
                 val arg = delivery.change.lua(delivery.server)
-                val _ = runCatching { ExtensionHost.callHookById(id, "on_server_changed", arg, context) }
+                val _ = runCatching { ExtensionHost.tell(id, "on_server_changed", arg, context) }
                 delivery.heard.complete(Unit)
             }
         }

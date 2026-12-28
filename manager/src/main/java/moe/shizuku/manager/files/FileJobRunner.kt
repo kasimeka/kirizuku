@@ -144,7 +144,8 @@ class FileJobRunner(private val files: FileStore) {
     fun status(owner: String, id: Int): JobState = jobs.find(owner, id)?.state ?: JobState.Unknown
 
     /** Null for what [status] calls unknown. */
-    fun followed(owner: String, id: Int): Followed? = jobs.find(owner, id)?.let { Followed(it.changes) { it.isOver } }
+    fun followed(owner: String, id: Int): Followed? =
+        jobs.find(owner, id)?.let { Followed.Changing(it.changes) { it.isOver } }
 
     /** False when the job waits for no decision. */
     fun resolveConflict(owner: String, id: Int, decision: ConflictPlan.Decision): Boolean {

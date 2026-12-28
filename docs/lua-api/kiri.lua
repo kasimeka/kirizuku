@@ -56,7 +56,7 @@
 ---@field description string?
 ---@field translations table<string, KiriManifestText>? By language tag, such as `zh-Hans`. The name and description above count as English.
 ---@field icon string?
----@field api 5
+---@field api 6
 ---@field repo string? The GitHub repository that updates come from, as `owner/name`. Without it the extension gets none.
 ---@field min_sdk integer?
 ---@field entry string?
@@ -221,11 +221,19 @@
 ---@field id string?
 ---@field [string] any
 
+---@class UiRowsProps
+---@field id string One id per list shown (a folder's path, say): a new id starts at the top, a known one where it was.
+---@field count integer
+---@field row fun(index: integer): KiriUiNode Makes the row number `index`, from 1, when it comes near the screen.
+---@field head KiriUiNode[]? What scrolls with the rows above them, such as a note or a `ui.empty`.
+---@field spacing_dp integer? 12 if left out.
+
 ---@class UiPagedListProps
 ---@field id string One id per list shown (a folder's path, say): a new id starts at the top, a known one where it was.
 ---@field total integer Rows in the whole list.
 ---@field offset integer Rows before the first of `items`.
 ---@field items KiriUiNode[] At most 256 rows; the rest are asked for with `KiriWindowEvent`.
+---@field spacing_dp integer? Left out, the rows reach the edges of the screen and touch each other.
 
 ---@class UiAppListState
 ---@field id string
@@ -424,11 +432,17 @@ function ui.selection_top_bar(props) end
 ---@return KiriUiNode
 function ui.tabs(props) end
 
+--- Up to 256 `items`, all of which are made each time the screen is drawn. `ui.rows` is for more.
 ---@param props table
 ---@return KiriUiNode
 function ui.list(props) end
 
---- A continuous list of any length, of which the extension holds only the rows near the screen.
+--- A list of any length, of which only the rows near the screen are made.
+---@param props UiRowsProps
+---@return KiriUiNode
+function ui.rows(props) end
+
+--- A list whose rows the extension has to ask for as well, such as the pages of `kiri.files.list`.
 ---@param props UiPagedListProps
 ---@return KiriUiNode
 function ui.paged_list(props) end
@@ -2943,8 +2957,17 @@ function kiri.match_enum(enum_type, value, cases) end
 ---@return KiriExtension
 function kiri.machine(spec) end
 
+--- Starts a task, which is the only place that can wait for an answer: `init`, `update` and `view` may only call what
+--- says that it answers at once. Up to 64 tasks are under way at once. Tasks can keep the phone busy for a tenth of the
+--- time, and call the API 20 times a second, after a burst of one second's work and 256 calls; then they wait.
 ---@param fn fun()
 function kiri.spawn(fn) end
+
+--- As `kiri.spawn`, and ends the task that was started before under the same `name`, wherever it waits. For what a newer
+--- request makes useless, such as a page that is left or a search that has another word by now.
+---@param name string
+---@param fn fun()
+function kiri.latest(name, fn) end
 
 --- The value of a result, or `fallback` for one that failed.
 ---@generic T, D
@@ -2981,6 +3004,7 @@ function kiri.await(slice, method, args) end
 ---@return any
 function kiri.call(slice, method, args) end
 
+--- Has the screen drawn with `next_state`, together with what else is committed in the meantime.
 ---@param next_state table
 function kiri.commit(next_state) end
 
@@ -3055,10 +3079,6 @@ function kiri.json_encode(value) end
 ---@param text string
 ---@return table?
 function kiri.json_decode(text) end
-
----@param ms integer
----@return boolean
-function kiri.sleep_ms(ms) end
 
 ---@param mime_types string[]?
 ---@return string?

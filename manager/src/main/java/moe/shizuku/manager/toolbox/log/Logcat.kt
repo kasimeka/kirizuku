@@ -130,12 +130,12 @@ object Logcat {
     private val changes = Changes()
 
     /** Until the capture is over. */
-    val followed = Followed(changes) { !_state.value.running }
+    val followed = Followed.Changing(changes) { !_state.value.running }
 
     private val turns = Changes()
 
     /** As [followed], for whoever does not read the lines: woken as a capture starts and ends, by no line. */
-    val followedTurns = Followed(turns) { !_state.value.running }
+    val followedTurns = Followed.Changing(turns) { !_state.value.running }
 
     /** What a screen shows of the capture that runs or ran last. */
     data class Live(

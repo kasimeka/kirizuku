@@ -1,8 +1,6 @@
 local ui = kiri.ui
 local t = require("strings")
 
-local POLL_MS = 2000
-
 local MODE_ORDER = { "saver", "balanced", "performance", "fixed" }
 local MODE_LABEL_KEY = {
   saver = "power_mode_saver",
@@ -31,11 +29,11 @@ local function apply_reading(result)
   kiri.commit(s)
 end
 
-local function start_polling()
-  kiri.spawn(function()
-    while true do
-      apply_reading(kiri.thermal.telemetry())
-      if not kiri.sleep_ms(POLL_MS) then return end
+-- Ends with a reading that failed; the screen starts it again when it comes back.
+local function follow_readings()
+  kiri.latest("readings", function()
+    for result in kiri.follow(kiri.thermal.telemetry) do
+      apply_reading(result)
     end
   end)
 end
@@ -108,7 +106,7 @@ end
 
 return {
   init = function()
-    start_polling()
+    follow_readings()
     return {
       read_status = "loading",
       telemetry = nil,
@@ -119,6 +117,11 @@ return {
   end,
 
   update = function(state, event)
+    if event.type == "resume" then
+      follow_readings()
+      return state
+    end
+
     if event.type == "change" and event.id == "profile_field" then
       local digits = string.gsub(tostring(event.value or ""), "%D", "")
       state.profile_field = digits

@@ -21,6 +21,10 @@ def feature(String name) {
 // `-Pkiri.toolbox=false` builds without the Toolbox tab and Lua extensions.
 def toolbox = feature("toolbox")
 
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
+}
+
 android {
     lint {
         lintConfig = file("lint.xml")

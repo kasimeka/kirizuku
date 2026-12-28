@@ -63,7 +63,7 @@ class ExtensionCatalogTest {
                   "id": "firewall",
                   "name": "Firewall",
                   "version": "1.1.0",
-                  "api": 5,
+                  "api": 6,
                   "description": "Block network access",
                   "asset": "firewall.zip",
                   "default_installed": true
@@ -72,11 +72,11 @@ class ExtensionCatalogTest {
                   "id": "shell",
                   "name": "Shell",
                   "version": "1.0.2",
-                  "api": 5,
+                  "api": 6,
                   "description": "Interactive shell",
                   "default_installed": false
                 },
-                { "id": "later", "version": "9.0.0", "api": 6 },
+                { "id": "later", "version": "9.0.0", "api": 7 },
                 { "id": "early", "version": "1.0.0" }
               ]
             }
@@ -180,9 +180,9 @@ class ExtensionCatalogTest {
                 """
                 {
                   "modules": [
-                    { "id": "files", "version": "2.1.0", "api": 5 },
-                    { "id": "shell", "version": "3.0.0", "api": 5 },
-                    { "id": "power", "version": "1.0.0", "api": 5 }
+                    { "id": "files", "version": "2.1.0", "api": 6 },
+                    { "id": "shell", "version": "3.0.0", "api": 6 },
+                    { "id": "power", "version": "1.0.0", "api": 6 }
                   ]
                 }
                 """
@@ -244,7 +244,7 @@ class ExtensionCatalogTest {
     @Test
     fun `a module is named in the user's language`() {
         val index =
-            """{ "modules": [ { "id": "power", "api": 5, "name": "Power", "description": "Reboot",
+            """{ "modules": [ { "id": "power", "api": 6, "name": "Power", "description": "Reboot",
               "translations": { "zh-Hans": { "name": "电源", "description": "重启" } } } ] }"""
         fun names(vararg languages: String) =
             ExtensionCatalog.parseIndexJson(index, ExtensionRepo(fullName = "a/b"), languages.asList()).map {
@@ -272,7 +272,7 @@ class ExtensionCatalogTest {
     @Test
     fun `a repository that is one extension for another API is left out`() {
         val manifest = ExtensionTestHarness.filesExtension.resolve("manifest.lua").readText()
-        val older = manifest.replace("api = 5", "api = 4")
+        val older = manifest.replace("api = 6", "api = 5")
         assertNull(ExtensionCatalog.onlyEntry(ExtensionRepo(fullName = "a/b"), older, emptyList()))
     }
 

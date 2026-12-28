@@ -27,7 +27,7 @@ return {
     ["zh-Hans"] = { name = "我的工具", description = "在工具箱和扩展管理中显示的简介。" },
   },
   icon = "outlined.extension",
-  api = 5,
+  api = 6,
   min_sdk = 24,
   entry = "init.lua",
   has_ui = true,
@@ -42,7 +42,7 @@ return {
 
 `repo` is the GitHub repository that updates come from, as `owner/name`, however the extension was installed. Without it the extension gets no updates.
 
-`api` is the extension API the extension is written for. kirizuku 2.7.0 runs `api = 5` and refuses any other.
+`api` is the extension API the extension is written for. kirizuku 2.7.0 runs `api = 6` and refuses any other.
 
 ### An App of Its Own
 
@@ -111,7 +111,7 @@ hooks = { on_server_changed = { "started", "stopping" } },
 
 Extensions return pure declarative tables built with `kiri.ui.*` and mapped directly to kirizuku's native Jetpack Compose Material 3 Expressive components (including Watch/TV adaptations, AMOLED borders, and enforced tooltips).
 
-Call the phone inside `kiri.spawn`: the screen stays responsive meanwhile, and only there can the user be asked for a permission. Outside of it, a function that asks answers `denied` unless the user allowed it before:
+Call the phone inside `kiri.spawn`: the screen stays responsive meanwhile, and only there can the user be asked for a permission. Outside of it a call that has to wait is an error; only `kiri.prefs`, `kiri.pins`, `kiri.app.opened` and the functions of `kiri` that answer at once work there:
 
 ```lua
 local ui = kiri.ui
@@ -154,6 +154,19 @@ return {
 }
 ```
 
+### Work and rest
+
+The app keeps an extension from using up the battery, whatever its code does:
+
+- **The user comes first.** A tap is answered at once. What the user does while the extension is busy comes in together and is drawn once.
+- **Tasks get a share.** After one second of processor time, tasks and the drawing they cause get a tenth of the time. After 256 calls to `kiri`, they get 20 a second. What is over waits its turn, and the log says so once.
+- **`kiri.commit` does not draw by itself.** All that tasks commit in the meantime is drawn together, and nothing while the screen is not shown.
+- **`kiri.latest(name, fn)`** is `kiri.spawn` for what a newer request makes useless. It ends the older task of that name, so that no late answer overwrites a newer one.
+- **There is no way to sleep.** `kiri.follow` waits for a change instead.
+- **At most 64 tasks** are under way at once.
+- **Hooks get a share too:** a tenth of the time after one second, so that one which triggers itself ends up waiting.
+- **One call works for at most a second.** Then it ends with an error, which `pcall` cannot stop.
+
 ### Back
 
 `bottom_bar = ui.bottom_bar({ buttons = { ... } })` on a screen keeps its main actions in reach below what scrolls, up to three `ui.button`s side by side; a `child` stands above them, such as a `ui.progress`.
@@ -162,14 +175,28 @@ The host decides what Back does, in one place for every extension: it closes wha
 
 ### Long lists
 
-`ui.list` holds all of its rows, and an extension's memory is capped at 8 MiB. Use `ui.paged_list` for anything that can grow: the extension keeps one window of at most 256 rows, the host draws a list of `total` rows and asks for the next window as the user scrolls.
+`ui.list` makes all of its rows each time the screen is drawn, and takes at most 256. Use `ui.rows` for anything that can grow. It makes only the rows near the screen, and asks for others as the user scrolls:
+
+```lua
+body = ui.rows({
+  id = "apps",
+  head = { ui.note({ text = "Tap an app" }) },
+  count = #state.apps,
+  row = function(index)
+    local app = state.apps[index]
+    return ui.app_row({ id = "app:" .. index, package_name = app.package_name, label = app.label })
+  end,
+})
+```
+
+When the rows themselves have to be asked for, as with the pages of a folder, use `ui.paged_list`. The extension keeps one window of at most 256 rows, and is sent an event when the user scrolls towards others.
 
 ```lua
 body = ui.paged_list({ id = state.path, total = state.total, offset = state.offset, items = rows })
 
 -- in update:
 if event.type == "window" then
-  load_rows(event.offset, event.limit) -- then commit the new offset, total and rows
+  load_rows(event.offset, event.limit) -- with kiri.latest, then commit the new offset, total and rows
 end
 ```
 
@@ -314,9 +341,9 @@ end
 
 ### Following
 
-`kiri.follow(call, args)` goes round once for each change and ends with the last one, so nothing asks again and again. `args` may be a function, which is asked before each call. It only works inside `kiri.spawn`, and takes `apks.job`, `files.job`, `files.found`, `files.found_paths`, `installer.job`, `logcat.capture` and `shell.output`.
+`kiri.follow(call, args)` goes round once for each change and ends with the last one, so nothing asks again and again. `args` may be a function, which is asked before each call. It only works inside `kiri.spawn`, and takes `apks.job`, `files.job`, `files.found`, `files.found_paths`, `installer.job`, `logcat.capture`, `shell.output` and `thermal.telemetry`. The last one cannot tell when it changes, so the app reads it every two seconds while it is on screen.
 
-Changes that come within 100 ms are answered together. While the screen is not shown only the end comes through, and `kiri.sleep_ms` waits too, so a screen in the background costs nothing. Without a change for 5 minutes it answers where things stand. An extension follows up to 16 things at once.
+Changes that come within 100 ms are answered together. While the screen is not shown only the end comes through, and nothing is drawn, so a screen in the background costs nothing. Without a change for 5 minutes it answers where things stand. An extension follows up to 16 things at once.
 
 ### Bytes
 
@@ -502,18 +529,9 @@ kiri.files.write_text({ path = "/sdcard/Download/Old/readme.txt", text = "Moved 
 
 ```lua
 local started = kiri.files.search({ path = "/sdcard", query = "invoice" })
-while started.ok do
-  local found = kiri.files.found({ search = started.value.search, limit = 50 })
-  if not found.ok then
-    break
-  end
-  for _, file in ipairs(found.value.items) do
-    kiri.toast(file.folder .. "/" .. file.name)
-  end
-  if found.value.state ~= "running" then -- "done" or "failed"
-    break
-  end
-  kiri.sleep_ms(200)
+if not started.ok then return end
+for found in kiri.follow(kiri.files.found, { search = started.value.search, limit = 50 }) do
+  if found.ok then kiri.commit({ files = found.value.items }) end
 end
 ```
 

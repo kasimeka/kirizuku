@@ -98,7 +98,7 @@ class DevicePolicyExtensionsTest {
                     session.state.collect { st ->
                         if (
                             st is UiScreenState.Ready &&
-                                (st.screen.body as? UiNode.ListContainer)?.items?.any { it is UiNode.AppRow } == true
+                                (st.screen.body as? UiNode.PagedList)?.items?.any { it is UiNode.AppRow } == true
                         ) {
                             loaded.countDown()
                         }

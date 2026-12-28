@@ -128,13 +128,13 @@ class ShortcutService : Service() {
         }
     }
 
-    private fun run(event: ShortcutEvent) {
+    private suspend fun run(event: ShortcutEvent) {
         val press = LuaValue.map("event" to LuaValue.of(event.wire))
         Shortcuts.active(this)
             .filterValues { event in it }
             .keys
             .forEach { id ->
-                val _ = ExtensionHost.callHookById(id, "on_shortcut", press, this)
+                ExtensionHost.tell(id, "on_shortcut", press, this)
             }
     }
 

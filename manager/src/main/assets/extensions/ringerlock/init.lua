@@ -11,6 +11,12 @@ local function read_status()
   })
 end
 
+local function refresh()
+  kiri.latest("status", function()
+    kiri.commit(read_status())
+  end)
+end
+
 return {
   is_supported = function()
     return read_status().supported
@@ -21,12 +27,13 @@ return {
   end,
 
   init = function()
-    return read_status()
+    refresh()
+    return { supported = false }
   end,
 
   update = function(state, event)
     if event.type == "resume" or (event.type == "click" and event.id == "refresh") then
-      return read_status()
+      refresh()
     end
     return state
   end,

@@ -31,6 +31,6 @@ return {
   log_session_busy = "仍在记录 {1}。",
   log_session_running = "记录中",
   log_pulled = { other = "已从 Shizuku 获取 {1} 条新记录" },
-  log_capture_running = { other = "正在录制 {2} · {1} 行 · {3}" },
+  log_capture_running = "正在录制{1}。",
   navigate_up = "返回",
 }

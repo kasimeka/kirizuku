@@ -1,5 +1,6 @@
 package moe.shizuku.manager.ext.api
 
+import kotlin.time.Duration.Companion.seconds
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.toolbox.powerthermal.CAP_THRESHOLD_PERCENT
 import moe.shizuku.manager.toolbox.powerthermal.ClusterLabel
@@ -16,10 +17,11 @@ import moe.shizuku.manager.toolbox.powerthermal.sconfigOutcome
 import moe.shizuku.manager.utils.ShizukuShell
 
 private val PROFILES = 0..999
+private val READING_PACE = 2.seconds
 
 internal fun thermalApi(): ApiNamespace =
     apiNamespace("thermal") {
-        on("telemetry") {
+        onFollowed("telemetry", { Followed.Reading(READING_PACE) }) {
             requireShizuku()
             readTelemetry()?.lua() ?: refuse(ApiErrorCode.FAILED, "the readings did not come")
         }

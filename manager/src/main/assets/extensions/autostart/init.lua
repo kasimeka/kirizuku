@@ -131,7 +131,7 @@ return {
     return {
       loading = true,
       running = status.running == true,
-      gate_on = gate_is_on(),
+      gate_on = false,
       apps = {},
       blocked = {},
       loaded_blocked = {},
@@ -262,35 +262,39 @@ return {
       },
     }
 
+    local count = 0
     if state.loading then
       items[#items + 1] = ui.loading {}
     elseif #shown == 0 then
       items[#items + 1] = ui.empty { text = t("apps_no_match") }
     else
-      for _, app in ipairs(shown) do
-        local key = app_key(app.user_id, app.package_name)
-        local is_blocked = state.blocked[key] == true
-        local chips = {}
-        if app.system then chips[#chips + 1] = { text = t("system"), emphasis = "system" } end
-        if is_blocked then chips[#chips + 1] = { text = t("blocked"), emphasis = "warn" } end
-        items[#items + 1] = ui.app_row {
-          id = "app:" .. key,
-          package_name = app.package_name,
-          user_id = app.user_id,
-          label = app.label,
-          subtitle = app.package_name,
-          system = app.system == true,
-          pinned = state.pinned[key] == true,
-          pin_id = "pin:" .. key,
-          selected = state.selected[key] == true,
-          selecting = sel_count > 0,
-          switch_id = "toggle:" .. key,
-          switch_checked = is_blocked,
-          switch_enabled = state.running,
-          chips = chips,
-          on_long_click_id = "app:" .. key,
-        }
-      end
+      count = #shown
+    end
+
+    local function app_row(index)
+      local app = shown[index]
+      local key = app_key(app.user_id, app.package_name)
+      local is_blocked = state.blocked[key] == true
+      local chips = {}
+      if app.system then chips[#chips + 1] = { text = t("system"), emphasis = "system" } end
+      if is_blocked then chips[#chips + 1] = { text = t("blocked"), emphasis = "warn" } end
+      return ui.app_row {
+        id = "app:" .. key,
+        package_name = app.package_name,
+        user_id = app.user_id,
+        label = app.label,
+        subtitle = app.package_name,
+        system = app.system == true,
+        pinned = state.pinned[key] == true,
+        pin_id = "pin:" .. key,
+        selected = state.selected[key] == true,
+        selecting = sel_count > 0,
+        switch_id = "toggle:" .. key,
+        switch_checked = is_blocked,
+        switch_enabled = state.running,
+        chips = chips,
+        on_long_click_id = "app:" .. key,
+      }
     end
 
     local top_bar = nil
@@ -331,7 +335,7 @@ return {
     return ui.screen {
       top_bar = top_bar,
       selection_top_bar = sel_bar,
-      body = ui.list { spacing_dp = 10, items = items },
+      body = ui.rows { id = "apps", spacing_dp = 10, head = items, count = count, row = app_row },
     }
   end,
 }

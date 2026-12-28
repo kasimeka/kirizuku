@@ -93,6 +93,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -128,6 +129,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -217,6 +222,8 @@ private val THUMBNAIL_SIZE = 40.dp
 /** About a row with a supporting line, so that the list keeps its length while such rows load. */
 private val PENDING_ROW_HEIGHT = 72.dp
 
+private val TYPING_PAUSE = 250.milliseconds
+
 private const val TEXT_BLOCK_HEIGHT_MAX_DP = 320
 private const val SELECTION_LABELS_MAX = 2
 private const val SELECTION_ICONS_MAX = 3
@@ -233,6 +240,18 @@ private val UiNode.scrollsItself: Boolean
             is UiNode.CodeLog,
             is UiNode.LiveLog -> true
             is UiNode.Column -> children.any { it.scrollsItself }
+            else -> false
+        }
+
+/** As wide as what it says, so that in a row that is too narrow it goes to the next line instead of being squeezed. */
+private val UiNode.isControl: Boolean
+    get() =
+        when (this) {
+            is UiNode.Button,
+            is UiNode.IconAction,
+            is UiNode.FilterChip,
+            is UiNode.AssistChip,
+            is UiNode.Badge -> true
             else -> false
         }
 
@@ -332,11 +351,31 @@ private class TopBarSearch(query: String) {
     var query by mutableStateOf(query)
     var lastSent by mutableStateOf(query)
 
-    fun type(next: String, send: (String) -> Unit) {
+    fun type(next: String, send: TypedText) {
         query = next
-        lastSent = next
-        send(next)
+        send(next) { lastSent = it }
     }
+}
+
+/** Tells the extension of typed text once the typing pauses, so that a word is one search and not one per letter. */
+private class TypedText(private val scope: CoroutineScope, private val tell: (String) -> Unit) {
+    private var waiting: Job? = null
+
+    operator fun invoke(text: String, onSend: (String) -> Unit) {
+        waiting?.cancel()
+        waiting = scope.launch {
+            if (text.isNotEmpty()) delay(TYPING_PAUSE)
+            onSend(text)
+            tell(text)
+        }
+    }
+}
+
+@Composable
+private fun rememberTypedText(id: String?, onChange: (String, LuaValue) -> Unit): TypedText {
+    val scope = rememberCoroutineScope()
+    val latest by rememberUpdatedState(onChange)
+    return remember(id, scope) { TypedText(scope) { text -> id?.let { latest(it, LuaValue.Str(text)) } } }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -356,9 +395,10 @@ private fun RenderScreen(
     var searchId by remember { mutableStateOf(topBarSearchId) }
     if (screen.topBar != null && searchId != topBarSearchId) searchId = topBarSearchId
     val search = remember(searchId) { TopBarSearch(screen.topBar?.searchQuery.orEmpty()) }
+    val typedSearch = rememberTypedText(searchId, onChange)
     val closeSearch: () -> Unit = {
         search.open = false
-        searchId?.let { id -> search.type("") { onChange(id, LuaValue.Str(it)) } }
+        search.type("", typedSearch)
     }
     // The one handler of a screen, never added or removed by what it shows, so that no press gets past it. Beyond the
     // search, which only the host knows of, [UiScreenNode.backStep] decides.
@@ -406,6 +446,7 @@ private fun RenderScreen(
                         topBar = topBar,
                         appList = appList,
                         search = search,
+                        onSearch = { search.type(it, typedSearch) },
                         onCloseSearch = closeSearch,
                         onBack = onBack,
                         onOpenDrawer = drawerOpener,
@@ -436,6 +477,7 @@ private fun RenderScreen(
                 val contentModifier =
                     Modifier.fillMaxWidth()
                         .weight(1f)
+                        .imePadding()
                         .then(if (screen.dimmed) Modifier.alpha(DIMMED_ALPHA) else Modifier)
                 val tabs = screen.tabs
                 val body = screen.body
@@ -444,22 +486,12 @@ private fun RenderScreen(
                         RenderTabs(tabs, contentModifier, onClick, onLongClick, onChange)
                     }
                 } else if (body != null) {
-                    // A list brings margins of its own, inside what scrolls.
-                    val margins =
-                        if (body is UiNode.Column) {
-                            Modifier.padding(start = SCREEN_PADDING_DP, end = SCREEN_PADDING_DP, bottom = 8.dp)
-                        } else {
-                            Modifier
-                        }
-                    Box(modifier = contentModifier.then(margins)) {
-                        val endPadding = if (screen.fabMenu != null) FAB_CLEARANCE else SCREEN_PADDING_DP
-                        CompositionLocalProvider(
-                            LocalListEndPadding provides endPadding,
-                            LocalAppListInFront provides appList,
-                            LocalColumnMargin provides if (body is UiNode.Column) SCREEN_PADDING_DP else 0.dp,
-                        ) {
-                            RenderNode(body, onClick, onLongClick, onChange)
-                        }
+                    val endPadding = if (screen.fabMenu != null) FAB_CLEARANCE else SCREEN_PADDING_DP
+                    CompositionLocalProvider(
+                        LocalListEndPadding provides endPadding,
+                        LocalAppListInFront provides appList,
+                    ) {
+                        RenderPage(body, contentModifier, onClick, onLongClick, onChange)
                     }
                 }
             }
@@ -793,6 +825,7 @@ private fun RenderTopBar(
     topBar: UiTopBar,
     appList: AppListView?,
     search: TopBarSearch,
+    onSearch: (String) -> Unit,
     onCloseSearch: () -> Unit,
     onBack: () -> Unit,
     onOpenDrawer: (() -> Unit)?,
@@ -819,7 +852,7 @@ private fun RenderTopBar(
             title =
                 BarTitle.Search(
                     query = search.query,
-                    onQueryChange = { next -> search.type(next) { onChange(searchId, LuaValue.Str(it)) } },
+                    onQueryChange = onSearch,
                     hint = topBar.searchHint ?: stringResource(R.string.search_apps),
                 ),
             navigation =
@@ -1081,8 +1114,25 @@ private fun RenderTabs(
             userScrollEnabled = tabs.swipeEnabled,
             modifier = Modifier.fillMaxWidth().weight(1f),
         ) { page ->
-            RenderNode(tabs.items[page].content, onClick, onLongClick, onChange)
+            RenderPage(tabs.items[page].content, Modifier.fillMaxSize(), onClick, onLongClick, onChange)
         }
+    }
+}
+
+/** What fills a screen or a tab, with the margins of one. A list brings its own, inside what scrolls. */
+@Composable
+private fun RenderPage(
+    page: UiNode,
+    modifier: Modifier,
+    onClick: (String) -> Unit,
+    onLongClick: (String) -> Unit,
+    onChange: (String, LuaValue) -> Unit,
+) {
+    val isColumn = page is UiNode.Column
+    val margins =
+        if (isColumn) Modifier.padding(start = SCREEN_PADDING_DP, end = SCREEN_PADDING_DP, bottom = 8.dp) else Modifier
+    CompositionLocalProvider(LocalColumnMargin provides if (isColumn) SCREEN_PADDING_DP else 0.dp) {
+        Box(modifier = modifier.then(margins)) { RenderNode(page, onClick, onLongClick, onChange) }
     }
 }
 
@@ -1120,8 +1170,16 @@ private fun RenderPagedList(
         ScrollingList(
             bottomPadding = LocalListEndPadding.current,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = LocalListEndPadding.current),
-            spacing = 0.dp,
+            contentPadding =
+                if (list.spacingDp == null) PaddingValues(bottom = LocalListEndPadding.current)
+                else
+                    PaddingValues(
+                        start = SCREEN_PADDING_DP,
+                        top = SCREEN_PADDING_DP,
+                        end = SCREEN_PADDING_DP,
+                        bottom = SCROLL_TO_TOP_CLEARANCE,
+                    ),
+            spacing = (list.spacingDp ?: 0).dp,
             listState = listState,
         ) {
             items(window.total) { index ->
@@ -1202,6 +1260,17 @@ private fun RenderNode(
                 Modifier.fillMaxWidth()
                     .then(if (node.imePadding) Modifier.imePadding() else Modifier)
                     .then(if (node.scrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+            if (!node.scrollable && node.children.all { it.isControl }) {
+                FlowRow(
+                    modifier = rowMod,
+                    horizontalArrangement = Arrangement.spacedBy(node.spacingDp.dp),
+                    verticalArrangement = Arrangement.spacedBy(node.spacingDp.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    node.children.forEach { RenderNode(it, onClick, onLongClick, onChange) }
+                }
+                return
+            }
             Row(
                 modifier = rowMod,
                 horizontalArrangement = Arrangement.spacedBy(node.spacingDp.dp),
@@ -1416,6 +1485,7 @@ private fun RenderNode(
             )
         }
         is UiNode.SearchField -> {
+            val typed = rememberTypedText(node.id, onChange)
             var localQuery by remember(node.id) { mutableStateOf(node.query) }
             var lastSent by remember(node.id) { mutableStateOf(node.query) }
             LaunchedEffect(node.query) {
@@ -1428,8 +1498,7 @@ private fun RenderNode(
                 query = localQuery,
                 onQueryChange = { next ->
                     localQuery = next
-                    lastSent = next
-                    onChange(node.id, LuaValue.Str(next))
+                    typed(next) { lastSent = it }
                 },
                 hint = node.hint,
                 watchOpen = node.watchOpen,

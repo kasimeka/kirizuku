@@ -131,19 +131,20 @@ return {
       items[#items + 1] = ui.empty { text = t("accessibility_empty") }
     elseif #shown == 0 then
       items[#items + 1] = ui.empty { text = t("accessibility_no_match") }
-    else
-      for _, svc in ipairs(shown) do
-        items[#items + 1] = ui.app_row {
-          id = "row:" .. svc.id,
-          package_name = svc.package_name,
-          user_id = 0,
-          label = svc.label,
-          subtitle = svc.app_label,
-          show_pin = false,
-          switch_id = "svc:" .. svc.id,
-          switch_checked = svc.enabled == true,
-        }
-      end
+    end
+
+    local function service_row(index)
+      local svc = shown[index]
+      return ui.app_row {
+        id = "row:" .. svc.id,
+        package_name = svc.package_name,
+        user_id = 0,
+        label = svc.label,
+        subtitle = svc.app_label,
+        show_pin = false,
+        switch_id = "svc:" .. svc.id,
+        switch_checked = svc.enabled == true,
+      }
     end
 
     return ui.screen {
@@ -156,7 +157,13 @@ return {
         search_open = state.search_open,
         search_hint = t("accessibility_search_hint"),
       },
-      body = ui.list { spacing_dp = 10, items = items },
+      body = ui.rows {
+        id = "services",
+        spacing_dp = 10,
+        head = items,
+        count = state.loading and 0 or #shown,
+        row = service_row,
+      },
     }
   end,
 }

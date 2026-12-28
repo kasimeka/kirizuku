@@ -55,7 +55,7 @@ private class InstallJob(private val chosen: List<ChosenPackage>, private val op
             changes.mark()
         }
 
-    val followed = Followed(changes) { state !is State.Running }
+    val followed = Followed.Changing(changes) { state !is State.Running }
 
     fun cancel() {
         cancelled = true

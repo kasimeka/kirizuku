@@ -1,7 +1,7 @@
 return {
   id = "monet",
   name = "Monet",
-  version = "1.3.0",
+  version = "1.4.0",
   repo = "kasimeka/kirizuku-extensions",
   description = "Customize Material You seed color and platform palette style",
   translations = {
@@ -11,7 +11,7 @@ return {
     },
   },
   icon = "outlined.palette",
-  api = 5,
+  api = 6,
   entry = "init.lua",
   capabilities = { "monet" },
 }

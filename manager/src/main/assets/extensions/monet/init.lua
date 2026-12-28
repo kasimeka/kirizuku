@@ -24,9 +24,14 @@ local function apply_notice(result)
   return { text = t("monet_not_confirmed"), error = true }
 end
 
-local function refresh_previews(state)
-  local styles = kiri.monet.styles { hex = state.seed_hex, dark = state.dark }
-  state.style_cards = kiri.value(styles, {})
+local function refresh_previews()
+  kiri.latest("previews", function()
+    local shown = kiri.state()
+    local styles = kiri.monet.styles { hex = shown.seed_hex, dark = shown.dark }
+    local s = kiri.state()
+    s.style_cards = kiri.value(styles, {})
+    kiri.commit(s)
+  end)
 end
 
 local function load_state()
@@ -46,8 +51,8 @@ local function load_state()
     s.saturation = parsed.saturation
     s.value = parsed.value
     s.style = res.style or "TONAL_SPOT"
-    refresh_previews(s)
     kiri.commit(s)
+    refresh_previews()
   end)
 end
 
@@ -86,14 +91,14 @@ return {
         state.seed_hex = res.hex
         state.hex_field = res.hex
         state.seed_argb = res.argb
-        refresh_previews(state)
+        refresh_previews()
       elseif id == "saturation" then
         state.saturation = tonumber(event.value) or state.saturation
         local res = color.from_hsv(state.hue, state.saturation, state.value)
         state.seed_hex = res.hex
         state.hex_field = res.hex
         state.seed_argb = res.argb
-        refresh_previews(state)
+        refresh_previews()
       elseif id == "hex_field" then
         state.hex_field = tostring(event.value or "")
         local parsed = color.parse_hex(state.hex_field)
@@ -103,11 +108,11 @@ return {
           state.hue = parsed.hue
           state.saturation = parsed.saturation
           state.value = parsed.value
-          refresh_previews(state)
+          refresh_previews()
         end
       elseif id == "style" then
         state.style = tostring(event.value or "TONAL_SPOT")
-        refresh_previews(state)
+        refresh_previews()
       end
       return state
     end
@@ -130,7 +135,7 @@ return {
               s.saturation = parsed.saturation
               s.value = parsed.value
             end
-            refresh_previews(s)
+            refresh_previews()
             local key = found.source == "system" and "monet_wallpaper_system"
               or "monet_wallpaper_miui"
             s.notice = { text = t(key), error = false }

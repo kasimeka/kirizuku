@@ -35,6 +35,9 @@ import rikka.shizuku.Shizuku
 class AppCoreFunctions(private val context: Context) : CoreFunctions {
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    /** The last one, which a new one takes the place of. Only touched on the main thread. */
+    private var toast: Toast? = null
+
     private fun argsOf(args: LuaValue): ApiArgs =
         ApiArgs.parse(args) ?: refuse(ApiErrorCode.INVALID, "the arguments must be in one table")
 
@@ -54,7 +57,10 @@ class AppCoreFunctions(private val context: Context) : CoreFunctions {
         return when (method) {
             "toast" -> {
                 val msg = map["message"].asStrOrNull().orEmpty()
-                mainHandler.post { Toast.makeText(context.applicationContext, msg, Toast.LENGTH_SHORT).show() }
+                mainHandler.post {
+                    toast?.cancel()
+                    toast = Toast.makeText(context.applicationContext, msg, Toast.LENGTH_SHORT).also(Toast::show)
+                }
                 LuaValue.Nil
             }
             "languages" -> userLanguageTags(context).map { it.lua() }.let(LuaValue::Array)
@@ -133,24 +139,11 @@ class AppCoreFunctions(private val context: Context) : CoreFunctions {
                         .getOrNull() ?: return LuaValue.Nil
                 LuaJson.fromJson(parsed)
             }
-            "sleep" -> {
-                val ms = (map["ms"].asLongOrNull() ?: 0L).coerceIn(0L, SLEEP_MS_MAX)
-                val completed =
-                    if (ms > 0L) {
-                        runCatching { Thread.sleep(ms) }
-                            .onFailure { if (it is InterruptedException) Thread.currentThread().interrupt() }
-                            .isSuccess
-                    } else {
-                        true
-                    }
-                LuaValue.Bool(completed)
-            }
             else -> throw IllegalArgumentException("unknown core method: $method")
         }
     }
 
     private companion object {
-        const val SLEEP_MS_MAX = 10_000L
         const val URI_BYTES_MAX = 512 * 1024
         private const val PIECE_BYTES_DEFAULT = 64 * 1024
         private const val PIECE_BYTES_MAX = 1024 * 1024

@@ -120,12 +120,12 @@ class SettingsWatchService : Service() {
     }
 
     /** The user can take the permission back, or it can run out, while the extension listens. */
-    private fun run(id: ExtensionId, change: SettingChange) {
+    private suspend fun run(id: ExtensionId, change: SettingChange) {
         if (SettingWatchers.of(this, id)?.contains(change.setting) != true) {
             refresh(this)
             return
         }
-        val _ = ExtensionHost.callHookById(id, "on_setting_changed", change.lua(), this)
+        ExtensionHost.tell(id, "on_setting_changed", change.lua(), this)
     }
 
     private fun notification(): Notification {

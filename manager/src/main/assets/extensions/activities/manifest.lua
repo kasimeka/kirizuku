@@ -1,7 +1,7 @@
 return {
   id = "activities",
   name = "Activities",
-  version = "1.3.0",
+  version = "1.4.0",
   repo = "kasimeka/kirizuku-extensions",
   description = "Launch hidden activities, save favorites, and build or send intents",
   translations = {
@@ -11,7 +11,7 @@ return {
     },
   },
   icon = "outlined.widgets",
-  api = 5,
+  api = 6,
   min_sdk = 24,
   entry = "init.lua",
   capabilities = {

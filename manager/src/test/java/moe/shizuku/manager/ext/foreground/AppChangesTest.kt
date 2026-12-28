@@ -193,7 +193,7 @@ class AppChangesTest {
 
     private fun manifest(fields: String) =
         (ManifestLoader.load(
-                """return { id = "x", name = "X", version = "1", api = 5, hooks = { on_app_changed = true }, $fields }"""
+                """return { id = "x", name = "X", version = "1", api = 6, hooks = { on_app_changed = true }, $fields }"""
             ) as ManifestResult.Ok)
             .manifest
 

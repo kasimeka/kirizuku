@@ -63,7 +63,7 @@ class ShellTerminal(private val context: Context) {
         get() = session.cwd
 
     /** Until no command runs. */
-    val followed = Followed(transcript.changes) { !running }
+    val followed = Followed.Changing(transcript.changes) { !running }
 
     val running: Boolean
         get() = activeRuns.get() > 0

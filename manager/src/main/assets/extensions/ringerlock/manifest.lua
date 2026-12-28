@@ -1,7 +1,7 @@
 return {
   id = "ringerlock",
   name = "Sound lock",
-  version = "1.2.0",
+  version = "1.3.0",
   repo = "kasimeka/kirizuku-extensions",
   description = "Keep ringer mode unchanged while locked (Android 15+)",
   translations = {
@@ -11,7 +11,7 @@ return {
     },
   },
   icon = "outlined.lock",
-  api = 5,
+  api = 6,
   min_sdk = 35,
   entry = "init.lua",
   capabilities = { "ringer" },

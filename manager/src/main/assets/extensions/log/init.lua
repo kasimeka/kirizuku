@@ -23,9 +23,6 @@ local function tone_for_level(level, crash)
   return "default"
 end
 
--- As many as the app keeps of a capture.
-local LINES_MAX = 3000
-
 local function read_app_entries()
   return kiri.value(kiri.collect(kiri.app_log.entries), {})
 end
@@ -48,33 +45,18 @@ local function load_sessions()
   end)
 end
 
-local function with_new_lines(known, new)
-  if #new == 0 then return known end
-  local lines = table.move(new, 1, #new, #known + 1, table.move(known, 1, #known, 1, {}))
-  local excess = #lines - LINES_MAX
-  return excess > 0 and table.move(lines, excess + 1, #lines, 1, {}) or lines
-end
-
 local STOPPED = {
   size = "log_capture_stopped_size",
   time = "log_capture_stopped_time",
   ended = "log_capture_stopped_ended",
 }
 
-local function last_id()
-  local lines = kiri.state().capture_lines
-  return lines[#lines] and lines[#lines].id
-end
-
-local function show_capture(result, after)
+local function show_capture(result)
   if not result.ok then return end
   local capture = result.value
   local st = kiri.state()
   st.capture_running = capture.running
   st.capture_scope_label = capture.scope
-  st.capture_bytes = capture.bytes
-  -- Another reading may have come first, or a new capture started over.
-  if last_id() == after then st.capture_lines = with_new_lines(st.capture_lines, capture.lines) end
   if capture.stopped_by then
     kiri.toast(t(STOPPED[capture.stopped_by]))
     kiri.logcat.dismiss_stop()
@@ -88,13 +70,9 @@ local function follow_capture()
     if st0.following then return end
     st0.following = true
     kiri.commit(st0)
-    local after = nil
-    local function newer()
-      after = last_id()
-      return { after = after }
-    end
-    for result in kiri.follow(kiri.logcat.capture, newer) do
-      show_capture(result, after)
+    -- The app draws the lines, so only its start and its end matter here.
+    for result in kiri.follow(kiri.logcat.capture, { limit = 0 }) do
+      show_capture(result)
     end
     local st = kiri.state()
     st.following = false
@@ -102,24 +80,18 @@ local function follow_capture()
   end)
 end
 
-local function map_capture_lines(raw_lines, query)
-  local q = (query or ""):lower()
+local function saved_lines(lines)
   local out = {}
-  local last_crash = nil
-  for _, line in ipairs(raw_lines or {}) do
-    local hay = ((line.tag or "") .. " " .. (line.message or "")):lower()
-    if q == "" or hay:find(q, 1, true) ~= nil then
-      if line.crash then last_crash = #out end
-      out[#out + 1] = {
-        id = tostring(line.id),
-        prefix = line.time,
-        bold_tag = line.tag,
-        text = line.message,
-        tone = tone_for_level(line.level, line.crash),
-      }
-    end
+  for i, line in ipairs(lines) do
+    out[i] = {
+      id = tostring(line.id),
+      prefix = line.time,
+      bold_tag = line.tag,
+      text = line.message,
+      tone = tone_for_level(line.level, line.crash),
+    }
   end
-  return out, last_crash
+  return out
 end
 
 local function render_app_tab(state)
@@ -168,15 +140,9 @@ local function render_app_tab(state)
 end
 
 local function render_capture_tab(state)
-  local lines, last_crash = map_capture_lines(state.capture_lines, state.capture_search)
   local scope_label = state.chosen_app and state.chosen_app.label or t("log_capture_device")
   local status_text = state.capture_running
-      and t(
-        "log_capture_running",
-        #(state.capture_lines or {}),
-        state.capture_scope_label or scope_label,
-        size_text(state.capture_bytes or 0)
-      )
+      and t("log_capture_running", state.capture_scope_label or scope_label)
     or t("log_capture_idle")
   local children = {
     ui.row {
@@ -196,30 +162,23 @@ local function render_capture_tab(state)
     },
     ui.note { text = status_text },
   }
-  if last_crash ~= nil then
-    children[#children + 1] =
-      ui.button { id = "cap_jump_crash", label = t("log_capture_jump"), quiet = true }
-  end
   children[#children + 1] = ui.search_field {
     id = "capture_search",
     query = state.capture_search or "",
     hint = t("log_search_hint"),
   }
-  children[#children + 1] = ui.code_log {
-    lines = lines,
+  children[#children + 1] = ui.live_log {
+    source = "logcat.capture",
+    query = state.capture_search,
     empty_text = t("log_capture_empty"),
-    highlight_query = state.capture_search or "",
-    auto_follow = state.capture_running,
-    scroll_to_index = state.scroll_to_crash,
-    scroll_to_token = state.scroll_token or 0,
-    show_jump_to_bottom = true,
+    jump_to_crash_label = t("log_capture_jump"),
   }
   return ui.column { children = children }
 end
 
 local function render_saved_tab(state)
   if state.open_session then
-    local lines = map_capture_lines(state.open_session_lines, "")
+    local lines = saved_lines(state.open_session_lines)
     return ui.column {
       children = {
         ui.row {
@@ -241,14 +200,15 @@ local function render_saved_tab(state)
       },
     }
   end
-  local items = {}
-  for i, s in ipairs(state.sessions or {}) do
+  local sessions = state.sessions or {}
+  local function session_row(i)
+    local s = sessions[i]
     local scope = s.package_name or t("log_capture_device")
     local supporting = scope
       .. " · "
       .. size_text(s.bytes or 0)
       .. (s.running and (" · " .. t("log_session_running")) or "")
-    items[#items + 1] = ui.segmented_card {
+    return ui.segmented_card {
       child = ui.list_item {
         id = "session_open:" .. i,
         headline = s.name,
@@ -262,8 +222,12 @@ local function render_saved_tab(state)
       },
     }
   end
-  if #items == 0 then items[#items + 1] = ui.empty { text = t("log_empty") } end
-  return ui.list { items = items }
+  return ui.rows {
+    id = "sessions",
+    head = #sessions == 0 and { ui.empty { text = t("log_empty") } } or nil,
+    count = #sessions,
+    row = session_row,
+  }
 end
 
 return {
@@ -278,8 +242,6 @@ return {
       selected_record = nil,
       capture_running = false,
       capture_scope_label = nil,
-      capture_bytes = 0,
-      capture_lines = {},
       capture_search = "",
       chosen_app = nil,
       picker_open = false,
@@ -289,8 +251,6 @@ return {
       open_session = nil,
       open_session_lines = {},
       following = false,
-      scroll_to_crash = nil,
-      scroll_token = 0,
     }
   end,
 
@@ -345,8 +305,15 @@ return {
           kiri.toast(t("log_cleared"))
         end)
       elseif id:sub(1, 7) == "record:" then
-        local idx = tonumber(id:sub(8))
-        state.selected_record = idx and state.app_entries[idx] or nil
+        local entry = state.app_entries[tonumber(id:sub(8))]
+        if entry then
+          kiri.latest("record", function()
+            local json = kiri.value(kiri.app_log.json { id = entry.id })
+            local st = kiri.state()
+            st.selected_record = json and { event = entry.event, json = json }
+            kiri.commit(st)
+          end)
+        end
       elseif id == "record_dlg:dismiss" then
         state.selected_record = nil
       elseif id == "cap_start" then
@@ -383,12 +350,6 @@ return {
         local idx = tonumber(id:sub(10))
         if idx and state.picker_apps[idx] then state.chosen_app = state.picker_apps[idx] end
         state.picker_open = false
-      elseif id == "cap_jump_crash" then
-        local _, last_crash = map_capture_lines(state.capture_lines, state.capture_search)
-        if last_crash ~= nil then
-          state.scroll_to_crash = last_crash
-          state.scroll_token = (state.scroll_token or 0) + 1
-        end
       elseif id == "session_close" then
         state.open_session = nil
         state.open_session_lines = {}
@@ -466,23 +427,33 @@ return {
           icon = "outlined.phone_android",
         },
       }
+      local shown = {}
       for i, app in ipairs(state.picker_apps or {}) do
         if
           q == ""
           or (app.label or ""):lower():find(q, 1, true) ~= nil
           or (app.package_name or ""):lower():find(q, 1, true) ~= nil
         then
-          picker_items[#picker_items + 1] = ui.list_item {
-            id = "pick_app:" .. i,
-            headline = app.label,
-            supporting = app.package_name,
-          }
+          shown[#shown + 1] = i
         end
       end
       dialog = ui.cancel_dialog {
         id = "picker_dlg",
         title = t("log_capture_choose"),
-        content = ui.list { items = picker_items, spacing_dp = 4 },
+        content = ui.rows {
+          id = "picker_apps",
+          spacing_dp = 4,
+          head = picker_items,
+          count = #shown,
+          row = function(index)
+            local app = state.picker_apps[shown[index]]
+            return ui.list_item {
+              id = "pick_app:" .. shown[index],
+              headline = app.label,
+              supporting = app.package_name,
+            }
+          end,
+        },
       }
     end
 

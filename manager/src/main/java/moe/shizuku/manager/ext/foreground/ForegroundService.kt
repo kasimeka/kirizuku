@@ -174,12 +174,12 @@ class ForegroundService : Service() {
     }
 
     /** The user can take the permission back, or it can run out, while the extension is listened for. */
-    private fun run(id: ExtensionId, change: AppChange) {
+    private suspend fun run(id: ExtensionId, change: AppChange) {
         if (ForegroundListeners.of(this, id) == null) {
             refresh(this)
             return
         }
-        val _ = ExtensionHost.callHookById(id, "on_app_changed", change.lua(), this)
+        ExtensionHost.tell(id, "on_app_changed", change.lua(), this)
     }
 
     private fun notification(): Notification {
@@ -242,7 +242,7 @@ internal suspend fun tell(
     seen: Flow<Seen>,
     listening: Listening,
     nowMs: () -> Long = SystemClock::elapsedRealtime,
-    onStep: (KnownStep) -> Unit,
+    onStep: suspend (KnownStep) -> Unit,
 ) {
     var known = Known.NOTHING
     var current = seen.first()

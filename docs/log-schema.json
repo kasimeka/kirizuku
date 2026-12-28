@@ -427,6 +427,7 @@
                     "load_failed",
                     "runtime_error",
                     "budget_exceeded",
+                    "slowed",
                     "host_call_failed",
                     "permission_prompted",
                     "permission_granted",
