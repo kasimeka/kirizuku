@@ -66,5 +66,5 @@ private class DeviceFileHandover(private val app: Context) : FileHandover {
     override fun open(uri: String): InputStream =
         app.contentResolver.openInputStream(uri.toUri()) ?: throw IOException("the other app gave no file")
 
-    override fun hasInstaller(): Boolean = ExtensionHost.store(app).isEnabled(installer)
+    override fun hasInstaller(): Boolean = ExtensionHost.find(installer, app)?.enabled == true
 }

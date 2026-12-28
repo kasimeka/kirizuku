@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ext.api.ApiContract
+import moe.shizuku.manager.ext.appmanager.AppManager
 import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.cap.ExtensionGrant
 import moe.shizuku.manager.ext.cap.ExtensionPermissions
@@ -39,6 +40,7 @@ import moe.shizuku.manager.ext.cap.RiskLevel
 import moe.shizuku.manager.ext.cap.shownLabel
 import moe.shizuku.manager.ext.cap.shownSummary
 import moe.shizuku.manager.ext.foreground.WatchedApps
+import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import moe.shizuku.manager.ext.review.ExtensionReviews
 import moe.shizuku.manager.ext.runtime.UiNavRequest
@@ -119,7 +121,9 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
                     session.consumeNavRequest()
                 }
                 is UiNavRequest.OpenExtension -> {
-                    ExtensionHost.findByRoute("ext:${req.extensionId}")?.let(onOpenExtension)
+                    ExtensionId.parse(req.extensionId)?.let(AppManager::inPlaceOf)?.let(ExtensionHost::find)?.let {
+                        onOpenExtension(ExtensionToolboxItem(it))
+                    }
                     session.consumeNavRequest()
                 }
                 UiNavRequest.Leave -> {
