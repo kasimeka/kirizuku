@@ -3,8 +3,10 @@ package moe.shizuku.manager.ext.shortcuts
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -71,6 +73,12 @@ class ShortcutService : Service() {
 
     private val answering = Answering<ExtensionId>(scope)
 
+    /** The delays of the phone's own actions outlive a restart, after which Shizuku may not run for long. */
+    private val shutdownReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = scope.coroutineContext.job.cancel()
+        }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -83,6 +91,12 @@ class ShortcutService : Service() {
         )
         val isInFront = tryStartForegroundSpecialUse(NOTIFICATION_ID, notification()) { noteFailure(it) }
         if (!isInFront) return
+        ContextCompat.registerReceiver(
+            this,
+            shutdownReceiver,
+            IntentFilter(Intent.ACTION_SHUTDOWN),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
 
         scope.launch {
             ShizukuStateMachine.asFlow()
@@ -110,6 +124,8 @@ class ShortcutService : Service() {
 
     override fun onDestroy() {
         scope.coroutineContext.job.cancel()
+        // Not registered when the service could not come to the front.
+        val _ = runCatching { unregisterReceiver(shutdownReceiver) }
         super.onDestroy()
     }
 

@@ -58,8 +58,14 @@ internal object Shortcuts {
             }
             .toMap()
 
+    /** Not without Shizuku: [PutBackProcess] ended the waiting. */
     fun isSystemActionWaiting(context: Context, events: Set<ShortcutEvent>): Boolean =
-        SystemAction.entries.any { it.event in events && it.key in STORED_SYSTEM_ACTIONS.open(context) }
+        ShizukuStateMachine.isRunning() &&
+            SystemAction.entries.any { it.event in events && delayBefore(context, it) != null }
+
+    /** What the phone's own delay was. Null when the action was not made to wait. */
+    fun delayBefore(context: Context, action: SystemAction): SystemAction.Delay? =
+        STORED_SYSTEM_ACTIONS.open(context).getString(action.key, null)?.let(SystemAction.Delay::parse)
 
     /** What had to change. Without Shizuku nothing does, and the next start of it catches up. */
     @Synchronized

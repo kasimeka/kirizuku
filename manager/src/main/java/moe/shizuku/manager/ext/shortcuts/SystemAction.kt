@@ -45,7 +45,7 @@ internal enum class SystemAction(val event: ShortcutEvent, val namespace: String
     companion object {
         /**
          * Letting go of the buttons sooner cancels the phone's action. Holding them this long still runs it, which is
-         * the way to a screenshot when Shizuku died and nobody could put the delay back.
+         * the way to a screenshot when the phone lost its power and nobody could put the delay back.
          */
         val WAIT = Delay.Set(ms = 3_000)
 

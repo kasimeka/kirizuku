@@ -20,8 +20,9 @@ import kotlinx.coroutines.launch
  * delay that makes a system action wait.
  */
 internal suspend fun keepSystemActionsWaiting(context: Context, events: Set<ShortcutEvent>) {
-    val namespaces = SystemAction.entries.filter { it.event in events }.mapTo(mutableSetOf()) { it.namespace }
-    if (namespaces.isEmpty()) return
+    val actions = SystemAction.entries.filter { it.event in events }
+    if (actions.isEmpty()) return
+    val namespaces = actions.mapTo(mutableSetOf()) { it.namespace }
     coroutineScope {
         val looks = Channel<Unit>(Channel.CONFLATED)
         launch {
@@ -39,7 +40,16 @@ internal suspend fun keepSystemActionsWaiting(context: Context, events: Set<Shor
                 context.contentResolver.unregisterContentObserver(observer)
             }
         }
-        syncAfterEach(looks, SystemAction::pauseAfter) { Shortcuts.syncSystemActions(context) }
+        val putBacks = actions.mapNotNull { action -> PutBackProcess.start(action)?.let { action to it } }
+        try {
+            syncAfterEach(looks, SystemAction::pauseAfter) {
+                Shortcuts.syncSystemActions(context).also {
+                    putBacks.forEach { (action, putBack) -> putBack.remember(Shortcuts.delayBefore(context, action)) }
+                }
+            }
+        } finally {
+            putBacks.forEach { (_, putBack) -> putBack.close() }
+        }
     }
 }
 
