@@ -41,6 +41,41 @@ class BinderHandoverPolicyTest {
         )
     }
 
+    private class CountedProviders(private val there: Boolean = true) : ExternalProviders<String> {
+        /** Taken and not given back, by user. */
+        val held = mutableMapOf<Int, Int>()
+
+        override fun take(name: String, userId: Int): String? {
+            if (!there) return null
+            held.merge(userId, 1, Int::plus)
+            return name
+        }
+
+        override fun release(name: String, userId: Int) {
+            held.merge(userId, -1, Int::plus)
+        }
+    }
+
+    @Test
+    fun `a provider is given back in the user it was taken in, whatever the hand-over makes of it`() {
+        val providers = CountedProviders()
+        assertEquals("app.shizuku", providers.lend("app.shizuku", 10, onReleaseFailed = { throw it }) { it })
+        assertEquals(mapOf(10 to 0), providers.held)
+
+        val failed = runCatching {
+            providers.lend("app.shizuku", 10, onReleaseFailed = { throw it }) { error("the app's provider threw") }
+        }
+        assertEquals("the app's provider threw", failed.exceptionOrNull()?.message)
+        assertEquals(mapOf(10 to 0), providers.held)
+    }
+
+    @Test
+    fun `a provider that is not there is not given back`() {
+        val providers = CountedProviders(there = false)
+        assertEquals(null, providers.lend("app.shizuku", 10, onReleaseFailed = { throw it }) { it })
+        assertEquals(emptyMap<Int, Int>(), providers.held)
+    }
+
     @Test
     fun `unlocked trigger never force-stops the manager`() {
         assertEquals(

@@ -1,8 +1,11 @@
 package rikka.shizuku.server
 
+import android.app.IActivityManager
+import android.content.Context
 import android.content.IContentProvider
 import android.os.Binder
 import android.os.IBinder
+import android.os.ServiceManager
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -39,6 +42,61 @@ fun decideManagerRetry(
     } else {
         ManagerHandoverAction.FORCE_STOP_AND_RETRY
     }
+
+/** Where an app's provider is taken from for a hand-over, and given back to. */
+interface ExternalProviders<P : Any> {
+    fun take(name: String, userId: Int): P?
+
+    /** Android frees a provider only in the user it was taken in; one that is held keeps its app from ever sleeping. */
+    fun release(name: String, userId: Int)
+}
+
+/** What [use] makes of the provider, which is given back whatever happens; [use] gets null when there is none. */
+fun <P : Any, R> ExternalProviders<P>.lend(
+    name: String,
+    userId: Int,
+    onReleaseFailed: (Throwable) -> Unit,
+    use: (P?) -> R,
+): R {
+    val provider = take(name, userId)
+    return try {
+        use(provider)
+    } finally {
+        if (provider != null) {
+            try {
+                release(name, userId)
+            } catch (
+                // The hand-over is decided; only the provider's release failed.
+                @Suppress("TooGenericExceptionCaught") tr: Throwable) {
+                onReleaseFailed(tr)
+            }
+        }
+    }
+}
+
+private object PlatformProviders : ExternalProviders<IContentProvider> {
+    // system_server keys external providers by token in a HashMap, and BinderProxy has no hashCode, so removal
+    // would never match; a null token makes it use a count instead.
+    private val TOKEN: IBinder? = null
+
+    override fun take(name: String, userId: Int): IContentProvider? =
+        ActivityManagerApis.getContentProviderExternal(name, userId, TOKEN, name)
+
+    /** By name: the hidden API stubs know only the call without a user, which looks in the caller's own. */
+    override fun release(name: String, userId: Int) {
+        val activityManager = IActivityManager.Stub.asInterface(ServiceManager.getService(Context.ACTIVITY_SERVICE))
+        val _ =
+            IActivityManager::class
+                .java
+                .getMethod(
+                    "removeContentProviderExternalAsUser",
+                    String::class.java,
+                    IBinder::class.java,
+                    Int::class.javaPrimitiveType,
+                )
+                .invoke(activityManager, name, TOKEN, userId)
+    }
+}
 
 /**
  * Hands the server's [binder] to the manager and to apps, through their providers; each hand-over is one record. Apps
@@ -150,29 +208,31 @@ class BinderHandover(
         }
 
         val name = "$packageName.shizuku"
-        var provider: IContentProvider? = null
-        // system_server keys external providers by token in a HashMap, and BinderProxy has no hashCode, so removal
-        // would never match; a null token makes it use a count instead.
-        val token: IBinder? = null
-
         var failure: Throwable? = null
         val result: Handover =
             try {
-                provider = ActivityManagerApis.getContentProviderExternal(name, userId, token, name)
-                when {
-                    provider == null -> NO_PROVIDER
-                    !provider.asBinder().pingBinder() -> PROVIDER_DEAD
-                    else -> {
-                        val reply =
-                            IContentProviderCompat.call(
-                                provider,
-                                null,
-                                name,
-                                "sendBinder",
-                                null,
-                                deliveryBundle(binder),
-                            )
-                        if (reply == null) NOT_TAKEN else TAKEN
+                PlatformProviders.lend(
+                    name,
+                    userId,
+                    onReleaseFailed = {
+                        Log.event(ServerEvent.ProviderReleaseFailed(packageName, userId, it.cause ?: it))
+                    },
+                ) { provider ->
+                    when {
+                        provider == null -> NO_PROVIDER
+                        !provider.asBinder().pingBinder() -> PROVIDER_DEAD
+                        else -> {
+                            val reply =
+                                IContentProviderCompat.call(
+                                    provider,
+                                    null,
+                                    name,
+                                    "sendBinder",
+                                    null,
+                                    deliveryBundle(binder),
+                                )
+                            if (reply == null) NOT_TAKEN else TAKEN
+                        }
                     }
                 }
             } catch (
@@ -180,16 +240,6 @@ class BinderHandover(
                 @Suppress("TooGenericExceptionCaught") tr: Throwable) {
                 failure = tr
                 FAILED
-            } finally {
-                if (provider != null) {
-                    try {
-                        ActivityManagerApis.removeContentProviderExternal(name, token)
-                    } catch (
-                        // The hand-over is decided; only the provider's release failed.
-                        @Suppress("TooGenericExceptionCaught") tr: Throwable) {
-                        Log.event(ServerEvent.ProviderReleaseFailed(packageName, userId, tr))
-                    }
-                }
             }
 
         val record = ServerBinder.of(packageName, userId, to, trigger, attempt, result)
