@@ -6,17 +6,21 @@ import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.ShellEvent
 import moe.shizuku.manager.log.Spooled
 import rikka.shizuku.Shizuku
+import rikka.shizuku.ShizukuCallException
 
 /** The shell user, through Shizuku. */
 object ShizukuShell : Shell {
 
-    /** Null when the command couldn't run at all (server down, permission denied, no output). */
+    /** Null when the command couldn't run at all (server down or gone meanwhile, permission denied, no output). */
     override fun output(command: String): String? {
         val process = newShellProcess(command) ?: return null
 
         return try {
             process.inputStream.bufferedReader().use { it.readText() }.trim().ifEmpty { null }
         } catch (e: IOException) {
+            Log.event(ShellEvent(COMMAND_FAILED, error = ErrorClass.of(e)))
+            null
+        } catch (e: ShizukuCallException) {
             Log.event(ShellEvent(COMMAND_FAILED, error = ErrorClass.of(e)))
             null
         } finally {
