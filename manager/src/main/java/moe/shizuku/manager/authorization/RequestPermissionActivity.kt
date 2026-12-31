@@ -5,6 +5,7 @@ import android.app.Dialog
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
+import android.os.IBinder
 import android.os.Process
 import android.os.SystemClock
 import android.text.method.LinkMovementMethod
@@ -27,6 +28,7 @@ import moe.shizuku.manager.ktx.toHtml
 import moe.shizuku.manager.log.ClientEvent
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.start.liveServerKind
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.labelOrPackage
 import moe.shizuku.manager.utils.promptLabelHtml
@@ -36,6 +38,7 @@ import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuManager
 import rikka.shizuku.ShizukuPermission
 import rikka.shizuku.protocol.PermissionDecision
+import rikka.shizuku.server.PowerLevel
 
 class RequestPermissionActivity : AppActivity() {
 
@@ -50,6 +53,11 @@ class RequestPermissionActivity : AppActivity() {
 
     private var tooEarly: Toast? = null
 
+    /**
+     * The server that asks. An answer that another one gets, which may run as root, would be for a question unasked.
+     */
+    private var askedBy: IBinder? = null
+
     // A binder call rethrows whatever the server threw; the request is then left to time out on the client.
     @Suppress("TooGenericExceptionCaught")
     private fun setResult(request: PermissionRequest, allowed: Boolean, onetime: Boolean): Boolean {
@@ -58,6 +66,7 @@ class RequestPermissionActivity : AppActivity() {
                 if (allowed) Allowed else Denied,
                 if (onetime) OneTime else Permanent,
             )
+        if (Shizuku.binder != askedBy) return false
         return try {
             ShizukuManager.dispatchPermissionConfirmationResult(
                 request.uid,
@@ -117,6 +126,10 @@ class RequestPermissionActivity : AppActivity() {
             false
         }
 
+    /** What a yes gives is what the server has. */
+    private suspend fun askedLevel(): PowerLevel =
+        withContext(Dispatchers.IO) { if (liveServerKind() == ROOT) PowerLevel.ROOT else PowerLevel.ADB }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.enableOverlayProtection()
@@ -127,12 +140,14 @@ class RequestPermissionActivity : AppActivity() {
             return
         }
         lifecycleScope.launch {
+            val hasServer = waitForBinder()
+            askedBy = Shizuku.binder
             when {
-                !waitForBinder() -> {
+                !hasServer -> {
                     if (Shizuku.binder != null) refuse(request)
                     finish()
                 }
-                checkSelfPermission() -> showConfirmation(request)
+                checkSelfPermission() -> showConfirmation(request, askedLevel())
                 else -> refuse(request)
             }
         }
@@ -142,7 +157,7 @@ class RequestPermissionActivity : AppActivity() {
         val _ = setResult(request, allowed = false, onetime = true)
     }
 
-    private fun showConfirmation(request: PermissionRequest) {
+    private fun showConfirmation(request: PermissionRequest, level: PowerLevel) {
         val app = request.app
         val label = promptLabelHtml(app.labelOrPackage(packageManager), app.packageName)
 
@@ -163,7 +178,8 @@ class RequestPermissionActivity : AppActivity() {
                 title.text =
                     HtmlCompat.fromHtml(
                         getString(
-                            R.string.permission_warning_template,
+                            if (level == PowerLevel.ROOT) R.string.permission_warning_template_root
+                            else R.string.permission_warning_template,
                             label.value,
                             getString(R.string.permission_group_description),
                         )
@@ -206,10 +222,14 @@ class RequestPermissionActivity : AppActivity() {
                     when (lifetime) {
                         GrantLifetime.Permanent -> {
                             val _ = setResult(request, allowed = true, onetime = false)
+                            RootGrants.sync()
                         }
                         is GrantLifetime.Timed -> {
                             // The server answers the app only for a grant that it made.
-                            if (!TemporaryGrants.grant(request.uid, lifetime, request.prompt)) refuse(request)
+                            val isSameServer = Shizuku.binder == askedBy
+                            if (!isSameServer || !TemporaryGrants.grant(request.uid, lifetime, request.prompt)) {
+                                refuse(request)
+                            }
                         }
                     }
                 }

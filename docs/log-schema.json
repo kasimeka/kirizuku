@@ -775,7 +775,8 @@
                 "values": [
                     "wireless",
                     "usb",
-                    "loopback"
+                    "loopback",
+                    "root"
                 ],
                 "required": true
             },
@@ -1273,7 +1274,8 @@
                 "values": [
                     "wireless",
                     "usb",
-                    "loopback"
+                    "loopback",
+                    "root"
                 ],
                 "required": true
             },
@@ -1299,6 +1301,7 @@
                     "second_connect",
                     "settings",
                     "setup_loopback",
+                    "setup_root",
                     "setup_wireless",
                     "start_actions",
                     "switch",
@@ -1558,12 +1561,17 @@
                 "type": "enum",
                 "values": [
                     "wrong_uid",
+                    "drop",
                     "pipe",
                     "fork",
                     "app_process",
                     "apk_path",
                     "other"
                 ],
+                "required": false
+            },
+            "su_exit_code": {
+                "type": "integer",
                 "required": false
             },
             "starter_warnings": {
@@ -1609,6 +1617,13 @@
                     "connection_lost",
                     "usb_without_port",
                     "no_wireless_port",
+                    "root_not_there",
+                    "root_gone",
+                    "root_refused",
+                    "root_unanswered",
+                    "root_cannot_drop",
+                    "root_starter",
+                    "root_server_stays",
                     "other"
                 ],
                 "required": false
@@ -1641,6 +1656,7 @@
                     "second_connect",
                     "settings",
                     "setup_loopback",
+                    "setup_root",
                     "setup_wireless",
                     "start_actions",
                     "switch",
@@ -1658,7 +1674,8 @@
                 "values": [
                     "wireless",
                     "usb",
-                    "loopback"
+                    "loopback",
+                    "root"
                 ],
                 "required": true
             },
@@ -1719,6 +1736,10 @@
                 "type": "integer",
                 "required": false
             },
+            "dropped": {
+                "type": "boolean",
+                "required": false
+            },
             "old_servers_found": {
                 "type": "integer",
                 "required": false
@@ -1777,7 +1798,8 @@
                     "fork",
                     "app_process",
                     "wrong_uid",
-                    "apk_path"
+                    "apk_path",
+                    "drop"
                 ],
                 "required": false
             },
@@ -1977,6 +1999,7 @@
                     "skip_not_run_since_boot",
                     "defer_until_unlock",
                     "skip_breaker_open",
+                    "skip_root_not_given",
                     "skip_waiting_for_wifi",
                     "skip_hiding",
                     "skip_start_in_flight",

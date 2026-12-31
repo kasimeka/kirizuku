@@ -72,11 +72,15 @@ enum class UserAccess {
     USER_BLOCKED,
 }
 
-/** What the manager reads from the server: the policy, the users it applies to, and the server's API version label. */
+/**
+ * What the manager reads from the server: the policy, the users it applies to, and the server's API version label and
+ * powers.
+ */
 data class AccessState(
     val policy: AccessPolicy,
     val users: List<DeviceUser>,
     val serverApiVersion: String? = null,
+    val power: ServerPower = ServerPower.ADB,
 ) {
     /** Evaluates the full server access policy for [userId] as an exhaustive [UserAccess] value. */
     fun accessForUser(userId: Int): UserAccess {
@@ -95,6 +99,7 @@ data class AccessState(
             putIntArray(KEY_USER_IDS, users.map { it.id }.toIntArray())
             putStringArrayList(KEY_USER_NAMES, ArrayList(users.map { it.name }))
             putStringArrayList(KEY_USER_KINDS, ArrayList(users.map { it.kind.wire }))
+            putString(KEY_POWER, power.wire)
             serverApiVersion?.let { putString(KEY_SERVER_API_VERSION, it) }
         }
 
@@ -104,6 +109,7 @@ data class AccessState(
         private const val KEY_USER_IDS = "access_user_ids"
         private const val KEY_USER_NAMES = "access_user_names"
         private const val KEY_USER_KINDS = "access_user_kinds"
+        private const val KEY_POWER = "server_power"
         private const val KEY_SERVER_API_VERSION = "server_api_version"
 
         /** Null when the bundle is not one [toBundle] wrote. */
@@ -119,6 +125,8 @@ data class AccessState(
                 AccessPolicy(bundle.getBoolean(KEY_PAUSED), served),
                 users,
                 bundle.getString(KEY_SERVER_API_VERSION),
+                // A server from before root was one of the shell's.
+                ServerPower.fromWire(bundle.getString(KEY_POWER)) ?: ServerPower.ADB,
             )
         }
     }

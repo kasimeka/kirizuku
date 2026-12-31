@@ -1,5 +1,6 @@
 package moe.shizuku.manager.start
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
@@ -19,6 +20,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
+import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.adb.AdbEndpoint
@@ -57,8 +59,8 @@ import moe.shizuku.manager.utils.pendingActivity
 import rikka.shizuku.Shizuku
 
 /**
- * One attempt to start the server over ADB, shared by the start worker and the locked-boot foreground service; the
- * [Host] is what differs between them. Retrying is the host's job.
+ * One attempt to start the server, over ADB or with root, shared by the start worker and the locked-boot foreground
+ * service; the [Host] is what differs between them. Retrying is the host's job.
  */
 @Suppress("LongParameterList") // What the start record says about the attempt, each named at the call site.
 class AdbStartRun(
@@ -107,9 +109,9 @@ class AdbStartRun(
         if (!reserved) reserveAttempt()
         return Log.work(record, request) {
             try {
-                // Every path below writes a hidden debugging toggle back on; the watch asks for a start once nothing
-                // is hidden.
-                if (HidingWatchService.holding()) {
+                // Every path over ADB writes a hidden debugging toggle back on; the watch asks for a start once
+                // nothing is hidden.
+                if (HidingWatchService.holdsBackStart(requestedMethod)) {
                     record.outcome = DEFERRED_FOR_HIDING
                     Outcome.SUCCESS
                 } else {
@@ -122,18 +124,20 @@ class AdbStartRun(
         }
     }
 
-    /** A method is a promise about the transport: none hands over to another. */
+    /** A method over ADB is a promise about the transport: none hands over to another. */
     private enum class Transport {
         WIRELESS,
         USB,
         LOOPBACK;
 
         companion object {
-            fun of(method: ShizukuSettings.StartMethod): Transport =
+            /** Null for Root, which goes over none. */
+            fun of(method: ShizukuSettings.StartMethod): Transport? =
                 when (method) {
                     ShizukuSettings.StartMethod.USB -> USB
                     ShizukuSettings.StartMethod.LOOPBACK -> LOOPBACK
                     ShizukuSettings.StartMethod.WIRELESS -> WIRELESS
+                    ShizukuSettings.StartMethod.ROOT -> null
                 }
         }
     }
@@ -142,7 +146,10 @@ class AdbStartRun(
     private suspend fun startServer(): Outcome {
         var hunt: WirelessPortHunt? = null
         return try {
-            attempt { hunt = it }
+            when (val transport = Transport.of(requestedMethod)) {
+                null -> attemptAsRoot()
+                else -> attempt(transport) { hunt = it }
+            }
         } catch (e: CancellationException) {
             notify(host.stoppedState())
             throw e
@@ -153,9 +160,31 @@ class AdbStartRun(
         }
     }
 
-    private suspend fun attempt(onHunt: (WirelessPortHunt) -> Unit): Outcome {
+    /** Touches no debugging: neither the switches, nor the TCP port, nor the ADB key. */
+    private suspend fun attemptAsRoot(): Outcome {
         notify(RUNNING)
-        val method = Transport.of(requestedMethod)
+        ShizukuStateMachine.tell(ServerInput.StartBegan(byUser))
+        host.checkCancelled()
+        RootStarter.start(record)
+        settled()
+        return SUCCESS
+    }
+
+    /** The starter is through: waits for its server, and does what follows a start. */
+    private suspend fun settled() {
+        Starter.waitForBinder()
+        // Asked before the binder, the server is not there yet and the pids read nothing.
+        AdbStarter.recordStartedPids(record)
+
+        applicationContext.notificationManager.cancel(ShizukuReceiverStarter.NOTIFICATION_ID)
+        StartStatusReporter.succeeded()
+        reconcileAndApplyTogglesLater()
+        WatchdogGuard.startSettled()
+        record.outcome = STARTED
+    }
+
+    private suspend fun attempt(method: Transport, onHunt: (WirelessPortHunt) -> Unit): Outcome {
+        notify(RUNNING)
         val usb = method == USB
         val tcpModeWasOn = ShizukuSettings.getTcpMode()
         turnOnTcpModeForStart(applicationContext, requestedMethod)
@@ -180,16 +209,8 @@ class AdbStartRun(
         host.checkCancelled()
         val started = connectAndStart(hunt, target, usb)
         hunt.close()
-        Starter.waitForBinder()
-        // Asked before the binder, the server is not there yet and the pids read nothing.
-        AdbStarter.recordStartedPids(record)
-
-        applicationContext.notificationManager.cancel(ShizukuReceiverStarter.NOTIFICATION_ID)
-        StartStatusReporter.succeeded()
-        reconcileAndApplyTogglesLater()
+        settled()
         checkServerStayed(started, usb)
-        WatchdogGuard.startSettled()
-        record.outcome = STARTED
         return SUCCESS
     }
 
@@ -526,9 +547,18 @@ class AdbStartRun(
             ShizukuStateMachine.markStartFailed()
             return RETRY
         }
+        if (e is RootStartException) WatchdogGuard.rootFailed()
         val (message, kind) = failureMessage(e)
         StartStatusReporter.failed(message, kind)
-        if (SILENT_FAILURES.none { it.isInstance(e) }) showErrorNotification(applicationContext, e)
+        when {
+            // The card on Home says it to somebody who asked just now.
+            e is RootStartException -> if (!byUser) showErrorNotification(message, MainActivity::class.java)
+            SILENT_FAILURES.none { it.isInstance(e) } ->
+                showErrorNotification(
+                    "$e. ${applicationContext.getString(R.string.wadb_error_notify_dev)}",
+                    BugReportDialogActivity::class.java,
+                )
+        }
 
         val running = ShizukuStateMachine.markStartFailed() == RUNNING
         if (running) {
@@ -538,8 +568,8 @@ class AdbStartRun(
             reconcileAndApplyTogglesLater()
             return SUCCESS
         }
-        // Only pairing again helps, and the card offers that.
-        if (e is AdbPairingRequiredException) {
+        // Only pairing again helps, and the card offers that. Root that was not given is not asked for again unasked.
+        if (e is AdbPairingRequiredException || e is RootStartException) {
             record.outcome = FAILED
             clearProgress()
             return FAILURE
@@ -554,6 +584,8 @@ class AdbStartRun(
     private fun failureOf(e: Exception): StartFailure =
         when (e) {
             is AdbPairingRequiredException -> PAIRING_REQUIRED
+            is RootStartException -> e.failure.logged
+            is RootServerStaysException -> ROOT_SERVER_STAYS
             is TimeoutException -> TIMED_OUT
             is AdbdLostException -> ADBD_LOST
             is SecurityException -> NOT_AUTHORISED
@@ -568,6 +600,8 @@ class AdbStartRun(
             is AdbPairingRequiredException,
             // Pairing makes a new key where the old one cannot be read.
             is AdbKeyException -> pairing
+            is RootStartException -> applicationContext.getString(e.failure.message) to StartFailureKind.ROOT
+            is RootServerStaysException -> generic(R.string.start_failed_root_server_stays)
             is TimeoutException -> timeoutMessage()
             is AdbdLostException -> generic(R.string.start_failed_adbd_lost)
             is SecurityException -> generic(R.string.start_failed_no_auth)
@@ -715,13 +749,12 @@ class AdbStartRun(
             }
     }
 
-    private fun showErrorNotification(context: Context, e: Exception) {
+    private fun showErrorNotification(message: String, opens: Class<out Activity>) {
+        val context = applicationContext
         val nm = ShizukuReceiverStarter.startChannel(context)
-        val msgNotif =
-            "${context.getString(startMethodLabelRes(requestedMethod))} · " +
-                "$e. ${context.getString(R.string.wadb_error_notify_dev)}"
+        val msgNotif = "${context.getString(startMethodLabelRes(requestedMethod))} · $message"
         val intent =
-            Intent(context, BugReportDialogActivity::class.java).apply {
+            Intent(context, opens).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             }
         val notification =
@@ -882,6 +915,7 @@ class AdbStartRun(
                 TimeoutException::class,
                 AdbPairingRequiredException::class,
                 AdbdLostException::class,
+                RootServerStaysException::class,
             )
 
         val NOTIFICATION_ID = NotificationId.START_WORK.value

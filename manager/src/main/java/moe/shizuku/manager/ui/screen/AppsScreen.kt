@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material3.Button
@@ -46,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -59,6 +61,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.Helps
 import moe.shizuku.manager.R
+import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.authorization.AuthorizationManager
 import moe.shizuku.manager.authorization.ClientProcessInfo
 import moe.shizuku.manager.authorization.GrantAuthenticator
@@ -74,10 +77,12 @@ import moe.shizuku.manager.authorization.findActivity
 import moe.shizuku.manager.authorization.giveTo
 import moe.shizuku.manager.authorization.heldAccess
 import moe.shizuku.manager.authorization.labelRes
+import moe.shizuku.manager.authorization.packagesByUid
 import moe.shizuku.manager.authorization.remainingTime
 import moe.shizuku.manager.authorization.showGrantUntilPicker
 import moe.shizuku.manager.authorization.undone
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
+import moe.shizuku.manager.start.liveServerKind
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.AppIcon
 import moe.shizuku.manager.ui.component.AppRowLine
@@ -86,6 +91,7 @@ import moe.shizuku.manager.ui.component.BarRefresh
 import moe.shizuku.manager.ui.component.BarSearchToggle
 import moe.shizuku.manager.ui.component.BarTitle
 import moe.shizuku.manager.ui.component.CenteredMessage
+import moe.shizuku.manager.ui.component.ChipEmphasis
 import moe.shizuku.manager.ui.component.ConfirmDialog
 import moe.shizuku.manager.ui.component.EmptyMessage
 import moe.shizuku.manager.ui.component.ExpressiveSwitch
@@ -99,6 +105,7 @@ import moe.shizuku.manager.ui.component.ScreenTopBar
 import moe.shizuku.manager.ui.component.ScrollToTopButton
 import moe.shizuku.manager.ui.component.SegmentedColumn
 import moe.shizuku.manager.ui.component.SegmentedListItem
+import moe.shizuku.manager.ui.component.StatusChip
 import moe.shizuku.manager.ui.component.appLabel
 import moe.shizuku.manager.ui.component.stripHtmlTags
 import moe.shizuku.manager.ui.filter.FilterButton
@@ -122,6 +129,7 @@ import moe.shizuku.manager.users.userPackageOrOwn
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.UserHandleCompat
 import rikka.shizuku.server.AccessState
+import rikka.shizuku.server.PowerLevel
 
 @Stable
 private class AppsState(
@@ -156,6 +164,13 @@ private class AppsState(
 
     private var loadedFor: Triple<Boolean, Int, Set<Int>?>? = null
     var permanentGrantedUids by mutableStateOf(emptySet<Int>())
+
+    /** The level that the server does not run at, shown where root is in use; the switches are for the other one. */
+    var otherLevel by mutableStateOf<PowerLevel?>(null)
+    var otherAllowedUids by mutableStateOf(emptySet<Int>())
+
+    val runsAsRoot: Boolean
+        get() = otherLevel == PowerLevel.ADB
 
     suspend fun load() {
         val isRefresh = refreshing
@@ -202,6 +217,34 @@ private class AppsState(
                     .filter { uid -> runCatching { AuthorizationManager.granted(uid) }.getOrDefault(false) }
                     .toSet()
             }
+        deriveOtherLevel(apps)
+    }
+
+    private suspend fun deriveOtherLevel(apps: List<PackageInfo>) {
+        val (level, allowed) =
+            withContext(Dispatchers.IO) {
+                val runsAsRoot = liveServerKind() == ROOT
+                val other = if (runsAsRoot) PowerLevel.ADB else PowerLevel.ROOT
+                val allowed = AuthorizationManager.allowedAt(other, apps)
+                val usesRoot = runsAsRoot || allowed.isNotEmpty() || ShizukuSettings.getRootWorked()
+                other.takeIf { usesRoot } to allowed
+            }
+        otherLevel = level
+        otherAllowedUids = allowed
+    }
+
+    /** Blocking. */
+    private fun setOther(level: PowerLevel, uid: Int, allowed: Boolean) =
+        AuthorizationManager.setAllowedAt(level, uid, all.packagesByUid()[uid].orEmpty(), allowed)
+
+    fun changeOther(uid: Int, allowed: Boolean) {
+        val level = otherLevel ?: return
+        scope.launch {
+            val host = context as? ComponentActivity ?: return@launch
+            if (allowed && !GrantAuthenticator.authenticate(host)) return@launch
+            withContext(Dispatchers.IO) { setOther(level, uid, allowed) }
+            version++
+        }
     }
 
     fun refresh() {
@@ -288,6 +331,8 @@ private class AppsState(
             val host = context as? ComponentActivity ?: return@launch
             if (grant && !GrantAuthenticator.authenticate(host)) return@launch
             val uids = apps.map { it.applicationInfo!!.uid }
+            val other = otherLevel
+            val otherBefore = otherAllowedUids
             val (before, limited) =
                 withContext(Dispatchers.IO) {
                     val before = heldAccess(uids).changedBy(grant)
@@ -314,7 +359,11 @@ private class AppsState(
             if (result != SnackbarResult.ActionPerformed) return@launch
             // Undoing a revoke is a new grant, so it is authenticated too.
             if (before.values.any { it != HeldAccess.None } && !GrantAuthenticator.authenticate(host)) return@launch
-            val _ = withContext(Dispatchers.IO) { setAccess(before) }
+            withContext(Dispatchers.IO) {
+                val _ = setAccess(before)
+                // What was allowed or taken away at the one level may have moved the other.
+                if (other != null) before.keys.forEach { setOther(other, it, it in otherBefore) }
+            }
             version++
         }
     }
@@ -611,6 +660,9 @@ private fun AppRow(state: AppsState, pi: PackageInfo, oneTime: Boolean) {
                                 onClick = { state.toggleProcesses(uid) },
                             )
                         }
+                        if (granted && state.runsAsRoot) {
+                            StatusChip(stringResource(R.string.transport_root), emphasis = ChipEmphasis.WARN)
+                        }
                         AppStatusChips(
                             pi,
                             hidden = false,
@@ -629,6 +681,12 @@ private fun AppRow(state: AppsState, pi: PackageInfo, oneTime: Boolean) {
                 },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )
+            val otherLevel = state.otherLevel
+            val otherAllowed = uid in state.otherAllowedUids
+            val isDecided = granted || otherAllowed
+            if (otherLevel != null && isDecided && !selectionMode) {
+                OtherLevelRow(otherLevel, otherAllowed) { state.changeOther(uid, it) }
+            }
             if (expanded && processes.isNotEmpty()) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 processes.forEach { process ->
@@ -637,6 +695,24 @@ private fun AppRow(state: AppsState, pi: PackageInfo, oneTime: Boolean) {
             }
         }
     }
+}
+
+/** What an app may do when Shizuku runs the other way than it does now. */
+@Composable
+private fun OtherLevelRow(level: PowerLevel, allowed: Boolean, onChange: (Boolean) -> Unit) {
+    val (title, summary) =
+        when (level) {
+            PowerLevel.ROOT -> R.string.level_root to R.string.level_root_summary
+            PowerLevel.ADB -> R.string.level_adb to R.string.level_adb_summary
+        }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    ListItem(
+        modifier = Modifier.toggleable(value = allowed, role = Role.Switch, onValueChange = onChange),
+        content = { Text(stringResource(title), style = MaterialTheme.typography.bodyMedium) },
+        supportingContent = { Text(stringResource(summary)) },
+        trailingContent = { ExpressiveSwitch(checked = allowed, onCheckedChange = null) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    )
 }
 
 @Composable
@@ -778,7 +854,11 @@ private fun GrantDurationDialog(state: AppsState, pi: PackageInfo) {
                 (dialogView.parent as? DialogWindowProvider)?.window?.enableOverlayProtection()
                 onDispose {}
             }
-            Text(stringResource(R.string.grant_duration_title))
+            Text(
+                stringResource(
+                    if (state.runsAsRoot) R.string.grant_duration_title_root else R.string.grant_duration_title
+                )
+            )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

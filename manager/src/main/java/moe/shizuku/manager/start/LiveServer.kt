@@ -1,16 +1,43 @@
 package moe.shizuku.manager.start
 
 import android.content.Context
+import android.os.IBinder
+import android.os.SystemClock
 import androidx.annotation.StringRes
 import java.net.InetSocketAddress
 import java.net.Socket
 import moe.shizuku.manager.R
+import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.authorization.AuthorizationManager
 import moe.shizuku.manager.start.StartConfigPolicy.ServerKind
 import moe.shizuku.manager.utils.EnvironmentUtils
 import rikka.shizuku.Shizuku
+import rikka.shizuku.ShizukuManager
+import rikka.shizuku.server.ServerPower
+
+/**
+ * How the watchdog brings back a server that was this: one that root started must not have debugging switched on for
+ * it.
+ */
+fun ServerKind.comesBackWith(default: ShizukuSettings.StartMethod): ShizukuSettings.StartMethod =
+    when (this) {
+        ROOT,
+        ROOT_DROPPED -> ShizukuSettings.StartMethod.ROOT
+        ADB,
+        NOT_RUNNING -> default
+    }
 
 /** What runs now, asked of the server itself rather than of any record of how it was started. */
-fun liveServerKind(): ServerKind = StartConfigPolicy.serverKind(Shizuku.pingBinder())
+fun liveServerKind(): ServerKind {
+    val binder = Shizuku.binder?.takeIf { it.pingBinder() } ?: return NOT_RUNNING
+    val known = lastAsked?.takeIf { it.first == binder }?.second
+    val power = known ?: AuthorizationManager.accessState()?.power?.also { lastAsked = binder to it }
+    // One that does not say is of a version from before root.
+    return StartConfigPolicy.serverKind(power ?: ServerPower.ADB)
+}
+
+/** The server that was asked last and its answer, which holds for as long as it runs. */
+@Volatile private var lastAsked: Pair<IBinder, ServerPower>? = null
 
 /**
  * The ADB environment as the phone has it now. The two switches can be passed in by a caller that already watches them
@@ -28,12 +55,31 @@ fun Context.liveAdbEnvironment(
         server = liveServerKind(),
     )
 
-/** "adb"; null when nothing runs. */
+/**
+ * Asks a server that runs as root to leave, for one of the shell's to take its place: the shell cannot end it, and
+ * there is never more than one. Blocks for as long as that takes; whether no such server is left.
+ */
+internal fun endRootServer(): Boolean {
+    val old = Shizuku.binder ?: return true
+    if (liveServerKind() != ROOT) return true
+    // It may be gone before it answers.
+    val _ = runCatching { ShizukuManager.exit() }
+    val until = SystemClock.elapsedRealtime() + ROOT_SERVER_LEAVES_MS_MAX
+    while (old.pingBinder() && SystemClock.elapsedRealtime() < until) Thread.sleep(ROOT_SERVER_POLL_MS)
+    return !old.pingBinder()
+}
+
+private const val ROOT_SERVER_LEAVES_MS_MAX = 3_000L
+private const val ROOT_SERVER_POLL_MS = 50L
+
+/** "adb" or "root"; null when nothing runs. */
 @StringRes
 fun ServerKind.labelRes(): Int? =
     when (this) {
         NOT_RUNNING -> null
         ADB -> R.string.transport_adb
+        ROOT -> R.string.transport_root
+        ROOT_DROPPED -> R.string.transport_root_dropped
     }
 
 /** What the running server is, or null when nothing runs. */

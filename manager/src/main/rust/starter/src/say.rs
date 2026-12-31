@@ -38,6 +38,11 @@ pub enum Say<'a> {
     Starting,
     NoPipe,
     NoFork,
+    /// The call that failed, and its errno: the server was to run without root's powers, and none was started.
+    CannotDrop {
+        call: &'static str,
+        errno: i32,
+    },
     CannotExec {
         path: &'a [u8],
         errno: i32,
@@ -69,6 +74,7 @@ impl Say<'_> {
             | Self::CannotAccess(_)
             | Self::NoPipe
             | Self::NoFork
+            | Self::CannotDrop { .. }
             | Self::CannotExec { .. }
             | Self::GaveUp(_)
             | Self::Signalled { .. }
@@ -117,6 +123,7 @@ impl Say<'_> {
             | Self::Starting
             | Self::NoPipe
             | Self::NoFork
+            | Self::CannotDrop { .. }
             | Self::CannotExec { .. }
             | Self::GaveUp(_)
             | Self::ServerPid(_)
@@ -137,7 +144,7 @@ impl Say<'_> {
             Self::LogStart => out.text("info: ---- start ----\n"),
             Self::LogIs(path) => out.around("info: starter log is ", path, "\n"),
             Self::NoLogPlace(dir) => out.around("warn: no writable place for the starter's log in ", dir, "\n"),
-            Self::WrongUid(uid) => writeln!(out, "fatal: run Shizuku from the adb shell user (uid={uid})."),
+            Self::WrongUid(uid) => writeln!(out, "fatal: run Shizuku as root or from the adb shell user (uid={uid})."),
             Self::AlreadyLocked => out.text("info: another starter is already running, exiting\n"),
             Self::LockFailed(errno) => {
                 writeln!(out, "warn: could not acquire starter lock (errno={errno}), continuing")
@@ -158,6 +165,7 @@ impl Say<'_> {
             Self::Starting => out.text("info: starting server...\n"),
             Self::NoPipe => out.text("fatal: can't create pipe\n"),
             Self::NoFork => out.text("fatal: can't fork\n"),
+            Self::CannotDrop { call, errno } => writeln!(out, "fatal: can't drop root's powers ({call}: {errno})"),
             Self::CannotExec { path, errno, message } => {
                 out.around("warn: can't exec ", path, "")?;
                 write!(out, " ({errno}: ")?;
@@ -252,7 +260,7 @@ mod tests {
             (Say::LogStart, "info: ---- start ----\n"),
             (Say::LogIs(b"/s/starter.log"), "info: starter log is /s/starter.log\n"),
             (Say::NoLogPlace(b"/s/files"), "warn: no writable place for the starter's log in /s/files\n"),
-            (Say::WrongUid(10_123), "fatal: run Shizuku from the adb shell user (uid=10123).\n"),
+            (Say::WrongUid(10_123), "fatal: run Shizuku as root or from the adb shell user (uid=10123).\n"),
             (Say::Begin, "info: starter begin\n"),
             (Say::Checking, "info: checking for existing server processes...\n"),
             (Say::Found(42), "info: found active server process 42\n"),

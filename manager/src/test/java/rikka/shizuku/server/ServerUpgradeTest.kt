@@ -39,7 +39,11 @@ class ServerUpgradeTest {
         assertEquals(UpgradeDecision.Relaunch(newApk, newStarter), decision)
         assertEquals(
             listOf("/system/bin/setsid", newStarter.value, "--apk=${newApk.value}"),
-            upgradeCommand(decision as UpgradeDecision.Relaunch),
+            upgradeCommand(decision as UpgradeDecision.Relaunch, ServerPower.ROOT),
+        )
+        assertEquals(
+            listOf("/system/bin/setsid", newStarter.value, "--apk=${newApk.value}", "--drop"),
+            upgradeCommand(decision, ServerPower.ROOT_DROPPED),
         )
     }
 

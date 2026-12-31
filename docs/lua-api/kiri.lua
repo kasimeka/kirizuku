@@ -663,7 +663,8 @@ function ui.drawer(props) end
 ---@alias KiriFileSort "name" | "modified" | "size" | "extension"
 ---@alias KiriInstallLocation "auto" | "internal" | "shared"
 ---@alias KiriMonetStyle "TONAL_SPOT" | "VIBRANT" | "EXPRESSIVE" | "SPRITZ" | "RAINBOW" | "FRUIT_SALAD" | "CONTENT" | "MONOCHROMATIC" | "FIDELITY"
----@alias KiriRebootMode "normal" | "recovery" | "bootloader"
+--- `soft` restarts Android and not the phone, and needs a server that runs as root.
+---@alias KiriRebootMode "normal" | "recovery" | "bootloader" | "soft"
 ---@alias KiriRotationMode "off" | "auto" | "portrait" | "landscape"
 --- A button alone counts as it comes up within half a second, with no other pressed meanwhile; two together as the second
 --- goes down.
@@ -2512,7 +2513,7 @@ function pins.toggle(args) end
 function pins.clear() end
 
 ---@class KiriPowerNamespace
----@field reboot_mode KiriEnum<KiriRebootMode> | { normal: "normal", recovery: "recovery", bootloader: "bootloader" }
+---@field reboot_mode KiriEnum<KiriRebootMode> | { normal: "normal", recovery: "recovery", bootloader: "bootloader", soft: "soft" }
 local power = {}
 
 --- Needs `power.actions`, and asks the user.
@@ -2527,6 +2528,11 @@ function power.shutdown() end
 --- Needs `power.actions`, and asks the user.
 ---@return KiriOk<nil> | KiriErr
 function power.screen_off() end
+
+--- Needs a server that runs as root.
+--- Needs `power.actions`, and asks the user.
+---@return KiriOk<nil> | KiriErr
+function power.restart_system_ui() end
 
 ---@class KiriPrefsNamespace
 local prefs = {}

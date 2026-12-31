@@ -5,6 +5,7 @@ use core::fmt::{self, Display};
 use log::{Errno, Event, Fields, Level};
 
 use crate::exit::ExitCode;
+use crate::identity::DropStep;
 
 /// The system call that failed, as the record's `error` names it with its errno.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,10 +16,11 @@ pub enum Call {
     Fork,
     Setenv,
     Execvp,
+    Drop(DropStep),
 }
 
 impl Call {
-    const fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Self::Readlink => "readlink",
             Self::Access => "access",
@@ -26,6 +28,7 @@ impl Call {
             Self::Fork => "fork",
             Self::Setenv => "setenv",
             Self::Execvp => "execvp",
+            Self::Drop(step) => step.name(),
         }
     }
 }
@@ -47,7 +50,7 @@ impl Display for Failure {
 pub struct OldServers {
     pub found: u32,
     pub killed: u32,
-    /// Ones the shell user may not kill, and ones that would not die for another reason.
+    /// Ones this uid may not kill, and ones that would not die for another reason.
     pub unkillable: u32,
 }
 
@@ -77,6 +80,8 @@ pub struct Server {
 #[derive(Default)]
 pub struct Progress<'a> {
     pub uid: Option<u32>,
+    /// Whether the server was to run without root's powers.
+    pub dropped: Option<bool>,
     pub package: Option<&'a [u8]>,
     pub stdout_log: Option<&'a [u8]>,
     pub apk_path: Option<&'a [u8]>,
@@ -134,6 +139,7 @@ impl Event for StarterRun<'_> {
     fn fields(&self, out: &mut Fields) {
         let progress = self.progress;
         out.number("uid", progress.uid.map(u64::from));
+        out.flag("dropped", progress.dropped);
         if let Some(old) = progress.old_servers {
             out.number("old_servers_found", u64::from(old.found));
             out.number("old_servers_killed", u64::from(old.killed));
@@ -172,7 +178,7 @@ mod tests {
     use log::{AppVersion, ElapsedMs, Environment, Mirror, Process, Prop, RECORD_MAX, RecordId, Stamp, WallMs, render};
     use serde_json::{Map, Value};
 
-    const ALL_EXITS: [ExitCode; 7] = [
+    const ALL_EXITS: [ExitCode; 8] = [
         ExitCode::Success,
         ExitCode::SelfPath,
         ExitCode::SetClasspath,
@@ -180,6 +186,7 @@ mod tests {
         ExitCode::AppProcess,
         ExitCode::WrongUid,
         ExitCode::ApkPath,
+        ExitCode::Drop,
     ];
 
     fn environment() -> Environment {
@@ -214,6 +221,7 @@ mod tests {
     fn full() -> Progress<'static> {
         Progress {
             uid: Some(2000),
+            dropped: Some(false),
             package: Some(b"moe.shizuku.privileged.api"),
             stdout_log: Some(b"/storage/emulated/0/Android/data/moe.shizuku.privileged.api/files/starter.log"),
             apk_path: Some(b"/data/app/~~t/moe.shizuku.privileged.api-h/base.apk"),
@@ -281,6 +289,16 @@ mod tests {
         assert_eq!(fields["error"], "access: ENOENT");
         assert_eq!(fields["level"], "error");
         assert!(fields.get("server_pid").is_none() && fields.get("old_servers_found").is_none());
+    }
+
+    #[test]
+    fn a_drop_that_failed_names_its_call() {
+        let error = Some(Failure { call: Call::Drop(DropStep::Uid), errno: Errno(1) });
+        let progress = Progress { uid: Some(0), dropped: Some(true), error, ..Progress::default() };
+        let fields = rendered(&progress, End::Exit(ExitCode::Drop));
+        assert_eq!(fields["error"], "setresuid: EPERM");
+        assert_eq!(fields["exit_code"], "drop");
+        assert_eq!(fields["dropped"], true);
     }
 
     #[test]

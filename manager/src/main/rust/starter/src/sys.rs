@@ -5,6 +5,7 @@ use core::ffi::{CStr, c_char, c_int};
 
 use log::Errno;
 
+use crate::identity::{DropStep, ROOT_UID, SHELL_CONTEXT, SHELL_GROUPS, SHELL_UID, shell_may_regain};
 use crate::run::WatchEnd;
 use crate::say::Stream;
 use crate::server::MAX_ARGS;
@@ -29,6 +30,110 @@ fn check(result: c_int) -> Result<(), Errno> {
 pub fn uid() -> u32 {
     // SAFETY: getuid has no preconditions.
     unsafe { libc::getuid() }
+}
+
+fn effective_uid() -> u32 {
+    // SAFETY: geteuid has no preconditions.
+    unsafe { libc::geteuid() }
+}
+
+/// Does `work` as the shell user, as far as files go: what it makes is the shell's, and a link that another process
+/// of the shell's left in its folders leads root nowhere. None, with nothing done, when root cannot step aside.
+pub fn as_shell<T>(work: impl FnOnce() -> T) -> Option<T> {
+    if uid() != ROOT_UID {
+        return Some(work());
+    }
+    // SAFETY: these calls have no memory preconditions, and the process has one thread.
+    let stepped = unsafe { libc::setegid(SHELL_UID) == 0 && libc::seteuid(SHELL_UID) == 0 };
+    let done = stepped.then(work);
+    // SAFETY: as above; the real uid is still root's, so both are allowed.
+    let back = unsafe { libc::seteuid(ROOT_UID) == 0 && libc::setegid(ROOT_UID) == 0 };
+    assert!(back, "root comes back");
+    done
+}
+
+/// Takes root's process out of the app that called `su`, so that ending the app does not end the server: out of its
+/// process groups and its view of the storage, and as hard to kill as what adbd starts. Each is best effort: which of
+/// them exist depends on the device and on the root manager, which may have done it already.
+pub fn leave_app() {
+    const GROUPS: [&CStr; 7] = [
+        c"/sys/fs/cgroup/cgroup.procs",
+        c"/acct/cgroup.procs",
+        c"/dev/cg2_bpf/cgroup.procs",
+        c"/dev/memcg/apps/cgroup.procs",
+        c"/dev/cpuset/cgroup.procs",
+        c"/dev/cpuctl/cgroup.procs",
+        c"/dev/blkio/cgroup.procs",
+    ];
+    for group in GROUPS {
+        // 0 is the process that writes it.
+        let _ = write_file(group, b"0");
+    }
+    let _ = write_file(c"/proc/self/oom_score_adj", b"-1000");
+    // SAFETY: the path is a C string.
+    let init = unsafe { libc::open(c"/proc/1/ns/mnt".as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC) };
+    if init >= 0 {
+        let init = Fd(init);
+        // SAFETY: `init.0` is an open descriptor.
+        unsafe { libc::setns(init.0, libc::CLONE_NEWNS) };
+    }
+}
+
+fn write_file(path: &CStr, bytes: &[u8]) -> Result<(), Errno> {
+    // SAFETY: `path` is a C string.
+    let fd = unsafe { libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC) };
+    if fd < 0 { Err(errno()) } else { Fd(fd).write_all(bytes) }
+}
+
+/// Takes one step from root to the shell user.
+pub fn take_drop_step(step: DropStep) -> Result<(), Errno> {
+    match step {
+        DropStep::Context => write_file(c"/proc/self/attr/exec", SHELL_CONTEXT),
+        DropStep::BoundingSet => drop_bounding_set(),
+        // SAFETY: the call reads `SHELL_GROUPS.len()` group ids from `SHELL_GROUPS`.
+        DropStep::Groups => check(unsafe { libc::setgroups(SHELL_GROUPS.len(), SHELL_GROUPS.as_ptr()) }),
+        // SAFETY: setresgid has no memory preconditions.
+        DropStep::Gid => check(unsafe { libc::setresgid(SHELL_UID, SHELL_UID, SHELL_UID) }),
+        // SAFETY: setresuid has no memory preconditions.
+        DropStep::Uid => check(unsafe { libc::setresuid(SHELL_UID, SHELL_UID, SHELL_UID) }),
+        DropStep::Capabilities => clear_capabilities(),
+    }
+}
+
+fn drop_bounding_set() -> Result<(), Errno> {
+    for capability in 0..64 {
+        // SAFETY: prctl's bounding-set calls take a number and touch no memory.
+        if unsafe { libc::prctl(libc::PR_CAPBSET_READ, capability, 0, 0, 0) } < 0 {
+            // Past the last capability this kernel knows.
+            break;
+        }
+        if !shell_may_regain(capability) {
+            // SAFETY: as above.
+            check(unsafe { libc::prctl(libc::PR_CAPBSET_DROP, capability, 0, 0, 0) })?;
+        }
+    }
+    Ok(())
+}
+
+fn clear_capabilities() -> Result<(), Errno> {
+    /// `_LINUX_CAPABILITY_VERSION_3`, whose sets are two of [`Sets`].
+    const VERSION_3: u32 = 0x2008_0522;
+    #[repr(C)]
+    struct Header {
+        version: u32,
+        pid: c_int,
+    }
+    #[repr(C)]
+    struct Sets {
+        effective: u32,
+        permitted: u32,
+        inheritable: u32,
+    }
+    let mut header = Header { version: VERSION_3, pid: 0 };
+    let none = [const { Sets { effective: 0, permitted: 0, inheritable: 0 } }; 2];
+    // SAFETY: version 3 takes a header and two sets, laid out as the kernel's; it writes only to the header.
+    let result = unsafe { libc::syscall(libc::SYS_capset, &raw mut header, none.as_ptr()) };
+    if result == 0 { Ok(()) } else { Err(errno()) }
 }
 
 pub fn pid() -> i32 {
@@ -156,7 +261,7 @@ pub fn try_lock_exclusive(path: &CStr) -> Result<Option<Fd>, Errno> {
         reason = "mode_t is u16 on 32-bit Android, u32 on 64-bit; st_mode is u32 on both"
     )]
     let (format_mask, regular) = (u32::from(libc::S_IFMT), u32::from(libc::S_IFREG));
-    if (stat.st_mode & format_mask) != regular || stat.st_uid != uid() {
+    if (stat.st_mode & format_mask) != regular || stat.st_uid != effective_uid() {
         return Err(Errno(libc::EPERM));
     }
     // SAFETY: `file.0` is an open descriptor owned by `file`.
@@ -262,6 +367,12 @@ pub fn detach() {
             }
         }
     }
+}
+
+/// adbd has none, so what its shells create has the mode that they ask for.
+pub fn clear_umask() {
+    // SAFETY: umask has no memory preconditions.
+    unsafe { libc::umask(0) };
 }
 
 pub fn setenv(name: &CStr, value: &CStr) -> Result<(), Errno> {

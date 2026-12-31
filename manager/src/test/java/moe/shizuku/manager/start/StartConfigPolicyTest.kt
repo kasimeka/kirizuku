@@ -8,6 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import rikka.shizuku.server.ServerPower
 
 class StartConfigPolicyTest {
 
@@ -56,9 +57,31 @@ class StartConfigPolicyTest {
     }
 
     @Test
-    fun `a running server came through ADB`() {
-        assertEquals(ServerKind.NOT_RUNNING, StartConfigPolicy.serverKind(running = false))
-        assertEquals(ServerKind.ADB, StartConfigPolicy.serverKind(running = true))
+    fun `only a server that came through ADB dies with adbd`() {
+        val kinds =
+            listOf(null, ServerPower.ADB, ServerPower.ROOT, ServerPower.ROOT_DROPPED).map(StartConfigPolicy::serverKind)
+        assertEquals(ServerKind.entries, kinds)
+        assertEquals(listOf(ServerKind.ADB), kinds.filter { it.dependsOnAdbd })
+    }
+
+    @Test
+    fun `a start with root needs no debugging, no TCP mode and no Wi-Fi, and lets both switches go off after it`() {
+        for (tcp in listOf(false, true)) {
+            val config = Config(method = TransportMethod.ROOT, tcpMode = tcp)
+            assertEquals(
+                StartConfigPolicy.Constraints(
+                    tcpMode = Rule.NOT_APPLICABLE,
+                    waitForWifi = Rule.NOT_APPLICABLE,
+                    autoDisableUsbAfterStart = Rule.ALLOWED,
+                    autoDisableWirelessAfterStart = Rule.ALLOWED,
+                ),
+                StartConfigPolicy.evaluate(config),
+            )
+            assertEquals(
+                StartConfigPolicy.RequiredTransports(keepUsb = false, keepWireless = false),
+                StartConfigPolicy.requiredActiveTransports(config),
+            )
+        }
     }
 
     @Test
@@ -112,5 +135,24 @@ class StartConfigPolicyTest {
             StartConfigPolicy.UsbAfterStart.LEAVE,
             decide(config = usbOffLoopback.copy(method = USB)),
         )
+    }
+
+    @Test
+    fun `after a start with root USB debugging may go off as the only switch and before the unlock`() {
+        for (server in listOf(ServerKind.ROOT, ServerKind.ROOT_DROPPED)) {
+            assertEquals(
+                StartConfigPolicy.UsbAfterStart.TURN_OFF,
+                StartConfigPolicy.usbAfterStart(
+                    usbOffLoopback.copy(method = TransportMethod.ROOT, tcpMode = false),
+                    AdbEnvironment(
+                        usbDebugging = true,
+                        wirelessDebugging = false,
+                        tcpPort = AdbEnvironment.TcpPort.Unset,
+                        server = server,
+                    ),
+                    userUnlocked = false,
+                ),
+            )
+        }
     }
 }

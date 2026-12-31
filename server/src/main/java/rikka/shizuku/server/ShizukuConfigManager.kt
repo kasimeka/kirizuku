@@ -1,34 +1,24 @@
 package rikka.shizuku.server
 
 import android.content.pm.PackageInfo
-import android.content.pm.PackageManager
-import android.os.Process
 import android.os.SystemClock
-import android.system.ErrnoException
-import android.system.Os
-import android.system.OsConstants
-import android.util.AtomicFile
-import java.io.File
-import java.io.FileInputStream
-import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
-import kirizuku.log.Listing
 import kirizuku.log.Log
 import kirizuku.log.ServerEvent
 import rikka.hidden.compat.PackageManagerApis
+import rikka.shizuku.protocol.Grant
 import rikka.shizuku.protocol.PermissionFlags
 import rikka.shizuku.server.ktx.workerHandler
 import rikka.shizuku.server.util.Android17Compat
-import rikka.shizuku.server.util.InstalledPackagesCompat
-import rikka.shizuku.server.util.UsersCompat
 
 /**
- * The saved permissions: read and cleaned up once at the start, against the apps installed then, and written a while
- * after each change.
+ * The saved permissions of one level: read and cleaned up once at the start, against the apps installed then, and
+ * written a while after each change.
  */
-class ShizukuConfigManager(private val managerPackage: String?) {
+internal class ShizukuConfigManager(managerPackage: String?, val level: PowerLevel, apps: InstalledApps) {
 
-    private val config = load()
+    private val file = ConfigFile(level)
+    private val config = file.load()
 
     /** By uid. Of two for one uid in the file, the first counts. */
     private val entries: MutableMap<Int, ShizukuConfig.PackageEntry> =
@@ -36,16 +26,10 @@ class ShizukuConfigManager(private val managerPackage: String?) {
 
     private val writeRunner = Runnable { flush() }
 
-    /** Handed on once ([takeInstalledSnapshot]), so start-up lists packages only once. */
-    private var installedSnapshot: Map<Int, List<PackageInfo>>?
-
     /** Per-boot kernel UUID; changes on every reboot so persisted timed leases fail closed across reboots. */
     val bootId: BootId? = readKernelBootId()
 
     private val timedLeases = ConcurrentHashMap<Int, TimedLease>()
-
-    /** What was listed at start-up, over every user. */
-    val listing: Listing
 
     /** Read on every call an app makes, so kept as a value and replaced whole. */
     @Volatile
@@ -64,17 +48,7 @@ class ShizukuConfigManager(private val managerPackage: String?) {
     init {
         var changed = entries.size < config.packages.size
 
-        // Only a non-empty list counts as read: an unreadable one also comes back empty.
-        val installed = LinkedHashMap<Int, List<PackageInfo>>()
-        // Sampled just before each listing: an unlock in between would make a partial list look complete.
-        val user0Unlocked = UsersCompat.isUserUnlocked(0)
-        val unlockedAtListing = linkedMapOf(0 to user0Unlocked)
-        UsersCompat.getUserIdsNoThrow().forEach { userId ->
-            if (userId != 0) unlockedAtListing[userId] = UsersCompat.isUserUnlocked(userId)
-            installed[userId] = InstalledPackagesCompat.getInstalledPackagesNoThrow(PERMISSIONS, userId)
-        }
-        installedSnapshot = installed
-        listing = Listing(installed.size, installed.values.sumOf { it.size }, whileLocked = user0Unlocked == false)
+        val installed = apps.byUser
 
         // Before a user's first unlock only direct-boot aware apps are listed, so removing records (grants) then
         // would revoke every other app. Those users are cleaned up by the next start.
@@ -83,7 +57,7 @@ class ShizukuConfigManager(private val managerPackage: String?) {
             val entryUser = Uids.userId(entry.uid)
             val believed =
                 believable.getOrPut(entryUser) {
-                    (unlockedAtListing[entryUser] == true).also {
+                    apps.wasUnlocked(entryUser).also {
                         if (!it) Log.event(ServerEvent.ConfigCleanupPutOff(entryUser))
                     }
                 }
@@ -102,13 +76,14 @@ class ShizukuConfigManager(private val managerPackage: String?) {
             if (restored != null && timedLeases.size < MAX_ACTIVE_LEASES) {
                 timedLeases[entry.uid] = restored
             } else {
-                entries[entry.uid] = entry.copy(decision = decisionAfterGrant(isApiGranted(entry.uid)))
+                entries[entry.uid] = entry.copy(decision = decisionAfterGrant(isPlatformGranted(entry.uid)))
                 changed = true
             }
         }
 
         val permissionTrusted =
-            managerPackage != null &&
+            level == PowerLevel.ADB &&
+                managerPackage != null &&
                 isTrustedManagerPermission(
                     Android17Compat.getPermissionInfo(ServerConstants.PERMISSION)?.let {
                         PermissionSpec(ownerPackage = it.packageName.orEmpty(), baseProtection = it.protection)
@@ -165,18 +140,24 @@ class ShizukuConfigManager(private val managerPackage: String?) {
                 is Decision.Timed -> decision.signer
             }
         return when (
-            val saved = checkAppGrant(pinned, resolveUidSigner(entry.uid, entry.packages)) { isApiGranted(entry.uid) }
+            val saved =
+                checkAppGrant(pinned, resolveUidSigner(entry.uid, entry.packages)) { isPlatformGranted(entry.uid) }
         ) {
             SavedGrant.Holds,
             SavedGrant.Unknown -> entry
             is SavedGrant.Adopt -> entry.copy(decision = Decision.Allowed(saved.signer))
             SavedGrant.TakenBack -> entry.copy(decision = Decision.Undecided)
             SavedGrant.Void -> {
-                entry.packages.forEach {
-                    val _ =
-                        Android17Compat.revokeRuntimePermission(it, ServerConstants.PERMISSION, Uids.userId(entry.uid))
-                }
-                entry.copy(decision = decisionAfterGrant(isApiGranted(entry.uid)))
+                if (level == PowerLevel.ADB)
+                    entry.packages.forEach {
+                        val _ =
+                            Android17Compat.revokeRuntimePermission(
+                                it,
+                                ServerConstants.PERMISSION,
+                                Uids.userId(entry.uid),
+                            )
+                    }
+                entry.copy(decision = decisionAfterGrant(isPlatformGranted(entry.uid)))
             }
         }
     }
@@ -189,7 +170,7 @@ class ShizukuConfigManager(private val managerPackage: String?) {
         val uid = pi.applicationInfo?.uid ?: return false
         if (pi.requestedPermissions?.contains(ServerConstants.PERMISSION) != true) return false
 
-        return when (isApiGranted(uid)) {
+        return when (isPlatformGranted(uid)) {
             true -> {
                 val signer = resolvePackageSigner(pi.packageName, Uids.userId(uid))
                 signer != null &&
@@ -216,9 +197,18 @@ class ShizukuConfigManager(private val managerPackage: String?) {
         }
     }
 
-    /** Once; null afterwards. An empty list for a user means it could not be read. */
+    /**
+     * Whether the platform holds the API permission granted to [uid] now; null when it cannot be told. That permission
+     * stands for ADB: it says nothing about root.
+     */
+    fun isPlatformGranted(uid: Int): Boolean? = if (level == PowerLevel.ADB) isApiGranted(uid) else false
+
+    /** Every app with a decision, and which. */
     @Synchronized
-    fun takeInstalledSnapshot(): Map<Int, List<PackageInfo>>? = installedSnapshot.also { installedSnapshot = null }
+    fun decided(): Map<Int, Grant> =
+        entries.values.mapNotNull { entry -> PermissionFlags.grantOf(entry.flags)?.let { entry.uid to it } }.toMap()
+
+    @Synchronized fun grantOf(uid: Int): Grant? = entries[uid]?.let { PermissionFlags.grantOf(it.flags) }
 
     @Synchronized fun find(uid: Int): ShizukuConfig.PackageEntry? = entries[uid]
 
@@ -252,7 +242,7 @@ class ShizukuConfigManager(private val managerPackage: String?) {
         val lease = timedLeases[uid] ?: return false
         if (checkLease(lease, nowElapsed, nowWall, bootId) != LeaseCheck.EXPIRED) return false
         val _ = timedLeases.remove(uid)
-        entries[uid]?.let { entries[uid] = it.copy(decision = decisionAfterGrant(isApiGranted(uid))) }
+        entries[uid]?.let { entries[uid] = it.copy(decision = decisionAfterGrant(isPlatformGranted(uid))) }
         scheduleWriteLocked()
         return true
     }
@@ -304,7 +294,7 @@ class ShizukuConfigManager(private val managerPackage: String?) {
     @Synchronized
     fun flush() {
         workerHandler.removeCallbacks(writeRunner)
-        write(snapshot())
+        file.write(snapshot())
     }
 
     private fun scheduleWriteLocked() {
@@ -320,80 +310,6 @@ class ShizukuConfigManager(private val managerPackage: String?) {
 
     private companion object {
         const val WRITE_DELAY_MS = 10 * 1000L
-
-        const val PERMISSIONS = PackageManager.GET_PERMISSIONS.toLong()
-
-        val CONFIG_FILE = File("/data/user_de/0/com.android.shell/shizuku.json")
-        val ATOMIC_FILE = AtomicFile(CONFIG_FILE)
-
-        fun load(): ShizukuConfig {
-            // Open with O_NOFOLLOW and validate via fstat(fd) to prevent symlink-swap TOCTOU between stat and open.
-            val fd =
-                try {
-                    Os.open(CONFIG_FILE.path, OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW, 0)
-                } catch (e: ErrnoException) {
-                    if (e.errno == OsConstants.ENOENT) {
-                        Log.event(ServerEvent.ConfigCreated)
-                    } else {
-                        Log.event(ServerEvent.ConfigUnreadable(e))
-                    }
-                    return ShizukuConfig()
-                }
-            val stream = FileInputStream(fd)
-            return try {
-                val st = Os.fstat(fd)
-                val check =
-                    validateConfigFile(
-                        FileSecurityStat(
-                            isRegularFile = OsConstants.S_ISREG(st.st_mode),
-                            uid = st.st_uid,
-                            mode = st.st_mode,
-                        ),
-                        expectedUid = Process.myUid(),
-                    )
-                when (check) {
-                    ConfigFileCheck.Valid -> {
-                        val raw = stream.bufferedReader().use { it.readText() }
-                        if (raw.isBlank()) ShizukuConfig() else ShizukuConfig.fromJson(raw)
-                    }
-                    ConfigFileCheck.NotRegularFile,
-                    is ConfigFileCheck.WrongOwner,
-                    is ConfigFileCheck.UnsafePermissions -> {
-                        Log.event(ServerEvent.ConfigUnreadable(SecurityException("Rejected config file: $check")))
-                        ShizukuConfig()
-                    }
-                }
-            } catch (
-                // Whatever is wrong with the file, the server starts with no saved permissions.
-                @Suppress("TooGenericExceptionCaught") tr: Throwable) {
-                Log.event(ServerEvent.ConfigUnreadable(tr))
-                ShizukuConfig()
-            } finally {
-                // Closing FileInputStream closes the underlying FileDescriptor as well.
-                val _ = runCatching { stream.close() }
-            }
-        }
-
-        fun write(config: ShizukuConfig) {
-            val stream =
-                try {
-                    ATOMIC_FILE.startWrite()
-                } catch (e: IOException) {
-                    Log.event(ServerEvent.ConfigWriteFailed(e))
-                    return
-                }
-            try {
-                Os.fchmod(stream.fd, CONFIG_FILE_MODE)
-                stream.write(config.toJson().toString().toByteArray())
-                ATOMIC_FILE.finishWrite(stream)
-                Os.chmod(CONFIG_FILE.path, CONFIG_FILE_MODE)
-            } catch (
-                // Any failure of the write leaves the old file in place.
-                @Suppress("TooGenericExceptionCaught") tr: Throwable) {
-                Log.event(ServerEvent.ConfigWriteFailed(tr))
-                ATOMIC_FILE.failWrite(stream)
-            }
-        }
 
         /** Null when nothing could be read: the no-throw lookup answers a failure with an empty list, which revokes. */
         fun packagesStillThere(uid: Int, installed: Map<Int, List<PackageInfo>>): Set<String>? {

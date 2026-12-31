@@ -1,0 +1,136 @@
+package moe.shizuku.manager.authorization
+
+import android.content.SharedPreferences
+import android.content.pm.PackageInfo
+import androidx.core.content.edit
+import kotlin.concurrent.thread
+import moe.shizuku.manager.ShizukuApplication
+import moe.shizuku.manager.storage.Area
+import moe.shizuku.manager.storage.Keeping
+import moe.shizuku.manager.storage.KeyRule
+import moe.shizuku.manager.storage.StoredPreferences
+import moe.shizuku.manager.storage.open
+import moe.shizuku.manager.utils.ShizukuStateMachine
+import rikka.shizuku.server.PowerLevel
+
+/** Uids mean nothing on another phone, as with the permissions that the server keeps. */
+internal val STORED_ROOT_GRANTS =
+    StoredPreferences("root_grants", Area.DEVICE, listOf(KeyRule.Every(Keeping.MOMENTARY)))
+
+/** What the user decided about root for one uid. */
+internal data class RootChoice(
+    val isAllowed: Boolean,
+    /** The apps that were meant: a uid can be another app's later. */
+    val packages: Set<String>,
+    /** Whether the server that runs as root, which goes by its own record, has it too. */
+    val isTold: Boolean,
+) {
+    /** Taking root away needs no app that is still there; giving it does. */
+    fun fits(packagesNow: Set<String>): Boolean = !isAllowed || packages.any { it in packagesNow }
+
+    fun stored(): String =
+        listOf(if (isAllowed) ALLOWED else DENIED, if (isTold) TOLD else UNTOLD, packages.joinToString(PACKAGE_MARK))
+            .joinToString(FIELD_MARK)
+
+    companion object {
+        private const val ALLOWED = "allowed"
+        private const val DENIED = "denied"
+        private const val TOLD = "told"
+        private const val UNTOLD = "untold"
+        private const val FIELD_MARK = "|"
+        private const val PACKAGE_MARK = ","
+        private const val FIELDS = 3
+
+        /** Null for anything that [stored] did not write. */
+        fun parse(stored: String): RootChoice? {
+            val fields = stored.split(FIELD_MARK)
+            if (fields.size != FIELDS) return null
+            val (allowed, told, packages) = fields
+            if (allowed !in setOf(ALLOWED, DENIED) || told !in setOf(TOLD, UNTOLD)) return null
+            return RootChoice(
+                isAllowed = allowed == ALLOWED,
+                packages = packages.split(PACKAGE_MARK).filter { it.isNotEmpty() }.toSet(),
+                isTold = told == TOLD,
+            )
+        }
+    }
+}
+
+/** What a server that runs as root has yet to be told, for the apps that are there now. */
+internal fun Map<Int, RootChoice>.untold(packagesNow: Map<Int, Set<String>>): Map<Int, RootChoice> =
+    filter { (uid, choice) ->
+        !choice.isTold && choice.fits(packagesNow[uid].orEmpty())
+    }
+
+/** The uids that may use Shizuku as root, as far as they still are the apps that were meant. */
+internal fun Map<Int, RootChoice>.allowed(packagesNow: Map<Int, Set<String>>): Set<Int> =
+    filter { (uid, choice) -> choice.isAllowed && choice.fits(packagesNow[uid].orEmpty()) }.keys
+
+internal fun List<PackageInfo>.packagesByUid(): Map<Int, Set<String>> =
+    groupBy { it.applicationInfo?.uid ?: -1 }.mapValues { (_, apps) -> apps.map { it.packageName }.toSet() }
+
+/**
+ * Who may use Shizuku as root. The server that runs as root has the record that counts, in a file that only root can
+ * write. This is what the app shows of it while another server runs or none, and what it has to tell the next one.
+ */
+internal object RootGrants {
+    private val prefs: SharedPreferences by lazy {
+        STORED_ROOT_GRANTS.open(ShizukuApplication.appContext)
+    }
+
+    /** Settles this record with every server that runs as root, as soon as it is there. */
+    fun follow() {
+        ShizukuStateMachine.addListener { state ->
+            if (state == ShizukuStateMachine.State.RUNNING) thread(name = "root-grants") { sync() }
+        }
+    }
+
+    /** Blocking. Without a server that runs as root there is nothing to settle. */
+    @Synchronized
+    fun sync() {
+        if (AuthorizationManager.grantedAt(PowerLevel.ROOT) == null) return
+        val packages =
+            runCatching { AuthorizationManager.getPackages(emptyList()) }.getOrNull()?.packagesByUid() ?: return
+        read().untold(packages).forEach { (uid, choice) ->
+            val _ = AuthorizationManager.setGrantedAt(PowerLevel.ROOT, uid, choice.isAllowed)
+        }
+        // Null when the server went meanwhile: what it was not told is then kept for the next one.
+        val allowed = AuthorizationManager.grantedAt(PowerLevel.ROOT) ?: return
+        prefs.edit {
+            clear()
+            allowed.forEach { put(it, RootChoice(isAllowed = true, packages[it].orEmpty(), isTold = true)) }
+        }
+    }
+
+    /** Blocking. Those of [apps] that may use Shizuku as root. */
+    @Synchronized
+    fun allowed(apps: List<PackageInfo>): Set<Int> {
+        sync()
+        return read().allowed(apps.packagesByUid())
+    }
+
+    /** Blocking. Root can do all that ADB can, so allowing root allows ADB with it. */
+    @Synchronized
+    fun set(uid: Int, packages: Set<String>, allowed: Boolean) {
+        prefs.edit { put(uid, RootChoice(allowed, packages, isTold = false)) }
+        if (allowed) {
+            val _ = AuthorizationManager.setGrantedAt(PowerLevel.ADB, uid, true)
+        }
+        sync()
+    }
+
+    /** What may not use ADB may not use root: for a server that does not run as root, which cannot see to it. */
+    @Synchronized
+    fun adbRevoked(uid: Int) = prefs.edit { put(uid, RootChoice(isAllowed = false, emptySet(), isTold = false)) }
+
+    private fun SharedPreferences.Editor.put(uid: Int, choice: RootChoice) = putString(uid.toString(), choice.stored())
+
+    private fun read(): Map<Int, RootChoice> =
+        prefs.all
+            .mapNotNull { (key, value) ->
+                val uid = key.toIntOrNull()
+                val choice = (value as? String)?.let(RootChoice::parse)
+                if (uid == null || choice == null) null else uid to choice
+            }
+            .toMap()
+}

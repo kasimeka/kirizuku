@@ -15,6 +15,7 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.adb.STORED_ADB_KEY
+import moe.shizuku.manager.authorization.STORED_ROOT_GRANTS
 import moe.shizuku.manager.ext.app.STORED_APP_OFFERS
 import moe.shizuku.manager.ext.app.STORED_EXTENSION_APPS
 import moe.shizuku.manager.ext.cap.ExtensionPrefs
@@ -102,7 +103,12 @@ internal enum class BackupPart(@StringRes val label: Int, val items: List<Stored
 
 /** Everything the app stores: add what a feature starts to store to a [BackupPart], or here when it is never copied. */
 internal val STORED_ITEMS: List<StoredItem> =
-    BackupPart.entries.flatMap(BackupPart::items) + STORED_LOG_FILES + STORED_SIGNING_KEY + STORED_STUB + STORED_MOVE
+    BackupPart.entries.flatMap(BackupPart::items) +
+        STORED_LOG_FILES +
+        STORED_SIGNING_KEY +
+        STORED_STUB +
+        STORED_MOVE +
+        STORED_ROOT_GRANTS
 
 @StringRes
 internal fun Refusal.message(): Int =

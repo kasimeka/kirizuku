@@ -27,6 +27,9 @@ enum class StartFailureKind {
      * people have no computer).
      */
     SETTINGS,
+
+    /** Root was not given or did not do; the other methods are what is left. */
+    ROOT,
 }
 
 /** Outcome of the most recent start attempt, surfaced in the manager UI. */
@@ -57,6 +60,7 @@ fun startMethodLabelRes(method: ShizukuSettings.StartMethod): Int =
         LOOPBACK -> R.string.start_method_loopback
         USB -> R.string.start_method_usb
         WIRELESS -> R.string.start_method_wireless
+        ROOT -> R.string.start_method_root
     }
 
 /**
@@ -80,6 +84,7 @@ fun StartFailureKind.stillInTheWay(
         SETTINGS -> !wirelessDebuggingOn
         PORT -> adbPort <= 0
         PAIRING,
+        ROOT,
         GENERIC -> true
     }
 

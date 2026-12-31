@@ -167,6 +167,7 @@ object ShizukuReceiverStarter {
             WatchdogGuard.expectDeath()
         }
 
+        if (request.trigger != WATCHDOG_RESTART) WatchdogGuard.startWanted()
         StartStatusReporter.starting()
         adbStart(context, request, lockedStart, record, id)
     }

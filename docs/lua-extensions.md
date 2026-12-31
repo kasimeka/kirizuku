@@ -105,6 +105,7 @@ hooks = { on_server_changed = { "started", "stopping" } },
 - `io`, `os`, `package`, `debug`, `load`, `loadfile`, `dofile`, and `collectgarbage` are removed.
 - Privileged operations are strictly capability-gated: an extension may only call the functions of capabilities that its `manifest.lua` declares. Raw shell access is isolated behind the high-risk `shell` capability.
 - **Runtime Shizuku-style permission prompts:** Functions marked "asks" in [the table](#namespaces) prompt the user on first use (**Allow forever**, **Allow for 5 minutes**, **Allow once**, or **Deny**). In the extension manager, each permission toggle maps **On = Always allow** and **Off = Ask every time** (there is no permanent deny state).
+- **Root is asked for on its own:** When Shizuku runs as root, an extension that was allowed over ADB asks again, and the prompt says so. Allowing it as root allows it over ADB too. `power.restart_system_ui` and the reboot mode `soft` need root and fail with `unavailable` without it.
 - **Complete unload on disable:** Toggling an extension off on the Toolbox page closes its active session, stops associated background services, and serves cached manifest metadata without loading any Lua code into a VM.
 
 ## UI & State Model (`init` / `update` / `view`)
@@ -385,7 +386,7 @@ Closed sets of values are enums of their namespace, such as `kiri.files.sort.mod
 | `monet` | `monet` (elevated) | `theme`, `styles`, `wallpaper_seed` | `apply_preset`, `apply_wallpaper` |
 | `notifications` | `notifications` (standard) | `status`, `show`, `cancel` | – |
 | `pins` | `pins` (standard) | `list`, `toggle`, `clear` | – |
-| `power` | `power.actions` (high) | – | `reboot`, `shutdown`, `screen_off` |
+| `power` | `power.actions` (high) | – | `reboot`, `shutdown`, `screen_off`, `restart_system_ui` |
 | `prefs` | `prefs` (standard) | `get`, `set`, `delete`, `keys` | – |
 | `quick_tiles` | `quicktiles` (standard) | `list`, `set_enabled` | – |
 | `ringer` | `ringer` (elevated) | `status` | `set_enabled` |

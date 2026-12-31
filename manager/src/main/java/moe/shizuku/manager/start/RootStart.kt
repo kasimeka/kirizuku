@@ -1,0 +1,124 @@
+package moe.shizuku.manager.start
+
+import androidx.annotation.StringRes
+import java.io.IOException
+import java.io.InputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeout
+import moe.shizuku.manager.R
+import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.adb.StarterLineBuffer
+import moe.shizuku.manager.adb.note
+import moe.shizuku.manager.log.Start
+import moe.shizuku.manager.log.StartFailure
+import moe.shizuku.manager.log.StarterFatal
+import moe.shizuku.manager.starter.Starter
+
+/** Why root did not start Shizuku, each with what the user can do about it. */
+internal enum class RootFailure(val logged: StartFailure, @param:StringRes val message: Int) {
+    /** No program gives root, or it hides from an app it was told to refuse, which looks the same. */
+    NOT_THERE(StartFailure.ROOT_NOT_THERE, R.string.start_failed_root_not_there),
+
+    /** As above, after root has worked: a system update takes it away. */
+    GONE(StartFailure.ROOT_GONE, R.string.start_failed_root_gone),
+    REFUSED(StartFailure.ROOT_REFUSED, R.string.start_failed_root_refused),
+    UNANSWERED(StartFailure.ROOT_UNANSWERED, R.string.start_failed_root_unanswered),
+    CANNOT_DROP(StartFailure.ROOT_CANNOT_DROP, R.string.start_failed_root_cannot_drop),
+    STARTER(StartFailure.ROOT_STARTER, R.string.start_failed_root_starter),
+}
+
+internal class RootStartException(val failure: RootFailure, cause: Throwable? = null) :
+    Exception(failure.name.lowercase(), cause)
+
+/** A server that runs as root was asked to leave for one over ADB, and did not. */
+internal class RootServerStaysException : Exception("the server that runs as root did not leave")
+
+/** How the program that gives root ended. */
+internal sealed interface RootRun {
+    data object NoSuchProgram : RootRun
+
+    data object Unanswered : RootRun
+
+    /** [spoke] is whether the starter said anything, so ran at all. */
+    data class Ended(val spoke: Boolean, val fatal: StarterFatal?) : RootRun
+}
+
+/** What went wrong, or null when a server is on its way. */
+internal fun rootFailure(run: RootRun, workedBefore: Boolean): RootFailure? =
+    when (run) {
+        NoSuchProgram -> if (workedBefore) GONE else NOT_THERE
+        Unanswered -> UNANSWERED
+        is Ended ->
+            when {
+                !run.spoke -> REFUSED
+                run.fatal == null -> null
+                run.fatal == DROP -> CANNOT_DROP
+                else -> STARTER
+            }
+    }
+
+internal object RootStarter {
+    /** Root managers ask for a minute at most, and count down on their own. */
+    private const val ANSWER_MS_MAX = 90_000L
+
+    /**
+     * Runs the starter as root. This is the one place that asks for root, and only a start with Root comes here: root
+     * managers put a question on the screen for it.
+     */
+    suspend fun start(record: Start) {
+        val command = Starter.internalCommand + if (ShizukuSettings.getRootDrop()) " --drop" else ""
+        val run = run(command, record)
+        val failure = rootFailure(run, workedBefore = ShizukuSettings.getRootWorked())
+        if (failure != null) throw RootStartException(failure)
+        ShizukuSettings.setRootWorked(true)
+    }
+
+    private suspend fun run(command: String, record: Start): RootRun = coroutineScope {
+        val process =
+            try {
+                ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
+            } catch (_: IOException) {
+                return@coroutineScope RootRun.NoSuchProgram
+            }
+        val reading =
+            async(Dispatchers.IO) {
+                val spoke = process.inputStream.readStarter(record)
+                record.suExitCode = process.waitFor()
+                RootRun.Ended(spoke, record.starterFatal)
+            }
+        try {
+            withTimeout(ANSWER_MS_MAX) { reading.await() }
+        } catch (_: TimeoutCancellationException) {
+            RootRun.Unanswered
+        } finally {
+            // Ends the read above, which no cancellation interrupts.
+            process.destroy()
+        }
+    }
+
+    /** Whether the starter said anything. */
+    private fun InputStream.readStarter(record: Start): Boolean {
+        var spoke = false
+        val lines = StarterLineBuffer {
+            spoke = true
+            record.note(it)
+        }
+        val buffer = ByteArray(BUFFER_BYTES)
+        try {
+            while (true) {
+                val count = read(buffer)
+                if (count < 0) break
+                lines.append(String(buffer, 0, count))
+            }
+        } catch (_: IOException) {
+            // The program was ended above.
+        }
+        lines.flush()
+        return spoke
+    }
+
+    private const val BUFFER_BYTES = 4096
+}

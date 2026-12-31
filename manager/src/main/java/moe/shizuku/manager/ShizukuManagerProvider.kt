@@ -12,10 +12,15 @@ import kotlinx.coroutines.withTimeout
 import moe.shizuku.manager.log.ClientEvent
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.service.WatchdogGuard
+import moe.shizuku.manager.start.endRootServer
+import moe.shizuku.manager.start.liveServerKind
+import moe.shizuku.manager.utils.ServerInput
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuManager
 import rikka.shizuku.ShizukuProvider
+import rikka.shizuku.protocol.BinderDelivery
 import rikka.shizuku.protocol.UserServiceHandover
 import rikka.shizuku.protocol.deliveryBundle
 import rikka.shizuku.server.ktx.workerHandler
@@ -34,8 +39,24 @@ class ShizukuManagerProvider : ShizukuProvider() {
                 requireUserServiceCaller()
                 sendUserService(extras)
             }
-            else -> super.call(method, arg, extras)
+            else -> {
+                if (method == BinderDelivery.METHOD_SEND_BINDER && Binder.getCallingUid() == Process.SHELL_UID) {
+                    makeRoomForShellServer()
+                }
+                super.call(method, arg, extras)
+            }
         }
+
+    /**
+     * A start from a computer cannot end a server that runs as root, and that one would go on beside it, unseen: the
+     * library keeps the binder that it has.
+     */
+    private fun makeRoomForShellServer() {
+        if (liveServerKind() != ROOT) return
+        WatchdogGuard.expectDeath()
+        ShizukuStateMachine.tell(ServerInput.StartBegan(byUser = false))
+        val _ = endRootServer()
+    }
 
     /**
      * Only the server's user-service process (the shell's, or root's) and this app send one: any other app is refused

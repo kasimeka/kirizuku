@@ -42,7 +42,12 @@ fun Context.hasPermission(permission: String): Boolean =
 fun Context.needsLocalNetworkPermissionFor(method: ShizukuSettings.StartMethod): Boolean {
     val permission = localNetworkPermission() ?: return false
     if (hasPermission(permission)) return false
-    return method == WIRELESS || EnvironmentUtils.getAdbTcpPort() <= 0
+    return when (method) {
+        ROOT -> false
+        WIRELESS -> true
+        LOOPBACK,
+        USB -> EnvironmentUtils.getAdbTcpPort() <= 0
+    }
 }
 
 /** Only meaningful after a denied request: before the first one it answers the same. */

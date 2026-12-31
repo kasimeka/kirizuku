@@ -5,7 +5,9 @@ import android.content.AttributionSource
 import android.net.wifi.WifiConfiguration
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import androidx.annotation.RequiresApi
+import java.lang.reflect.InvocationTargetException
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.WifiEvent
@@ -16,15 +18,20 @@ import rikka.shizuku.ShizukuBinderWrapper
 import rikka.shizuku.SystemServices
 
 /**
- * Saved wifi keys via `getPrivilegedConfiguredNetworks` as uid 2000 (a public read gets `"*"`), reached by reflection
- * through [HiddenApiBypass]. Read only.
+ * Saved wifi keys via `getPrivilegedConfiguredNetworks` as the uid Shizuku runs as (a public read gets `"*"`), reached
+ * by reflection through [HiddenApiBypass]. Read only.
  */
 object WifiPasswords {
 
-    /** The service checks the package name against the calling uid. */
-    private const val SHELL_PACKAGE = "com.android.shell"
+    /**
+     * The service checks the package name against the calling uid. Root has no package, and Android knows it by name.
+     */
+    private enum class Caller(val user: String, val packageName: String, val tag: String?) {
+        SHELL("shell", "com.android.shell", "com.android.shell"),
+        ROOT("root", "root", null),
+    }
 
-    private const val SHELL_USER = "shell"
+    private fun caller(): Caller = if (Shizuku.requireServer().uid == Process.ROOT_UID) Caller.ROOT else Caller.SHELL
 
     private const val ATTRIBUTION_KEY = "EXTRA_PARAM_KEY_ATTRIBUTION_SOURCE"
 
@@ -54,21 +61,23 @@ object WifiPasswords {
         return try {
             Outcome.Networks(networks())
         } catch (t: Exception) {
-            Log.event(WifiEvent(PASSWORDS_READ_FAILED, error = ErrorClass.of(t)))
+            val cause = (t as? InvocationTargetException)?.cause ?: t
+            Log.event(WifiEvent(PASSWORDS_READ_FAILED, error = ErrorClass.of(cause)))
             Failed
         }
     }
 
     private fun networks(): List<SavedNetwork> {
         val service = service()
+        val caller = caller()
         val extras =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                Bundle().apply { putParcelable(ATTRIBUTION_KEY, attributionSource()) }
+                Bundle().apply { putParcelable(ATTRIBUTION_KEY, attributionSource(caller)) }
             } else {
                 null
             }
 
-        return configuredNetworks(service, extras)
+        return configuredNetworks(service, caller, extras)
             .mapNotNull(::network)
             // The store can hold several configs per SSID; keep the one with a key.
             .groupBy { it.ssid }
@@ -76,7 +85,7 @@ object WifiPasswords {
             .sortedBy { it.ssid.lowercase() }
     }
 
-    /** Through [ShizukuBinderWrapper], so the service sees uid 2000. */
+    /** Through [ShizukuBinderWrapper], so the service sees the uid that Shizuku runs as. */
     @SuppressLint("PrivateApi") // the interface is hidden; reaching it by name is the point
     private fun service(): Any {
         val binder = ShizukuBinderWrapper(checkNotNull(SystemServices.get("wifi")) { "no wifi service" })
@@ -87,10 +96,10 @@ object WifiPasswords {
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
-    private fun attributionSource() =
+    private fun attributionSource(caller: Caller) =
         AttributionSource.Builder(Shizuku.requireServer().uid)
-            .setPackageName(SHELL_PACKAGE)
-            .setAttributionTag(SHELL_PACKAGE)
+            .setPackageName(caller.packageName)
+            .setAttributionTag(caller.tag)
             .build()
 
     private enum class Shape {
@@ -99,9 +108,9 @@ object WifiPasswords {
     }
 
     /** Asked which shape the service declares, not the SDK level, so a missing method is told apart from a refusal. */
-    private fun configuredNetworks(service: Any, extras: Bundle?): List<WifiConfiguration> {
+    private fun configuredNetworks(service: Any, caller: Caller, extras: Bundle?): List<WifiConfiguration> {
         val shape = Shape.entries.firstOrNull { declares(service, it) } ?: return emptyList()
-        return call(service, shape, extras)?.let(::sliceList).orEmpty()
+        return call(service, shape, caller, extras)?.let(::sliceList).orEmpty()
     }
 
     private fun declares(service: Any, shape: Shape): Boolean =
@@ -116,7 +125,7 @@ object WifiPasswords {
             }
             .isSuccess
 
-    private fun call(service: Any, shape: Shape, extras: Bundle?): Any? =
+    private fun call(service: Any, shape: Shape, caller: Caller, extras: Bundle?): Any? =
         when (shape) {
             // Only Android 13+ declares this shape, and there the extras are filled.
             WITH_EXTRAS ->
@@ -124,11 +133,18 @@ object WifiPasswords {
                     service.javaClass,
                     service,
                     PRIVILEGED_NETWORKS,
-                    SHELL_USER,
-                    SHELL_PACKAGE,
+                    caller.user,
+                    caller.packageName,
                     extras ?: Bundle(),
                 )
-            PLAIN -> HiddenApiBypass.invoke(service.javaClass, service, PRIVILEGED_NETWORKS, SHELL_USER, SHELL_PACKAGE)
+            PLAIN ->
+                HiddenApiBypass.invoke(
+                    service.javaClass,
+                    service,
+                    PRIVILEGED_NETWORKS,
+                    caller.user,
+                    caller.packageName,
+                )
         }
 
     /** `getList` is on a hidden base class, so it is looked for up the chain. */

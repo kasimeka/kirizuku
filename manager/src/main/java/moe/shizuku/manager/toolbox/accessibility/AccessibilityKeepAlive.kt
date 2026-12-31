@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.cap.ExtensionGrant
+import moe.shizuku.manager.ext.cap.PermissionLevel
 import moe.shizuku.manager.ext.manifest.AccessibilityServiceId
 import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.store.ExtensionHost
@@ -109,10 +110,11 @@ internal object AccessibilityKeepAlive {
         }
         // `accessibility` allowed all of this until 2.9.0 split it up.
         val permissions = ExtensionHost.permissions(context)
-        if (permissions.check(OLD_OWNER, Capability.ACCESSIBILITY)) {
-            permissions.record(OLD_OWNER, Capability.ACCESSIBILITY_ANY_READ, ExtensionGrant.Permanent)
-            permissions.record(OLD_OWNER, Capability.ACCESSIBILITY_ANY_WRITE, ExtensionGrant.Permanent)
-            permissions.revoke(OLD_OWNER, Capability.ACCESSIBILITY)
+        val adb = PermissionLevel.ADB
+        if (permissions.check(OLD_OWNER, Capability.ACCESSIBILITY, adb)) {
+            permissions.record(OLD_OWNER, Capability.ACCESSIBILITY_ANY_READ, ExtensionGrant.Permanent, adb)
+            permissions.record(OLD_OWNER, Capability.ACCESSIBILITY_ANY_WRITE, ExtensionGrant.Permanent, adb)
+            permissions.revoke(OLD_OWNER, Capability.ACCESSIBILITY, adb)
         }
     }
 }

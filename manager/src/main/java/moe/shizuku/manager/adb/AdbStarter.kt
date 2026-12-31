@@ -22,8 +22,10 @@ import moe.shizuku.manager.log.Start
 import moe.shizuku.manager.log.TcpPortClose
 import moe.shizuku.manager.log.TcpPortCloseOutcome
 import moe.shizuku.manager.start.MAX_FRESH_PORT_SEARCHES
+import moe.shizuku.manager.start.RootServerStaysException
 import moe.shizuku.manager.start.classifyConnectFailure
 import moe.shizuku.manager.start.decideAfterConnectFailure
+import moe.shizuku.manager.start.endRootServer
 import moe.shizuku.manager.start.logged
 import moe.shizuku.manager.start.writeGlobalSetting
 import moe.shizuku.manager.starter.Starter
@@ -77,6 +79,8 @@ object AdbStarter {
                 .use { client ->
                     // A start replaced while it connected must not run a second starter over the replacement's.
                     currentCoroutineContext().ensureActive()
+                    // As late as can be: a start that fails before leaves the server that runs.
+                    if (!endRootServer()) throw RootServerStaysException()
                     progress?.starterSent = true
                     client.runStarter(start)
                 }

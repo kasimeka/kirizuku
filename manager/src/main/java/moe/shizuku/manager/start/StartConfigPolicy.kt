@@ -1,6 +1,7 @@
 package moe.shizuku.manager.start
 
 import moe.shizuku.manager.ShizukuSettings.StartMethod
+import rikka.shizuku.server.ServerPower
 
 /**
  * Pure policy for ADB / Wi-Fi / Without-Wi-Fi / TCP / Auto-disable settings.
@@ -20,7 +21,8 @@ object StartConfigPolicy {
     enum class TransportMethod {
         WIRELESS,
         LOOPBACK,
-        USB;
+        USB,
+        ROOT;
 
         companion object {
             fun of(method: StartMethod): TransportMethod =
@@ -28,6 +30,7 @@ object StartConfigPolicy {
                     StartMethod.WIRELESS -> WIRELESS
                     StartMethod.LOOPBACK -> LOOPBACK
                     StartMethod.USB -> USB
+                    StartMethod.ROOT -> ROOT
                 }
         }
     }
@@ -66,17 +69,27 @@ object StartConfigPolicy {
         NOT_RUNNING,
 
         /** Started through ADB, so a child of adbd, which it dies with. */
-        ADB;
+        ADB,
+        ROOT,
+
+        /** Started by root, whose powers it gave up; no child of adbd either. */
+        ROOT_DROPPED;
 
         val dependsOnAdbd: Boolean
             get() = this == ADB
     }
 
     /**
-     * A running server came through ADB. Which ADB connection started it is not knowable: adbd keeps no such link. A
-     * server left running by an older build under another uid is reported the same way.
+     * [power] is what the running server said it has, null when none runs. Which ADB connection started one is not
+     * knowable: adbd keeps no such link.
      */
-    fun serverKind(running: Boolean): ServerKind = if (running) ADB else NOT_RUNNING
+    fun serverKind(power: ServerPower?): ServerKind =
+        when (power) {
+            null -> ServerKind.NOT_RUNNING
+            ServerPower.ADB -> ServerKind.ADB
+            ServerPower.ROOT -> ServerKind.ROOT
+            ServerPower.ROOT_DROPPED -> ServerKind.ROOT_DROPPED
+        }
 
     /** What a stop warning offers to turn off that a start may turn back on. */
     enum class Restorable {
@@ -88,7 +101,7 @@ object StartConfigPolicy {
     /** Whether a start over [method] turns [thing] back on. */
     fun startTurnsBackOn(thing: Restorable, method: TransportMethod): Boolean =
         when (thing) {
-            WIRELESS_DEBUGGING -> method != USB
+            WIRELESS_DEBUGGING -> method == WIRELESS || method == LOOPBACK
             USB_DEBUGGING -> method == USB
             TCP_MODE -> tcpModeRule(method) == REQUIRED
         }
@@ -97,7 +110,8 @@ object StartConfigPolicy {
         when (method) {
             WIRELESS -> ALLOWED
             LOOPBACK -> REQUIRED
-            USB -> NOT_APPLICABLE
+            USB,
+            ROOT -> NOT_APPLICABLE
         }
 
     fun evaluate(config: Config): Constraints {
@@ -115,7 +129,8 @@ object StartConfigPolicy {
             when (config.method) {
                 WIRELESS -> Rule.ALLOWED
                 LOOPBACK -> Rule.IMPOSSIBLE
-                USB -> Rule.NOT_APPLICABLE
+                USB,
+                ROOT -> Rule.NOT_APPLICABLE
             }
 
         val usbAfterStartRule =
@@ -124,6 +139,8 @@ object StartConfigPolicy {
                 // Loopback keeps adbd up by itself, without USB debugging.
                 LOOPBACK -> Rule.ALLOWED
                 USB -> Rule.IMPOSSIBLE
+                // What root starts does not live in adbd's tree.
+                ROOT -> Rule.ALLOWED
             }
 
         val wirelessAfterStartRule =
@@ -131,7 +148,8 @@ object StartConfigPolicy {
                 WIRELESS -> if (effectiveTcp) Rule.ALLOWED else Rule.IMPOSSIBLE
                 // Loopback runs on the wireless debugging setting holding adbd up; turning it off stops the server.
                 LOOPBACK -> Rule.IMPOSSIBLE
-                USB -> Rule.ALLOWED
+                USB,
+                ROOT -> Rule.ALLOWED
             }
 
         return Constraints(
@@ -195,6 +213,11 @@ object StartConfigPolicy {
                     keepUsb = false,
                     keepWireless = true,
                 )
+            ROOT ->
+                RequiredTransports(
+                    keepUsb = false,
+                    keepWireless = false,
+                )
         }
     }
 
@@ -216,7 +239,7 @@ object StartConfigPolicy {
         return when {
             !(norm.autoDisableUsb && norm.autoDisableUsbAfterStart) || !environment.usbDebugging -> LEAVE
             ShizukuStops in environment.lossesFrom(off) -> KEEP_ONLY_SWITCH
-            !userUnlocked -> KEEP_UNTIL_UNLOCK
+            !userUnlocked && environment.server.dependsOnAdbd -> KEEP_UNTIL_UNLOCK
             else -> TURN_OFF
         }
     }

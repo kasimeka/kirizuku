@@ -13,7 +13,7 @@ Keeps `moe.shizuku.privileged.api` and the Shizuku wire protocol, so existing Sh
 
 </div>
 
-Starts via ADB only (Wireless debugging, Loopback, or USB debugging) — no root/system start paths.
+Starts via ADB (Wireless debugging, Loopback, or USB debugging), or with root on a phone that has it.
 
 <p align="center">
   <img src="docs/screenshots/home.png" width="24%" alt="Home, with Shizuku running">

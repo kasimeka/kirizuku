@@ -12,6 +12,7 @@ internal fun startMethodOf(method: ShizukuSettings.StartMethod): StartMethod =
         ShizukuSettings.StartMethod.USB -> StartMethod.USB
         ShizukuSettings.StartMethod.LOOPBACK -> StartMethod.LOOPBACK
         ShizukuSettings.StartMethod.WIRELESS -> StartMethod.WIRELESS
+        ShizukuSettings.StartMethod.ROOT -> StartMethod.ROOT
     }
 
 internal fun StartTransport.PortSource.logged(): PortSource =

@@ -7,10 +7,14 @@ import java.io.File
 import kirizuku.log.Log
 import kirizuku.log.ServerEvent
 import kirizuku.log.ServerExit
+import kirizuku.log.ShellUser
 import kotlin.system.exitProcess
 import rikka.shizuku.server.util.Android17Compat
 
 /** The manager app as the server finds it on disk: what both [ShizukuService] and [ManagerApkWatch] read of it. */
+/** The manager that the server started for, whose [signer] any later one must have too. */
+internal data class StartedManager(val packageName: String, val info: ApplicationInfo, val signer: SignerSha256)
+
 internal object ManagerApp {
 
     fun applicationInfo(manager: String): ApplicationInfo? = Android17Compat.getApplicationInfo(manager, 0, 0)
@@ -28,9 +32,11 @@ internal object ManagerApp {
         val link = File(ServerConstants.STARTER_LINK)
         val staged = File(link.path + ".new")
         try {
-            val _ = staged.delete()
-            Os.symlink(starter.path, staged.path)
-            Os.rename(staged.path, link.path)
+            ShellUser.act {
+                val _ = staged.delete()
+                Os.symlink(starter.path, staged.path)
+                Os.rename(staged.path, link.path)
+            }
         } catch (e: ErrnoException) {
             Log.event(ServerEvent.StarterLinkFailed(e))
         }

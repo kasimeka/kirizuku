@@ -15,6 +15,11 @@ pub fn apk_argument<'a>(args: impl Iterator<Item = &'a CStr>) -> Option<&'a CStr
         .filter(|path| !path.is_empty())
 }
 
+/// Whether root's server is to run without root's powers, which `--drop` asks for.
+pub fn drop_argument<'a>(mut args: impl Iterator<Item = &'a CStr>) -> bool {
+    args.any(|arg| arg == c"--drop")
+}
+
 /// The manager's package name, from a path inside its own directories: an APK (`/data/app/<id>/base.apk`) or this
 /// executable (`/data/app/<id>/lib/arm64/libshizuku.so`). The directory is `<package>-<hash>`, and a package name
 /// cannot contain a dash, so the first one ends it. Android 11 and later put each install one level further down,
@@ -104,6 +109,12 @@ mod tests {
         assert_eq!(apk_argument([c"libshizuku.so"].into_iter()), None);
         assert_eq!(apk_argument([c"--apk="].into_iter()), None);
         assert_eq!(apk_argument([c"--apk=/a", c"--apk=/b"].into_iter()), Some(c"/b"));
+    }
+
+    #[test]
+    fn root_drops_its_powers_only_when_told() {
+        assert!(drop_argument([c"libshizuku.so", c"--apk=/a", c"--drop"].into_iter()));
+        assert!(!drop_argument([c"libshizuku.so", c"--apk=--drop", c"--dropped"].into_iter()));
     }
 
     #[test]

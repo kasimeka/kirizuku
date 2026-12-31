@@ -99,6 +99,10 @@
     <string name="apps_process_pid">PID %1$d</string>
     <string name="apps_status_one_time">One-time</string>
     <string name="apps_status_temporary_minutes" tools:ignore="PluralsCandidate">%1$d min left</string>
+    <string name="level_root">Allowed as root</string>
+    <string name="level_root_summary">For when Shizuku runs as root</string>
+    <string name="level_adb">Allowed over ADB</string>
+    <string name="level_adb_summary">For when Shizuku runs over ADB</string>
     <string name="apps_status_temporary_hours" tools:ignore="PluralsCandidate">%1$d h left</string>
     <string name="apps_status_temporary_days" tools:ignore="PluralsCandidate">%1$d d left</string>
     <string name="apps_process_stop">Stop process</string>
@@ -293,6 +297,13 @@
     <string name="start_failed_pairing_required">This device is not paired for wireless debugging. Pair it again.</string>
     <string name="start_failed_adbd_lost">ADB kept stopping right after it started, so Shizuku could not connect. Try again, or connect to Wi-Fi.</string>
     <string name="start_failed_connection_lost">The ADB connection closed while starting. Try again.</string>
+    <string name="start_failed_root_not_there">No root was found. If this phone has root, its root app may hide it from this app: allow this app there. If not, use another method.</string>
+    <string name="start_failed_root_gone">Root is gone, as happens after a system update. Set it up again, or use another method.</string>
+    <string name="start_failed_root_refused">Root was refused. Allow this app in your root app, then try again. In Magisk that is under Superuser.</string>
+    <string name="start_failed_root_unanswered">Your root app did not answer. Try again, and allow this app when it asks.</string>
+    <string name="start_failed_root_cannot_drop">Root’s powers could not be dropped, so Shizuku was not started. Turn off Drop to ADB powers after starting, or use another method.</string>
+    <string name="start_failed_root_starter">Root was given, but the Shizuku service did not start. Try again.</string>
+    <string name="start_failed_root_server_stays">The Shizuku that runs as root did not stop. Stop it, then start again.</string>
     <string name="start_failed_usb_no_port" tools:ignore="PluralsCandidate">No TCP port is open: Android clears it on every reboot, and reopening it needs a connection to borrow. Connect to Wi-Fi and Shizuku will reopen it over wireless debugging, run <b>adb tcpip %1$d</b> from a computer, or choose <b>Loopback</b> as the start method to start over wireless debugging instead.</string>
     <string name="settings_section_startup">Startup</string>
     <string name="settings_section_startup_summary">Boot start, watchdog and start method</string>
@@ -455,6 +466,20 @@
     <string name="start_method_loopback_detail">Experimental. Starts over wireless debugging with no Wi-Fi network or USB, on Android 11 to 16. Losing Wi-Fi interrupts Shizuku, and Loopback brings it back by itself. Needs TCP mode, so choosing it turns TCP mode on. It also switches off Wait for Wi-Fi and Disable wireless debugging; you can switch those back on.</string>
     <string name="start_method_wireless" tools:ignore="DuplicateStrings">Wireless</string>
     <string name="start_method_usb">USB</string>
+    <string name="start_method_root" tools:ignore="DuplicateStrings">Root</string>
+    <string name="start_method_root_detail">Needs no debugging, no pairing and no Wi-Fi. Shizuku then runs as root, and the apps you allow to use it as root can control the whole phone.</string>
+    <string name="root_access_title">Start with root</string>
+    <string name="root_access_warning">Shizuku then runs as root. An app that you allow to use it as root can control the whole phone: read what every app stores, change the system, install and remove anything.</string>
+    <string name="root_access_allow_first">Allow this app in your root app first. Some do not ask: in Magisk 31.1 and later, add it under Superuser.</string>
+    <string name="root_access_who_summary">These may use Shizuku over ADB. Switch on the ones that may use it as root too. The others ask when they need it.</string>
+    <string name="root_drop">Drop to ADB powers after starting</string>
+    <string name="root_drop_summary">Root only starts Shizuku, which then has the powers that ADB gives it. No app gets root. Holds from the next start on.</string>
+    <string name="root_access_use">Use root</string>
+    <string name="home_root_summary">Needs a phone that has root, and no debugging, pairing or Wi-Fi.</string>
+    <string name="setup_use_root">This phone has root</string>
+    <string name="setup_root_done">Shizuku starts with root from now on.</string>
+    <string name="transport_root">root</string>
+    <string name="transport_root_dropped">root, with ADB powers</string>
     <string name="transport_adb">adb</string>
     <string name="transport_classic_port">port %1$d</string>
     <string name="transport_wireless" tools:ignore="DuplicateStrings">wireless</string>
@@ -649,11 +674,13 @@
     <string name="permission_label">access Shizuku</string>
     <string name="permission_description">Allow the app to use Shizuku.</string>
     <string name="permission_warning_template"><![CDATA[Allow <b>%1$s</b> to %2$s?]]></string>
+    <string name="permission_warning_template_root"><![CDATA[Allow <b>%1$s</b> to %2$s as root? It can then control the whole phone.]]></string>
     <string name="grant_dialog_button_allow_always">Always allow</string>
     <string name="grant_dialog_button_allow_once">Allow once</string>
     <string name="grant_dialog_button_allow_5m">Allow for 5m</string>
     <string name="grant_dialog_button_allow_until">Allow until…</string>
     <string name="grant_duration_title">How long should this grant last?</string>
+    <string name="grant_duration_title_root">How long may this app use Shizuku as root?</string>
     <string name="grant_duration_always">Always</string>
     <string name="grant_duration_5_minutes">5 minutes</string>
     <string name="grant_duration_until">Until…</string>
@@ -1064,6 +1091,7 @@
     <string name="capability_switch">Tile &amp; widget switch</string>
     <string name="capability_switch_summary">Expose a switch to Quick Settings tiles and widgets</string>
     <string name="ext_perm_title">Allow %1$s?</string>
+    <string name="ext_perm_title_root">Allow %s to do this as root?</string>
     <string name="ext_perm_action">Action: %1$s</string>
     <string name="ext_perm_ask_every_time">Ask every time</string>
     <string name="ext_perm_timed">Allowed temporarily</string>

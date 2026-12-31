@@ -8,7 +8,10 @@ use log::{AppVersion, Bounds, Errno, Logger, Process, Spool};
 
 use crate::child::{REPORTS_MAX, Report, SERVER_ATTEMPT_INTERVAL_MS, SERVER_ATTEMPTS, execs};
 use crate::exit::ExitCode;
-use crate::paths::{LOG_MAX_BYTES, LogPlan, PATH_MAX, Path, apk_argument, apk_from_exe, package_from_path};
+use crate::identity::{Caller, Powers, drop_powers};
+use crate::paths::{
+    LOG_MAX_BYTES, LogPlan, PATH_MAX, Path, apk_argument, apk_from_exe, drop_argument, package_from_path,
+};
 use crate::run::{Call, End, Failure, OldServers, PanicAt, Progress, Server, StarterRun, Watch, WatchEnd};
 use crate::say::{Line, Say};
 use crate::server::{APP_PROCESS, Abi, AppProcess, Build, ProcFiles, is_old_server};
@@ -24,7 +27,6 @@ const SPOOL: Spool = Spool {
     bounds: Bounds { max_bytes: 64 * 1024, max_age_ms: 24 * 60 * 60 * 1000 },
 };
 
-const SHELL_UID: u32 = 2000;
 const LOCK_PATH: &CStr = c"/data/user_de/0/com.android.shell/shizuku_starter.lock";
 
 /// How long the starter watches the new server, and how often: a server that dies the moment the starter leaves and
@@ -49,29 +51,57 @@ const fn build(api_level: Option<u32>) -> Build {
     if cfg!(feature = "jdwp") { Build::Debug { api_level } } else { Build::Release }
 }
 
-pub fn run<'a>(args: impl Iterator<Item = &'a CStr>) -> ! {
+/// An app's shell keeps its temporary files, here-documents among them, in the app's own cache.
+const TEMPORARY_FILES: (&CStr, &CStr) = (c"TMPDIR", c"/data/local/tmp");
+
+/// What a shell of adbd's has in its environment and one of root's may not.
+const SHELL_ENVIRONMENT: [(&CStr, &CStr); 5] =
+    [TEMPORARY_FILES, (c"HOME", c"/"), (c"LOGNAME", c"shell"), (c"SHELL", c"/bin/sh"), (c"USER", c"shell")];
+
+const fn environment(powers: Powers) -> &'static [(&'static CStr, &'static CStr)] {
+    match powers {
+        Powers::Shell | Powers::ShellFromRoot => &[],
+        Powers::Root => &[TEMPORARY_FILES],
+        Powers::DroppedToShell => &SHELL_ENVIRONMENT,
+    }
+}
+
+pub fn run<'a>(args: impl Iterator<Item = &'a CStr> + Clone) -> ! {
     let logger = Logger::new(Process::Starter, app_version(), SPOOL);
     let unit = Logger::begin();
 
     let mut exe_buf = [0_u8; PATH_MAX];
     let exe = sys::readlink(c"/proc/self/exe", &mut exe_buf);
+    let drop_asked = drop_argument(args.clone());
     let given = apk_argument(args);
     let derived = exe.ok().and_then(apk_from_exe);
     let package = exe.ok().and_then(package_from_path);
     let plan = package.and_then(LogPlan::new);
 
     let uid = sys::uid();
+    let powers = Caller::of(uid).map(|caller| Powers::of(caller, drop_asked));
+    if matches!(powers, Some(Powers::Root | Powers::DroppedToShell)) {
+        // First, as the storage below looks different from inside the app.
+        sys::leave_app();
+    }
     // Before anything can fail, so the uid guard below is in the plain log too.
     let opened = plan.as_ref().and_then(|plan| {
-        for dir in &plan.dirs {
-            let _ = sys::mkdir(dir.as_cstr());
-        }
-        plan.candidates.iter().find_map(|path| Some((sys::open_log(path.as_cstr(), LOG_MAX_BYTES)?, path)))
+        sys::as_shell(|| {
+            for dir in &plan.dirs {
+                let _ = sys::mkdir(dir.as_cstr());
+            }
+            plan.candidates.iter().find_map(|path| Some((sys::open_log(path.as_cstr(), LOG_MAX_BYTES)?, path)))
+        })?
     });
     let (log, log_path) = opened.unzip();
     let out = Output { log };
-    let mut progress =
-        Progress { uid: Some(uid), package, stdout_log: log_path.map(Path::as_bytes), ..Progress::default() };
+    let mut progress = Progress {
+        uid: Some(uid),
+        dropped: powers.map(|powers| powers == Powers::DroppedToShell),
+        package,
+        stdout_log: log_path.map(Path::as_bytes),
+        ..Progress::default()
+    };
     match (log_path, &plan) {
         (Some(path), _) => {
             out.say(Say::LogStart);
@@ -82,11 +112,12 @@ pub fn run<'a>(args: impl Iterator<Item = &'a CStr>) -> ! {
     }
 
     let exit = 'run: {
-        if uid != SHELL_UID {
+        let Some(powers) = powers else {
             out.say(Say::WrongUid(uid));
             break 'run ExitCode::WrongUid;
-        }
-        let _lock = match sys::try_lock_exclusive(LOCK_PATH) {
+        };
+        let lock = sys::as_shell(|| sys::try_lock_exclusive(LOCK_PATH)).unwrap_or(Err(Errno(libc::EPERM)));
+        let _lock = match lock {
             Ok(Some(lock)) => Some(lock),
             Ok(None) => {
                 out.say(Say::AlreadyLocked);
@@ -126,7 +157,7 @@ pub fn run<'a>(args: impl Iterator<Item = &'a CStr>) -> ! {
         let apk_path = Path::concat(&[apk.to_bytes()]).expect("an accessible path is under PATH_MAX");
 
         out.say(Say::Starting);
-        let process = AppProcess::new(&apk_path, Abi::CURRENT, build(logger.environment().api_level));
+        let process = AppProcess::new(&apk_path, Abi::CURRENT, build(logger.environment().api_level), powers);
         match start_server(&out, apk, &process) {
             Ok((server, exec_failure)) => {
                 progress.server = Some(server);
@@ -136,17 +167,17 @@ pub fn run<'a>(args: impl Iterator<Item = &'a CStr>) -> ! {
             }
             Err(failure) => {
                 progress.error = Some(failure);
-                ExitCode::Fork
+                if powers == Powers::DroppedToShell { ExitCode::Drop } else { ExitCode::Fork }
             }
         }
     };
 
-    logger.write(unit, &StarterRun { progress: &progress, end: End::Exit(exit) });
+    let _ = sys::as_shell(|| logger.write(unit, &StarterRun { progress: &progress, end: End::Exit(exit) }));
     sys::exit(exit.code())
 }
 
-/// Kills every old server the shell user may kill, and starts anyway past the rest: one this uid cannot kill was
-/// started as another uid by an older build, and if it really is in the way, the new server's bind fails and says so.
+/// Kills every old server this uid may kill, and starts anyway past the rest: one that the shell cannot
+/// kill was started by root, which kirizuku asks to go before it starts another, and if it really is in the way, the new server's bind fails and says so.
 fn kill_old_servers(out: &Output) -> OldServers {
     out.say(Say::Checking);
     let me = sys::pid();
@@ -211,6 +242,10 @@ fn start_server(out: &Output, apk: &CStr, process: &AppProcess) -> Result<(Serve
     // The child's end closes when its exec succeeds or it exits, which ends this read.
     let mut buf = [0; REPORTS_MAX];
     let execs = execs(reports.read_all(&mut buf));
+    if let (Powers::DroppedToShell, Some(failure)) = (process.powers(), execs.failure) {
+        out.say(Say::CannotDrop { call: failure.call.name(), errno: failure.errno.0 });
+        return Err(failure);
+    }
     out.say(Say::ServerPid(pid));
 
     let watch = watch(pid);
@@ -226,9 +261,18 @@ fn start_server(out: &Output, apk: &CStr, process: &AppProcess) -> Result<(Serve
 fn child(out: &Output, apk: &CStr, process: &AppProcess, report: &Fd) -> ! {
     IN_CHILD.store(true, Ordering::Relaxed);
     sys::detach();
-    if let Err(errno) = sys::setenv(c"CLASSPATH", apk) {
-        let _ = report.write_all(&Report::Classpath(errno).encode());
-        sys::exit_child(ExitCode::SetClasspath.code());
+    for (name, value) in environment(process.powers()).iter().copied().chain([(c"CLASSPATH", apk)]) {
+        if let Err(errno) = sys::setenv(name, value) {
+            let _ = report.write_all(&Report::Environment(errno).encode());
+            sys::exit_child(ExitCode::SetClasspath.code());
+        }
+    }
+    if process.powers() == Powers::DroppedToShell {
+        sys::clear_umask();
+        if let Err((step, errno)) = drop_powers(sys::take_drop_step) {
+            let _ = report.write_all(&Report::Drop(step, errno).encode());
+            sys::exit_child(ExitCode::Drop.code());
+        }
     }
     for _ in 0..SERVER_ATTEMPTS {
         let errno = sys::execvp(process.args().as_slice());
@@ -278,7 +322,9 @@ fn panic(info: &PanicInfo<'_>) -> ! {
     if !PANICKING.swap(true, Ordering::Relaxed) && !IN_CHILD.load(Ordering::Relaxed) {
         let at = info.location().map(|at| PanicAt { file: at.file(), line: at.line() });
         let logger = Logger::new(Process::Starter, app_version(), SPOOL);
-        logger.write(Logger::begin(), &StarterRun { progress: &Progress::default(), end: End::Panic(at) });
+        let _ = sys::as_shell(|| {
+            logger.write(Logger::begin(), &StarterRun { progress: &Progress::default(), end: End::Panic(at) });
+        });
     }
     sys::abort()
 }

@@ -29,6 +29,7 @@ enum class WatchdogDecision(val failed: Boolean = false) {
     SKIP_NOT_RUN_SINCE_BOOT,
     DEFER_UNTIL_UNLOCK,
     SKIP_BREAKER_OPEN,
+    SKIP_ROOT_NOT_GIVEN,
     SKIP_WAITING_FOR_WIFI,
     SKIP_HIDING,
     SKIP_START_IN_FLIGHT,

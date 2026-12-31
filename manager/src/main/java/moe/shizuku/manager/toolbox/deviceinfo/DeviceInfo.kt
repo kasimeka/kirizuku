@@ -14,8 +14,8 @@ import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.manage.HidingForeground
 import moe.shizuku.manager.manage.HidingLists
 import moe.shizuku.manager.manage.Signal
-import moe.shizuku.manager.start.StartConfigPolicy
 import moe.shizuku.manager.start.liveAdbTransports
+import moe.shizuku.manager.start.liveServerKind
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.utils.runShellCommand
 import rikka.shizuku.Shizuku
@@ -492,9 +492,11 @@ object DeviceInfo {
             running = running,
             uid = uid,
             startMethod =
-                when (StartConfigPolicy.serverKind(running)) {
+                when (liveServerKind()) {
                     NOT_RUNNING -> "Not running"
                     ADB -> "ADB"
+                    ROOT -> "Root"
+                    ROOT_DROPPED -> "Root, with ADB powers"
                 },
             transport = if (running) ShizukuApplication.appContext.liveAdbTransports() else "—",
             watchdog = ShizukuSettings.getWatchdog(),

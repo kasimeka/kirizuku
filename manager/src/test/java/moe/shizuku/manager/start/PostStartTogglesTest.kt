@@ -46,6 +46,25 @@ class PostStartTogglesTest {
     }
 
     @Test
+    fun `a start with root leaves Developer options as they are`() {
+        val withRoot =
+            planPostStartToggles(
+                baseInput(
+                    config = Config(method = TransportMethod.ROOT, tcpMode = false),
+                    environment =
+                        AdbEnvironment(
+                            usbDebugging = true,
+                            wirelessDebugging = false,
+                            tcpPort = AdbEnvironment.TcpPort.Unset,
+                            server = ServerKind.ROOT,
+                        ),
+                )
+            )
+        assertFalse(withRoot.autoEnableDeveloperOptionsHiding)
+        assertFalse(withRoot.hideDeveloperOptions)
+    }
+
+    @Test
     fun `explicitly enabled Developer options hiding does not re-enable preference`() {
         val plan =
             planPostStartToggles(

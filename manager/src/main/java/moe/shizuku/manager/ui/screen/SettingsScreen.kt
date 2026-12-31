@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material.icons.outlined.SaveAlt
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Terminal
@@ -277,6 +278,7 @@ private class SettingsState(private val context: Context, val scope: CoroutineSc
     var autoDisableWireless by mutableStateOf(ShizukuSettings.getAutoDisableWirelessDebugging())
     var autoDisableWirelessAfterStart by mutableStateOf(ShizukuSettings.getAutoDisableWirelessDebuggingAfterStart())
     var startMethod by mutableStateOf(ShizukuSettings.getStartMethod())
+    var rootDrop by mutableStateOf(ShizukuSettings.getRootDrop())
     var waitForWifi by mutableStateOf(ShizukuSettings.getWaitForWifi())
     val overLoopback
         get() = startMethod == LOOPBACK
@@ -400,6 +402,7 @@ internal fun booleanPreference(key: String, default: Boolean): Boolean =
 fun SettingsScreen(
     bottomPadding: Dp,
     onOpenDetail: (Detail) -> Unit,
+    onPickRoot: () -> Unit,
     onRunSetup: () -> Unit,
     showNavigationBarSetting: Boolean = false,
     alwaysShowNavigationBar: Boolean = false,
@@ -471,7 +474,10 @@ fun SettingsScreen(
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when (key) {
                 ShizukuSettings.Keys.KEY_TCP_MODE -> state.tcpMode = ShizukuSettings.getTcpMode()
-                ShizukuSettings.Keys.KEY_START_METHOD -> state.startMethod = ShizukuSettings.getStartMethod()
+                ShizukuSettings.Keys.KEY_START_METHOD -> {
+                    state.startMethod = ShizukuSettings.getStartMethod()
+                    state.autoDisableUsbAfterStart = ShizukuSettings.getAutoDisableUsbDebuggingAfterStart()
+                }
                 ShizukuSettings.Keys.KEY_WATCHDOG -> state.watchdog = ShizukuSettings.getWatchdog()
                 ShizukuSettings.Keys.KEY_ADB_WITHOUT_DEVELOPER_OPTIONS ->
                     state.adbWithoutDeveloperOptions = ShizukuSettings.getAdbWithoutDeveloperOptions()
@@ -554,7 +560,7 @@ fun SettingsScreen(
         }
     }
 
-    SettingsDialogs(state)
+    SettingsDialogs(state, onPickRoot)
 }
 
 /** A row with a switch; the whole row toggles it. */
@@ -650,6 +656,17 @@ private fun StartupSection(state: SettingsState) {
                 stringResource(startMethodLabelRes(startMethod)),
             ) {
                 dialog = StartMethod
+            }
+            if (startMethod == ROOT || ShizukuSettings.getRootWorked()) {
+                SwitchItem(
+                    Icons.Outlined.Shield,
+                    R.string.root_drop,
+                    stringResource(R.string.root_drop_summary),
+                    rootDrop,
+                ) {
+                    ShizukuSettings.setRootDrop(it)
+                    rootDrop = it
+                }
             }
             UsbDebuggingRows(state)
             WirelessDebuggingRows(state)
@@ -1164,7 +1181,7 @@ private fun openShizuStore(context: Context) {
 }
 
 @Composable
-private fun SettingsDialogs(state: SettingsState) {
+private fun SettingsDialogs(state: SettingsState, onPickRoot: () -> Unit) {
     when (val open = state.dialog) {
         null -> Unit
         is Restart -> RestartDialog(state, open)
@@ -1198,7 +1215,7 @@ private fun SettingsDialogs(state: SettingsState) {
         CustomAccent -> CustomAccentDialog(state)
         Palette -> PaletteDialog(state)
         TcpPort -> TcpPortDialog(state)
-        StartMethod -> StartMethodDialog(state)
+        StartMethod -> StartMethodDialog(state, onPickRoot)
     }
 }
 
@@ -1458,7 +1475,7 @@ private fun TcpPortDialog(state: SettingsState) {
 }
 
 @Composable
-private fun StartMethodDialog(state: SettingsState) {
+private fun StartMethodDialog(state: SettingsState, onPickRoot: () -> Unit) {
     with(state) {
         val noNetworkValue = ShizukuSettings.StartMethod.LOOPBACK.name
         // Loopback writes secure settings; once chosen it stays selectable so it can be left.
@@ -1470,6 +1487,7 @@ private fun StartMethodDialog(state: SettingsState) {
                     ShizukuSettings.StartMethod.WIRELESS.name to stringResource(R.string.start_method_wireless),
                     noNetworkValue to stringResource(R.string.start_method_loopback),
                     ShizukuSettings.StartMethod.USB.name to stringResource(R.string.start_method_usb),
+                    ShizukuSettings.StartMethod.ROOT.name to stringResource(R.string.start_method_root),
                 ),
             selected = startMethod.name,
             unavailable = setOfNotNull(noNetworkValue.takeIf { noNetworkUnavailable }),
@@ -1479,12 +1497,16 @@ private fun StartMethodDialog(state: SettingsState) {
                         stringResource(
                             if (noNetworkUnavailable) R.string.settings_needs_write_secure_settings
                             else R.string.start_method_loopback_detail
-                        )
+                        ),
+                    ShizukuSettings.StartMethod.ROOT.name to stringResource(R.string.start_method_root_detail),
                 ),
             onDismiss = { dialog = null },
             onSelect = {
                 val value = ShizukuSettings.StartMethod.entries.firstOrNull { method -> method.name == it } ?: USB
-                if (tcpModeRuleFor(value) == REQUIRED && !tcpMode) {
+                if (value == ROOT) {
+                    dialog = null
+                    onPickRoot()
+                } else if (tcpModeRuleFor(value) == REQUIRED && !tcpMode) {
                     dialog = LoopbackNeedsTcpMode
                 } else {
                     chooseStartMethod(value)

@@ -51,6 +51,15 @@ object ServerConstants {
      */
     const val BINDER_TRANSACTION_EXIT_WITH_MANAGER = 10010
 
+    /**
+     * Manager only: a [PowerLevel.wire]; replies with (IntArray uids, IntArray flags) of the apps decided on at that
+     * level, both null when this server has none for it.
+     */
+    const val BINDER_TRANSACTION_GET_LEVEL_GRANTS = 10011
+
+    /** Manager only: a [PowerLevel.wire], a uid and permission flags; replies 1 when they were saved. */
+    const val BINDER_TRANSACTION_SET_LEVEL_GRANT = 10012
+
     const val KEY_CLIENT_PROCESS_UID = "client_process_uid"
     const val KEY_CLIENT_PROCESS_PID = "client_process_pid"
     const val KEY_CLIENT_PROCESS_PACKAGE = "client_process_package"

@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.WifiTethering
+import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Computer
@@ -117,6 +118,7 @@ import moe.shizuku.manager.settings.PackageNameRow
 import moe.shizuku.manager.settings.RemoveOldApp
 import moe.shizuku.manager.start.AdbEnvironment
 import moe.shizuku.manager.start.StartConfigPolicy
+import moe.shizuku.manager.start.StartConfigPolicy.ServerKind
 import moe.shizuku.manager.start.StartFailureKind
 import moe.shizuku.manager.start.StartStatus
 import moe.shizuku.manager.start.StartStatusReporter
@@ -126,6 +128,7 @@ import moe.shizuku.manager.start.isPermissionPermanentlyDenied
 import moe.shizuku.manager.start.labelRes
 import moe.shizuku.manager.start.liveAdbEnvironment
 import moe.shizuku.manager.start.liveAdbTransports
+import moe.shizuku.manager.start.liveServerKind
 import moe.shizuku.manager.start.localHotspotPermission
 import moe.shizuku.manager.start.localNetworkPermission
 import moe.shizuku.manager.start.needsLocalHotspotPermissionFor
@@ -200,6 +203,7 @@ private enum class DebugSwitch(
 private class HomeState(private val context: Context, private val scope: CoroutineScope) {
     var running by mutableStateOf(ShizukuStateMachine.isRunning())
     var uid by mutableStateOf(serverUid(running))
+    var serverKind by mutableStateOf<ServerKind>(NOT_RUNNING)
     var batteryIgnored by mutableStateOf(SettingsHelper.isIgnoringBatteryOptimizations(context))
     var permissionOwner by mutableStateOf<PermissionOwnership>(Ours)
     // Only the warning put away is hidden, so an ownership that changes still comes up.
@@ -283,8 +287,9 @@ private class HomeState(private val context: Context, private val scope: Corouti
         withContext(Dispatchers.IO) {
             accessPaused = running && AuthorizationManager.accessState()?.policy?.paused == true
             uid = serverUid(running)
+            serverKind = liveServerKind()
             transport =
-                if (StartConfigPolicy.serverKind(running) == ADB) {
+                if (serverKind == ADB) {
                     context.liveAdbTransports()
                 } else {
                     context.getString(R.string.status_value_none)
@@ -389,6 +394,7 @@ private enum class StartRequest {
     RESTART,
     WIRELESS,
     LOOPBACK,
+    ROOT,
     OPEN_ADB_PORT;
 
     fun method(): ShizukuSettings.StartMethod =
@@ -397,6 +403,7 @@ private enum class StartRequest {
             RESTART -> ShizukuSettings.getStartMethod()
             WIRELESS -> ShizukuSettings.StartMethod.WIRELESS
             LOOPBACK -> ShizukuSettings.StartMethod.LOOPBACK
+            ROOT -> ShizukuSettings.StartMethod.ROOT
             OPEN_ADB_PORT -> ShizukuSettings.StartMethod.USB
         }
 }
@@ -467,7 +474,7 @@ private fun HomeStateEffects(state: HomeState) {
 }
 
 @Composable
-fun HomeScreen(bottomPadding: Dp) {
+fun HomeScreen(bottomPadding: Dp, onPickRoot: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state = remember { HomeState(context, scope) }
@@ -496,6 +503,11 @@ fun HomeScreen(bottomPadding: Dp) {
                 startStatus = startStatus,
                 listState = listState,
                 bottomPadding = bottomPadding,
+                onPickRoot = {
+                    // How the start goes is said at the top.
+                    listState.requestScrollToItem(0)
+                    onPickRoot()
+                },
                 onShowAdbCommand = { showAdbCommand = true },
             )
 
@@ -531,6 +543,7 @@ private fun HomeList(
     startStatus: StartStatus,
     listState: LazyListState,
     bottomPadding: Dp,
+    onPickRoot: () -> Unit,
     onShowAdbCommand: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -557,7 +570,8 @@ private fun HomeList(
                     trigger = HOME_RESTART,
                 )
             WIRELESS,
-            LOOPBACK -> startWith(request.method())
+            LOOPBACK,
+            ROOT -> startWith(request.method())
             OPEN_ADB_PORT -> scope.launch { openAdbPortAndStart(context) }
         }
     }
@@ -614,9 +628,7 @@ private fun HomeList(
                     failed = failed,
                     developerOptionsOn = state.developerOptionsOn,
                     onTurnDeveloperOptionsOn = state::turnDeveloperOptionsBackOn,
-                    onOpenAdbPort = {
-                        startWithPermissions(StartRequest.OPEN_ADB_PORT)
-                    },
+                    onStart = startWithPermissions,
                 )
             }
         }
@@ -634,13 +646,15 @@ private fun HomeList(
         }
 
         // While hiding is live a server that dies and comes back on its own is expected; this is where people look.
-        if (state.hidingActive) {
+        // A server that root started needs no debugging connection.
+        if (state.hidingActive && state.serverKind != ROOT && state.serverKind != ROOT_DROPPED) {
             item { HidingActiveNote() }
         }
 
         item {
             StatusCard(
                 running = state.running,
+                kind = state.serverKind,
                 uid = state.uid,
                 transport = state.transport,
                 startMethodLabelRes = startMethodLabelRes(state.startMethod),
@@ -685,6 +699,9 @@ private fun HomeList(
                     startWithPermissions(StartRequest.LOOPBACK)
                 },
                 onStartUsb = { startWith(ShizukuSettings.StartMethod.USB) },
+                onStartRoot = {
+                    if (ShizukuSettings.usesRoot()) startWithPermissions(StartRequest.ROOT) else onPickRoot()
+                },
                 onShowAdbCommand = onShowAdbCommand,
             )
         }
@@ -788,7 +805,7 @@ private fun StartFailureCard(
     failed: StartStatus.Failed,
     developerOptionsOn: Boolean,
     onTurnDeveloperOptionsOn: () -> Unit,
-    onOpenAdbPort: () -> Unit,
+    onStart: (StartRequest) -> Unit,
 ) {
     ErrorCard {
         Text(
@@ -816,7 +833,7 @@ private fun StartFailureCard(
             if (developerOptionsHidden) {
                 ErrorActionButton(R.string.action_turn_on_developer_options, onTurnDeveloperOptionsOn)
             } else {
-                StartFailureAction(failed.kind, onOpenAdbPort)
+                StartFailureAction(failed.kind, onStart)
             }
 
             OutlinedButton(
@@ -832,14 +849,14 @@ private fun StartFailureCard(
 }
 
 @Composable
-private fun StartFailureAction(kind: StartFailureKind, onOpenAdbPort: () -> Unit) {
+private fun StartFailureAction(kind: StartFailureKind, onStart: (StartRequest) -> Unit) {
     val context = LocalContext.current
     when (kind) {
         WIFI ->
             ErrorActionButton(R.string.connect) {
                 val _ = runCatching { context.startActivity(SettingsPage.InternetPanel.buildIntent(context)) }
             }
-        PORT -> ErrorActionButton(R.string.action_open_adb_port, onOpenAdbPort)
+        PORT -> ErrorActionButton(R.string.action_open_adb_port) { onStart(OPEN_ADB_PORT) }
         SETTINGS ->
             ErrorActionButton(R.string.wireless_debugging) {
                 val _ = runCatching { SettingsPage.Developer.HighlightWirelessDebugging.launch(context) }
@@ -848,6 +865,15 @@ private fun StartFailureAction(kind: StartFailureKind, onOpenAdbPort: () -> Unit
             ErrorActionButton(R.string.action_pair) {
                 val _ = runCatching { context.showAccessibilityDialog() }
             }
+        // No other method starts by itself in root's place, so that nothing switches debugging on unasked.
+        ROOT -> {
+            ErrorActionButton(R.string.retry) { onStart(ROOT) }
+            ErrorActionButton(R.string.home_wireless_adb_title) { onStart(WIRELESS) }
+            if (context.canWriteSecureSettings()) {
+                ErrorActionButton(R.string.home_loopback_title) { onStart(LOOPBACK) }
+            }
+            ErrorActionButton(R.string.home_usb_adb_title) { onStart(OPEN_ADB_PORT) }
+        }
         GENERIC -> Unit
     }
 }
@@ -900,6 +926,7 @@ private fun OtherStartMethods(
     onStartWireless: () -> Unit,
     onStartLoopback: () -> Unit,
     onStartUsb: () -> Unit,
+    onStartRoot: () -> Unit,
     onShowAdbCommand: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -961,6 +988,13 @@ private fun OtherStartMethods(
                 body = stringResource(R.string.home_adb_command_summary),
                 enabled = !running,
                 onClick = onShowAdbCommand,
+            )
+            ExpressiveCard(
+                icon = Icons.Rounded.AdminPanelSettings,
+                title = stringResource(R.string.root_access_title),
+                body = stringResource(R.string.home_root_summary),
+                enabled = !running,
+                onClick = onStartRoot,
             )
         }
     }
@@ -1028,6 +1062,7 @@ private fun AdbCommandDialog(onDismiss: () -> Unit) {
 @Composable
 private fun StatusCard(
     running: Boolean,
+    kind: ServerKind,
     transport: String,
     uid: Int?,
     @StringRes startMethodLabelRes: Int,
@@ -1035,7 +1070,7 @@ private fun StatusCard(
     Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
         StatusSummaryCard(running)
         StatusFactsCard(
-            running = running,
+            kind = kind,
             uid = uid,
             transport = transport,
             startMethodLabelRes = startMethodLabelRes,
@@ -1106,7 +1141,7 @@ private fun StatusSummaryCard(running: Boolean) {
 
 @Composable
 private fun StatusFactsCard(
-    running: Boolean,
+    kind: ServerKind,
     uid: Int?,
     transport: String,
     @StringRes startMethodLabelRes: Int,
@@ -1124,7 +1159,7 @@ private fun StatusFactsCard(
         listOf(
             StatusFactEntry(
                 label = R.string.current,
-                value = StartConfigPolicy.serverKind(running).labelRes()?.let { stringResource(it) } ?: none,
+                value = kind.labelRes()?.let { stringResource(it) } ?: none,
             ),
             StatusFactEntry(label = R.string.default_label, value = stringResource(startMethodLabelRes)),
             StatusFactEntry(label = R.string.transport, value = transport),

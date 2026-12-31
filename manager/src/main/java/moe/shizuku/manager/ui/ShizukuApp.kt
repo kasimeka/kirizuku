@@ -149,6 +149,8 @@ import moe.shizuku.manager.ui.screen.HidingList
 import moe.shizuku.manager.ui.screen.HomeScreen
 import moe.shizuku.manager.ui.screen.IntentsScreen
 import moe.shizuku.manager.ui.screen.ManageExtensionsScreen
+import moe.shizuku.manager.ui.screen.RootAccessScreen
+import moe.shizuku.manager.ui.screen.RootPick
 import moe.shizuku.manager.ui.screen.SettingsScreen
 import moe.shizuku.manager.ui.screen.StealthScreen
 import moe.shizuku.manager.ui.screen.TerminalScreen
@@ -194,12 +196,15 @@ sealed interface Destination {
     data object ManageExtensions : Destination
 
     data object DiscoverExtensions : Destination
+
+    data class RootAccess(val pick: RootPick) : Destination
 }
 
 private const val EXT_KEY_PREFIX = "ext:"
 private const val APP_DETAIL_KEY_PREFIX = "appdetail:"
 private const val MANAGE_EXT_KEY = "manage_extensions"
 private const val DISCOVER_EXT_KEY = "discover_extensions"
+private const val ROOT_ACCESS_KEY_PREFIX = "root:"
 
 /** By name and route; a page of a slice this build lacks is dropped. */
 private val DestinationsSaver =
@@ -212,6 +217,7 @@ private val DestinationsSaver =
                     is Destination.AppDetail -> "$APP_DETAIL_KEY_PREFIX${it.app.user.value}:${it.app.packageName}"
                     Destination.ManageExtensions -> MANAGE_EXT_KEY
                     Destination.DiscoverExtensions -> DISCOVER_EXT_KEY
+                    is Destination.RootAccess -> ROOT_ACCESS_KEY_PREFIX + it.pick.name
                 }
             }
         },
@@ -220,6 +226,8 @@ private val DestinationsSaver =
                 when {
                     key == MANAGE_EXT_KEY -> Destination.ManageExtensions
                     key == DISCOVER_EXT_KEY -> Destination.DiscoverExtensions
+                    key.startsWith(ROOT_ACCESS_KEY_PREFIX) ->
+                        Destination.RootAccess(RootPick.valueOf(key.removePrefix(ROOT_ACCESS_KEY_PREFIX)))
                     key.startsWith(EXT_KEY_PREFIX) -> {
                         val route = key.removePrefix(EXT_KEY_PREFIX)
                         ExtensionHost.findByRoute(route)?.let(Destination::Extension)
@@ -463,6 +471,7 @@ private fun DetailScreen(
             )
         Destination.ManageExtensions -> ManageExtensionsScreen(onBack = closeDetail)
         Destination.DiscoverExtensions -> DiscoverExtensionsScreen(onBack = closeDetail)
+        is Destination.RootAccess -> RootAccessScreen(destination.pick, onBack = closeDetail)
         is Destination.Core ->
             when (val detail = destination.detail) {
                 HIDE_DEVELOPER_OPTIONS,
@@ -666,7 +675,11 @@ private fun PhonePage(
     onAlwaysShowNavigationBarChange: (Boolean) -> Unit,
 ) {
     when (page) {
-        HOME -> HomeScreen(bottomPadding = bottomPadding)
+        HOME ->
+            HomeScreen(
+                bottomPadding = bottomPadding,
+                onPickRoot = { onOpenDetail(Destination.RootAccess(RootPick.START)) },
+            )
         APPS ->
             AppsScreen(
                 bottomPadding = bottomPadding,
@@ -686,6 +699,7 @@ private fun PhonePage(
             SettingsScreen(
                 bottomPadding = bottomPadding,
                 onOpenDetail = { onOpenDetail(Destination.Core(it)) },
+                onPickRoot = { onOpenDetail(Destination.RootAccess(RootPick.METHOD)) },
                 onRunSetup = onRunSetup,
                 showNavigationBarSetting = true,
                 alwaysShowNavigationBar = alwaysShowNavigationBar,
@@ -1084,7 +1098,11 @@ private fun TelevisionPage(
     onRunSetup: () -> Unit,
 ) {
     when (page) {
-        HOME -> HomeScreen(bottomPadding = 0.dp)
+        HOME ->
+            HomeScreen(
+                bottomPadding = 0.dp,
+                onPickRoot = { onOpenDetail(Destination.RootAccess(RootPick.START)) },
+            )
         APPS ->
             AppsScreen(
                 bottomPadding = 0.dp,
@@ -1103,6 +1121,7 @@ private fun TelevisionPage(
             SettingsScreen(
                 bottomPadding = 0.dp,
                 onOpenDetail = { onOpenDetail(Destination.Core(it)) },
+                onPickRoot = { onOpenDetail(Destination.RootAccess(RootPick.METHOD)) },
                 onRunSetup = onRunSetup,
             )
     }

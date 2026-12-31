@@ -53,6 +53,8 @@ import moe.shizuku.manager.receiver.WatchdogAlarmReceiver
 import moe.shizuku.manager.receiver.decideStartNow
 import moe.shizuku.manager.start.AdbStartRun
 import moe.shizuku.manager.start.applyPostStartToggles
+import moe.shizuku.manager.start.comesBackWith
+import moe.shizuku.manager.start.liveServerKind
 import moe.shizuku.manager.start.runningAsLabel
 import moe.shizuku.manager.start.runningAsSuffix
 import moe.shizuku.manager.starter.Starter
@@ -87,6 +89,10 @@ class WatchdogService : Service() {
     /** Set while the user owes a notification that an outage is over. */
     @Volatile private var awaitingRecovery = false
 
+    @Volatile private var lastServer = liveServerKind()
+
+    private fun restartMethod() = lastServer.comesBackWith(ShizukuSettings.getStartMethod())
+
     private val restartClaim = RestartClaim(STALE_RESTART_MS)
 
     private val cooldown = RestartCooldown(RESTART_COOLDOWN_MS)
@@ -113,7 +119,7 @@ class WatchdogService : Service() {
 
                         // The hide took the transport away; a start would write the toggle back on. The watch asks
                         // itself.
-                        HidingWatchService.holding() -> {
+                        HidingWatchService.holdsBackStart(restartMethod()) -> {
                             record.decision = WAIT_FOR_HIDING
                             record.retryArmed = true
                             pendingRestart = true
@@ -134,6 +140,8 @@ class WatchdogService : Service() {
                 isQueuedForWifi = false
                 // Unconditional: a server back by any route proves the counted failures were not permanent.
                 breaker.reset()
+                lastServer = liveServerKind()
+                WatchdogGuard.startWanted()
                 if (awaitingRecovery) {
                     awaitingRecovery = false
                     showRecoveryNotification()
@@ -237,6 +245,7 @@ class WatchdogService : Service() {
         !ShizukuSettings.getManuallyStopped() &&
             ShizukuSettings.isWatchdogStartAllowed() &&
             !breaker.open &&
+            !WatchdogGuard.isRootNotGiven() &&
             !isQueuedForWifi
 
     private class Skip(val decision: WatchdogDecision, val armsRetry: Boolean = false)
@@ -296,7 +305,7 @@ class WatchdogService : Service() {
 
     /**
      * Before the first unlock neither WorkManager nor a TCP connection is available; the unlock restarts the watchdog.
-     * A USB start with the TCP port already open needs neither.
+     * A start with Root needs neither, nor does a USB start with the TCP port already open.
      */
     private fun startNowDecision(): StartNowDecision =
         decideStartNow(
@@ -304,18 +313,24 @@ class WatchdogService : Service() {
             ShizukuSettings.isWatchdogStartAllowed(),
             ShizukuSettings.getManuallyStopped(),
             canStartLocked =
-                ShizukuSettings.getStartMethod() == ShizukuSettings.StartMethod.USB &&
-                    EnvironmentUtils.getAdbTcpPort() > 0,
+                when (restartMethod()) {
+                    ROOT -> true
+                    USB -> EnvironmentUtils.getAdbTcpPort() > 0
+                    WIRELESS,
+                    LOOPBACK -> false
+                },
         )
 
     private fun laterSkipReason(now: Long): Skip? =
         when {
             breaker.open -> Skip(SKIP_BREAKER_OPEN)
 
+            WatchdogGuard.isRootNotGiven() -> Skip(SKIP_ROOT_NOT_GIVEN)
+
             // It runs by itself once there is Wi-Fi; asking again would only count as one more failure.
             isQueuedForWifi -> Skip(SKIP_WAITING_FOR_WIFI)
 
-            HidingWatchService.holding() -> Skip(SKIP_HIDING, armsRetry = true)
+            HidingWatchService.holdsBackStart(restartMethod()) -> Skip(SKIP_HIDING, armsRetry = true)
 
             // Forcing a start cancels the queued work, which would kill a Loopback start that needs minutes, or put a
             // second starter over the boot receiver's.
@@ -357,7 +372,7 @@ class WatchdogService : Service() {
     private suspend fun restartNow(restart: WatchdogRestart, restartId: RecordId) {
         try {
             val tcpPort = Port.of(EnvironmentUtils.getAdbTcpPort())
-            val usbMethod = ShizukuSettings.getStartMethod() == ShizukuSettings.StartMethod.USB
+            val usbMethod = restartMethod() == ShizukuSettings.StartMethod.USB
             // Only for USB: a wireless setup restarted over the TCP port would report itself as USB debugging.
             if (usbMethod && tcpPort != null && EnvironmentUtils.isAdbEnabled()) {
                 pendingRestart = false
@@ -389,7 +404,13 @@ class WatchdogService : Service() {
     }
 
     private fun queueStart(trigger: StartTrigger) {
-        val handling = ShizukuReceiverStarter.start(applicationContext, forceStart = true, trigger = trigger)
+        val handling =
+            ShizukuReceiverStarter.start(
+                applicationContext,
+                forceStart = true,
+                startMethod = restartMethod(),
+                trigger = trigger,
+            )
         isQueuedForWifi = handling == RequestHandling.QUEUED_WAITING_FOR_WIFI && !EnvironmentUtils.isWifiConnected()
         syncRecoveryLoop(running = ShizukuStateMachine.isRunning())
     }
@@ -716,6 +737,7 @@ class WatchdogService : Service() {
         /** Whether a server that is gone now will be started again, at once or later. */
         fun willRestart(): Boolean =
             currentBreaker.get()?.open == false &&
+                !WatchdogGuard.isRootNotGiven() &&
                 !WatchdogGuard.isShuttingDown() &&
                 !ShizukuSettings.getManuallyStopped() &&
                 ShizukuSettings.isWatchdogStartAllowed()

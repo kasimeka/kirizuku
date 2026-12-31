@@ -12,19 +12,26 @@ import moe.shizuku.server.BuildConfig
 
 private const val MANAGER_APK_SETTLE_MS = 1500L
 
-/**
- * The shell of [decideServerUpgrade]: follows the manager's APK and relaunches the server from an updated one.
- * [onInstalled] is told of the installed manager each time it is read; [onKept] when the server keeps running on an
- * update it could not relaunch from.
- */
+/** The shell of [decideServerUpgrade]: follows the manager's APK and relaunches the server from an updated one. */
 internal class ManagerApkWatch(
     private val manager: String,
     runningApk: String,
     private val mainHandler: Handler,
-    private val configManager: ShizukuConfigManager,
-    private val onInstalled: (ApplicationInfo) -> Unit,
-    private val onKept: () -> Unit,
+    private val power: ServerPower,
+    private val host: Host,
 ) : ApkChangedListener {
+
+    /** The server that the watch belongs to. */
+    interface Host {
+        /** Before this process ends. */
+        fun savePermissions()
+
+        /** Each time the installed manager is read. */
+        fun onInstalled(manager: ApplicationInfo)
+
+        /** The server keeps running on an update it could not relaunch from. */
+        fun onKept()
+    }
 
     private val runningSourceDir = ApkPath(runningApk)
     private var upgradeAttempts = 0
@@ -48,7 +55,7 @@ internal class ManagerApkWatch(
             mainHandler.postDelayed(
                 {
                     val installed = ManagerApp.applicationInfo(manager) ?: return@postDelayed exitMissing()
-                    onInstalled(installed)
+                    host.onInstalled(installed)
                     if (sourceDir != installed.sourceDir || !File(sourceDir).exists()) {
                         onManagerApkChanged()
                     }
@@ -85,7 +92,7 @@ internal class ManagerApkWatch(
             }
             exitMissing()
         }
-        onInstalled(installed)
+        host.onInstalled(installed)
         ManagerApp.linkStarter(manager)
         val starterFile = File(installed.nativeLibraryDir, "libshizuku.so")
         val decision =
@@ -122,13 +129,13 @@ internal class ManagerApkWatch(
 
     private fun relaunchForUpgrade(plan: UpgradeDecision.Relaunch) {
         upgradeAttempts++
-        configManager.flush()
+        host.savePermissions()
         ApkChangedObservers.stop(this)
         val launched =
             try {
                 val devNull = File("/dev/null")
                 val _ =
-                    ProcessBuilder(upgradeCommand(plan))
+                    ProcessBuilder(upgradeCommand(plan, power))
                         .redirectInput(devNull)
                         .redirectOutput(devNull)
                         .redirectError(devNull)
@@ -153,18 +160,18 @@ internal class ManagerApkWatch(
             FallbackAction.EXIT_OUTDATED -> exitOutdatedServer()
             FallbackAction.KEEP_RUNNING -> {
                 watch(installedApk.value)
-                onKept()
+                host.onKept()
             }
         }
     }
 
     private fun exitMissing(): Nothing {
-        configManager.flush()
+        host.savePermissions()
         ManagerApp.exitMissing()
     }
 
     private fun exitOutdatedServer(): Nothing {
-        configManager.flush()
+        host.savePermissions()
         Log.ended(ServerExit.managerAsked())
         ServerWatchdog.stop()
         exitProcess(0)

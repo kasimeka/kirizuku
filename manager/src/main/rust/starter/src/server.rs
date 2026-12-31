@@ -1,5 +1,6 @@
 use core::ffi::CStr;
 
+use crate::identity::Powers;
 use crate::paths::{PATH_MAX, Path, dirname};
 use crate::text::CText;
 
@@ -57,14 +58,15 @@ pub enum Build {
 /// One argument of `app_process`'s command line: a prefix and a path, with room for any path that fits [`Path`].
 type Arg = CText<{ PATH_MAX + 64 }>;
 
-/// The most arguments `app_process` gets: a debug build's on API 28 and later, whose debugger takes two.
-pub const MAX_ARGS: usize = 13;
+/// The most arguments there are: a dropped debug build's on API 28 and later, whose debugger takes two.
+pub const MAX_ARGS: usize = 18;
 
 /// The server's command line, built from typed parts: nothing is formatted, so nothing can be cut.
 pub struct AppProcess {
     class_path: Arg,
     library_path: Arg,
     build: Build,
+    powers: Powers,
 }
 
 /// The hidden APIs in every build. ART refuses them to a process not marked debuggable, and calling them is the
@@ -75,22 +77,41 @@ const DEBUGGABLE: [&CStr; 4] =
 
 const NICE_NAME: &CStr = c"--nice-name=shizuku_server";
 
+/// Tells the server that root started it (`ServerConstants.STARTED_BY`), which its uid does not say after a drop.
+const STARTED_BY_ROOT: &CStr = c"-Dkirizuku.started.by=root";
+
+/// The shell user's domain is entered only by running a shell, which then becomes the program it is given.
+const THROUGH_SHELL: [&CStr; 4] = [c"/system/bin/sh", c"-c", c"exec \"$@\"", c"sh"];
+
 impl AppProcess {
-    pub fn new(apk: &Path, abi: Abi, build: Build) -> Self {
+    pub fn new(apk: &Path, abi: Abi, build: Build, powers: Powers) -> Self {
         let apk = apk.as_bytes();
         // A Path is under PATH_MAX bytes, and an Arg holds that and 64 more.
         let class_path = Arg::concat(&[b"-Djava.class.path=", apk]).expect("an Arg holds any Path");
         let library_path = Arg::concat(&[b"-Dshizuku.library.path=", dirname(apk), b"/lib/", abi.lib_dir()])
             .expect("an Arg holds any Path");
-        Self { class_path, library_path, build }
+        Self { class_path, library_path, build, powers }
     }
 
-    /// `app_process`'s arguments in order, its own path first.
+    pub const fn powers(&self) -> Powers {
+        self.powers
+    }
+
+    /// The command line in order: `app_process` and its arguments, behind a shell when root drops its powers.
     pub fn args(&self) -> ArgList<'_> {
         let mut list = ArgList { args: [c""; MAX_ARGS], len: 0 };
+        if self.powers == Powers::DroppedToShell {
+            for arg in THROUGH_SHELL {
+                list.push(arg);
+            }
+        }
         list.push(APP_PROCESS);
         list.push(self.class_path.as_cstr());
         list.push(self.library_path.as_cstr());
+        match self.powers {
+            Powers::Shell => {}
+            Powers::ShellFromRoot | Powers::Root | Powers::DroppedToShell => list.push(STARTED_BY_ROOT),
+        }
         for arg in DEBUGGABLE {
             list.push(arg);
         }
@@ -166,8 +187,12 @@ mod tests {
     use super::*;
 
     fn args(apk: &[u8], abi: Abi, build: Build) -> Vec<String> {
+        args_with(apk, abi, build, Powers::Shell)
+    }
+
+    fn args_with(apk: &[u8], abi: Abi, build: Build, powers: Powers) -> Vec<String> {
         let apk = Path::concat(&[apk]).expect("fits");
-        let process = AppProcess::new(&apk, abi, build);
+        let process = AppProcess::new(&apk, abi, build, powers);
         process.args().as_slice().iter().map(|arg| arg.to_str().expect("UTF-8").to_owned()).collect()
     }
 
@@ -220,6 +245,22 @@ mod tests {
         let unknown = args(APK, Abi::X86, Build::Debug { api_level: None });
         assert_eq!(unknown[7], "-agentlib:jdwp=transport=dt_android_adb,suspend=n,server=y");
         assert_eq!(unknown[2], "-Dshizuku.library.path=/data/app/~~t/moe.shizuku.privileged.api-h/lib/x86");
+    }
+
+    #[test]
+    fn a_server_that_root_started_is_told_so() {
+        let built = args_with(APK, Abi::Arm64, Build::Release, Powers::Root);
+        assert_eq!(built[0], "/system/bin/app_process");
+        assert_eq!(built[3], "-Dkirizuku.started.by=root");
+        assert_eq!(built.len(), 11);
+    }
+
+    #[test]
+    fn a_dropped_server_starts_through_a_shell() {
+        let built = args_with(APK, Abi::Arm64, Build::Debug { api_level: Some(36) }, Powers::DroppedToShell);
+        assert_eq!(built[..5], ["/system/bin/sh", "-c", "exec \"$@\"", "sh", "/system/bin/app_process"]);
+        assert_eq!(built[7], "-Dkirizuku.started.by=root");
+        assert_eq!(built.len(), MAX_ARGS);
     }
 
     #[test]

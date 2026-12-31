@@ -2,10 +2,15 @@ package moe.shizuku.manager.ext.extensions
 
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import moe.shizuku.manager.ext.api.ApiArgs
 import moe.shizuku.manager.ext.cap.CapabilityRegistry
 import moe.shizuku.manager.ext.runtime.ExtensionSession
@@ -82,6 +87,32 @@ class SystemControlsExtensionsTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    private fun powerActions(uid: Int): List<String> = runBlocking {
+        val registry =
+            CapabilityRegistry(
+                ExtensionTestHarness.coreFunctions(uid = uid),
+                listOf(fakeApi("power") { _, _ -> LuaValue.Nil }),
+            )
+        ExtensionSession(loadManifest("power"), prelude, loadEntry("power"), moduleLoader("power"), registry).use {
+            session ->
+            session.start()
+            val ready = withTimeout(3.seconds) { session.state.filterIsInstance<UiScreenState.Ready>().first() }
+            (ready.screen.body as UiNode.ListContainer)
+                .items
+                .filterIsInstance<UiNode.SegmentedColumn>()
+                .flatMap { it.items }
+                .filterIsInstance<UiNode.ListItem>()
+                .mapNotNull { it.id }
+        }
+    }
+
+    @Test
+    fun `the power menu has a soft reboot and a System UI restart only where Shizuku runs as root`() {
+        val overAdb = listOf("reboot", "recovery", "bootloader", "power_off", "screen_off")
+        assertEquals(overAdb, powerActions(uid = 2000))
+        assertEquals(setOf("soft_reboot", "restart_system_ui"), powerActions(uid = 0).toSet() - overAdb.toSet())
     }
 
     @Test

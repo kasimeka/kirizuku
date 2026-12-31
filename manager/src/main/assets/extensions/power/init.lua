@@ -30,6 +30,26 @@ local ACTIONS = {
     confirm_key = "power_bootloader_confirm",
   },
   {
+    id = "soft_reboot",
+    needs_root = true,
+    title_key = "power_soft_reboot",
+    summary_key = "power_soft_reboot_summary",
+    run = function()
+      return kiri.power.reboot { mode = "soft" }
+    end,
+    confirm_key = "power_soft_reboot_confirm",
+  },
+  {
+    id = "restart_system_ui",
+    needs_root = true,
+    title_key = "power_restart_system_ui",
+    summary_key = "power_restart_system_ui_summary",
+    run = function()
+      return kiri.power.restart_system_ui()
+    end,
+    confirm_key = nil,
+  },
+  {
     id = "power_off",
     title_key = "power_power_off",
     summary_key = "power_power_off_summary",
@@ -69,13 +89,16 @@ return {
     local status = kiri.shizuku_status()
     return {
       running = status.running,
+      is_root = status.uid == 0,
       confirm_id = nil,
     }
   end,
 
   update = function(state, event)
     if event.type == "resume" then
-      state.running = kiri.shizuku_status().running
+      local status = kiri.shizuku_status()
+      state.running = status.running
+      state.is_root = status.uid == 0
       return state
     end
 
@@ -105,12 +128,14 @@ return {
   view = function(state)
     local rows = {}
     for _, action in ipairs(ACTIONS) do
-      rows[#rows + 1] = ui.list_item {
-        id = action.id,
-        headline = t(action.title_key),
-        supporting = t(action.summary_key),
-        enabled = state.running,
-      }
+      if state.is_root or not action.needs_root then
+        rows[#rows + 1] = ui.list_item {
+          id = action.id,
+          headline = t(action.title_key),
+          supporting = t(action.summary_key),
+          enabled = state.running,
+        }
+      end
     end
 
     local dialog = nil

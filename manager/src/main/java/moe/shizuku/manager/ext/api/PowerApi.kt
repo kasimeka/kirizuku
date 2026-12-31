@@ -4,25 +4,33 @@ import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.log.AppEvent
 import moe.shizuku.manager.log.AppWhat
 import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.start.liveServerKind
 import moe.shizuku.manager.utils.runShellCommand
 
-private enum class RebootMode(val command: String) {
+private enum class RebootMode(val command: String, val needsRoot: Boolean = false) {
     NORMAL("svc power reboot"),
     RECOVERY("svc power reboot recovery"),
     BOOTLOADER("svc power reboot bootloader"),
+
+    /** init takes this from root alone. */
+    SOFT("setprop ctl.restart zygote", needsRoot = true),
 }
 
 internal fun powerApi(): ApiNamespace =
     apiNamespace("power") {
         on("reboot") {
-            run((args.choiceOrNull("mode", RebootMode.entries) { it.name.lowercase() } ?: RebootMode.NORMAL).command)
+            val mode = args.choiceOrNull("mode", RebootMode.entries) { it.name.lowercase() } ?: RebootMode.NORMAL
+            run(mode.command, mode.needsRoot)
         }
         on("shutdown") { run("svc power shutdown") }
         on("screen_off") { run("input keyevent 223") }
+        // Android starts it again by itself.
+        on("restart_system_ui") { run("kill $(pidof com.android.systemui)", needsRoot = true) }
     }
 
-private fun run(command: String): LuaValue {
+private fun run(command: String, needsRoot: Boolean = false): LuaValue {
     requireShizuku()
+    if (needsRoot && liveServerKind() != ROOT) refuse(ApiErrorCode.UNAVAILABLE, "Shizuku does not run as root")
     Log.event(AppEvent(AppWhat.POWER_ACTION))
     runShellCommand(command)
     return LuaValue.Nil

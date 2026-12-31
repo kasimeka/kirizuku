@@ -75,6 +75,23 @@ object WatchdogGuard {
         shuttingDown.set(true)
     }
 
+    /**
+     * A start with Root failed, and nobody asked for another start since. The watchdog would put the root manager's
+     * question on the screen again, or switch debugging on for the default method, and take the reason off Home.
+     */
+    private val rootNotGiven = AtomicBoolean(false)
+
+    fun rootFailed() {
+        rootNotGiven.set(true)
+    }
+
+    /** Anything but the watchdog asked for a start, or a server is there. */
+    fun startWanted() {
+        rootNotGiven.set(false)
+    }
+
+    fun isRootNotGiven(): Boolean = rootNotGiven.get()
+
     /** Whether the device has been on its way down since this process started. */
     fun isShuttingDown(): Boolean = shuttingDown.get()
 }

@@ -1,0 +1,116 @@
+package rikka.shizuku.server
+
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+import android.util.AtomicFile
+import java.io.File
+import java.io.FileInputStream
+import java.io.IOException
+import kirizuku.log.Log
+import kirizuku.log.ServerEvent
+import kirizuku.log.ShellUser
+
+/**
+ * Where the permissions of [level] are saved. Those for root are where root alone can write: every app that may use ADB
+ * can write the shell's folder, and would give itself root there.
+ */
+internal class ConfigFile(private val level: PowerLevel) {
+    private val file =
+        when (level) {
+            PowerLevel.ADB -> File("/data/user_de/0/com.android.shell/shizuku.json")
+            PowerLevel.ROOT -> File(ROOT_FOLDER, "kirizuku.json")
+        }
+    private val atomicFile = AtomicFile(file)
+
+    fun load(): ShizukuConfig = asOwner(::read)
+
+    fun write(config: ShizukuConfig) = asOwner { replace(config) }
+
+    private fun <T> asOwner(work: () -> T): T = if (level == PowerLevel.ROOT) work() else ShellUser.act(work)
+
+    private fun read(): ShizukuConfig {
+        // Open with O_NOFOLLOW and validate via fstat(fd) to prevent symlink-swap TOCTOU between stat and open.
+        val fd =
+            try {
+                Os.open(file.path, OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW, 0)
+            } catch (e: ErrnoException) {
+                if (e.errno == OsConstants.ENOENT) {
+                    Log.event(ServerEvent.ConfigCreated)
+                } else {
+                    Log.event(ServerEvent.ConfigUnreadable(e))
+                }
+                return ShizukuConfig()
+            }
+        val stream = FileInputStream(fd)
+        return try {
+            val st = Os.fstat(fd)
+            val check =
+                validateConfigFile(
+                    FileSecurityStat(
+                        isRegularFile = OsConstants.S_ISREG(st.st_mode),
+                        uid = st.st_uid,
+                        mode = st.st_mode,
+                    ),
+                    expectedUid = if (level == PowerLevel.ROOT) ROOT_UID else ShellUser.UID,
+                )
+            when (check) {
+                ConfigFileCheck.Valid -> {
+                    val raw = stream.bufferedReader().use { it.readText() }
+                    if (raw.isBlank()) ShizukuConfig() else ShizukuConfig.fromJson(raw)
+                }
+                ConfigFileCheck.NotRegularFile,
+                is ConfigFileCheck.WrongOwner,
+                is ConfigFileCheck.UnsafePermissions -> {
+                    Log.event(ServerEvent.ConfigUnreadable(SecurityException("Rejected config file: $check")))
+                    ShizukuConfig()
+                }
+            }
+        } catch (
+            // Whatever is wrong with the file, the server starts with no saved permissions.
+            @Suppress("TooGenericExceptionCaught") tr: Throwable) {
+            Log.event(ServerEvent.ConfigUnreadable(tr))
+            ShizukuConfig()
+        } finally {
+            // Closing FileInputStream closes the underlying FileDescriptor as well.
+            val _ = runCatching { stream.close() }
+        }
+    }
+
+    private fun replace(config: ShizukuConfig) {
+        val stream =
+            try {
+                if (level == PowerLevel.ROOT) makeRootFolder()
+                atomicFile.startWrite()
+            } catch (e: IOException) {
+                Log.event(ServerEvent.ConfigWriteFailed(e))
+                return
+            }
+        try {
+            Os.fchmod(stream.fd, CONFIG_FILE_MODE)
+            stream.write(config.toJson().toString().toByteArray())
+            atomicFile.finishWrite(stream)
+            Os.chmod(file.path, CONFIG_FILE_MODE)
+        } catch (
+            // Any failure of the write leaves the old file in place.
+            @Suppress("TooGenericExceptionCaught") tr: Throwable) {
+            Log.event(ServerEvent.ConfigWriteFailed(tr))
+            atomicFile.failWrite(stream)
+        }
+    }
+
+    /** What gives root makes this folder; a phone that has root in another way may lack it. */
+    private fun makeRootFolder() {
+        try {
+            Os.mkdir(ROOT_FOLDER, ROOT_FOLDER_MODE)
+        } catch (e: ErrnoException) {
+            if (e.errno != OsConstants.EEXIST) throw IOException(e)
+        }
+    }
+
+    private companion object {
+        const val ROOT_UID = 0
+        const val ROOT_FOLDER = "/data/adb"
+        const val ROOT_FOLDER_MODE = 0b111_000_000
+    }
+}

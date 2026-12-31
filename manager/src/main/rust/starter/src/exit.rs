@@ -12,6 +12,8 @@ pub enum ExitCode {
     AppProcess,
     WrongUid,
     ApkPath,
+    /// Root could not give up its powers, and the server was asked for without them.
+    Drop,
 }
 
 impl ExitCode {
@@ -24,6 +26,7 @@ impl ExitCode {
             Self::AppProcess => 5,
             Self::WrongUid => 6,
             Self::ApkPath => 7,
+            Self::Drop => 8,
         }
     }
 
@@ -37,6 +40,7 @@ impl ExitCode {
             Self::AppProcess => "app_process",
             Self::WrongUid => "wrong_uid",
             Self::ApkPath => "apk_path",
+            Self::Drop => "drop",
         }
     }
 }
@@ -55,6 +59,7 @@ mod tests {
             (ExitCode::AppProcess, 5),
             (ExitCode::WrongUid, 6),
             (ExitCode::ApkPath, 7),
+            (ExitCode::Drop, 8),
         ];
         for (exit, code) in codes {
             assert_eq!(exit.code(), code, "{exit:?}");

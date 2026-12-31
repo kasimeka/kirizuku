@@ -62,9 +62,13 @@ fun decideUpgradeFallback(runningHash: ServerHash, installedHash: ServerHash?): 
         FallbackAction.EXIT_OUTDATED
     }
 
-/** Runs the new APK's starter in its own session so it survives killing this server process. */
-fun upgradeCommand(plan: UpgradeDecision.Relaunch): List<String> =
-    listOf(SETSID_BIN, plan.starter.value, "--apk=${plan.apk.value}")
+/**
+ * Runs the new APK's starter in its own session so it survives killing this server process. One whose root powers were
+ * dropped says so, for its replacement to know as well.
+ */
+fun upgradeCommand(plan: UpgradeDecision.Relaunch, power: ServerPower): List<String> =
+    listOf(SETSID_BIN, plan.starter.value, "--apk=${plan.apk.value}") +
+        listOf("--drop").filter { power == ServerPower.ROOT_DROPPED }
 
 /** Short bounded backoff while PackageManager finishes committing the replacement APK. */
 fun nextUpgradeSettleDelayMs(retryIndex: Int): Long? = UPGRADE_SETTLE_DELAYS_MS.getOrNull(retryIndex)

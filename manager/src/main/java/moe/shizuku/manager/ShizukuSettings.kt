@@ -58,6 +58,7 @@ object ShizukuSettings {
                     Keys.KEY_STOP_MARK,
                     Keys.KEY_PERSIST_ADB_PORT_AUTO,
                     Keys.KEY_PERSIST_ADB_PORT_REFUSED_BUILD,
+                    Keys.KEY_ROOT_WORKED,
                     Keys.KEY_SERVER_RAN_SINCE_BOOT,
                     // The mode that the lock is holding, not whether it is on.
                     Keys.KEY_RINGER_LOCK_MODE,
@@ -110,6 +111,8 @@ object ShizukuSettings {
         const val KEY_LAST_ADB_PORT = "last_adb_port"
         const val KEY_LAST_ADB_PORT_BOOT = "last_adb_port_boot"
         const val KEY_START_METHOD = "start_method"
+        const val KEY_ROOT_DROP = "root_drop"
+        const val KEY_ROOT_WORKED = "root_worked"
         const val KEY_WAIT_FOR_WIFI = "wait_for_wifi"
 
         /** Replaced by the Loopback start method; read once, to carry it over. */
@@ -129,7 +132,8 @@ object ShizukuSettings {
     /** What every start follows (button, boot, watchdog, intents), rather than whichever method worked last. */
     enum class StartMethod(
         /**
-         * As preferences, intents and work requests carry it; 2 and 3 belong to the retired System and Root methods.
+         * As preferences, intents and work requests carry it. 2 and 3 belonged to older versions' System and Root: who
+         * had chosen those was never told what root now means for the apps.
          */
         val stored: Int
     ) {
@@ -139,7 +143,10 @@ object ShizukuSettings {
         /**
          * Wireless debugging without a network, requested until it stays on. Rests on a platform bug an update can fix.
          */
-        LOOPBACK(4);
+        LOOPBACK(4),
+
+        /** Through whatever gives root on this phone: no debugging, no pairing and no network. */
+        ROOT(5);
 
         companion object {
             fun fromStored(stored: Int): StartMethod? = entries.firstOrNull { it.stored == stored }
@@ -245,9 +252,24 @@ object ShizukuSettings {
 
     fun setStartMethod(method: StartMethod) = put(Keys.KEY_START_METHOD, method.stored)
 
+    /** Whether a server that root starts gives root's powers up for those that ADB has. */
+    fun getRootDrop(): Boolean = bool(Keys.KEY_ROOT_DROP, false)
+
+    fun setRootDrop(enable: Boolean) = put(Keys.KEY_ROOT_DROP, enable)
+
+    /** Whether root ever started a server here, to tell a phone that lost root from one without it. */
+    /** Whether the page about root was gone through, or a start with root shows that it needs none. */
+    fun usesRoot(): Boolean = getStartMethod() == StartMethod.ROOT || getRootWorked()
+
+    fun getRootWorked(): Boolean = bool(Keys.KEY_ROOT_WORKED, false)
+
+    fun setRootWorked(worked: Boolean) = put(Keys.KEY_ROOT_WORKED, worked)
+
     fun getAutoDisableUsbDebugging(): Boolean = bool(Keys.KEY_AUTO_DISABLE_USB_DEBUGGING, true)
 
-    fun getAutoDisableUsbDebuggingAfterStart(): Boolean = bool(Keys.KEY_AUTO_DISABLE_USB_DEBUGGING_AFTER_START, true)
+    /** A start with root needs no debugging, so it leaves the switch as it is unless the user chose otherwise. */
+    fun getAutoDisableUsbDebuggingAfterStart(method: StartMethod = getStartMethod()): Boolean =
+        bool(Keys.KEY_AUTO_DISABLE_USB_DEBUGGING_AFTER_START, method != StartMethod.ROOT)
 
     /** Opt-in: wireless debugging left on is what lets Shizuku restart with no Wi-Fi and USB debugging off. */
     fun getAutoDisableWirelessDebugging(): Boolean = bool(Keys.KEY_AUTO_DISABLE_WIRELESS_DEBUGGING, false)

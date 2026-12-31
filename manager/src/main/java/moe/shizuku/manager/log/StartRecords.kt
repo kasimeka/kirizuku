@@ -7,6 +7,7 @@ enum class StartMethod {
     WIRELESS,
     USB,
     LOOPBACK,
+    ROOT,
 }
 
 /** Who asked for a start. */
@@ -33,6 +34,7 @@ enum class StartTrigger(
     SECOND_CONNECT,
     SETTINGS,
     SETUP_LOOPBACK,
+    SETUP_ROOT,
     SETUP_WIRELESS,
     START_ACTIONS,
     SWITCH,
@@ -151,6 +153,7 @@ enum class ServerWatch {
 
 enum class StarterFatal {
     WRONG_UID,
+    DROP,
     PIPE,
     FORK,
     APP_PROCESS,
@@ -184,12 +187,19 @@ enum class StartFailure {
     CONNECTION_LOST,
     USB_WITHOUT_PORT,
     NO_WIRELESS_PORT,
+    ROOT_NOT_THERE,
+    ROOT_GONE,
+    ROOT_REFUSED,
+    ROOT_UNANSWERED,
+    ROOT_CANNOT_DROP,
+    ROOT_STARTER,
+    ROOT_SERVER_STAYS,
     OTHER,
 }
 
 /**
- * One attempt to start the server over ADB, from the choice of port to the outcome: the ports tried and what became of
- * each, the Loopback search's states, what was switched, what the starter reported, and how it ended.
+ * One attempt to start the server, over ADB or with root, from the choice of port to the outcome: the ports tried and
+ * what became of each, the Loopback search's states, what was switched, what the starter reported, and how it ended.
  */
 @Serializable
 @SerialName("start")
@@ -234,6 +244,8 @@ data class Start(
     var serverSignal: Int? = null,
     var watchedMs: Int? = null,
     var starterFatal: StarterFatal? = null,
+    /** What the program that gives root ended with, for a start with Root. */
+    var suExitCode: Int? = null,
     var starterWarnings: Int = 0,
     var starterLogWritable: Boolean? = null,
     var adbdPid: Int? = null,

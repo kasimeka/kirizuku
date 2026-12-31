@@ -21,11 +21,27 @@ class ShizukuSettingsTest {
     @Test
     fun `the start methods keep the ints earlier versions stored`() {
         assertEquals(
-            mapOf(StartMethod.WIRELESS to 0, StartMethod.USB to 1, StartMethod.LOOPBACK to 4),
+            mapOf(StartMethod.WIRELESS to 0, StartMethod.USB to 1, StartMethod.LOOPBACK to 4, StartMethod.ROOT to 5),
             StartMethod.entries.associateWith { it.stored },
         )
         StartMethod.entries.forEach { assertEquals(it, StartMethod.fromStored(it.stored)) }
-        listOf(-1, 2, 3, 5).forEach { assertEquals(null, StartMethod.fromStored(it)) }
+        listOf(-1, 2, 3, 6).forEach { assertEquals(null, StartMethod.fromStored(it)) }
+    }
+
+    @Test
+    fun `only a start over adb turns usb debugging off afterwards by itself`() {
+        withStored()
+        assertEquals(
+            mapOf(
+                StartMethod.WIRELESS to true,
+                StartMethod.USB to true,
+                StartMethod.LOOPBACK to true,
+                StartMethod.ROOT to false,
+            ),
+            StartMethod.entries.associateWith { ShizukuSettings.getAutoDisableUsbDebuggingAfterStart(it) },
+        )
+        withStored(Keys.KEY_AUTO_DISABLE_USB_DEBUGGING_AFTER_START to true)
+        assertEquals(true, ShizukuSettings.getAutoDisableUsbDebuggingAfterStart(StartMethod.ROOT))
     }
 
     @Test
@@ -68,6 +84,8 @@ class ShizukuSettingsTest {
                 "last_adb_port",
                 "last_adb_port_boot",
                 "start_method",
+                "root_drop",
+                "root_worked",
                 "wait_for_wifi",
                 "force_wireless_debugging",
                 "persist_adb_port",
@@ -117,6 +135,8 @@ class ShizukuSettingsTest {
                 Keys.KEY_LAST_ADB_PORT,
                 Keys.KEY_LAST_ADB_PORT_BOOT,
                 Keys.KEY_START_METHOD,
+                Keys.KEY_ROOT_DROP,
+                Keys.KEY_ROOT_WORKED,
                 Keys.KEY_WAIT_FOR_WIFI,
                 Keys.KEY_FORCE_WIRELESS_DEBUGGING,
                 Keys.KEY_PERSIST_ADB_PORT,

@@ -23,6 +23,7 @@ enum class StarterExit {
     APP_PROCESS,
     WRONG_UID,
     APK_PATH,
+    DROP,
 }
 
 /** One run of the native starter, from its arguments to how the new server's first seconds went. */
@@ -30,6 +31,8 @@ enum class StarterExit {
 @SerialName("starter_run")
 data class StarterRun(
     val uid: Int? = null,
+    /** Whether root started the server without root's powers. */
+    val dropped: Boolean? = null,
     val oldServersFound: Int? = null,
     val oldServersKilled: Int? = null,
     val oldServersUnkillable: Int? = null,

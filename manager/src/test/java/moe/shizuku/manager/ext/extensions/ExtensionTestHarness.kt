@@ -75,9 +75,9 @@ internal object ExtensionTestHarness {
     fun page(vararg items: LuaValue): LuaValue =
         LuaValue.map("items" to LuaValue.array(*items), "offset" to LuaValue.of(0), "total" to LuaValue.of(items.size))
 
-    fun coreFunctions(running: Boolean = true) = CoreFunctions { _, method, args ->
+    fun coreFunctions(running: Boolean = true, uid: Int = 2000) = CoreFunctions { _, method, args ->
         when (method) {
-            "shizuku_status" -> LuaValue.map("running" to LuaValue.Bool(running), "uid" to LuaValue.of(2000))
+            "shizuku_status" -> LuaValue.map("running" to LuaValue.Bool(running), "uid" to LuaValue.of(uid))
             "languages" -> LuaValue.array(LuaValue.of("en"))
             "plural_form" -> LuaValue.of(if (args.asMapOrNull()?.get("count").asIntOrNull() == 1) "one" else "other")
             "clipboard_copy" -> LuaValue.Bool(true)

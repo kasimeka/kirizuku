@@ -18,6 +18,7 @@ import moe.shizuku.manager.ext.cap.AppCoreFunctions
 import moe.shizuku.manager.ext.cap.CapabilityRegistry
 import moe.shizuku.manager.ext.cap.ExtensionPermissions
 import moe.shizuku.manager.ext.cap.ExtensionPrefs
+import moe.shizuku.manager.ext.cap.PermissionLevel
 import moe.shizuku.manager.ext.cap.userLanguageTags
 import moe.shizuku.manager.ext.foreground.ForegroundListeners
 import moe.shizuku.manager.ext.foreground.ForegroundService
@@ -47,6 +48,8 @@ import moe.shizuku.manager.log.HidingWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.WatchCause
 import moe.shizuku.manager.manage.LabSwitch
+import moe.shizuku.manager.start.StartConfigPolicy.ServerKind
+import moe.shizuku.manager.start.liveServerKind
 import moe.shizuku.manager.toolbox.ForegroundHold
 import moe.shizuku.manager.toolbox.WatchNotice
 import moe.shizuku.manager.toolbox.accessibility.AccessibilityKeepAlive
@@ -59,6 +62,9 @@ import moe.shizuku.manager.toolbox.forcedark.ForceDarkHold
 import moe.shizuku.manager.toolbox.ringerlock.RingerLock
 import moe.shizuku.manager.toolbox.ringerlock.RingerLockService
 import moe.shizuku.manager.utils.ShizukuStateMachine
+
+internal fun ServerKind.permissionLevel(): PermissionLevel =
+    if (this == ROOT) PermissionLevel.ROOT else PermissionLevel.ADB
 
 interface ExtensionLifecycle {
     fun start(context: Context, cause: WatchCause)
@@ -191,7 +197,9 @@ object ExtensionHost {
     fun permissions(context: Context = ShizukuApplication.appContext): ExtensionPermissions =
         permissionsRef
             ?: synchronized(this) {
-                permissionsRef ?: ExtensionPermissions(context.applicationContext).also { permissionsRef = it }
+                permissionsRef
+                    ?: ExtensionPermissions(context.applicationContext) { liveServerKind().permissionLevel() }
+                        .also { permissionsRef = it }
             }
 
     fun registerForegroundHold(extensionId: ExtensionId, hold: ForegroundHold) {

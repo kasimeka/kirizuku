@@ -6,10 +6,13 @@ import android.os.Parcel
 import moe.shizuku.manager.log.ClientEvent
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.start.liveServerKind
 import rikka.parcelablelist.ParcelableListSlice
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuManager
+import rikka.shizuku.protocol.PermissionFlags
 import rikka.shizuku.server.AccessState
+import rikka.shizuku.server.PowerLevel
 import rikka.shizuku.server.ServerConstants
 import rikka.shizuku.server.UserKind
 
@@ -147,9 +150,75 @@ object AuthorizationManager {
         }
     }
 
+    /** Blocking. Those of [apps] that are allowed for good at [level], whatever the server runs as. */
+    fun allowedAt(level: PowerLevel, apps: List<PackageInfo>): Set<Int> =
+        when (level) {
+            PowerLevel.ADB -> grantedAt(PowerLevel.ADB).orEmpty()
+            PowerLevel.ROOT -> RootGrants.allowed(apps)
+        }
+
+    /** Blocking. Allows [uid], which is [packages], for good at [level], or takes it away. */
+    fun setAllowedAt(level: PowerLevel, uid: Int, packages: Set<String>, allowed: Boolean) {
+        when (level) {
+            PowerLevel.ROOT -> RootGrants.set(uid, packages, allowed)
+            PowerLevel.ADB -> {
+                val _ = setGrantedAt(PowerLevel.ADB, uid, allowed)
+                RootGrants.sync()
+            }
+        }
+    }
+
     fun granted(uid: Int): Boolean = ShizukuManager.storedGrant(uid) == Allowed
 
-    fun grant(uid: Int) = ShizukuManager.setStoredGrant(uid, Allowed)
+    fun grant(uid: Int) {
+        ShizukuManager.setStoredGrant(uid, Allowed)
+        if (liveServerKind() == ROOT) RootGrants.sync()
+    }
 
-    fun revoke(uid: Int) = ShizukuManager.setStoredGrant(uid, null)
+    fun revoke(uid: Int) {
+        ShizukuManager.setStoredGrant(uid, null)
+        if (liveServerKind() == ROOT) RootGrants.sync() else RootGrants.adbRevoked(uid)
+    }
+
+    /**
+     * Who is allowed for good at [level], whatever the server runs as; null when it does not know or did not answer.
+     */
+    // A binder call rethrows whatever the server threw; null is the answer to any failure.
+    @Suppress("TooGenericExceptionCaught")
+    fun grantedAt(level: PowerLevel): Set<Int>? {
+        if (Shizuku.binder == null) return null
+        return try {
+            serverTransact(ServerConstants.BINDER_TRANSACTION_GET_LEVEL_GRANTS, { writeString(level.wire) }) { reply ->
+                val uids = reply.createIntArray()
+                val flags = reply.createIntArray()
+                if (uids == null || flags == null) null
+                else uids.zip(flags).filter { PermissionFlags.grantOf(it.second) == Allowed }.map { it.first }.toSet()
+            }
+        } catch (e: Exception) {
+            Log.event(ClientEvent(ACCESS_UNREADABLE, error = ErrorClass.of(e)))
+            null
+        }
+    }
+
+    /** Allows [uid] for good at [level], or forgets that it was; false when the server did not do so. */
+    // A binder call rethrows whatever the server threw; false is the answer to any failure.
+    @Suppress("TooGenericExceptionCaught")
+    fun setGrantedAt(level: PowerLevel, uid: Int, granted: Boolean): Boolean {
+        if (Shizuku.binder == null) return false
+        return try {
+            serverTransact(
+                ServerConstants.BINDER_TRANSACTION_SET_LEVEL_GRANT,
+                {
+                    writeString(level.wire)
+                    writeInt(uid)
+                    writeInt(PermissionFlags.flagsOf(if (granted) Allowed else null))
+                },
+            ) { reply ->
+                reply.readInt() == 1
+            }
+        } catch (e: Exception) {
+            Log.event(ClientEvent(ACCESS_CHANGE_FAILED, error = ErrorClass.of(e)))
+            false
+        }
+    }
 }

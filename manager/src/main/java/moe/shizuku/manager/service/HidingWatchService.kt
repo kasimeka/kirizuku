@@ -155,6 +155,9 @@ class HidingWatchService : Service() {
          */
         fun holding(): Boolean = hidingFor.get().isNotEmpty() || HidingOpening.pendingOpening() != null
 
+        /** A start with Root writes no toggle. */
+        fun holdsBackStart(method: ShizukuSettings.StartMethod): Boolean = method != ROOT && holding()
+
         private val hidingFor = AtomicReference<Set<UserPackage>>(emptySet())
 
         private val running = AtomicBoolean(false)

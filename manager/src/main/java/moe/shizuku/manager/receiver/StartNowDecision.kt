@@ -1,5 +1,7 @@
 package moe.shizuku.manager.receiver
 
+import moe.shizuku.manager.ShizukuSettings
+
 /** What an unattended start does with the moment it has been asked at; see [decideStartNow]. */
 enum class StartNowDecision {
     /** Go ahead and ask for the start. */
@@ -52,19 +54,21 @@ internal fun decideStartNow(
 /**
  * Whether [method] can be started before the first unlock.
  *
- * The two wireless ones, always. They need only the saved settings and key (device-protected storage), the system
- * settings and the network, all of which are there while the phone is locked.
+ * Root, always: it needs no more than the starter. The two wireless ones as well. They need only the saved settings and
+ * key (device-protected storage), the system settings and the network, all of which are there while the phone is
+ * locked.
  *
  * USB only when [tcpPortOpen]: that start is a connection to the phone's own ADB port, and one that has to be opened
  * first is a connection somebody at a computer makes. A port left open by `adb tcpip` that survives the reboot is the
  * same thing the wireless start uses, so there is nothing to wait for.
  */
 internal fun canStartBeforeUnlock(
-    method: moe.shizuku.manager.ShizukuSettings.StartMethod,
+    method: ShizukuSettings.StartMethod,
     tcpPortOpen: Boolean = false,
 ): Boolean =
     when (method) {
         WIRELESS,
-        LOOPBACK -> true
+        LOOPBACK,
+        ROOT -> true
         USB -> tcpPortOpen
     }

@@ -2,6 +2,7 @@
 
 use log::Errno;
 
+use crate::identity::DropStep;
 use crate::run::{Call, Failure};
 
 /// How many times the child tries to exec the server before giving up, and how far apart.
@@ -14,10 +15,15 @@ pub const REPORT_LEN: usize = 8;
 /// The most the child can write: one report per attempt, or the one that ends it before any.
 pub const REPORTS_MAX: usize = SERVER_ATTEMPTS as usize * REPORT_LEN;
 
+/// The kinds from here on are [`Report::Drop`]'s, one for each step.
+const FIRST_DROP_KIND: u32 = 2;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Report {
-    /// `CLASSPATH` could not be set; the child exits without trying.
-    Classpath(Errno),
+    /// The environment could not be set; the child exits without trying.
+    Environment(Errno),
+    /// A power of root's could not be given up; the child exits without trying.
+    Drop(DropStep, Errno),
     /// One `exec` failed.
     Exec(Errno),
 }
@@ -25,8 +31,9 @@ pub enum Report {
 impl Report {
     pub fn encode(self) -> [u8; REPORT_LEN] {
         let (kind, Errno(errno)) = match self {
-            Self::Classpath(errno) => (0_u32, errno),
+            Self::Environment(errno) => (0, errno),
             Self::Exec(errno) => (1, errno),
+            Self::Drop(step, errno) => (FIRST_DROP_KIND + step.index(), errno),
         };
         let mut bytes = [0; REPORT_LEN];
         bytes[..4].copy_from_slice(&kind.to_le_bytes());
@@ -39,9 +46,9 @@ impl Report {
         let kind = u32::from_le_bytes(kind.try_into().ok()?);
         let errno = Errno(i32::from_le_bytes(errno.try_into().ok()?));
         match kind {
-            0 => Some(Self::Classpath(errno)),
+            0 => Some(Self::Environment(errno)),
             1 => Some(Self::Exec(errno)),
-            _ => None,
+            _ => DropStep::from_index(kind - FIRST_DROP_KIND).map(|step| Self::Drop(step, errno)),
         }
     }
 }
@@ -54,15 +61,18 @@ pub struct Execs {
     pub failure: Option<Failure>,
 }
 
-/// The pipe closes when `exec` succeeds, or when the child exits: after every attempt failed, or after `CLASSPATH`
-/// failed. So fewer failures than attempts means the last attempt was the server.
+/// The pipe closes when `exec` succeeds, or when the child exits: after every attempt failed, or before the
+/// first. So fewer failures than attempts means the last attempt was the server.
 pub fn execs(reports: &[u8]) -> Execs {
     let mut failed = 0;
     let mut last = None;
     for report in reports.as_chunks::<REPORT_LEN>().0.iter().filter_map(|report| Report::decode(*report)) {
         match report {
-            Report::Classpath(errno) => {
+            Report::Environment(errno) => {
                 return Execs { attempts: failed, failure: Some(Failure { call: Call::Setenv, errno }) };
+            }
+            Report::Drop(step, errno) => {
+                return Execs { attempts: failed, failure: Some(Failure { call: Call::Drop(step), errno }) };
             }
             Report::Exec(errno) => {
                 failed += 1;
@@ -105,9 +115,15 @@ mod tests {
     }
 
     #[test]
-    fn classpath_failing_before_any_exec() {
+    fn a_drop_failing_before_any_exec() {
+        let failure = Some(Failure { call: Call::Drop(DropStep::Uid), errno: Errno(1) });
+        assert_eq!(execs(&reports(&[Report::Drop(DropStep::Uid, Errno(1))])), Execs { attempts: 0, failure });
+    }
+
+    #[test]
+    fn the_environment_failing_before_any_exec() {
         let failure = Some(Failure { call: Call::Setenv, errno: Errno(12) });
-        assert_eq!(execs(&reports(&[Report::Classpath(Errno(12))])), Execs { attempts: 0, failure });
+        assert_eq!(execs(&reports(&[Report::Environment(Errno(12))])), Execs { attempts: 0, failure });
     }
 
     #[test]

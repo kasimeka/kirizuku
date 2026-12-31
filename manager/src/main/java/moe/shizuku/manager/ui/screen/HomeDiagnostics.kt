@@ -35,11 +35,11 @@ import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.authorization.AuthorizationManager
-import moe.shizuku.manager.start.StartConfigPolicy
 import moe.shizuku.manager.start.hasPermission
 import moe.shizuku.manager.start.hasWriteSecureSettings
 import moe.shizuku.manager.start.labelRes
 import moe.shizuku.manager.start.liveAdbTransports
+import moe.shizuku.manager.start.liveServerKind
 import moe.shizuku.manager.start.localNetworkPermission
 import moe.shizuku.manager.start.startMethodLabelRes
 import moe.shizuku.manager.ui.component.SegmentedCard
@@ -89,7 +89,7 @@ private fun serviceLines(context: Context, input: DiagnosticsInput): List<Diagno
         }
     val seContext =
         if (input.running) runCatching { Shizuku.requireServer().seLinuxContext }.getOrNull() ?: "-" else "-"
-    val kind = StartConfigPolicy.serverKind(input.running)
+    val kind = liveServerKind()
     val startedWith = kind.labelRes()?.let(context::getString) ?: none
     val transport = if (kind == ADB) context.liveAdbTransports() else none
     val uidText =
@@ -170,11 +170,11 @@ private fun currentLocalIp(context: Context): String? {
 
 /** The shell user whichever wire the server came in on, so not "adb". */
 internal fun uidName(context: Context, uid: Int): String? =
-    if (uid == Process.SHELL_UID) {
-        context.getString(R.string.uid_name_format, context.getString(R.string.uid_name_shell))
-    } else {
-        null
-    }
+    when (uid) {
+        Process.SHELL_UID -> R.string.uid_name_shell
+        Process.ROOT_UID -> R.string.transport_root
+        else -> null
+    }?.let { context.getString(R.string.uid_name_format, context.getString(it)) }
 
 @Composable
 internal fun DiagnosticsCard(text: String, onCopy: () -> Unit) {

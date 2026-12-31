@@ -38,6 +38,7 @@ import moe.shizuku.manager.ext.appmanager.AppManager
 import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.cap.ExtensionGrant
 import moe.shizuku.manager.ext.cap.ExtensionPermissions
+import moe.shizuku.manager.ext.cap.PermissionLevel
 import moe.shizuku.manager.ext.cap.RiskLevel
 import moe.shizuku.manager.ext.cap.shownLabel
 import moe.shizuku.manager.ext.cap.shownSummary
@@ -213,7 +214,11 @@ internal fun ExtensionPermissionDialog(
         }
     AppAlertDialog(
         onDismissRequest = { onDecision(ExtensionGrant.Denied) },
-        title = { Text(stringResource(R.string.ext_perm_title, request.extensionName)) },
+        title = {
+            val title =
+                if (request.level == PermissionLevel.ROOT) R.string.ext_perm_title_root else R.string.ext_perm_title
+            Text(stringResource(title, request.extensionName))
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(

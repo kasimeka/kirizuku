@@ -1,0 +1,55 @@
+package rikka.shizuku.server
+
+import rikka.shizuku.protocol.PermissionFlags
+
+/** An app as a decision about it names it: [signer] is null for one that allows nothing. */
+internal data class DecidedApp(val uid: Int, val packages: List<String>, val signer: SignerSha256?)
+
+/** The saved permissions of the running server: those for ADB, and for a root server those for root too. */
+internal class SavedPermissions(managerPackage: String?, ownLevel: PowerLevel, apps: InstalledApps) {
+    val adb = ShizukuConfigManager(managerPackage, PowerLevel.ADB, apps)
+    private val root =
+        if (ownLevel == PowerLevel.ROOT) ShizukuConfigManager(managerPackage, PowerLevel.ROOT, apps) else null
+
+    /** Those that the server goes by. */
+    val own: ShizukuConfigManager = root ?: adb
+
+    /** Who may use the server holds for both levels, and is kept with ADB's. */
+    val accessPolicy: AccessPolicy
+        get() = adb.accessPolicy
+
+    fun setAccessPolicy(policy: AccessPolicy) = adb.setAccessPolicy(policy)
+
+    /** Null for root without root: that server can neither read nor change it. */
+    fun at(level: PowerLevel): ShizukuConfigManager? = if (level == PowerLevel.ADB) adb else root
+
+    /** Whether something was decided for [packageName], which has [uid], at either level. */
+    fun names(uid: Int, packageName: String): Boolean =
+        listOfNotNull(adb, root).any {
+            val entry = it.find(uid)
+            entry != null && packageName in entry.packages && entry.decision != Decision.Undecided
+        }
+
+    /**
+     * Saves what was decided at [level], and at the other one what follows from it. The levels whose permission was
+     * decided so, [level] always when [mask] is about the permission.
+     */
+    fun decide(level: PowerLevel, app: DecidedApp, mask: Int, value: Int): Set<PowerLevel> {
+        val (uid, packages, signer) = app
+        val before = LevelGrants(adb.grantOf(uid), root?.grantOf(uid))
+        checkNotNull(at(level)) { "this server has no permissions for $level" }
+            .update(uid, packages, mask, value, signer)
+        if (mask and PermissionFlags.MASK_PERMISSION == 0) return emptySet()
+        val after = before.decided(level, PermissionFlags.grantOf(mask and value))
+        val following = PowerLevel.entries.filter { it != level && after[it] != before[it] }
+        following.forEach {
+            at(it)?.update(uid, packages, PermissionFlags.MASK_PERMISSION, PermissionFlags.flagsOf(after[it]), signer)
+        }
+        return (following + level).toSet()
+    }
+
+    fun flush() {
+        adb.flush()
+        root?.flush()
+    }
+}

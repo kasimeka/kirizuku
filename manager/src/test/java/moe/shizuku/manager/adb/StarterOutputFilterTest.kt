@@ -28,8 +28,9 @@ class StarterOutputFilterTest {
         assertEquals(StarterLine.Fatal(FORK), parseStarterLine("fatal: can't fork"))
         assertEquals(
             StarterLine.Fatal(WRONG_UID),
-            parseStarterLine("fatal: run Shizuku from the adb shell user (uid=10234)."),
+            parseStarterLine("fatal: run Shizuku as root or from the adb shell user (uid=10234)."),
         )
+        assertEquals(StarterLine.Fatal(DROP), parseStarterLine("fatal: can't drop root's powers (setresuid: EPERM)"))
         assertEquals(
             StarterLine.CannotKill(77),
             parseStarterLine("warn: can't kill 77 (owned by another uid), starting anyway"),

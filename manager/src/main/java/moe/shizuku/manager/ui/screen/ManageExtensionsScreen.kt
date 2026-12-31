@@ -49,11 +49,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
+import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ext.app.ExtensionAppPart
 import moe.shizuku.manager.ext.app.ExtensionApps
 import moe.shizuku.manager.ext.app.parts
 import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.cap.ExtensionGrant
+import moe.shizuku.manager.ext.cap.PermissionLevel
 import moe.shizuku.manager.ext.cap.RiskLevel
 import moe.shizuku.manager.ext.cap.shownLabel
 import moe.shizuku.manager.ext.cap.shownSummary
@@ -67,6 +69,7 @@ import moe.shizuku.manager.ext.store.InstalledExtension
 import moe.shizuku.manager.ext.store.ListedFor
 import moe.shizuku.manager.ext.store.shown
 import moe.shizuku.manager.ext.ui.IconRegistry
+import moe.shizuku.manager.start.liveServerKind
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.BarNavigation
 import moe.shizuku.manager.ui.component.BarTitle
@@ -108,6 +111,8 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
     var filter by remember { mutableStateOf(ExtensionFilter.INSTALLED) }
     var allExtensions by remember { mutableStateOf<List<InstalledExtension>>(emptyList()) }
     var extensionGrants by remember { mutableStateOf<Map<String, Map<Capability, ExtensionGrant>>>(emptyMap()) }
+    // Null while root is not in use: then there is nothing to show about it.
+    var rootGrants by remember { mutableStateOf<Map<ExtensionId, Set<Capability>>?>(null) }
     var appParts by remember { mutableStateOf<Map<ExtensionId, Set<ExtensionAppPart>>>(emptyMap()) }
     var adding by remember { mutableStateOf<InstalledExtension?>(null) }
     var guideDialogOpen by remember { mutableStateOf(false) }
@@ -118,6 +123,7 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
     var appChangesUnderWay by remember { mutableIntStateOf(0) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
+    LaunchedEffect(refresh) { rootGrants = withContext(Dispatchers.IO) { readRootGrants(context) } }
     LaunchedEffect(refresh) {
         val (loaded, grants, parts) =
             withContext(Dispatchers.IO) {
@@ -125,7 +131,9 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                 val perms = ExtensionHost.permissions(context)
                 Triple(
                     items,
-                    items.associate { ext -> ext.manifest.id.value to perms.listGrants(ext.manifest.id) },
+                    items.associate { ext ->
+                        ext.manifest.id.value to perms.listGrants(ext.manifest.id, PermissionLevel.ADB)
+                    },
                     items.associate { it.manifest.id to ExtensionApps.parts(context, it.manifest) },
                 )
             }
@@ -437,14 +445,25 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                                         onSwitchChange = { allowAlways ->
                                             val perms = ExtensionHost.permissions(context)
                                             if (allowAlways) {
-                                                perms.record(extId, cap, ExtensionGrant.Permanent)
+                                                perms.record(extId, cap, ExtensionGrant.Permanent, PermissionLevel.ADB)
                                             } else {
-                                                perms.revoke(extId, cap)
+                                                perms.revoke(extId, cap, PermissionLevel.ADB)
                                             }
                                             if (ext.manifest.hooks.onAppChanged) ForegroundService.refresh(context)
                                             refresh++
                                         },
                                     )
+                                }
+                                val asRoot = cap in rootGrants?.get(extId).orEmpty()
+                                if (rootGrants != null && (asRoot || grants[cap] is ExtensionGrant.Permanent)) {
+                                    item {
+                                        AsRootRow(asRoot) { allowed ->
+                                            val grant = if (allowed) ExtensionGrant.Permanent else ExtensionGrant.Denied
+                                            ExtensionHost.permissions(context)
+                                                .record(extId, cap, grant, PermissionLevel.ROOT)
+                                            refresh++
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -609,3 +628,28 @@ internal fun queryDisplayName(context: Context, uri: Uri): String? =
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
         if (cursor.moveToFirst()) cursor.getString(0) else null
     }
+
+/** Blocking. What each extension may do as root for good; null while root is not in use. */
+private fun readRootGrants(context: Context): Map<ExtensionId, Set<Capability>>? {
+    val permissions = ExtensionHost.permissions(context)
+    val grants =
+        ExtensionHost.store(context).listEffective().associate { extension ->
+            val id = extension.manifest.id
+            id to permissions.listGrants(id, PermissionLevel.ROOT).filterValues { it == ExtensionGrant.Permanent }.keys
+        }
+    val usesRoot = liveServerKind() == ROOT || ShizukuSettings.getRootWorked() || grants.values.any { it.isNotEmpty() }
+    return grants.takeIf { usesRoot }
+}
+
+@Composable
+private fun AsRootRow(allowed: Boolean, onChange: (Boolean) -> Unit) {
+    SegmentedListItem(
+        centerSlots = true,
+        headlineContent = {
+            Text(stringResource(R.string.level_root), style = MaterialTheme.typography.bodyMedium)
+        },
+        supportingContent = { Text(stringResource(R.string.level_root_summary)) },
+        switchState = allowed,
+        onSwitchChange = onChange,
+    )
+}

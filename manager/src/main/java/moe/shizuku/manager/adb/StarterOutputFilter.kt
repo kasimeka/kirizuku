@@ -46,7 +46,8 @@ private val NUMBERED: List<Pair<Regex, (List<Int>) -> StarterLine>> =
 /** The fatal lines' wording, each to the exit it leads to. */
 private val FATALS =
     listOf(
-        "run Shizuku from the adb shell user" to StarterFatal.WRONG_UID,
+        "from the adb shell user" to StarterFatal.WRONG_UID,
+        "can't drop root's powers" to StarterFatal.DROP,
         "can't create pipe" to StarterFatal.PIPE,
         "can't fork" to StarterFatal.FORK,
         "can't start the server" to StarterFatal.APP_PROCESS,

@@ -94,6 +94,7 @@ fun SetupScreen(onFinish: () -> Unit, onOpenExtensions: () -> Unit = onFinish) {
     val scope = rememberCoroutineScope()
 
     val pager = rememberPagerState(pageCount = { SetupStep.entries.size })
+    var pickingRoot by rememberSaveable { mutableStateOf(false) }
 
     val wireless = remember { ShizukuSettings.getStartMethod() != ShizukuSettings.StartMethod.USB }
 
@@ -138,6 +139,16 @@ fun SetupScreen(onFinish: () -> Unit, onOpenExtensions: () -> Unit = onFinish) {
 
     BackHandler(enabled = pager.currentPage > 0) {
         scope.launch { pager.animateScrollToPage(pager.currentPage - 1) }
+    }
+
+    if (pickingRoot) {
+        BackHandler { pickingRoot = false }
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Box(modifier = Modifier.padding(WindowInsets.safeDrawing.asPaddingValues())) {
+                RootAccessScreen(RootPick.SETUP, onBack = { pickingRoot = false })
+            }
+        }
+        return
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -186,7 +197,7 @@ fun SetupScreen(onFinish: () -> Unit, onOpenExtensions: () -> Unit = onFinish) {
                                 localNetworkPermission()?.let { ask(it) }
                             },
                         )
-                    SetupStep.LOOPBACK -> LoopbackPage()
+                    SetupStep.LOOPBACK -> LoopbackPage(onPickRoot = { pickingRoot = true })
                     SetupStep.EXTENSIONS -> ExtensionsPage()
                 }
             }
@@ -407,10 +418,11 @@ private fun PermissionsPage(
 }
 
 @Composable
-private fun LoopbackPage() {
+private fun LoopbackPage(onPickRoot: () -> Unit) {
     val context = LocalContext.current
     var running by remember { mutableStateOf(ShizukuStateMachine.isRunning()) }
     var usingLoopback by remember { mutableStateOf(ShizukuSettings.startsOverLoopback()) }
+    var usingRoot by remember { mutableStateOf(ShizukuSettings.getStartMethod() == ShizukuSettings.StartMethod.ROOT) }
     var wirelessOn by remember { mutableStateOf(EnvironmentUtils.isWirelessDebuggingEnabled()) }
     var canWriteSecure by remember { mutableStateOf(context.canWriteSecureSettings()) }
     val miui = remember { runCatching { DeviceCompatibility.isMiui() }.getOrDefault(false) }
@@ -428,6 +440,7 @@ private fun LoopbackPage() {
         ShizukuStateMachine.update()
         running = ShizukuStateMachine.isRunning()
         usingLoopback = ShizukuSettings.startsOverLoopback()
+        usingRoot = ShizukuSettings.getStartMethod() == ShizukuSettings.StartMethod.ROOT
         wirelessOn = EnvironmentUtils.isWirelessDebuggingEnabled()
         canWriteSecure = context.canWriteSecureSettings()
     }
@@ -494,9 +507,9 @@ private fun LoopbackPage() {
                     }
                 }
             }
-            usingLoopback -> {
+            usingLoopback || usingRoot -> {
                 Text(
-                    text = stringResource(R.string.setup_loopback_done),
+                    text = stringResource(if (usingRoot) R.string.setup_root_done else R.string.setup_loopback_done),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -520,6 +533,10 @@ private fun LoopbackPage() {
                     Text(stringResource(R.string.setup_loopback_title))
                 }
             }
+        }
+
+        if (!starting && !(running && usingRoot)) {
+            PillButtonQuiet(onClick = onPickRoot) { Text(stringResource(R.string.setup_use_root)) }
         }
 
         val failed = startStatus as? Failed
@@ -557,6 +574,7 @@ private fun LoopbackPage() {
                         Text(stringResource(R.string.action_pair))
                     }
                 PORT,
+                ROOT,
                 GENERIC -> Unit
             }
         }

@@ -3,6 +3,7 @@ package moe.shizuku.manager.start
 import android.content.Context
 import android.provider.Settings
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.ShizukuSettings.StartMethod
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
@@ -37,15 +38,17 @@ data class PostStartPlan(
  * Decides which debugging switches to turn off once a start has settled.
  *
  * "ADB without Developer options" is on by default once a first start settles ([DeveloperOptionsPreference.UNSET]),
- * unless the user has explicitly disabled it ([DeveloperOptionsPreference.DISABLED]).
+ * unless the user has explicitly disabled it ([DeveloperOptionsPreference.DISABLED]) or root started the server.
  */
 fun planPostStartToggles(input: PostStartInput): PostStartPlan {
     val norm = StartConfigPolicy.normalize(input.config)
-    val autoEnableDeveloper = input.developerOptionsPreference == DeveloperOptionsPreference.UNSET
+    // A start with Root touches no debugging, so by itself it has nothing to hide.
+    val hidesUnlessRefused = norm.method != ROOT
+    val autoEnableDeveloper = hidesUnlessRefused && input.developerOptionsPreference == DeveloperOptionsPreference.UNSET
     val effectiveDeveloperEnabled =
         when (input.developerOptionsPreference) {
-            DeveloperOptionsPreference.ENABLED,
-            DeveloperOptionsPreference.UNSET -> true
+            DeveloperOptionsPreference.ENABLED -> true
+            DeveloperOptionsPreference.UNSET -> hidesUnlessRefused
             DeveloperOptionsPreference.DISABLED -> false
         }
     return PostStartPlan(
@@ -65,19 +68,21 @@ fun planPostStartToggles(input: PostStartInput): PostStartPlan {
 fun applyPostStartToggles(context: Context) {
     val appContext = context.applicationContext
     try {
+        val environment = appContext.liveAdbEnvironment()
+        val method = if (environment.server == ADB) ShizukuSettings.getStartMethod() else StartMethod.ROOT
         val plan =
             planPostStartToggles(
                 PostStartInput(
                     config =
                         StartConfigPolicy.Config(
-                            method = StartConfigPolicy.TransportMethod.of(ShizukuSettings.getStartMethod()),
+                            method = StartConfigPolicy.TransportMethod.of(method),
                             tcpMode = ShizukuSettings.getTcpMode(),
                             autoDisableUsb = ShizukuSettings.getAutoDisableUsbDebugging(),
-                            autoDisableUsbAfterStart = ShizukuSettings.getAutoDisableUsbDebuggingAfterStart(),
+                            autoDisableUsbAfterStart = ShizukuSettings.getAutoDisableUsbDebuggingAfterStart(method),
                             autoDisableWireless = ShizukuSettings.getAutoDisableWirelessDebugging(),
                             autoDisableWirelessAfterStart = ShizukuSettings.getAutoDisableWirelessDebuggingAfterStart(),
                         ),
-                    environment = appContext.liveAdbEnvironment(),
+                    environment = environment,
                     userUnlocked = appContext.isUserUnlockedCompat(),
                     developerOptionsPreference = ShizukuSettings.getDeveloperOptionsHidingPreference(),
                     hideDeveloperOptionsAfterStart = ShizukuSettings.getAdbWithoutDeveloperOptionsAfterStart(),
