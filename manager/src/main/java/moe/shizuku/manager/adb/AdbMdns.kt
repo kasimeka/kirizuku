@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.lifecycle.Observer
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -13,6 +15,15 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import moe.shizuku.manager.log.AdbEvent
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
+
+/** With [RESOLVE_RETRY_MS] between them, ten seconds in all: a resolve that nothing answers may never end. */
+internal const val RESOLVE_REFUSALS_MAX = 20
+
+private const val RESOLVE_RETRY_MS = 500L
+
+/** Whether a service is looked at again after its [refusals]th refusal, by the `NsdManager` [errorCode] of it. */
+internal fun isResolvedAgain(errorCode: Int, refusals: Int): Boolean =
+    errorCode == NsdManager.FAILURE_ALREADY_ACTIVE && refusals <= RESOLVE_REFUSALS_MAX
 
 class AdbMdns(
     context: Context,
@@ -37,9 +48,15 @@ class AdbMdns(
      * phone's own, a stale announcement, a second adb instance - would lose every port after the first to a race that
      * looks like discovery finding nothing, so they are queued and resolved one after another.
      */
-    @Volatile private var pendingResolve: NsdServiceInfo? = null
-    private val resolveQueue = ConcurrentLinkedQueue<NsdServiceInfo>()
+    @Volatile private var pendingResolve: Found? = null
+    private val resolveQueue = ConcurrentLinkedQueue<Found>()
     private val resolveLock = Any()
+
+    /** Runs the queue on after a refusal; nothing else is ever posted to it. */
+    private val retries = Handler(Looper.getMainLooper())
+
+    /** A service, and how often NsdManager was too busy to resolve it. */
+    private class Found(val info: NsdServiceInfo, val refusals: Int = 0)
 
     private fun newDiscoveryListener(): DiscoveryListener =
         DiscoveryListener(
@@ -75,6 +92,7 @@ class AdbMdns(
         synchronized(resolveLock) {
             resolveQueue.clear()
             pendingResolve = null
+            retries.removeCallbacksAndMessages(null)
         }
         // Asked for whether or not the started callback has arrived yet: discovery can be
         // starting when this is called, and the request to stop it is what ends it either way.
@@ -86,33 +104,53 @@ class AdbMdns(
     }
 
     private fun onServiceFound(info: NsdServiceInfo) {
+        val found = Found(info)
         synchronized(resolveLock) {
             if (pendingResolve == null) {
-                resolve(info)
+                resolve(found)
             } else {
-                resolveQueue.add(info)
+                resolveQueue.add(found)
             }
         }
     }
 
     /**
-     * Resolves [info], and forgets it if the platform refuses so the queue is not stuck behind a service that will
+     * Resolves [found], and forgets it if the platform refuses so the queue is not stuck behind a service that will
      * never answer.
      *
      * Kept on resolveService on every version: registerServiceInfoCallback, which replaces it, keeps watching the
      * service until it is unregistered, and the queue above is built on one answer per resolve.
      */
     @Suppress("TooGenericExceptionCaught", "DEPRECATION") // as in start()
-    private fun resolve(info: NsdServiceInfo) {
-        pendingResolve = info
+    private fun resolve(found: Found) {
+        pendingResolve = found
         try {
             nsdManager.resolveService(
-                info,
-                ResolveListener(onFailed = { drainResolveQueue() }, onResolved = { onServiceResolved(it) }),
+                found.info,
+                ResolveListener(onFailed = { onResolveFailed(found, it) }, onResolved = { onServiceResolved(it) }),
             )
         } catch (e: Exception) {
             Log.event(AdbEvent(MDNS_RESOLVE_FAILED, ErrorClass.of(e)))
             drainResolveQueue()
+        }
+    }
+
+    /**
+     * NsdManager is busy with a resolve from outside this queue: another search's, or one of a search that was stopped.
+     * It would refuse every other service too, so the whole queue waits.
+     */
+    private fun onResolveFailed(found: Found, errorCode: Int) {
+        val refusals = found.refusals + 1
+        if (!isResolvedAgain(errorCode, refusals)) {
+            Log.event(AdbEvent(MDNS_RESOLVE_FAILED))
+            drainResolveQueue()
+            return
+        }
+        synchronized(resolveLock) {
+            // A refusal of a search that was stopped.
+            if (pendingResolve !== found) return
+            resolveQueue.add(Found(found.info, refusals))
+            val _ = retries.postDelayed(::drainResolveQueue, RESOLVE_RETRY_MS)
         }
     }
 
@@ -186,13 +224,10 @@ class AdbMdns(
     }
 
     private class ResolveListener(
-        private val onFailed: () -> Unit,
+        private val onFailed: (errorCode: Int) -> Unit,
         private val onResolved: (NsdServiceInfo) -> Unit,
     ) : NsdManager.ResolveListener {
-        override fun onResolveFailed(nsdServiceInfo: NsdServiceInfo, i: Int) {
-            Log.event(AdbEvent(MDNS_RESOLVE_FAILED))
-            onFailed()
-        }
+        override fun onResolveFailed(nsdServiceInfo: NsdServiceInfo, errorCode: Int) = onFailed(errorCode)
 
         override fun onServiceResolved(nsdServiceInfo: NsdServiceInfo) {
             onResolved(nsdServiceInfo)
