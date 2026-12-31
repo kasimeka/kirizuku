@@ -14,6 +14,13 @@ import rikka.hidden.compat.PermissionManagerApis
 import rikka.shizuku.server.util.ShapedCalls.Invocation
 
 /**
+ * What the platform answers to the [library]'s call, or to the [shaped] one when this Android lacks the method that the
+ * library calls. Null for any other failure, as for what is not installed.
+ */
+fun <T : Any> platformAnswer(library: () -> T?, shaped: () -> T?): T? =
+    runCatching(library).getOrElse { if (it is NoSuchMethodError) shaped() else null }
+
+/**
  * Android 17 put a device id into the permission manager's methods, as an int on some builds and a string on others, so
  * every known shape is tried; when none fits, the server's log says so instead of a grant going missing silently.
  */
@@ -51,40 +58,42 @@ object Android17Compat {
         }
 
     fun getPackageInfo(packageName: String, flags: Long, userId: Int): PackageInfo? =
-        try {
-            PackageManagerApis.getPackageInfoNoThrow(packageName, flags, userId)
-        } catch (_: NoSuchMethodError) {
-            packageManager.get()?.let { pm ->
-                val ran =
-                    firstThatRuns(
-                        IPackageManager::class.java,
-                        pm,
-                        "getPackageInfo",
-                        arrayOf<Any>(packageName, flags, userId),
-                        arrayOf<Any>(packageName, flags, DEVICE_ID_DEFAULT, userId),
-                    )
-                if (ran == null) Log.event(ServerEvent.PackageInfoUnsupported(packageName, userId))
-                ran?.result as? PackageInfo
-            }
-        }
+        platformAnswer(
+            library = { PackageManagerApis.getPackageInfo(packageName, flags, userId) },
+            shaped = {
+                packageManager.get()?.let { pm ->
+                    val ran =
+                        firstThatRuns(
+                            IPackageManager::class.java,
+                            pm,
+                            "getPackageInfo",
+                            arrayOf<Any>(packageName, flags, userId),
+                            arrayOf<Any>(packageName, flags, DEVICE_ID_DEFAULT, userId),
+                        )
+                    if (ran == null) Log.event(ServerEvent.PackageInfoUnsupported(packageName, userId))
+                    ran?.result as? PackageInfo
+                }
+            },
+        )
 
     fun getApplicationInfo(packageName: String, flags: Long, userId: Int): ApplicationInfo? =
-        try {
-            PackageManagerApis.getApplicationInfoNoThrow(packageName, flags, userId)
-        } catch (_: NoSuchMethodError) {
-            packageManager.get()?.let { pm ->
-                val ran =
-                    firstThatRuns(
-                        IPackageManager::class.java,
-                        pm,
-                        "getApplicationInfo",
-                        arrayOf<Any>(packageName, flags, userId),
-                        arrayOf<Any>(packageName, flags, DEVICE_ID_DEFAULT, userId),
-                    )
-                if (ran == null) Log.event(ServerEvent.ApplicationInfoUnsupported(packageName, userId))
-                ran?.result as? ApplicationInfo
-            }
-        }
+        platformAnswer(
+            library = { PackageManagerApis.getApplicationInfo(packageName, flags, userId) },
+            shaped = {
+                packageManager.get()?.let { pm ->
+                    val ran =
+                        firstThatRuns(
+                            IPackageManager::class.java,
+                            pm,
+                            "getApplicationInfo",
+                            arrayOf<Any>(packageName, flags, userId),
+                            arrayOf<Any>(packageName, flags, DEVICE_ID_DEFAULT, userId),
+                        )
+                    if (ran == null) Log.event(ServerEvent.ApplicationInfoUnsupported(packageName, userId))
+                    ran?.result as? ApplicationInfo
+                }
+            },
+        )
 
     fun getPermissionInfo(permissionName: String): PermissionInfo? =
         permissionInfoFromPermissionManager(permissionName) ?: permissionInfoFromPackageManager(permissionName)

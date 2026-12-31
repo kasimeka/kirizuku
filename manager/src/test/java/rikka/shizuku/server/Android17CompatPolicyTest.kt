@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import rikka.shizuku.server.util.CachedService
 import rikka.shizuku.server.util.isCompleteUser
+import rikka.shizuku.server.util.platformAnswer
 import rikka.shizuku.server.util.preferSingleArgGetUsers
 
 class Android17CompatPolicyTest {
@@ -45,6 +46,20 @@ class Android17CompatPolicyTest {
             ),
             managerAttachPermissions(37),
         )
+    }
+
+    @Test
+    fun `a call that this Android has in another shape is made in that shape`() {
+        val answer = platformAnswer(library = { throw NoSuchMethodError("getPackageInfo") }, shaped = { "shaped" })
+        assertEquals("shaped", answer)
+    }
+
+    @Test
+    fun `an app that is not installed, or a call that Android refuses, is no answer and not another shape`() {
+        val unasked = { error("the shaped call says that it is unsupported") }
+        assertEquals("library", platformAnswer(library = { "library" }, shaped = unasked))
+        assertEquals(null, platformAnswer<String>(library = { null }, shaped = unasked))
+        assertEquals(null, platformAnswer<String>(library = { throw SecurityException() }, shaped = unasked))
     }
 
     @Test
