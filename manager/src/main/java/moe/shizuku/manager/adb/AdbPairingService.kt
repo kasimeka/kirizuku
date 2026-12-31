@@ -180,16 +180,12 @@ class AdbPairingService : Service() {
         GlobalScope.launch(Dispatchers.IO) {
             val record = Pairing(NOTIFICATION)
             Log.work(record) {
-                val key =
-                    runCatching { appAdbKey(REPLACE) }
-                        .getOrElse {
-                            record.outcome = KEY_STORE
-                            record.error = ErrorClass.of(it.cause ?: it)
-                            return@launch
-                        }
-                record.steps.add(KEY_LOADED)
-
-                handleResult(AdbPairingClient(host, port, code, key).use { it.runCatching { start() } }, record)
+                runPairing(
+                    record,
+                    loadKey = { appAdbKey(REPLACE) },
+                    pair = { key -> AdbPairingClient(host, port, code, key).use { it.start() } },
+                    report = { handleResult(it, record) },
+                )
             }
         }
 
@@ -211,7 +207,7 @@ class AdbPairingService : Service() {
         } else {
             val exception = result.exceptionOrNull()
             record.outcome = exception?.let(::pairingOutcomeOf) ?: PairingOutcome.FAILED
-            record.error = exception?.let(ErrorClass::of)
+            record.error = exception?.let { ErrorClass.of((it as? AdbKeyException)?.cause ?: it) }
             title = getString(R.string.notification_adb_pairing_failed_title)
             text =
                 when (exception) {
