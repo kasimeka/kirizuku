@@ -28,6 +28,8 @@ import moe.shizuku.manager.ktx.registerNotExportedReceiver
 import moe.shizuku.manager.log.AccessibilityListEvent
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.createChannelCompat
 import moe.shizuku.manager.utils.notificationManager
@@ -59,7 +61,7 @@ class AccessibilityKeepAliveService : Service() {
         /** Starts the daemon when there is something to keep on, and stops it when there is not. */
         fun refresh(context: Context) {
             val intent = Intent(context, AccessibilityKeepAliveService::class.java)
-            if (AccessibilityKeepAlive.wanted(context).isEmpty()) {
+            if (!BackgroundPart.ACCESSIBILITY_LOCK.mayRunNow() || AccessibilityKeepAlive.wanted(context).isEmpty()) {
                 val _ = runCatching { context.stopService(intent) }
                 return
             }

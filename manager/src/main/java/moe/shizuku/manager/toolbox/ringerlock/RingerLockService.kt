@@ -28,6 +28,8 @@ import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.RingerLockEvent
 import moe.shizuku.manager.log.WatchCause
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.createChannelCompat
 import moe.shizuku.manager.utils.notificationManager
@@ -50,7 +52,8 @@ class RingerLockService : Service() {
         /** Starts the watch when the feature is on, or stops it and clears the held mode. */
         fun refresh(context: Context) {
             val intent = Intent(context, RingerLockService::class.java)
-            if (!ExtensionHost.isExtensionEnabled(context, "ringerlock") || !RingerLock.hasWorkToDo()) {
+            val isOn = ExtensionHost.isExtensionEnabled(context, "ringerlock") && RingerLock.hasWorkToDo()
+            if (!isOn || !BackgroundPart.SOUND_LOCK.mayRunNow()) {
                 ShizukuSettings.setRingerLockMode(null)
                 val _ = runCatching { context.stopService(intent) }
                 return

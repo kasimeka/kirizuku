@@ -19,13 +19,18 @@ import moe.shizuku.manager.log.ServerState
 import moe.shizuku.manager.log.ServerStateChange
 import moe.shizuku.manager.log.StateMachineEvent
 import moe.shizuku.manager.log.StateMachineWhat
+import moe.shizuku.manager.manage.CoreSwitch
 import moe.shizuku.manager.manage.HidingGrants
 import moe.shizuku.manager.manage.HidingLists
+import moe.shizuku.manager.manage.LabSwitch
 import moe.shizuku.manager.manage.LabsReapply
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.start.grantLocalHotspotPermissionIfNeeded
 import moe.shizuku.manager.start.grantWriteSecureSettingsIfNeeded
 import moe.shizuku.manager.start.letServerExit
+import moe.shizuku.manager.stop.Background
+import moe.shizuku.manager.stop.StopMark
+import moe.shizuku.manager.stop.switchesOffAfterStop
 import rikka.shizuku.Shizuku
 
 private val appContext = ShizukuApplication.appContext
@@ -102,8 +107,10 @@ object ShizukuStateMachine {
         val new = old.after(input, SystemClock.elapsedRealtime())
         moment = new
         // With the change, not its news: a stop asked for in between would be forgotten.
-        if (input is ServerInput.StopAsked) ShizukuSettings.setManuallyStopped(true)
-        if (new.state == RUNNING && old.state != RUNNING) ShizukuSettings.setManuallyStopped(false)
+        if (input is ServerInput.StopAsked && !ShizukuSettings.getManuallyStopped()) {
+            ShizukuSettings.setStopMark(StopMark.STOP)
+        }
+        if (new.state == RUNNING && old.state != RUNNING) Background.serverRuns(appContext)
         if (old.state != new.state) transitionListeners.forEach { it(old, new) }
         return old.state to new.state
     }
@@ -160,6 +167,8 @@ object ShizukuStateMachine {
             CRASHED -> sendShizukuChangedBroadcast(newState)
             else -> Unit
         }
+        // Before Harakiri ends this process as well.
+        if (newState != STARTING) LabSwitch.notifyChanged(appContext, CoreSwitch.SERVICE)
         listeners.forEach { listener ->
             runCatching { listener(newState) }.onFailure { noteFailure(LISTENER_FAILED, it) }
         }
@@ -187,11 +196,11 @@ object ShizukuStateMachine {
             val granted = appContext.checkSelfPermission(WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
             if (!granted) return
 
-            if (ShizukuSettings.getAutoDisableUsbDebugging()) {
+            val off = switchesOffAfterStop()
+            if (off.usbDebugging) {
                 Settings.Global.putInt(appContext.contentResolver, Settings.Global.ADB_ENABLED, 0)
             }
-            // Ignored for Loopback, which would have to win the toggle all over again.
-            if (ShizukuSettings.getAutoDisableWirelessDebugging() && !ShizukuSettings.startsOverLoopback()) {
+            if (off.wirelessDebugging) {
                 Settings.Global.putInt(appContext.contentResolver, "adb_wifi_enabled", 0)
             }
         } catch (e: SecurityException) {

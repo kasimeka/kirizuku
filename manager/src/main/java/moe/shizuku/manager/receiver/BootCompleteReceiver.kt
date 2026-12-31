@@ -80,7 +80,12 @@ class BootCompleteReceiver : BroadcastReceiver() {
 
         // The receiver is enabled by either start on boot or ADB without Developer options,
         // so its presence says nothing about this setting; ask the setting itself.
-        if (ShizukuSettings.startsOnBoot()) ShizukuReceiverStarter.start(context, trigger = BOOT)
+        if (ShizukuSettings.startsOnBoot()) {
+            // Android 15 and later send this to an app opened after a force-stop as well, so it is no proof of a boot:
+            // a real one has ended a stop by now (noteBootIfNeeded).
+            if (ShizukuSettings.getManuallyStopped()) Log.event(BootEvent(START_SKIPPED_STOPPED))
+            else ShizukuReceiverStarter.start(context, trigger = BOOT)
+        }
         if (ShizukuSettings.getWatchdog()) WatchdogService.start(context)
         if (BuildConfig.TOOLBOX_ENABLED) ExtensionHost.initBuiltIns(context)
         // A backstop for the unlock hook: a process woken before the unlock may have missed it.

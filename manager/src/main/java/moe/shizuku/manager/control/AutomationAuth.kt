@@ -43,6 +43,7 @@ enum class AutomationDenyReason(val wire: String) {
     REPLAYED_NONCE("replayed_nonce"),
     INVALID_NONCE("invalid_nonce"),
     UNKNOWN_METHOD("unknown_method"),
+    HIDING_NOT_RESTORED("hiding_not_restored"),
 }
 
 sealed interface AutomationAuthResult {

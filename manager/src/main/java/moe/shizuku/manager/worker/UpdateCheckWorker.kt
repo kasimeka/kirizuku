@@ -13,6 +13,8 @@ import moe.shizuku.manager.ktx.ensureWorkManager
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.UpdateEvent
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.utils.UpdateHelper
 import moe.shizuku.manager.utils.UpdateNotifier
 
@@ -47,7 +49,7 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
             if (!context.ensureWorkManager()) return
 
             val workManager = runCatching { WorkManager.getInstance(context) }.getOrNull() ?: return
-            if (!UpdateHelper.isCheckForUpdatesEnabled()) {
+            if (!UpdateHelper.isCheckForUpdatesEnabled() || !BackgroundPart.UPDATE_CHECK.mayRunNow()) {
                 workManager.cancelUniqueWork(UNIQUE_WORK_NAME)
                 // A notification posted before the mode was switched off no longer applies:
                 // there is no check left that would ever take it away.

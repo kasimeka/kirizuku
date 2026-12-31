@@ -19,35 +19,16 @@ import moe.shizuku.manager.log.StartMethod
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.service.LockedBootStartService
 import moe.shizuku.manager.service.WatchdogService
+import moe.shizuku.manager.stop.sendServerAway
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.LEAVING_GRACE_MS
 import moe.shizuku.manager.utils.ServerInput
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.guardedScope
 import moe.shizuku.manager.worker.AdbStartWorker
-import rikka.shizuku.ShizukuManager
-
-/**
- * Stops the server the way the app's own stop button does.
- *
- * The stop is marked as deliberate before the server goes, because the watchdog's whole job is to bring a server back
- * and an intentional stop is the one case where it must not. Whatever was queued to start it is dropped for the same
- * reason: a start sitting in WorkManager would undo this a moment later.
- *
- * Here rather than only in the broadcast receiver that used to hold it, so a tile or a widget can stop the service by
- * the same rules instead of a second copy of them.
- *
- * Returns at once: the server goes when the extensions that clean up after it are done, or after [EXTENSIONS_MS_MAX].
- */
-fun stopShizuku(context: Context, byUser: Boolean) {
-    callOffStarts(context, STOPPED_BY_USER)
-
-    askToStop(byUser)
-}
 
 /** Whatever would start a server, or bring it back, does not any more. */
 internal fun callOffStarts(context: Context, reason: CancelReason) {
-    ShizukuSettings.setManuallyStopped(true)
     // Best effort: a stop must still happen where there is no WorkManager.
     if (context.ensureWorkManager()) {
         val _ = runCatching { WorkManager.getInstance(context).cancelUniqueWork(AdbStartWorker.UNIQUE_WORK_NAME) }
@@ -73,7 +54,7 @@ internal fun letServerExit() {
         // Not when a start was asked for meanwhile.
         if (ShizukuStateMachine.get() != STOPPING) return@launch
         ShizukuStateMachine.tell(ExitSent)
-        val _ = runCatching { ShizukuManager.exit() }
+        val _ = runCatching { sendServerAway() }
         // For a server that did not go, which nothing else reports.
         delay(LEAVING_GRACE_MS)
         ShizukuStateMachine.update()

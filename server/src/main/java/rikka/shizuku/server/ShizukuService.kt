@@ -21,6 +21,7 @@ import android.system.OsConstants
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.stream.Collectors
 import kirizuku.kish.KishLibrary
 import kirizuku.log.AppVersion
@@ -551,6 +552,7 @@ private constructor(
             ServerConstants.BINDER_TRANSACTION_SET_TEMPORARY_GRANT -> onSetTemporaryGrant(data, reply)
             ServerConstants.BINDER_TRANSACTION_GET_TEMPORARY_GRANTS -> onGetTemporaryGrants(data, reply)
             ServerConstants.BINDER_TRANSACTION_CREATE_LIGHT_LAYER -> onCreateLightLayer(data, reply)
+            ServerConstants.BINDER_TRANSACTION_EXIT_WITH_MANAGER -> onExitWithManager(data)
             else -> onAccessTransact(code, data, reply)
         }
 
@@ -579,6 +581,31 @@ private constructor(
         out.writeIntArray(uids.toIntArray())
         out.writeLongArray(expiries.toLongArray())
         return true
+    }
+
+    /** The manager's alone; anyone else's call fails. */
+    private fun onExitWithManager(data: Parcel): Boolean {
+        data.enforceInterface(Protocol.DESCRIPTOR)
+        val caller = Binder.getCallingUid()
+        if (!isManagerAppId(caller)) return false
+        val switches =
+            listOf("adb_enabled", "adb_wifi_enabled").filter {
+                data.readInt() == 1
+            }
+        val _ = Binder.clearCallingIdentity()
+        ActivityManagerApis.forceStopPackageNoThrow(manager, Uids.userId(caller))
+        // Last, as adbd may take this process with it.
+        switches.forEach { turnOff(it) }
+        exit()
+        return true
+    }
+
+    private fun turnOff(globalSetting: String) {
+        val _ = runCatching {
+            ProcessBuilder("settings", "put", "global", globalSetting, "0")
+                .start()
+                .waitFor(SETTING_WRITE_MS_MAX, TimeUnit.MILLISECONDS)
+        }
     }
 
     /** The manager's alone; anyone else's call fails. */
@@ -677,6 +704,7 @@ private constructor(
     // accessors for.
     companion object {
         private const val SYSTEM_SERVICE_POLL_MS = 1000L
+        private const val SETTING_WRITE_MS_MAX = 2000L
 
         /** More uids than a phone has apps. */
         private const val MAX_CLIENT_PROCESS_UIDS = 4096

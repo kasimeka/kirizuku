@@ -13,6 +13,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +53,7 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -69,11 +71,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -129,8 +135,9 @@ import moe.shizuku.manager.start.openAppSettings
 import moe.shizuku.manager.start.restoreDeveloperOptions
 import moe.shizuku.manager.start.startMethodLabelRes
 import moe.shizuku.manager.start.stillInTheWay
-import moe.shizuku.manager.start.stopShizuku
 import moe.shizuku.manager.starter.Starter
+import moe.shizuku.manager.stop.StopMark
+import moe.shizuku.manager.stop.StopQuestion
 import moe.shizuku.manager.ui.component.AutoSizeText
 import moe.shizuku.manager.ui.component.BarTitle
 import moe.shizuku.manager.ui.component.ConfirmDialog
@@ -205,6 +212,7 @@ private class HomeState(private val context: Context, private val scope: Corouti
     // Android 17 redacts these and reading them asks the shell, so they start off and are read on Dispatchers.IO.
     val switches = mutableStateMapOf<DebugSwitch, Boolean>().apply { DebugSwitch.entries.forEach { put(it, false) } }
     var pendingStopToggle by mutableStateOf<Pair<DebugSwitch, List<AdbEnvironment.Loss>>?>(null)
+    var pendingStop by mutableStateOf<StopMark?>(null)
     var hidingActive by mutableStateOf(false)
     var accessPaused by mutableStateOf(false)
     // Whether the last start from this screen was the Without Wi-Fi card, whose start says it can take minutes.
@@ -503,6 +511,8 @@ fun HomeScreen(bottomPadding: Dp) {
         AdbCommandDialog(onDismiss = { showAdbCommand = false })
     }
 
+    state.pendingStop?.let { mark -> StopQuestion(mark) { state.pendingStop = null } }
+
     val offer = state.updateOffer
     if (state.updateDialogOpen && offer != null) {
         val installProgress by UpdateHelper.installProgress.collectAsState()
@@ -644,8 +654,8 @@ private fun HomeList(
                 onStart = {
                     startWithPermissions(StartRequest.START)
                 },
-                // The shared stop also cancels a queued start, which a bare Shizuku.exit() cannot reach.
-                onStop = { stopShizuku(context, byUser = true) },
+                onStop = { state.pendingStop = StopMark.STOP },
+                onHarakiri = { state.pendingStop = StopMark.HARAKIRI },
                 onRestart = {
                     startWithPermissions(StartRequest.RESTART)
                 },
@@ -1321,6 +1331,7 @@ private fun ServerActionButtons(
     starting: Boolean,
     onStart: () -> Unit,
     onStop: () -> Unit,
+    onHarakiri: () -> Unit,
     onRestart: () -> Unit,
 ) {
     Row(
@@ -1340,23 +1351,49 @@ private fun ServerActionButtons(
             }
         }
         // Enabled while starting too: that is when a hanging start has to be called off.
-        ServerButton(
-            enabled = running || starting,
-            onClick = onStop,
-            colors =
-                ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
-        ) {
-            ButtonIconLabel(icon = Icons.Rounded.Stop, label = stringResource(R.string.stop))
-        }
+        StopButton(enabled = running || starting, onClick = onStop, onLongClick = onHarakiri)
         ServerButton(
             enabled = running,
             onClick = onRestart,
             colors = ButtonDefaults.buttonColors(containerColor = RestartBlue, contentColor = Color.White),
         ) {
             ButtonIconLabel(icon = Icons.Rounded.Refresh, label = stringResource(R.string.action_restart))
+        }
+    }
+}
+
+/** Looks like the others, but Material's button takes no long press, and none at all while it is disabled. */
+@Composable
+private fun RowScope.StopButton(enabled: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val colors =
+        ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.error,
+            contentColor = MaterialTheme.colorScheme.onError,
+        )
+    Surface(
+        modifier =
+            Modifier.weight(1f)
+                .heightIn(min = 56.dp)
+                .clip(CircleShape)
+                .semantics { if (!enabled) disabled() }
+                .combinedClickable(
+                    role = Role.Button,
+                    onLongClickLabel = stringResource(R.string.harakiri),
+                    onLongClick = onLongClick,
+                    onClick = { if (enabled) onClick() },
+                ),
+        shape = CircleShape,
+        color = if (enabled) colors.containerColor else colors.disabledContainerColor,
+        contentColor = if (enabled) colors.contentColor else colors.disabledContentColor,
+    ) {
+        ProvideTextStyle(MaterialTheme.typography.labelLarge) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ButtonIconLabel(icon = Icons.Rounded.Stop, label = stringResource(R.string.stop))
+            }
         }
     }
 }

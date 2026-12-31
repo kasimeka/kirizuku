@@ -64,6 +64,8 @@ import moe.shizuku.manager.manage.PinnedApps
 import moe.shizuku.manager.manage.Signal
 import moe.shizuku.manager.manage.gate.BlockedGates
 import moe.shizuku.manager.service.HidingWatchService
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.AppIcon
 import moe.shizuku.manager.ui.component.AppRowLine
@@ -695,10 +697,15 @@ private fun ToggleRow(state: ToggleListState, pi: PackageInfo) {
 @Composable
 private fun RowExtras(state: ToggleListState, pi: PackageInfo, slot: UserPackage, isBlocked: Boolean) {
     // A check made during startup is only beaten by hiding first, then launching. This app can launch only the
-    // copy in its own user.
+    // copy in its own user. Not after a stop, when nothing would put the settings back.
     val openWithHiding =
         (state.feature as? HidingList)?.signal?.takeIf {
-            isBlocked && state.gateOn && !state.carriesSession && state.canReachPlatform && slot.isOwn()
+            isBlocked &&
+                state.gateOn &&
+                !state.carriesSession &&
+                state.canReachPlatform &&
+                slot.isOwn() &&
+                BackgroundPart.HIDING_WATCH.mayRunNow()
         }
     if (openWithHiding != null) {
         IconAction(Icons.Outlined.OpenInNew, contentDescription = stringResource(R.string.hiding_open_with_hiding)) {

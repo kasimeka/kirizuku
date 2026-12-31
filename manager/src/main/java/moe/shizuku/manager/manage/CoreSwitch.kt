@@ -1,6 +1,7 @@
 package moe.shizuku.manager.manage
 
 import android.content.Context
+import android.content.Intent
 import android.database.ContentObserver
 import android.os.Looper
 import android.provider.Settings
@@ -24,7 +25,9 @@ import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.SettingsWrite
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.service.HidingWatchService
-import moe.shizuku.manager.start.stopShizuku
+import moe.shizuku.manager.stop.StopActivity
+import moe.shizuku.manager.stop.StopMark
+import moe.shizuku.manager.stop.stopShizuku
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.runShellCommand
@@ -75,6 +78,8 @@ enum class CoreSwitch(
             WIRELESS_DEBUGGING -> readPlatformSwitch(EnvironmentUtils.isWirelessDebuggingEnabled())
         }
 
+    override fun offQuestion(context: Context): Intent? = if (this == SERVICE) StopActivity.intent(context) else null
+
     override fun apply(context: Context, on: Boolean): Boolean? =
         when (this) {
             SERVICE ->
@@ -82,8 +87,10 @@ enum class CoreSwitch(
                     ShizukuReceiverStarter.start(context, userInitiated = true, trigger = SWITCH)
                     true
                 } else {
-                    stopShizuku(context, byUser = true)
-                    false
+                    when (stopShizuku(context, StopMark.STOP, byUser = true)) {
+                        Stopping -> false
+                        is HidingStuck -> null
+                    }
                 }
 
             // Pauses rather than empties: the lists say which apps object, and that has not changed.

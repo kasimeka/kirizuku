@@ -15,6 +15,8 @@ import moe.shizuku.manager.receiver.BootCompleteReceiver
 import moe.shizuku.manager.receiver.WatchdogAlarmReceiver
 import moe.shizuku.manager.service.WatchdogService
 import moe.shizuku.manager.start.DeveloperOptionsPreference
+import moe.shizuku.manager.stop.StopMark
+import moe.shizuku.manager.stop.afterBoot
 import moe.shizuku.manager.storage.Keeping
 import moe.shizuku.manager.storage.KeyRule
 import moe.shizuku.manager.toolbox.ringerlock.RingerMode
@@ -53,6 +55,7 @@ object ShizukuSettings {
                     Keys.KEY_LAST_ADB_PORT_BOOT,
                     Keys.KEY_LAST_ADB_TRANSPORT,
                     Keys.KEY_MANUALLY_STOPPED,
+                    Keys.KEY_STOP_MARK,
                     Keys.KEY_PERSIST_ADB_PORT_AUTO,
                     Keys.KEY_PERSIST_ADB_PORT_REFUSED_BUILD,
                     Keys.KEY_SERVER_RAN_SINCE_BOOT,
@@ -100,7 +103,9 @@ object ShizukuSettings {
         const val KEY_UPDATE_MODE = "update_mode"
         const val KEY_LAST_NOTIFIED_UPDATE = "last_notified_update"
         const val KEY_LEGACY_PAIRING = "legacy_pairing"
+        /** Of versions before [KEY_STOP_MARK]. */
         const val KEY_MANUALLY_STOPPED = "manually_stopped"
+        const val KEY_STOP_MARK = "stop_mark"
         const val KEY_LAST_ADB_TRANSPORT = "last_adb_transport"
         const val KEY_LAST_ADB_PORT = "last_adb_port"
         const val KEY_LAST_ADB_PORT_BOOT = "last_adb_port_boot"
@@ -326,10 +331,21 @@ object ShizukuSettings {
 
     fun getWatchdog(): Boolean = bool(Keys.KEY_WATCHDOG, true)
 
-    /** The last stop was the user's. Cleared by any start request and by a confirmed RUNNING. */
-    fun getManuallyStopped(): Boolean = bool(Keys.KEY_MANUALLY_STOPPED, false)
+    /** Ended by the user's next start and by a confirmed RUNNING; see [StopMark]. */
+    fun getStopMark(): StopMark =
+        StopMark.fromStored(
+            preferences.getString(Keys.KEY_STOP_MARK, null),
+            wasStopped = bool(Keys.KEY_MANUALLY_STOPPED, false),
+        )
 
-    fun setManuallyStopped(stopped: Boolean) = put(Keys.KEY_MANUALLY_STOPPED, stopped)
+    /** On disk at once: a process that ends right after must not come back without it. */
+    fun setStopMark(mark: StopMark) =
+        preferences.edit(commit = true) {
+            putString(Keys.KEY_STOP_MARK, mark.stored)
+            remove(Keys.KEY_MANUALLY_STOPPED)
+        }
+
+    fun getManuallyStopped(): Boolean = getStopMark() != StopMark.NONE
 
     /** Tells a server that died from one never started this boot, which with start on boot off is not an outage. */
     fun getServerRanSinceBoot(): Boolean = bool(Keys.KEY_SERVER_RAN_SINCE_BOOT, false)
@@ -349,9 +365,12 @@ object ShizukuSettings {
         val bootCount = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
         if (bootCount <= 0) return
         if (bootCount == preferences.getInt(Keys.KEY_BOOT_COUNT, -1)) return
+        val mark = getStopMark().afterBoot(startsOnBoot())
         preferences.edit {
             putInt(Keys.KEY_BOOT_COUNT, bootCount)
             putBoolean(Keys.KEY_SERVER_RAN_SINCE_BOOT, false)
+            putString(Keys.KEY_STOP_MARK, mark.stored)
+            remove(Keys.KEY_MANUALLY_STOPPED)
         }
     }
 

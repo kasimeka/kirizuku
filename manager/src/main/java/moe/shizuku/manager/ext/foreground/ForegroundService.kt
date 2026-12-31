@@ -43,6 +43,8 @@ import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.ExtensionEvent
 import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.users.labelOf
 import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.ShizukuStateMachine
@@ -66,7 +68,8 @@ class ForegroundService : Service() {
 
         internal fun refresh(context: Context) {
             val intent = Intent(context, ForegroundService::class.java)
-            if (!context.isUserUnlockedCompat() || ForegroundListeners.active(context).isEmpty()) {
+            val mayRun = context.isUserUnlockedCompat() && BackgroundPart.APP_WATCH.mayRunNow()
+            if (!mayRun || ForegroundListeners.active(context).isEmpty()) {
                 val _ = runCatching { context.stopService(intent) }
                 return
             }

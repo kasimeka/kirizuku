@@ -91,6 +91,7 @@ enum class BootWhat(override val text: String, override val failed: Boolean = fa
     BOOT_COMPLETED("the phone finished booting"),
     LOCKED_START_SKIPPED_STOPPED("no start before the unlock: Shizuku was stopped on purpose"),
     LOCKED_START_SKIPPED_NOT_WANTED("no start before the unlock: start on boot is off"),
+    START_SKIPPED_STOPPED("no start: Shizuku was stopped on purpose"),
 }
 
 @Serializable

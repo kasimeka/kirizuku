@@ -56,6 +56,8 @@ import moe.shizuku.manager.start.applyPostStartToggles
 import moe.shizuku.manager.start.runningAsLabel
 import moe.shizuku.manager.start.runningAsSuffix
 import moe.shizuku.manager.starter.Starter
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.SettingsPage
@@ -677,9 +679,14 @@ class WatchdogService : Service() {
             context.sendBroadcast(intent)
         }
 
-        /** False when refused, which only the background alarm backstop (Android 12+) can act on. */
+        /** False after a stop, and when refused, which only the background alarm backstop (Android 12+) can act on. */
         @JvmStatic
-        fun start(context: Context): Boolean =
+        fun start(context: Context): Boolean {
+            if (!BackgroundPart.WATCHDOG.mayRunNow()) return false
+            return startService(context)
+        }
+
+        internal fun startService(context: Context): Boolean =
             try {
                 val started = context.startForegroundService(Intent(context, WatchdogService::class.java))
                 // Null: the service is not direct-boot aware, so before the first unlock it is "not found".

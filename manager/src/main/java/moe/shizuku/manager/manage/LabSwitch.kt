@@ -1,6 +1,7 @@
 package moe.shizuku.manager.manage
 
 import android.content.Context
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
@@ -22,6 +23,9 @@ interface LabSwitch {
 
     /** Null when nothing could be asked. A change under way reads as the state it is heading for. */
     fun isOn(): Boolean?
+
+    /** What asks the user before the switch goes off, in place of [apply]; null when it goes off at a tap. */
+    fun offQuestion(context: Context): Intent? = null
 
     /** The state to show afterwards, or null. Off the main thread: some run shell commands or a whole start. */
     fun apply(context: Context, on: Boolean): Boolean?
@@ -72,10 +76,7 @@ interface LabSwitch {
 
         fun notifyChanged(context: Context, switch: LabSwitch) {
             context.sendBroadcast(
-                android.content
-                    .Intent(ACTION_CHANGED)
-                    .setPackage(context.packageName)
-                    .putExtra(EXTRA_SWITCH, switch.name)
+                Intent(ACTION_CHANGED).setPackage(context.packageName).putExtra(EXTRA_SWITCH, switch.name)
             )
         }
     }

@@ -323,7 +323,8 @@
                     "locked_boot_completed",
                     "boot_completed",
                     "locked_start_skipped_stopped",
-                    "locked_start_skipped_not_wanted"
+                    "locked_start_skipped_not_wanted",
+                    "start_skipped_stopped"
                 ],
                 "required": true
             }
@@ -1078,6 +1079,7 @@
                     "call_denied_not_owner",
                     "call_denied_paused",
                     "call_denied_user_blocked",
+                    "call_denied_to_server",
                     "access_paused",
                     "access_resumed",
                     "user_access_changed",
@@ -1680,6 +1682,7 @@
                 "type": "enum",
                 "values": [
                     "ignored_running",
+                    "stays_stopped",
                     "joined_in_flight",
                     "deferred_until_unlock",
                     "started",

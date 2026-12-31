@@ -45,6 +45,12 @@ object ServerConstants {
     /** Manager only: a width and a height in px; replies 1 when screenshots show the layer, and the layer. */
     const val BINDER_TRANSACTION_CREATE_LIGHT_LAYER = 10009
 
+    /**
+     * Manager only: force-stops the manager of the caller's user, then exits. Two ints, 1 to turn USB debugging and
+     * wireless debugging off in between, which the manager is no longer there to do. No reply.
+     */
+    const val BINDER_TRANSACTION_EXIT_WITH_MANAGER = 10010
+
     const val KEY_CLIENT_PROCESS_UID = "client_process_uid"
     const val KEY_CLIENT_PROCESS_PID = "client_process_pid"
     const val KEY_CLIENT_PROCESS_PACKAGE = "client_process_package"

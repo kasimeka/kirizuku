@@ -11,6 +11,8 @@ import moe.shizuku.manager.manage.Hiding
 import moe.shizuku.manager.manage.HidingLists
 import moe.shizuku.manager.manage.HoldRequests
 import moe.shizuku.manager.service.HidingWatchService
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.mayRunNow
 
 /**
  * What the hiding notifications can be asked for: put the settings back, or start hiding for the listed apps again;
@@ -44,7 +46,8 @@ class HidingRestoreReceiver : BroadcastReceiver() {
 
                     Hiding.ACTION_RESUME_HIDING -> {
                         HidingLists.setPaused(false)
-                        Hiding.reconcile()
+                        // Nothing would put back what is hidden after a stop.
+                        if (BackgroundPart.HIDING_WATCH.mayRunNow()) Hiding.reconcile()
                         HidingWatchService.refresh(app)
                     }
 

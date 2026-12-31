@@ -201,6 +201,22 @@
     <string name="clear">Clear</string>
     <string name="log_share_failed">Could not share the log</string>
     <string name="stop">Stop</string>
+    <string name="stop_title">Stop Shizuku?</string>
+    <string name="stop_ends">Shizuku stops, and with it all that needs it.</string>
+    <string name="stop_returns">It all comes back when you start Shizuku again.</string>
+    <string name="stop_returns_at_boot">It all comes back when you start Shizuku again, or restart the phone.</string>
+    <string name="stop_needs_wifi">You will need Wi-Fi to start it again.</string>
+    <string name="stop_hiding_stuck_title">Not stopped</string>
+    <string name="stop_hiding_stuck">Hiding changed these settings, and they do not go back:\n%1$s\n\nShizuku keeps running, so that you can try again.</string>
+    <string name="stop_part_app_watch">Extensions that watch which app is open</string>
+    <string name="stop_part_settings_watch">Extensions that watch Android’s settings</string>
+    <string name="stop_part_accessibility_lock">Keeping accessibility services on</string>
+    <string name="stop_part_rotation">Rotation control</string>
+    <string name="harakiri">Harakiri</string>
+    <string name="harakiri_title">Commit harakiri?</string>
+    <string name="harakiri_ends">Shizuku stops, with all that kirizuku does in the background, and then kirizuku itself.</string>
+    <string name="harakiri_returns">Unlike after Stop, nothing comes back by itself, not even when you open kirizuku or restart the phone. It all comes back when you start Shizuku again.</string>
+    <string name="permission_too_early">Too quick, nothing was allowed. Tap again.</string>
     <string name="permissions_usage_access">Usage access</string>
     <string name="permissions_usage_access_summary">Lets hiding lists see which app is open. Granted by Shizuku or in Android’s Usage access settings.</string>
 

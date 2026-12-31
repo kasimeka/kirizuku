@@ -16,6 +16,7 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.manage.CoreSwitch
 import moe.shizuku.manager.manage.LabSwitch
 import moe.shizuku.manager.manage.SwitchIcon
+import moe.shizuku.manager.utils.pendingActivity
 import moe.shizuku.manager.utils.pendingBroadcast
 
 /** A [LabSwitch] as a widget. State is read at each draw, never kept; work runs off the main thread via [goAsync]. */
@@ -56,7 +57,10 @@ abstract class LabWidgetProvider(private val switch: LabSwitch) : AppWidgetProvi
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val changed = switch.toggle(context, readState())
+                val current = readState()
+                // Drawn as off and on by now: the next tap asks.
+                val isLate = current == true && switch.offQuestion(context) != null
+                val changed = if (isLate) current else switch.toggle(context, current)
 
                 val state = if (changed != null) readState() else null
                 drawNow(context, widgetIds(context), state)
@@ -130,11 +134,14 @@ abstract class LabWidgetProvider(private val switch: LabSwitch) : AppWidgetProvi
         // Only alpha here: a tint set in RemoteViews is frozen across theme changes; the layout's tint is not.
         views.setFloat(R.id.widget_icon, "setAlpha", if (look == ON) 1f else OFF_ICON_ALPHA)
 
-        views.setOnClickPendingIntent(R.id.widget_root, toggleIntent(context))
+        views.setOnClickPendingIntent(R.id.widget_root, tapIntent(context, on))
         return views
     }
 
-    private fun toggleIntent(context: Context): PendingIntent {
+    /** The question opens from the tap itself: a broadcast may not open a screen. */
+    private fun tapIntent(context: Context, on: Boolean?): PendingIntent {
+        val question = if (on == true) switch.offQuestion(context) else null
+        if (question != null) return context.pendingActivity(0, question)
         val intent = Intent(context, this::class.java).setAction(ACTION_TOGGLE)
         return context.pendingBroadcast(0, intent)
     }

@@ -17,6 +17,8 @@ import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.WatchdogServiceEvent
 import moe.shizuku.manager.service.WatchdogService
 import moe.shizuku.manager.service.WatchdogService.Companion.createStoppedChannel
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.utils.pendingActivity
 import moe.shizuku.manager.utils.pendingBroadcast
 
@@ -38,7 +40,7 @@ class WatchdogAlarmReceiver : BroadcastReceiver() {
         }
 
         val app = context.applicationContext
-        if (!ShizukuSettings.getWatchdog()) {
+        if (!ShizukuSettings.getWatchdog() || !BackgroundPart.WATCHDOG.mayRunNow()) {
             Log.event(WatchdogServiceEvent(ALARM_WATCHDOG_OFF))
             return
         }
@@ -96,7 +98,7 @@ class WatchdogAlarmReceiver : BroadcastReceiver() {
         /** Also at boot and app start: reboots and updates drop alarms. */
         @JvmStatic
         fun schedule(context: Context) {
-            if (!ShizukuSettings.getWatchdog()) return
+            if (!ShizukuSettings.getWatchdog() || !BackgroundPart.WATCHDOG.mayRunNow()) return
             val manager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
             val at = SystemClock.elapsedRealtime() + INTERVAL_MS
             val pending = pendingIntent(context)

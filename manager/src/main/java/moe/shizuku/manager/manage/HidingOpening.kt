@@ -10,6 +10,8 @@ import moe.shizuku.manager.log.HidingEvent
 import moe.shizuku.manager.log.HidingWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.PackageName
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.utils.Shell
 import moe.shizuku.manager.utils.ShizukuShell
@@ -60,6 +62,8 @@ object HidingOpening {
 
     /** The first half of a hide-then-open; the caller opens the app. */
     fun hideAllFor(app: UserPackage): Boolean {
+        // Nothing would put it back.
+        if (!BackgroundPart.HIDING_WATCH.mayRunNow()) return false
         // One signal at a time: hiding one debugging switch changes whether the next carries the session.
         val hidden =
             Signal.entries

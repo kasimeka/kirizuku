@@ -20,7 +20,6 @@ import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
-import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
 import moe.shizuku.manager.log.ErrorClass
@@ -250,7 +249,7 @@ class AdbPairingService : Service() {
     }
 
     private val startNotificationAction by unsafeLazy {
-        val startIntent = Intent(launchIntent).putExtra(AppConstants.EXTRA_START_SERVICE_VIA_WADB, true)
+        val startIntent = Intent(this, StartAfterPairingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         val pendingIntent = pendingActivity(START_REQUEST_ID, startIntent)
 

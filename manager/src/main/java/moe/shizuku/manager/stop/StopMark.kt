@@ -1,0 +1,43 @@
+package moe.shizuku.manager.stop
+
+/** How far the user stopped kirizuku, which decides what may run by itself. */
+enum class StopMark(val stored: String) {
+    NONE("none"),
+
+    /** Shizuku and what needs it, until the next start, or a restart of the phone with Start on boot on. */
+    STOP("stop"),
+
+    /** Everything, until the next start. */
+    HARAKIRI("harakiri");
+
+    companion object {
+        /** [wasStopped] is what versions before the marks stored. */
+        internal fun fromStored(value: String?, wasStopped: Boolean): StopMark =
+            entries.firstOrNull { it.stored == value } ?: if (wasStopped) STOP else NONE
+    }
+}
+
+/** A real restart of the phone, not the boot broadcast that Android sends an app opened after a force-stop. */
+internal fun StopMark.afterBoot(startsOnBoot: Boolean): StopMark =
+    if (this == StopMark.STOP && startsOnBoot) StopMark.NONE else this
+
+/** What kirizuku keeps running in the background. Each part asks [mayRun] before it starts, whoever starts it. */
+enum class BackgroundPart(private val needsServer: Boolean) {
+    WATCHDOG(needsServer = true),
+
+    /** Forced rotation and force dark too. */
+    HIDING_WATCH(needsServer = true),
+    SHORTCUTS(needsServer = true),
+    APP_WATCH(needsServer = true),
+    SETTINGS_WATCH(needsServer = true),
+    ACCESSIBILITY_LOCK(needsServer = false),
+    SOUND_LOCK(needsServer = false),
+    UPDATE_CHECK(needsServer = false);
+
+    fun mayRun(mark: StopMark): Boolean =
+        when (mark) {
+            NONE -> true
+            STOP -> !needsServer
+            HARAKIRI -> false
+        }
+}

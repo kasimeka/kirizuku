@@ -14,14 +14,14 @@ Since `v1.11.0`, kirizuku replaced the legacy static-token broadcast receivers (
 - **URI:** `content://moe.shizuku.privileged.api.control`
 - **Methods:**
   - `start` — start the Shizuku server
-  - `stop` — stop the Shizuku server
+  - `stop` — stop the Shizuku server and what needs it, as Stop on Home does, without its question
   - `watchdog_enable` — enable the watchdog
   - `watchdog_disable` — disable the watchdog
   - `watchdog_toggle` — toggle the watchdog
   - `watchdog_status` — returns `watchdog_enabled` (`boolean`) and `running` (`boolean`)
 - **Optional replay protection:** pass a unique `nonce` string in the call `Bundle` (`extras.putString("nonce", ...)`). Duplicate nonces from the same caller are rejected for 5 minutes.
 - **Rate limit:** 10 calls per 60 seconds per allowlisted caller.
-- **Response `Bundle`:** `ok` (`boolean`), and `error` (`string`) on failure (`denied`, `rate_limited`, `replayed_nonce`, `invalid_nonce`, `unknown_method`).
+- **Response `Bundle`:** `ok` (`boolean`), and `error` (`string`) on failure (`denied`, `rate_limited`, `replayed_nonce`, `invalid_nonce`, `unknown_method`, and from `stop` `hiding_not_restored`: a setting that hiding changed does not go back, so Shizuku keeps running).
 
 ## Migrating Tasker
 

@@ -60,10 +60,17 @@ abstract class LabTileService(private val switch: LabSwitch) : TileService() {
             // not be moved at all - most often one that needs a server that is not there - lands
             // here with nothing.
             val current = readState()
+            val question = if (current == true) switch.offQuestion(this@LabTileService) else null
+            if (question != null) {
+                withContext(Dispatchers.Main) { open(question) }
+                return@launch
+            }
             if (switch.toggle(this@LabTileService, current) == null) {
                 // Opening the app is where that is fixed; the tile already says Unavailable, and
                 // a tap that did nothing would be read as a broken tile.
-                withContext(Dispatchers.Main) { openApp() }
+                withContext(Dispatchers.Main) {
+                    open(Intent(this@LabTileService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
                 return@launch
             }
 
@@ -121,11 +128,9 @@ abstract class LabTileService(private val switch: LabSwitch) : TileService() {
         }
     }
 
-    /** Opens the manager, collapsing the shade the way a tile click is allowed to. */
+    /** Opens a screen of the manager, collapsing the shade the way a tile click is allowed to. */
     @SuppressLint("StartActivityAndCollapseDeprecated") // The Intent form only runs where it is the only one.
-    private fun openApp() {
-        val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-
+    private fun open(intent: Intent) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startActivityAndCollapse(pendingActivity(0, intent))
         } else {

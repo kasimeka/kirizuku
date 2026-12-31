@@ -10,7 +10,10 @@ enum class StartMethod {
 }
 
 /** Who asked for a start. */
-enum class StartTrigger {
+enum class StartTrigger(
+    /** Somebody asked for the start, if not with a tap in the app. */
+    val isUsers: Boolean = false
+) {
     UNSPECIFIED,
     APPS_SCREEN,
     BINDER_REQUEST,
@@ -22,11 +25,11 @@ enum class StartTrigger {
     LOCKED_BOOT,
     LOCKED_START_FAILED,
     LOCKED_START_STALLED,
-    MANUAL_START,
+    MANUAL_START(isUsers = true),
     NOTIFICATION_RETRY,
     OPEN_TCP_PORT,
     PACKAGE_REPLACED,
-    PAIRING_ACCESSIBILITY,
+    PAIRING_ACCESSIBILITY(isUsers = true),
     SECOND_CONNECT,
     SETTINGS,
     SETUP_LOOPBACK,
@@ -43,6 +46,7 @@ enum class StartTrigger {
 
 enum class RequestDecision {
     IGNORED_RUNNING,
+    STAYS_STOPPED,
     JOINED_IN_FLIGHT,
     DEFERRED_UNTIL_UNLOCK,
     STARTED,

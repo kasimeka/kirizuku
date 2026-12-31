@@ -11,7 +11,8 @@ import android.os.Bundle
 import android.os.SystemClock
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
-import moe.shizuku.manager.start.stopShizuku
+import moe.shizuku.manager.stop.StopMark
+import moe.shizuku.manager.stop.stopShizuku
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import rikka.shizuku.server.SignerSha256
 import rikka.shizuku.server.computePackageSignerSha256
@@ -74,7 +75,8 @@ class ControlProvider : ContentProvider() {
                 AutomationDenyReason.RATE_LIMITED,
                 AutomationDenyReason.REPLAYED_NONCE,
                 AutomationDenyReason.INVALID_NONCE,
-                AutomationDenyReason.UNKNOWN_METHOD -> reason.wire
+                AutomationDenyReason.UNKNOWN_METHOD,
+                AutomationDenyReason.HIDING_NOT_RESTORED -> reason.wire
             }
         return Bundle().apply {
             putBoolean(KEY_OK, false)
@@ -89,8 +91,10 @@ class ControlProvider : ContentProvider() {
                 okBundle()
             }
             ControlMethod.STOP -> {
-                stopShizuku(ctx, byUser = false)
-                okBundle()
+                when (stopShizuku(ctx, StopMark.STOP, byUser = false)) {
+                    Stopping -> okBundle()
+                    is HidingStuck -> errorBundle(AutomationDenyReason.HIDING_NOT_RESTORED)
+                }
             }
             ControlMethod.WATCHDOG_ENABLE -> {
                 ShizukuSettings.setWatchdog(ctx, true)

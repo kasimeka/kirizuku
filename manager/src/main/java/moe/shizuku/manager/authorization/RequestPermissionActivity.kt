@@ -6,8 +6,11 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.os.Process
+import android.os.SystemClock
 import android.text.method.LinkMovementMethod
+import android.view.View
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +44,11 @@ class RequestPermissionActivity : AppActivity() {
     }
 
     private lateinit var dialog: Dialog
+
+    /** When the prompt came to the front last. */
+    private var shownAtMs = 0L
+
+    private var tooEarly: Toast? = null
 
     // A binder call rethrows whatever the server threw; the request is then left to time out on the client.
     @Suppress("TooGenericExceptionCaught")
@@ -140,10 +148,10 @@ class RequestPermissionActivity : AppActivity() {
 
         val binding =
             ConfirmationDialogBinding.inflate(layoutInflater).apply {
-                button1.setOnClickListener { grantStored(request, GrantLifetime.Permanent) }
-                button2.setOnClickListener { grantOneTime(request) }
-                button5m.setOnClickListener { grantStored(request, TemporaryGrantPreset.FIVE_MINUTES.lifetime) }
-                buttonUntil.setOnClickListener {
+                button1.onSeenClick { grantStored(request, GrantLifetime.Permanent) }
+                button2.onSeenClick { grantOneTime(request) }
+                button5m.onSeenClick { grantStored(request, TemporaryGrantPreset.FIVE_MINUTES.lifetime) }
+                buttonUntil.onSeenClick {
                     showGrantUntilPicker(this@RequestPermissionActivity) { lifetime ->
                         grantStored(request, lifetime)
                     }
@@ -171,6 +179,24 @@ class RequestPermissionActivity : AppActivity() {
         dialog.setCanceledOnTouchOutside(false)
         dialog.window?.enableOverlayProtection()
         dialog.show()
+        shownAtMs = SystemClock.elapsedRealtime()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        shownAtMs = SystemClock.elapsedRealtime()
+    }
+
+    /** For what allows: a prompt that comes up under a moving finger is not answered by it. */
+    private fun View.onSeenClick(allow: () -> Unit) = setOnClickListener {
+        if (isTooEarly(shownAtMs, tappedAtMs = SystemClock.elapsedRealtime())) {
+            tooEarly?.cancel()
+            tooEarly =
+                Toast.makeText(this@RequestPermissionActivity, R.string.permission_too_early, Toast.LENGTH_SHORT)
+                    .apply { show() }
+        } else {
+            allow()
+        }
     }
 
     private fun grantStored(request: PermissionRequest, lifetime: GrantLifetime) {

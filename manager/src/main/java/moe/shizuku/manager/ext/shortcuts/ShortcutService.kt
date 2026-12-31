@@ -32,6 +32,8 @@ import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.ExtensionEvent
 import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.ShizukuShell
 import moe.shizuku.manager.utils.ShizukuStateMachine
@@ -55,7 +57,8 @@ class ShortcutService : Service() {
 
         internal fun refresh(context: Context) {
             val intent = Intent(context, ShortcutService::class.java)
-            if (!context.isUserUnlockedCompat() || Shortcuts.active(context).isEmpty()) {
+            val mayRun = context.isUserUnlockedCompat() && BackgroundPart.SHORTCUTS.mayRunNow()
+            if (!mayRun || Shortcuts.active(context).isEmpty()) {
                 val _ = runCatching { context.stopService(intent) }
                 return
             }

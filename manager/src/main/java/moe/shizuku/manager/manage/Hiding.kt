@@ -559,6 +559,8 @@ object Hiding {
     /** Whether anything this app hid is still to be put back. */
     fun isAnyHeld(): Boolean = Signal.entries.any(::hasRecord)
 
+    fun unrestored(): Set<Signal> = Signal.entries.filterTo(mutableSetOf(), ::hasRecord)
+
     fun isHeld(signal: Signal): Boolean = hasRecord(signal) || isHidden(signal)
 
     private fun originals(signal: Signal): MutableMap<String, String?> =

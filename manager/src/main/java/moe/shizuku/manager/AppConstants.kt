@@ -6,6 +6,5 @@ object AppConstants {
 
     const val EXTRA_SHOW_PAIRING_DIALOG = "show_pairing_dialog"
     const val EXTRA_START_METHOD = "start_method"
-    const val EXTRA_START_SERVICE_VIA_WADB = "start_service_via_wadb"
     const val EXTRA_OPEN_TOOL = "moe.shizuku.manager.extra.OPEN_TOOL"
 }

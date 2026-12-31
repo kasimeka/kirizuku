@@ -64,6 +64,8 @@ import moe.shizuku.manager.manage.RotationOverride
 import moe.shizuku.manager.manage.Signal
 import moe.shizuku.manager.receiver.HidingRestoreReceiver
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.toolbox.ForegroundHold
 import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.users.labelOf
@@ -118,7 +120,18 @@ class HidingWatchService : Service() {
 
         internal fun holds(): List<ForegroundHold> = ExtensionHost.foregroundHolds()
 
-        fun isArmed(): Boolean = HidingLists.hasWorkToDo() || hasAuxWork()
+        fun isArmed(): Boolean = BackgroundPart.HIDING_WATCH.mayRunNow() && (HidingLists.hasWorkToDo() || hasAuxWork())
+
+        /**
+         * For a stop, once [BackgroundPart.HIDING_WATCH] may not run: ends the watch and puts everything back. Returns
+         * what would not go back.
+         */
+        internal fun endAndRestore(context: Context): Set<Signal> {
+            // The watch's own last pass, so that none is under way that hides again.
+            if (running.get()) passNow(context)
+            refresh(context)
+            return Hiding.unrestored()
+        }
 
         internal fun rotationHasWork(): Boolean = AppManager.isOn() && RotationOverride.hasForceWork()
 

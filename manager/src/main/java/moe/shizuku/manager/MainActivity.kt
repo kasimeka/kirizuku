@@ -13,17 +13,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import moe.shizuku.manager.adb.AdbPairingService
 import moe.shizuku.manager.home.showAccessibilityDialog
 import moe.shizuku.manager.log.AppEvent
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
-import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.ui.ShizukuApp
 import moe.shizuku.manager.ui.screen.SetupScreen
 import moe.shizuku.manager.ui.theme.ShizukuTheme
 import moe.shizuku.manager.utils.EnvironmentUtils
-import moe.shizuku.manager.utils.notificationManager
 
 class MainActivity : ComponentActivity() {
 
@@ -97,23 +94,11 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Handles the extras that start Shizuku or ask for the pairing dialog, including the request sent by the
-     * accessibility service when it connects.
+     * Handles the extras that ask for the pairing dialog, as the accessibility service does when it connects, or for a
+     * tool. Any app can send them, so none may start or stop anything.
      */
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
-
-        if (intent.getBooleanExtra(AppConstants.EXTRA_START_SERVICE_VIA_WADB, false)) {
-            // Drawn anew, the activity gets the same intent again.
-            intent.removeExtra(AppConstants.EXTRA_START_SERVICE_VIA_WADB)
-            notificationManager.cancel(AdbPairingService.NOTIFICATION_ID)
-            ShizukuReceiverStarter.start(
-                this,
-                forceStart = true,
-                userInitiated = true,
-                trigger = WADB_INTENT,
-            )
-        }
 
         if (intent.getBooleanExtra(AppConstants.EXTRA_SHOW_PAIRING_DIALOG, false)) {
             // Asked for by the pairing accessibility service as it connects. A throw here would

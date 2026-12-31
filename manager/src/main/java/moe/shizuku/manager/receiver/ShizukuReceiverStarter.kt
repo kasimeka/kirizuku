@@ -30,6 +30,7 @@ import moe.shizuku.manager.start.canWriteSecureSettings
 import moe.shizuku.manager.start.needsWriteSecureSettingsFor
 import moe.shizuku.manager.start.startMethodLabelRes
 import moe.shizuku.manager.start.startMethodOf
+import moe.shizuku.manager.stop.Background
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.STARTING_GRACE_MS
@@ -99,7 +100,12 @@ object ShizukuReceiverStarter {
     }
 
     private fun decide(context: Context, request: Request, record: StartRequest, id: RecordId) {
-        ShizukuSettings.setManuallyStopped(false)
+        // Whoever asks by itself looks at the mark first; a stop may have come in between.
+        if (ShizukuSettings.getManuallyStopped() && !request.userInitiated && !request.trigger.isUsers) {
+            record.decision = STAYS_STOPPED
+            return
+        }
+        Background.startWanted(context.applicationContext)
         ShizukuSettings.noteStartWantedSinceBoot()
 
         // The binder, not this process's belief; and before anything is marked, so a joining request changes nothing.
@@ -242,6 +248,10 @@ object ShizukuReceiverStarter {
             television = EnvironmentUtils.isTelevision(),
         )
     }
+
+    /** Whether the user will need Wi-Fi to start Shizuku again. */
+    internal fun nextStartNeedsWifi(): Boolean =
+        networkPlan(userInitiated = true, ShizukuSettings.getStartMethod()).run { needsNetwork && !television }
 
     private fun startLocked(
         context: Context,
