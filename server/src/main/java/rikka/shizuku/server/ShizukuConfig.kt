@@ -25,6 +25,26 @@ val Decision.flags: Int
             is Decision.Timed -> PermissionFlags.ALLOWED
         }
 
+/**
+ * What a start makes of the record of an app that Android already lets use the API, or null when the record is not
+ * Android's to change; [signer] is the app's own now.
+ */
+fun adoptedDecision(recorded: Decision, signer: SignerSha256): Decision? =
+    when (recorded) {
+        Decision.Denied,
+        is Decision.Timed -> null
+        Decision.Undecided -> Decision.Allowed(signer)
+        // One that names its signer stays with it: the app's own may be another one's by now.
+        is Decision.Allowed -> Decision.Allowed(recorded.signer ?: signer)
+    }
+
+/**
+ * What a grant that ended leaves. A permission that Android did not take back is denied, as a start would read it as a
+ * grant; [platformGranted] is null when that cannot be told.
+ */
+fun decisionAfterGrant(platformGranted: Boolean?): Decision =
+    if (platformGranted == true) Decision.Denied else Decision.Undecided
+
 /** The server's saved permissions, serialized to and from shizuku.json; the field names are the file's. */
 data class ShizukuConfig(
     val version: Int = LATEST_VERSION,

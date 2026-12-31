@@ -102,7 +102,7 @@ class ShizukuConfigManager(private val managerPackage: String?) {
             if (restored != null && timedLeases.size < MAX_ACTIVE_LEASES) {
                 timedLeases[entry.uid] = restored
             } else {
-                entries[entry.uid] = entry.copy(decision = Decision.Undecided)
+                entries[entry.uid] = entry.copy(decision = decisionAfterGrant(isApiGranted(entry.uid)))
                 changed = true
             }
         }
@@ -176,7 +176,7 @@ class ShizukuConfigManager(private val managerPackage: String?) {
                     val _ =
                         Android17Compat.revokeRuntimePermission(it, ServerConstants.PERMISSION, Uids.userId(entry.uid))
                 }
-                entry.copy(decision = Decision.Undecided)
+                entry.copy(decision = decisionAfterGrant(isApiGranted(entry.uid)))
             }
         }
     }
@@ -188,19 +188,15 @@ class ShizukuConfigManager(private val managerPackage: String?) {
     private fun adoptPlatformGrant(pi: PackageInfo): Boolean {
         val uid = pi.applicationInfo?.uid ?: return false
         if (pi.requestedPermissions?.contains(ServerConstants.PERMISSION) != true) return false
-        // A timed grant is the record's own, never the platform's to adopt.
-        if (entries[uid]?.decision is Decision.Timed) return false
 
         return when (isApiGranted(uid)) {
             true -> {
                 val signer = resolvePackageSigner(pi.packageName, Uids.userId(uid))
                 signer != null &&
                     change(uid) {
-                        it.changed(
-                            listOf(pi.packageName),
-                            PermissionFlags.MASK_PERMISSION,
-                            PermissionFlags.ALLOWED,
-                            signer,
+                        it.copy(
+                            packages = (it.packages + pi.packageName).distinct(),
+                            decision = adoptedDecision(it.decision, signer) ?: return false,
                         )
                     }
             }
@@ -256,7 +252,7 @@ class ShizukuConfigManager(private val managerPackage: String?) {
         val lease = timedLeases[uid] ?: return false
         if (checkLease(lease, nowElapsed, nowWall, bootId) != LeaseCheck.EXPIRED) return false
         val _ = timedLeases.remove(uid)
-        entries[uid]?.let { entries[uid] = it.copy(decision = Decision.Undecided) }
+        entries[uid]?.let { entries[uid] = it.copy(decision = decisionAfterGrant(isApiGranted(uid))) }
         scheduleWriteLocked()
         return true
     }

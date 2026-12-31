@@ -61,6 +61,29 @@ class ShizukuConfigTest {
     }
 
     @Test
+    fun `a start takes over Android's grant only where nothing else was decided`() {
+        val other = computeCertSha256("b".toByteArray())
+        val lease = Decision.Timed(signer, PersistedLease(5, 9, "boot"))
+
+        assertEquals(Decision.Allowed(signer), adoptedDecision(Decision.Undecided, signer))
+        assertEquals("the official server's", Decision.Allowed(signer), adoptedDecision(Decision.Allowed(null), signer))
+        assertEquals("a user's no", null, adoptedDecision(Decision.Denied, signer))
+        assertEquals("a grant for a time", null, adoptedDecision(lease, signer))
+        assertEquals(
+            "the signer it was given to",
+            Decision.Allowed(signer),
+            adoptedDecision(Decision.Allowed(signer), other),
+        )
+    }
+
+    @Test
+    fun `a grant that ended is not read as one again when Android kept the permission`() {
+        assertEquals(Decision.Undecided, decisionAfterGrant(platformGranted = false))
+        assertEquals("not known", Decision.Undecided, decisionAfterGrant(platformGranted = null))
+        assertEquals(null, adoptedDecision(decisionAfterGrant(platformGranted = true), signer))
+    }
+
+    @Test
     fun `a grant for a time that is not whole does not become one for good`() {
         val signed = arrayOf<Pair<String, Any>>("flags" to 2, "signer_sha256" to signer.hex)
         assertEquals(Decision.Allowed(signer), decisionOf(*signed))
