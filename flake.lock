@@ -3,17 +3,17 @@
     "boringssl": {
       "flake": false,
       "locked": {
-        "lastModified": 1798235386,
-        "narHash": "sha256-vTSSide5caM1DHFf/Lkp6imhJuYAp+z1kMN785nslJA=",
+        "lastModified": 1798681886,
+        "narHash": "sha256-RLERxiDFUmjmVJMO56SAkLeUZRm8L32tCaFFKkKEcjc=",
         "owner": "google",
         "repo": "boringssl",
-        "rev": "f24cd3cd5e22fcfda0080cfe2da127db5b26e8d3",
+        "rev": "698c3e8957d90731def1633e5ffe3445385e04d4",
         "type": "github"
       },
       "original": {
         "owner": "google",
         "repo": "boringssl",
-        "rev": "f24cd3cd5e22fcfda0080cfe2da127db5b26e8d3",
+        "rev": "698c3e8957d90731def1633e5ffe3445385e04d4",
         "type": "github"
       }
     },
