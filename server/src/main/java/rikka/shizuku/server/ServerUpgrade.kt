@@ -8,6 +8,12 @@ const val SERVER_HASH_ASSET = "assets/server.sha256"
 private const val SETSID_BIN = "/system/bin/setsid"
 private val UPGRADE_SETTLE_DELAYS_MS = longArrayOf(50L, 150L, 400L, 1000L)
 
+/** How long the old server gives its replacement before it ends itself. */
+const val UPGRADE_SELF_EXIT_MS = 5000L
+
+/** The longest that an old server answers after it saw the update, when its replacement never comes up. */
+val UPGRADE_END_MS_MAX = UPGRADE_SETTLE_DELAYS_MS.sum() + UPGRADE_SELF_EXIT_MS
+
 @JvmInline value class ApkPath(val value: String)
 
 @JvmInline value class StarterPath(val value: String)

@@ -19,7 +19,6 @@ import rikka.shizuku.Shizuku
 class PackageReplacedReceiver : BroadcastReceiver() {
 
     private companion object {
-        const val ONLINE_UPGRADE_GRACE_MS = 2500L
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 
@@ -29,9 +28,8 @@ class PackageReplacedReceiver : BroadcastReceiver() {
         val pending = goAsync()
         scope.launch {
             try {
-                delay(ONLINE_UPGRADE_GRACE_MS)
                 val shouldRestart =
-                    !Shizuku.pingBinder() &&
+                    isDownAtALook(UPGRADE_LOOKS_MS, isUp = Shizuku::pingBinder, wait = ::delay) &&
                         ShizukuSettings.getServerRanSinceBoot() &&
                         !ShizukuSettings.getManuallyStopped()
                 if (shouldRestart) {

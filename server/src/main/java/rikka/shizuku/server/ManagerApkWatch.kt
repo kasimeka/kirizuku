@@ -11,7 +11,6 @@ import kotlin.system.exitProcess
 import moe.shizuku.server.BuildConfig
 
 private const val MANAGER_APK_SETTLE_MS = 1500L
-private const val UPGRADE_SELF_EXIT_MS = 5000L
 
 /**
  * The shell of [decideServerUpgrade]: follows the manager's APK and relaunches the server from an updated one.
