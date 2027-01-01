@@ -53,6 +53,10 @@ internal fun maySendUserService(uid: Int, ownUid: Int, hasRootServer: Boolean): 
 
 internal fun isServerUid(uid: Int): Boolean = uid == Process.ROOT_UID || uid == Process.SHELL_UID
 
+/** While root's server runs, the shell has no say for it. */
+internal fun isServerUid(uid: Int, hasRootServer: Boolean): Boolean =
+    if (hasRootServer) uid == Process.ROOT_UID else isServerUid(uid)
+
 class ShizukuManagerProvider : ShizukuProvider() {
 
     companion object {
@@ -64,7 +68,9 @@ class ShizukuManagerProvider : ShizukuProvider() {
         when {
             extras == null -> null
             method == ServerConstants.METHOD_STOPPED_ELSEWHERE -> {
-                if (!isServerUid(Binder.getCallingUid())) throw SecurityException("only the server tells of a stop")
+                if (!isServerUid(Binder.getCallingUid(), RootGrants.hasRootServer())) {
+                    throw SecurityException("only the server tells of a stop")
+                }
                 ShizukuApplication.awaitCreated()
                 Background.stoppedElsewhere(
                     ShizukuApplication.appContext,
