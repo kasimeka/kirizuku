@@ -502,6 +502,11 @@ class WatchdogService : Service() {
             return START_NOT_STICKY
         }
         if (endIfAsked(startId)) return START_NOT_STICKY
+        // Android brings it back by itself, into a process that may learn of the stop only as it starts.
+        if (!BackgroundPart.WATCHDOG.mayRunNow()) {
+            val _ = stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
         checkServerAndRestartIfDead(SERVICE_COMMAND)
         return START_STICKY
     }
