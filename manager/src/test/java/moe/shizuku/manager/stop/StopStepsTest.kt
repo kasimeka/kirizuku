@@ -1,5 +1,6 @@
 package moe.shizuku.manager.stop
 
+import moe.shizuku.manager.authorization.UnknownToServerException
 import moe.shizuku.manager.manage.Signal
 import moe.shizuku.manager.utils.ServerInput
 import moe.shizuku.manager.utils.ServerMoment
@@ -125,7 +126,7 @@ class StopStepsTest {
     @Test
     fun `a start of the user during the stop ends it`() {
         val phone = Phone(State.RUNNING) { comeback.onStartWanted() }
-        assertEquals(StopOutcome.Stopping, phone.stop(StopMark.HARAKIRI))
+        assertEquals(StopOutcome.Overtaken, phone.stop(StopMark.HARAKIRI))
         assertEquals(State.RUNNING to StopMark.NONE, phone.state to phone.mark)
         assertEquals(listOf("hiding", "parts"), phone.done)
     }
@@ -150,5 +151,24 @@ class StopStepsTest {
         val phone = Phone(State.STOPPED, unrestored = vpn)
         assertEquals(StopOutcome.Stopping, phone.stop(StopMark.STOP))
         assertEquals(StopMark.STOP, phone.mark)
+    }
+
+    @Test
+    fun `Harakiri sends a server away that does not know it`() {
+        val calls = mutableListOf<String>()
+        sendServerAway(StopMark.HARAKIRI, exit = { calls += "exit" }) {
+            calls += "with manager"
+            throw UnknownToServerException(0)
+        }
+        assertEquals(listOf("with manager", "exit"), calls)
+    }
+
+    @Test
+    fun `each stop makes its own call`() {
+        val calls = mutableListOf<String>()
+        listOf(StopMark.STOP, StopMark.HARAKIRI).forEach { mark ->
+            sendServerAway(mark, exit = { calls += "exit" }) { calls += "with manager" }
+        }
+        assertEquals(listOf("exit", "with manager"), calls)
     }
 }

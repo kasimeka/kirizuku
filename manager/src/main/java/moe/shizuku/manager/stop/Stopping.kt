@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.os.Process
+import android.os.RemoteException
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.delay
@@ -12,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.adb.AdbPairingService
+import moe.shizuku.manager.authorization.UnknownToServerException
 import moe.shizuku.manager.authorization.serverTransact
 import moe.shizuku.manager.manage.Hiding
 import moe.shizuku.manager.manage.Signal
@@ -26,6 +28,9 @@ import rikka.shizuku.server.ServerConstants
 
 internal sealed interface StopOutcome {
     data object Stopping : StopOutcome
+
+    /** The user started Shizuku again before the server was asked to go. */
+    data object Overtaken : StopOutcome
 
     /** What hiding changed does not go back, so nothing was stopped: only a running kirizuku can still repair it. */
     data class HidingStuck(val signals: Set<Signal>) : StopOutcome
@@ -78,7 +83,10 @@ internal fun stop(mark: StopMark, comeback: Comeback, steps: StopSteps): StopOut
                 val _ = steps.changeMark { it.takenBack(set = maxOf(before, mark), left) }
                 steps.settle()
             }
-            isStartWanted -> steps.settle()
+            isStartWanted -> {
+                steps.settle()
+                return@duringStop StopOutcome.Overtaken
+            }
             else -> {
                 steps.callOffStarts()
                 steps.settle()
@@ -136,21 +144,30 @@ private class AndroidStopSteps(private val context: Context, private val byUser:
 
 /** Tells the server to go, and after Harakiri to end this app with it: only the shell may force-stop one. */
 internal fun sendServerAway() {
-    if (ShizukuSettings.getStopMark() != StopMark.HARAKIRI) {
-        ShizukuManager.exit()
-        return
+    sendServerAway(ShizukuSettings.getStopMark(), exit = ShizukuManager::exit, exitWithManager = ::exitWithManager)
+}
+
+internal fun sendServerAway(mark: StopMark, exit: () -> Unit, exitWithManager: () -> Unit) {
+    if (mark != StopMark.HARAKIRI) return exit()
+    try {
+        exitWithManager()
+    } catch (_: UnknownToServerException) {
+        // Kirizuku then ends itself, once the server is gone.
+        exit()
+    } catch (_: RemoteException) {
+        // The server was gone before the reply.
     }
+}
+
+private fun exitWithManager() {
     val switches = switchesOffAfterStop()
-    // This process is gone before the reply.
-    val _ = runCatching {
-        serverTransact(
-            ServerConstants.BINDER_TRANSACTION_EXIT_WITH_MANAGER,
-            {
-                writeInt(if (switches.usbDebugging) 1 else 0)
-                writeInt(if (switches.wirelessDebugging) 1 else 0)
-            },
-        ) {}
-    }
+    serverTransact(
+        ServerConstants.BINDER_TRANSACTION_EXIT_WITH_MANAGER,
+        {
+            writeInt(if (switches.usbDebugging) 1 else 0)
+            writeInt(if (switches.wirelessDebugging) 1 else 0)
+        },
+    ) {}
 }
 
 /** The debugging switches that the settings turn off once Shizuku stopped. */

@@ -92,7 +92,8 @@ class ControlProvider : ContentProvider() {
             }
             ControlMethod.STOP -> {
                 when (stopShizuku(ctx, StopMark.STOP, byUser = false)) {
-                    Stopping -> okBundle()
+                    Stopping,
+                    Overtaken -> okBundle()
                     is HidingStuck -> errorBundle(AutomationDenyReason.HIDING_NOT_RESTORED)
                 }
             }

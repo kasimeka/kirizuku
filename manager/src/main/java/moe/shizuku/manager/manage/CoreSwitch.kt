@@ -90,6 +90,7 @@ enum class CoreSwitch(
                 } else {
                     when (stopShizuku(context, StopMark.STOP, byUser = true)) {
                         Stopping -> false
+                        Overtaken -> true
                         is HidingStuck -> null
                     }
                 }

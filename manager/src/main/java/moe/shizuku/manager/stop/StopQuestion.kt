@@ -56,6 +56,7 @@ internal fun StopQuestion(mark: StopMark, run: StopRun = viewModel(), onDone: (s
         is Through ->
             when (val outcome = progress.outcome) {
                 Stopping -> LaunchedEffect(Unit) { onDone(true) }
+                Overtaken -> LaunchedEffect(Unit) { onDone(false) }
                 is HidingStuck -> StuckDialog(outcome.signals) { onDone(false) }
             }
     }

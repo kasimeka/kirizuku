@@ -3,6 +3,7 @@ package moe.shizuku.manager.authorization
 import android.content.pm.PackageInfo
 import android.os.Bundle
 import android.os.Parcel
+import java.io.IOException
 import moe.shizuku.manager.log.ClientEvent
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
@@ -24,14 +25,21 @@ data class ClientProcessInfo(
     val allowed: Boolean,
 )
 
-/** One call to the server's own transactions, with the reply's exception rethrown here. */
+/** A server from before an update of the app does not know each call of this one. */
+internal class UnknownToServerException(code: Int) : IOException("the server does not know call $code")
+
+/**
+ * One call to the server's own transactions, with the reply's exception rethrown here.
+ *
+ * @throws UnknownToServerException when the server is too old for it
+ */
 internal fun <T> serverTransact(code: Int, write: Parcel.() -> Unit, read: (Parcel) -> T): T {
     val data = Parcel.obtain()
     val reply = Parcel.obtain()
     return try {
         data.writeInterfaceToken("moe.shizuku.server.IShizukuService")
         data.write()
-        checkNotNull(Shizuku.binder).transact(code, data, reply, 0)
+        if (!checkNotNull(Shizuku.binder).transact(code, data, reply, 0)) throw UnknownToServerException(code)
         reply.readException()
         read(reply)
     } finally {

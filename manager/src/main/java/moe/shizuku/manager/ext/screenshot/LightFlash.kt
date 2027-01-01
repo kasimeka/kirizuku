@@ -143,8 +143,6 @@ internal class LightFlash private constructor(private val layers: List<Layer>) :
                     writeInt(order)
                 },
             ) { reply ->
-                // A server from before an update of the app does not know the call.
-                if (reply.dataAvail() == 0) throw IOException("the server has no light")
                 val isInPictures = reply.readInt() != 0
                 val control = SurfaceControl.CREATOR.createFromParcel(reply)
                 val surface = Surface(control)

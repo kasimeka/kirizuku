@@ -38,7 +38,15 @@ internal class StopRun(
     fun begin(mark: StopMark) {
         if (progress != StopProgress.Asking) return
         progress = StopProgress.UnderWay
-        val _ = scope.launch { progress = StopProgress.Through(withContext(Dispatchers.IO) { stop(mark) }) }
+        val _ = scope.launch {
+            var next: StopProgress = StopProgress.Asking
+            try {
+                next = StopProgress.Through(withContext(Dispatchers.IO) { stop(mark) })
+            } finally {
+                // A stop that failed can be asked for again.
+                progress = next
+            }
+        }
     }
 
     /** The screen has the answer. */
