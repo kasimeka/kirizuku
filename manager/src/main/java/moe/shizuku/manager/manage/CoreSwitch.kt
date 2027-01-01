@@ -3,7 +3,9 @@ package moe.shizuku.manager.manage
 import android.content.Context
 import android.content.Intent
 import android.database.ContentObserver
+import android.net.Uri
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
@@ -63,7 +65,7 @@ enum class CoreSwitch(
     WATCHDOG(R.string.watchdog, Icons.Outlined.MonitorHeart);
 
     /** Android 17 will not read redacted settings back, and the shell needs a running server. */
-    @Volatile private var redactedWrite: Boolean? = null
+    private val redactedWrite = OwnWrite()
 
     override fun isOn(): Boolean? =
         when (this) {
@@ -115,7 +117,7 @@ enum class CoreSwitch(
     private fun applySetting(context: Context, key: String, on: Boolean): Boolean? {
         val result = on.takeIf { context.writeGlobalSetting(key, if (on) 1 else 0) }
         if (EnvironmentUtils.isDebugSwitchReadRedacted(key)) {
-            redactedWrite = result
+            redactedWrite.wrote(result, SystemClock.elapsedRealtime())
         }
         return result
     }
@@ -124,7 +126,7 @@ enum class CoreSwitch(
     private fun readPlatformSwitch(read: DebugSwitchState): Boolean? {
         val key = settingKey
         return if (key != null && EnvironmentUtils.isDebugSwitchReadRedacted(key)) {
-            readFromShell(key) ?: redactedWrite
+            readFromShell(key) ?: redactedWrite.isOn
         } else {
             read.isOnIfKnown
         }
@@ -145,7 +147,9 @@ enum class CoreSwitch(
             callbackFlow {
                     val observer =
                         object : ContentObserver(null) {
-                            override fun onChange(selfChange: Boolean) {
+                            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                                val changed = entries.find { it.settingKey == uri?.lastPathSegment }
+                                changed?.redactedWrite?.settingChanged(SystemClock.elapsedRealtime())
                                 trySend(Unit)
                             }
                         }
