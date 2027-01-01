@@ -1,5 +1,6 @@
 package moe.shizuku.manager.start
 
+import java.io.File
 import moe.shizuku.manager.log.StarterFatal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,6 +26,8 @@ class RootFailureTest {
         )
         assertEquals(setOf(10_123, 1_010_145), RevokedRoot.parse("10123 1010145\n"))
         assertEquals(emptySet<Int>(), RevokedRoot.parse(""))
+        assertEquals(emptySet<Int>(), RevokedRoot.read(File("/there/is/none")))
+        assertEquals("unreadable is not nobody", null, RevokedRoot.read(File("/")))
     }
 
     @Test

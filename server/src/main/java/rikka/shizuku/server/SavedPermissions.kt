@@ -24,10 +24,11 @@ internal class SavedPermissions(managerPackage: String?, ownLevel: PowerLevel, a
     }
 
     private fun takeRevoked(root: ShizukuConfigManager) {
-        RevokedRoot.read().forEach { root.update(it, emptyList(), PermissionFlags.MASK_PERMISSION, 0) }
+        val lost = RevokedRoot.read()
+        lost.orEmpty().forEach { root.update(it, emptyList(), PermissionFlags.MASK_PERMISSION, 0) }
         root.flush()
         // A file that could not be read or written may still allow them, for the next start.
-        if (root.isKnown && root.isSaved) RevokedRoot.forget()
+        if (lost != null && root.isKnown && root.isSaved) RevokedRoot.forget()
     }
 
     /** Those that the server goes by. */

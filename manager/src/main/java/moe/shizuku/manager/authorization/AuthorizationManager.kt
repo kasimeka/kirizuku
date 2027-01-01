@@ -170,8 +170,10 @@ object AuthorizationManager {
         when (level) {
             PowerLevel.ROOT -> RootGrants.set(uid, packages, allowed)
             PowerLevel.ADB -> {
-                val _ = setGrantedAt(PowerLevel.ADB, uid, allowed)
-                if (RootGrants.hasRootServer() || allowed) RootGrants.sync() else RootGrants.adbRevoked(uid)
+                // A server that is just going may still count as root's, and never took it.
+                val isTaken = setGrantedAt(PowerLevel.ADB, uid, allowed)
+                if (allowed || (isTaken && RootGrants.hasRootServer())) RootGrants.sync()
+                else RootGrants.adbRevoked(uid)
             }
         }
     }

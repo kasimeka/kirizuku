@@ -15,11 +15,12 @@ object RevokedRoot {
 
     fun parse(left: String): Set<Int> = left.split(' ', '\n').mapNotNull { it.toIntOrNull() }.toSet()
 
-    internal fun read(): Set<Int> =
+    /** Null when somebody was left that cannot be read. */
+    fun read(file: File = File(PATH)): Set<Int>? =
         try {
-            parse(File(PATH).readText())
+            if (file.exists()) parse(file.readText()) else emptySet()
         } catch (_: IOException) {
-            emptySet()
+            null
         }
 
     internal fun forget() {
