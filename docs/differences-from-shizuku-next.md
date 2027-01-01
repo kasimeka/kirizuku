@@ -4,7 +4,7 @@ kirizuku forked from [Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next
 
 ## Scope & licensing
 
-- **ADB or root:** Shizuku starts over Wireless debugging, Loopback or USB debugging, or with root. The System start path is removed.
+- **ADB-first, root optional:** Shizuku starts over Wireless debugging, Loopback or USB debugging, or with root. The System start path is removed.
 - **Root with its own permissions:** What an app or an extension may do over ADB says nothing about root: the first use as root asks, in so many words, and the Apps list shows both. Allowing root allows ADB with it, and taking ADB away takes root too. The list of who may use root is kept where only root can write. A start with root needs no debugging, no pairing and no Wi-Fi, and leaves the debugging switches alone. **Drop to ADB powers after starting** has root only start Shizuku, which then has no more than ADB gives it. When root is refused or gone, the start fails and says why, and no other method is tried.
 - **Android 11+ (`minSdk 30`):** Legacy Android 6–10 compatibility paths and dead code are removed.
 - **License:** Relicensed under `GPL-3.0`; Apache-2.0 notices for inherited Shizuku and Shizuku-Next code are kept in [NOTICE](../NOTICE) and `LICENSES/`.
