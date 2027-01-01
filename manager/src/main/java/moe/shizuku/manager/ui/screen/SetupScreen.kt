@@ -535,7 +535,8 @@ private fun LoopbackPage(onPickRoot: () -> Unit) {
             }
         }
 
-        if (!starting && !(running && usingRoot)) {
+        // Also beside a start that waits, such as for Wi-Fi: this one takes its place.
+        if (!(usingRoot && (starting || running))) {
             PillButtonQuiet(onClick = onPickRoot) { Text(stringResource(R.string.setup_use_root)) }
         }
 
