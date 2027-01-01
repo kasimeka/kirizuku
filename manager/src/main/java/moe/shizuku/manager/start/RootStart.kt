@@ -126,6 +126,9 @@ internal object RootStarter {
 
 private const val ROOT_COMMAND_MS_MAX = 10_000L
 
+/** A line of its own, as some programs that give root warn about something first. */
+internal fun String.saysRoot(): Boolean = lines().any { it == "root" }
+
 /**
  * Runs [command] as root and tells whether it did its work. Blocking. Only for a user whose start with Root succeeded,
  * so that no root manager asks out of nowhere; one that refuses meanwhile is not asked again.
@@ -140,7 +143,7 @@ internal fun runAsRoot(command: String): Boolean {
     try {
         if (!process.waitFor(ROOT_COMMAND_MS_MAX, TimeUnit.MILLISECONDS)) return false
         val said = process.inputStream.bufferedReader().use { it.readText() }.trim()
-        if (!said.startsWith("root")) ShizukuSettings.setRootWorked(false)
+        if (!said.saysRoot()) ShizukuSettings.setRootWorked(false)
         return said.saysOk()
     } catch (_: IOException) {
         return false

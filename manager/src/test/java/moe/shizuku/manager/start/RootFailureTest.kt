@@ -2,7 +2,9 @@ package moe.shizuku.manager.start
 
 import moe.shizuku.manager.log.StarterFatal
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RootFailureTest {
@@ -28,6 +30,14 @@ class RootFailureTest {
             setOf(RootFailure.STARTER),
             (StarterFatal.entries - StarterFatal.DROP).map { rootFailure(ended(it), workedBefore = true) }.toSet(),
         )
+    }
+
+    @Test
+    fun `root that warns about something first still answered`() {
+        assertTrue("WARNING: linker: unused DT entry\nroot\nok".saysRoot())
+        assertTrue("root".saysRoot())
+        assertFalse("".saysRoot())
+        assertFalse("su: uid 10123 not allowed to su as root".saysRoot())
     }
 
     @Test fun `a starter that did its work is no failure`() = assertNull(rootFailure(ended(), workedBefore = false))
