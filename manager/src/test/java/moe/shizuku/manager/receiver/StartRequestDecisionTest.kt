@@ -15,6 +15,14 @@ class StartRequestDecisionTest {
     }
 
     @Test
+    fun `in another user of the phone only what starts by itself is left to the main user`() {
+        assertFalse(isServed(isRunning = false, isUsers = true, isMainUser = false))
+        assertTrue(isServed(isRunning = false, isUsers = false, isMainUser = false))
+        assertFalse(isServed(isRunning = false, isUsers = false, isMainUser = true))
+        assertTrue(isServed(isRunning = true, isUsers = true, isMainUser = false))
+    }
+
+    @Test
     fun `a plain start during another one joins it`() {
         assertEquals(
             StartDecision.JOIN_IN_FLIGHT,

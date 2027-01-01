@@ -119,9 +119,9 @@ object ShizukuReceiverStarter {
 
     private fun decide(context: Context, request: Request, record: StartRequest, id: RecordId) {
         // Whoever asks by itself looked at the mark first; a stop may have come in between, and may still come.
-        val isUsers =
-            endsStop(request.userInitiated || request.trigger.isUsers, request.afterCancellingStartBeforeUnlock)
-        if (isUsers) Background.startWanted(context.applicationContext)
+        val isUsers = request.userInitiated || request.trigger.isUsers
+        val endsStop = endsStop(isUsers, request.afterCancellingStartBeforeUnlock)
+        if (endsStop) Background.startWanted(context.applicationContext)
         else if (!BackgroundPart.START.mayRunNow()) {
             record.decision = STAYS_STOPPED
             return
@@ -133,7 +133,12 @@ object ShizukuReceiverStarter {
             AdbStartRun.inFlightAgeMs() ?: ShizukuStateMachine.startingAgeMs()?.takeIf { it < STARTING_GRACE_MS }
         val decision =
             decideStart(
-                binderAlive = UserHandleCompat.myUserId() > 0 || ShizukuStateMachine.update() == RUNNING,
+                binderAlive =
+                    isServed(
+                        isRunning = ShizukuStateMachine.update() == RUNNING,
+                        isUsers = isUsers,
+                        isMainUser = UserHandleCompat.myUserId() == 0,
+                    ),
                 forceStart = request.forceStart,
                 replacesInFlight = request.userInitiated || request.replaceInFlight,
                 startInFlight = inFlightAgeMs != null,

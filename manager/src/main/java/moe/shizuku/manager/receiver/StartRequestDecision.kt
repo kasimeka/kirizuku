@@ -35,6 +35,10 @@ enum class UnlockState {
  */
 internal fun endsStop(isUsers: Boolean, isMadeAgain: Boolean): Boolean = isUsers && !isMadeAgain
 
+/** In another user than the main one, whoever starts by itself leaves it to the kirizuku of the main user. */
+internal fun isServed(isRunning: Boolean, isUsers: Boolean, isMainUser: Boolean): Boolean =
+    isRunning || (!isUsers && !isMainUser)
+
 /**
  * The order of the checks matters: a running server answers a plain request first, and only then is a start in flight
  * asked about.
