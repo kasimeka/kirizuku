@@ -206,6 +206,7 @@
     <string name="clear">Clear</string>
     <string name="log_share_failed">Could not share the log</string>
     <string name="stop">Stop</string>
+    <string name="stop_nothing_runs">Nothing to stop</string>
     <string name="stop_title">Stop Shizuku?</string>
     <string name="stop_ends">Shizuku stops, and with it all that needs it.</string>
     <string name="stop_returns">It all comes back when you start Shizuku again.</string>

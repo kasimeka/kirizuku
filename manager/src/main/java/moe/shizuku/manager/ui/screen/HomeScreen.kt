@@ -79,8 +79,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -1437,6 +1437,7 @@ private fun ServerActionButtons(
 /** Looks like the others, but Material's button takes no long press, and none at all while it is disabled. */
 @Composable
 private fun RowScope.StopButton(enabled: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val nothingToStop = stringResource(R.string.stop_nothing_runs)
     val colors =
         ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.error,
@@ -1447,7 +1448,7 @@ private fun RowScope.StopButton(enabled: Boolean, onClick: () -> Unit, onLongCli
             Modifier.weight(1f)
                 .heightIn(min = 56.dp)
                 .clip(CircleShape)
-                .semantics { if (!enabled) disabled() }
+                .semantics { if (!enabled) stateDescription = nothingToStop }
                 .combinedClickable(
                     role = Role.Button,
                     onLongClickLabel = stringResource(R.string.harakiri),

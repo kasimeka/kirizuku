@@ -222,6 +222,7 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="clear">清除</string>
     <string name="log_share_failed">无法分享日志</string>
     <string name="stop">停止</string>
+    <string name="stop_nothing_runs">没有可停止的服务</string>
     <string name="stop_title">停止 Shizuku？</string>
     <string name="stop_ends">Shizuku 将停止，依赖它的功能也会一并停止。</string>
     <string name="stop_returns">再次启动 Shizuku 后，它们会全部恢复。</string>
