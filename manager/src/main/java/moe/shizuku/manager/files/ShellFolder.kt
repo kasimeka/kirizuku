@@ -12,13 +12,24 @@ internal object RealShell : ShellIdentity {
     override fun <T> act(work: () -> T): T = ShellUser.act(work)
 }
 
-private val SHELL_FOLDER = listOf("data", "local", "tmp")
+/** Where `pm` can take a package from as well. */
+internal val SHELL_TEMPORARY = listOf("data", "local", "tmp")
+
+private val SHELL_FOLDERS =
+    listOf(
+        SHELL_TEMPORARY,
+        listOf("data", "user_de", "0", "com.android.shell"),
+        listOf("data", "user", "0", "com.android.shell"),
+        listOf("data", "data", "com.android.shell"),
+    )
 
 /**
- * Whether [path] leads through the shell's folder, where each of the shell's processes may put a link in the place of
- * anything. One that leaves the folder again with `..` counts, as it leaves from where such a link leads.
+ * Whether [path] leads through one of the shell's folders, where each of the shell's processes may put a link in the
+ * place of anything. One that leaves the folder again with `..` counts, as it leaves from where such a link leads.
  */
-internal fun leadsThroughShellFolder(path: String): Boolean =
+internal fun leadsThroughShellFolder(path: String): Boolean = SHELL_FOLDERS.any { leadsThrough(path, it) }
+
+internal fun leadsThrough(path: String, folder: List<String>): Boolean =
     path
         .split('/')
         .runningFold(emptyList<String>()) { walked, name ->
@@ -29,4 +40,4 @@ internal fun leadsThroughShellFolder(path: String): Boolean =
                 else -> walked + name
             }
         }
-        .any { it == SHELL_FOLDER }
+        .any { it == folder }

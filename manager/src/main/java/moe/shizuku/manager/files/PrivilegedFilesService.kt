@@ -26,7 +26,7 @@ import kotlin.concurrent.thread
  * they are opened to), `/system`, `/proc`, `/storage`. `/data/data` stays closed even here - the shell's SELinux domain
  * is denied on it - and nothing in this class pretends otherwise; a refusal comes back as the platform's own exception.
  *
- * With a server that runs as root it is root, except in the shell's own folder: an app that may use ADB but not root
+ * With a server that runs as root it is root, except in the shell's own folders: an app that may use ADB but not root
  * can put a link there, and would have root write where it leads.
  *
  * Read and write are both offered because an fd is an fd: the transport decides what may be opened, and the screens

@@ -8,7 +8,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.files.FileOperations
 import moe.shizuku.manager.files.PrivilegedFiles
-import moe.shizuku.manager.files.leadsThroughShellFolder
+import moe.shizuku.manager.files.SHELL_TEMPORARY
+import moe.shizuku.manager.files.leadsThrough
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.InstallEvent
 import moe.shizuku.manager.log.Log
@@ -158,7 +159,7 @@ object AppInstall {
      * refused or its native libraries fail to extract.
      */
     private fun inShellFolder(apk: String, work: String): String {
-        if (leadsThroughShellFolder(apk)) return apk
+        if (leadsThrough(apk, SHELL_TEMPORARY)) return apk
         val copy = "$work/${name(apk)}"
         ParcelFileDescriptor.AutoCloseInputStream(PrivilegedFiles.openRead(apk)).use { source ->
             ParcelFileDescriptor.AutoCloseOutputStream(PrivilegedFiles.openWrite(copy)).use { sink ->
