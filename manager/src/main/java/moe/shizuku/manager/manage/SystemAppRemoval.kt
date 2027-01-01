@@ -28,7 +28,7 @@ internal fun refusalIn(output: String?): String? =
 /**
  * Since Android 17 `pm uninstall` leaves system apps to root. The package installer, which `pm` itself asks, still
  * takes the request from the shell when it says that a system app is meant. [refusal] is the reason `pm` gave, which is
- * the answer where the installer cannot be asked.
+ * the answer where the installer cannot be asked or gives none.
  */
 internal fun removeThroughInstaller(
     context: Context,
@@ -36,8 +36,12 @@ internal fun removeThroughInstaller(
     keepsData: Boolean,
     refusal: String?,
 ): AppChange =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) askInstaller(context, app, keepsData)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) askInstaller(context, app, keepsData).orBecause(refusal)
     else AppChange.Refused(refusal)
+
+/** [refusal] is the reason where there is none of its own. */
+internal fun AppChange.orBecause(refusal: String?): AppChange =
+    if (this is AppChange.Refused && reason == null) AppChange.Refused(refusal) else this
 
 /** `PackageManager.DELETE_KEEP_DATA` and `DELETE_SYSTEM_APP`, which the SDK hides. */
 private const val KEEP_DATA = 1

@@ -87,6 +87,13 @@ class PackageToolsShellTest {
         )
 
     @Test
+    fun `an installer that gives no reason leaves the one of the shell`() {
+        assertEquals(AppChange.Refused("of pm"), AppChange.Refused(null).orBecause("of pm"))
+        assertEquals(AppChange.Refused("its own"), AppChange.Refused("its own").orBecause("of pm"))
+        assertEquals(AppChange.Done, AppChange.Done.orBecause("of pm"))
+    }
+
+    @Test
     fun `every app's background limit is read from one answer`() {
         val shell = RecordingShell {
             if (it == "am get-standby-bucket --user 13") "com.bank: 45\ncom.shop: 10\nbroken" else null
