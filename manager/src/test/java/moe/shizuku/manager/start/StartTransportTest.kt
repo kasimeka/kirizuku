@@ -210,12 +210,20 @@ class StartTransportTest {
     @Test
     fun `every start over ADB waits for the user where Android refuses the switch`() {
         listOf(StartMethod.USB, StartMethod.WIRELESS, StartMethod.LOOPBACK).forEach { method ->
-            val search = StartTransport.wirelessSearch(method, isSwitchForUser = true, beforeUnlock = false)
+            val search = StartTransport.wirelessSearch(method, TURN_ON_SWITCH, beforeUnlock = false)
             assertTrue("$method asks", search.asksUser)
             assertTrue("$method leaves time for it", search.limitMs >= 60_000)
 
-            assertFalse("$method", StartTransport.wirelessSearch(method, true, beforeUnlock = true).asksUser)
-            assertFalse("$method", StartTransport.wirelessSearch(method, false, beforeUnlock = false).asksUser)
+            assertFalse("$method", StartTransport.wirelessSearch(method, TURN_ON_SWITCH, beforeUnlock = true).asksUser)
+            assertFalse("$method", StartTransport.wirelessSearch(method, NONE, beforeUnlock = false).asksUser)
+        }
+    }
+
+    @Test
+    fun `without a network the user hears of it soon, whatever the method`() {
+        listOf(StartMethod.USB, StartMethod.WIRELESS, StartMethod.LOOPBACK).forEach { method ->
+            val search = StartTransport.wirelessSearch(method, CONNECT_WIFI, beforeUnlock = false)
+            assertTrue("$method", search.limitMs <= 10_000)
         }
     }
 

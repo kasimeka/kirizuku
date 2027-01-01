@@ -74,18 +74,7 @@ object WirelessDebuggingRequest {
 
     private val held = AtomicReference<HeldHotspot?>(null)
 
-    enum class HotspotFailure {
-        NONE,
-        INCOMPATIBLE_MODE,
-        TETHERING_DISALLOWED,
-        OTHER,
-    }
-
     @Volatile private var lastRefusal: String? = null
-
-    @Volatile
-    var lastFailure: HotspotFailure = NONE
-        private set
 
     /** Runs until cancelled. The hotspot outlives it: [release] when the start is finished. */
     suspend fun nudge(
@@ -260,7 +249,6 @@ object WirelessDebuggingRequest {
 
     private suspend fun requestHotspot(wifi: WifiManager, start: Start, attempts: Int): Boolean {
         lastRefusal = null
-        lastFailure = NONE
         repeat(attempts) { attempt ->
             start.hotspotAttempts++
             val result = attemptHotspot(wifi, start)
@@ -293,7 +281,6 @@ object WirelessDebuggingRequest {
             start.hotspotRefusal = THREW
             start.hotspotError = ErrorClass.of(e)
             lastRefusal = "${e.javaClass.simpleName}: ${e.message}"
-            lastFailure = OTHER
         }
 
         val started =
@@ -336,18 +323,11 @@ object WirelessDebuggingRequest {
         val refusal = reason
         when {
             refusal != null -> {
-                lastFailure =
-                    when (refusal) {
-                        WifiManager.LocalOnlyHotspotCallback.ERROR_INCOMPATIBLE_MODE -> INCOMPATIBLE_MODE
-                        WifiManager.LocalOnlyHotspotCallback.ERROR_TETHERING_DISALLOWED -> TETHERING_DISALLOWED
-                        else -> OTHER
-                    }
                 lastRefusal = reasonName(refusal)
                 start.hotspotRefusal = refusalOf(refusal)
             }
             // No answer at all means the Wi-Fi stack was not ready, unlike a refusal.
             started == null && !answered && !threw -> {
-                lastFailure = OTHER
                 lastRefusal = "no answer within ${HOTSPOT_TIMEOUT_MS.milliseconds.inWholeSeconds}s"
                 start.hotspotRefusal = NO_ANSWER
             }

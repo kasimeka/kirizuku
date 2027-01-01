@@ -73,9 +73,10 @@
 
 如果开关是灰色的，请打开应用信息并允许受限设置。"</string>
     <string name="app_info">应用信息</string>
-    <string name="dialog_adb_pairing_accessibility_enable">"自动配对通过 Shizuku 的无障碍服务从系统对话框中读取配对码，因此必须启用该服务，且只在读取期间启用：找到配对码后服务会自动关闭，或在一分钟后关闭以省电。Shizuku 通常会自行启用它，而这需要 WRITE_SECURE_SETTINGS 权限，新安装的应用尚未被授予此权限。
+    <string name="dialog_adb_pairing_accessibility_enable">"自动配对通过 Shizuku 的无障碍服务从系统对话框中读取配对码，因此必须启用该服务，且只在读取期间启用：找到配对码后服务会自动关闭，或在十分钟后关闭以省电。
 
-在下一个界面启用它，在“手动”下自行输入配对码，或授予一次权限：
+在下一个界面启用它，或在“手动”下自行输入配对码。"</string>
+    <string name="dialog_adb_pairing_accessibility_grant">"Shizuku 通常会自行启用它，而这需要 WRITE_SECURE_SETTINGS 权限，新安装的应用尚未被授予此权限。授予一次即可：
 
 adb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS"</string>
     <string name="dialog_adb_pairing_advanced_protection">如果手机开启了“高级保护”，Android 可能完全不允许该服务。此时请选择“手动”。</string>
@@ -314,6 +315,8 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="check_for_updates_now">立即检查</string>
     <string name="start_failed">无法启动 Shizuku</string>
     <string name="start_failed_wifi_required">请连接到 Wi-Fi 网络：没有 Wi-Fi 时系统会关闭无线调试。或使用下方的 ADB 命令从电脑启动。</string>
+    <string name="start_failed_hotspot_incompatible">手机无法开启无 Wi-Fi 启动所需的热点。请关闭你自己的热点或网络共享，然后重试。</string>
+    <string name="start_failed_hotspot_disallowed">无 Wi-Fi 启动需要热点，而此设备不允许网络共享。请连接 Wi-Fi 后重试。</string>
     <string name="start_failed_no_port">未找到无线调试端口。请确保无线调试已启用且 Wi-Fi 已连接。</string>
     <string name="start_waits_for_wireless_debugging">请打开“无线调试”。随后 Shizuku 会自动启动。</string>
     <string name="start_failed_wireless_debugging_off">无线调试已关闭，而 Android 不允许 Shizuku 打开它。请打开无线调试，然后重新启动。</string>

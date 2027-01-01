@@ -52,15 +52,17 @@ object StartTransport {
     data class WirelessSearch(val limitMs: Long, val asksUser: Boolean)
 
     /** A start with USB searches as well, for a wireless port to open the TCP port over. */
-    fun wirelessSearch(
+    internal fun wirelessSearch(
         method: ShizukuSettings.StartMethod,
-        isSwitchForUser: Boolean,
+        turn: UserTurn,
         beforeUnlock: Boolean,
     ): WirelessSearch =
         when {
-            isSwitchForUser && !beforeUnlock -> WirelessSearch(SWITCH_BY_HAND_MS_MAX, asksUser = true)
+            turn == TURN_ON_SWITCH && !beforeUnlock -> WirelessSearch(SWITCH_BY_HAND_MS_MAX, asksUser = true)
             method == USB -> WirelessSearch(AdbStarter.FRESH_PORT_TIMEOUT_MS, asksUser = false)
             beforeUnlock -> WirelessSearch(LOCKED_DISCOVERY_TIMEOUT_MS, asksUser = false)
+            // Nothing comes before the user connects, so they are told soon.
+            turn == CONNECT_WIFI -> WirelessSearch(AdbStarter.FRESH_PORT_TIMEOUT_MS, asksUser = false)
             method == LOOPBACK -> WirelessSearch(LOOPBACK_DISCOVERY_TIMEOUT_MS, asksUser = false)
             else -> WirelessSearch(DISCOVERY_TIMEOUT_MS, asksUser = false)
         }

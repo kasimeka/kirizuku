@@ -17,6 +17,7 @@ import android.view.LayoutInflater
 import android.view.Window
 import android.widget.TextView
 import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.isVisible
 import com.google.android.material.button.MaterialButton
@@ -92,27 +93,30 @@ private fun Context.showEnableDialog() {
     builder.show()
 }
 
+/** What the dialog says, in order. A granted permission is not what keeps the service off. */
+internal fun pairingHelp(isGranted: Boolean, isTelevision: Boolean, sdk: Int): List<Int> =
+    listOfNotNull(
+        R.string.dialog_adb_pairing_accessibility_enable,
+        R.string.dialog_adb_pairing_accessibility_grant.takeIf { !isGranted },
+        R.string.dialog_adb_pairing_advanced_protection.takeIf { sdk > Build.VERSION_CODES.BAKLAVA },
+        if (isTelevision) R.string.dialog_adb_pairing_accessibility_permission_tv
+        else R.string.dialog_adb_pairing_accessibility_permission,
+    )
+
+private fun Context.pairingHelpText(@StringRes id: Int, command: String): String =
+    when (id) {
+        // The installed name: a hidden copy differs from the build's.
+        R.string.dialog_adb_pairing_accessibility_grant -> getString(id, packageName)
+        R.string.dialog_adb_pairing_accessibility_permission_tv -> getString(id).replace("^1", command)
+        else -> getString(id).replace("^1", "ACCESS_RESTRICTED_SETTINGS").replace("^2", command)
+    }
+
 /** Not TextUtils.expandTemplate, which throws on a placeholder a translation carried over by mistake. */
 private fun Context.pairingEnableMessage(television: Boolean): CharSequence {
     val command = "adb shell cmd appops set $packageName ACCESS_RESTRICTED_SETTINGS allow"
-    val text = buildString {
-        // The installed name: a hidden copy differs from the build's.
-        append(getString(R.string.dialog_adb_pairing_accessibility_enable, packageName))
-        append("\n\n")
-        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.BAKLAVA) {
-            append(getString(R.string.dialog_adb_pairing_advanced_protection))
-            append("\n\n")
-        }
-        if (television) {
-            append(getString(R.string.dialog_adb_pairing_accessibility_permission_tv).replace("^1", command))
-        } else {
-            append(
-                getString(R.string.dialog_adb_pairing_accessibility_permission)
-                    .replace("^1", "ACCESS_RESTRICTED_SETTINGS")
-                    .replace("^2", command)
-            )
-        }
-    }
+    val isGranted = checkSelfPermission(WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
+    val text =
+        pairingHelp(isGranted, television, Build.VERSION.SDK_INT).joinToString("\n\n") { pairingHelpText(it, command) }
 
     return SpannableString(text).apply {
         val start = indexOf(command)
@@ -244,7 +248,7 @@ private fun Context.getEnabledAccessibilityServices(): List<String>? {
             contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
         )
-    return enabledServices?.split(":")
+    return enabledServices?.split(":")?.filter(String::isNotEmpty)
 }
 
 private fun Context.enableAccessibilityService(): Boolean {

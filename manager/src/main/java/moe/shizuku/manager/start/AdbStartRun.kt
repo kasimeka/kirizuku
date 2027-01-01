@@ -37,6 +37,7 @@ import moe.shizuku.manager.adb.WirelessPortHunt
 import moe.shizuku.manager.adb.isWirelessDebugging
 import moe.shizuku.manager.log.AdbPortEvent
 import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Hotspot
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.PortVerdict
 import moe.shizuku.manager.log.RecordId
@@ -451,7 +452,7 @@ class AdbStartRun(
                 else firstAnswering(hunt, search.limitMs, tcpPort?.takeIf { loopback })
             found
                 ?: throw when (turn) {
-                    NONE -> TimeoutException("No wireless port was found")
+                    NONE -> NoPortException()
                     CONNECT_WIFI -> WifiMissingException()
                     TURN_ON_SWITCH -> WirelessDebuggingOffException()
                 }
@@ -471,7 +472,7 @@ class AdbStartRun(
     private fun wirelessSearch(turn: StartTransport.UserTurn): StartTransport.WirelessSearch =
         StartTransport.wirelessSearch(
             requestedMethod,
-            isSwitchForUser = turn == TURN_ON_SWITCH,
+            turn,
             beforeUnlock = lockedStart,
         )
 
@@ -703,7 +704,8 @@ class AdbStartRun(
                 applicationContext.getString(R.string.start_failed_wireless_debugging_off) to StartFailureKind.SETTINGS
             is WifiMissingException ->
                 applicationContext.getString(R.string.start_failed_wifi_required) to StartFailureKind.WIFI
-            is TimeoutException -> timeoutMessage()
+            is TimeoutException ->
+                generic(timeoutText(e, record.hotspotRefusal.takeIf { record.hotspot != Hotspot.UP }))
             is AdbdLostException -> generic(R.string.start_failed_adbd_lost)
             is SecurityException -> generic(R.string.start_failed_no_auth)
             is IOException -> generic(R.string.start_failed_connection_lost)
@@ -716,19 +718,6 @@ class AdbStartRun(
                 }
         }
     }
-
-    private fun timeoutMessage(): Pair<String, StartFailureKind> =
-        when (WirelessDebuggingRequest.lastFailure) {
-            INCOMPATIBLE_MODE ->
-                "Start without Wi-Fi could not start a local-only hotspot (incompatible mode). Turn off Portable Hotspot / tethering and try again." to
-                    StartFailureKind.GENERIC
-
-            TETHERING_DISALLOWED ->
-                "Start without Wi-Fi could not start a local-only hotspot because tethering is disallowed on this device." to
-                    StartFailureKind.GENERIC
-
-            else -> applicationContext.getString(R.string.start_failed_no_port) to StartFailureKind.GENERIC
-        }
 
     private class PortTries(var current: StartTransport.PortCandidate) {
         var searches = 0
