@@ -39,13 +39,21 @@ class BackgroundServicesTest {
                         .map { at ->
                             val from = (at downTo 0).first { "fun " in lines[it] }
                             val name = lines[from].substringAfter("fun ").substringBefore('(').substringAfter('.')
-                            val asks = lines.subList(from, at).any { ".mayRunNow()" in it || "isArmed()" in it }
+                            val asks = lines.subList(from, at).any { ".mayRunNow()" in it || "mayCheckByItself()" in it || "isArmed()" in it }
                             "${file.nameWithoutExtension}.$name" to asks
                         }
                 }
                 .filterNot { (_, asks) -> asks }
                 .mapTo(mutableSetOf()) { (place, _) -> place }
         assertEquals(withoutPart, notAsking)
+    }
+
+    @Test
+    fun `Harakiri ends every look for updates that nobody asked for`() {
+        val may = sourceOf("UpdateHelper", "mayCheckByItself")
+        assertTrue(may, "BackgroundPart.UPDATE_CHECK.mayRunNow()" in may)
+        val looks = listOf("HomeScreen" to "checkForUpdate", "ExtensionUpdatePrompt" to "offer", "UpdateCheckWorker" to "doWork")
+        assertEquals(emptyList<Any>(), looks.filterNot { (file, name) -> "mayCheckByItself()" in sourceOf(file, name) })
     }
 
     @Test

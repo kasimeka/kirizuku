@@ -333,8 +333,7 @@ private class HomeState(
     }
 
     suspend fun checkForUpdate() {
-        val offer =
-            runCatching { if (UpdateHelper.isCheckForUpdatesEnabled()) UpdateHelper.newOffer() else null }.getOrNull()
+        val offer = runCatching { if (UpdateHelper.mayCheckByItself()) UpdateHelper.newOffer() else null }.getOrNull()
         updateOffer = offer
     }
 

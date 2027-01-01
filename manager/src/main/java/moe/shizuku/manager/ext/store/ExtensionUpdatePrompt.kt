@@ -14,14 +14,14 @@ internal val STORED_UPDATE_OFFERS =
 
 /**
  * Offers newer extensions when the app is opened, looking at most once an hour and offering each version once. The
- * setting that turns the app's own update checks off turns these off too.
+ * setting that turns the app's own update checks off turns these off too, and so does Harakiri.
  */
 class ExtensionUpdatePrompt(context: Context) {
     private val prefs = STORED_UPDATE_OFFERS.open(context)
 
     /** Every update there is, or nothing when no look is due or none of them is new since the last offer. */
     suspend fun offer(installed: () -> List<InstalledExtension>, now: Long): List<ExtensionUpdate> {
-        if (!UpdateHelper.isCheckForUpdatesEnabled() || !isCheckDue(prefs.getLong(KEY_CHECKED_AT, 0L), now)) {
+        if (!UpdateHelper.mayCheckByItself() || !isCheckDue(prefs.getLong(KEY_CHECKED_AT, 0L), now)) {
             return emptyList()
         }
         val check = ExtensionCatalog.checkUpdates(installed())

@@ -26,6 +26,8 @@ import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.UpdateEvent
 import moe.shizuku.manager.move.MoveMarker
 import moe.shizuku.manager.move.moveMarkerIn
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.mayRunNow
 
 object UpdateHelper {
     private val app = ShizukuApplication.application
@@ -156,6 +158,9 @@ object UpdateHelper {
         }
 
     fun isCheckForUpdatesEnabled(): Boolean = ShizukuSettings.isCheckForUpdatesEnabled()
+
+    /** For a look that nobody asked for just now. */
+    fun mayCheckByItself(): Boolean = isCheckForUpdatesEnabled() && BackgroundPart.UPDATE_CHECK.mayRunNow()
 
     suspend fun newOffer(): Release? = (check() as? Available)?.release
 
