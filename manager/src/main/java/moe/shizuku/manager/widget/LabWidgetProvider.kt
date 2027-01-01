@@ -47,13 +47,14 @@ abstract class LabWidgetProvider(internal val switch: LabSwitch) : AppWidgetProv
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val current = readState()
+                awaitKnownState()
+                val current = switch.isOn()
                 // Drawn as off and on by now: the next tap asks.
                 val isLate = current == true && switch.offQuestion(context) != null
                 val changed = if (isLate) current else switch.toggle(context, current)
 
-                val state = if (changed != null) readState() else null
-                show(context, state)
+                if (changed != null) awaitKnownState()
+                val state = showLatest(switch, { if (changed != null) switch.isOn() else null }) { show(context, it) }
                 switch.announce(context, state)
             } finally {
                 pending.finish()
@@ -67,7 +68,8 @@ abstract class LabWidgetProvider(internal val switch: LabSwitch) : AppWidgetProv
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                drawNow(context, ids, readState())
+                awaitKnownState()
+                val _ = showLatest(switch, switch::isOn) { drawNow(context, ids, it) }
             } finally {
                 pending.finish()
             }
@@ -75,14 +77,11 @@ abstract class LabWidgetProvider(internal val switch: LabSwitch) : AppWidgetProv
     }
 
     /** A fresh process gets the binder a moment after it starts. */
-    private fun readState(): Boolean? {
-        repeat(READ_ATTEMPTS) { attempt ->
-            switch.isOn()?.let {
-                return it
-            }
-            if (attempt < READ_ATTEMPTS - 1) Thread.sleep(READ_RETRY_MS)
+    private fun awaitKnownState() {
+        repeat(READ_ATTEMPTS - 1) {
+            if (switch.isOn() != null) return
+            Thread.sleep(READ_RETRY_MS)
         }
-        return null
     }
 
     internal fun show(context: Context, on: Boolean?) = drawNow(context, widgetIds(context), on)

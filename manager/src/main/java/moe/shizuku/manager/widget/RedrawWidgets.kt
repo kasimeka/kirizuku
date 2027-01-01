@@ -28,6 +28,11 @@ fun redrawWidgets(context: Context, switch: LabSwitch, on: Boolean?) {
     WIDGETS.filter { it.switch == switch }.forEach { it.show(context, on) }
 }
 
-/** With the present state. One after another, so that what was read last is drawn last. */
-internal fun redrawWidgets(context: Context, switch: CoreSwitch) =
-    synchronized(switch) { redrawWidgets(context, switch, switch.isOn()) }
+/** With the present state. */
+internal fun redrawWidgets(context: Context, switch: CoreSwitch) {
+    val _ = showLatest(switch, switch::isOn) { redrawWidgets(context, switch, it) }
+}
+
+/** One after another for a [switch], so that what was read last is drawn last. */
+internal fun showLatest(switch: Any, read: () -> Boolean?, show: (Boolean?) -> Unit): Boolean? =
+    synchronized(switch) { read().also(show) }
