@@ -38,9 +38,7 @@ class BinderRequestReceiver : BroadcastReceiver() {
                 !ShizukuSettings.startsOnBoot() -> ClientWhat.BINDER_REQUEST_NO_START_NOT_WANTED
                 else -> ClientWhat.BINDER_REQUEST_STARTS_SERVER
             }
-        // Who is waiting for the binder is the other end of the boot's timeline: the start says when the server came
-        // up,
-        // this says when somebody needed it.
+        // The other end of the boot's timeline: the start says when the server came, this when somebody needed it.
         Log.event(ClientEvent(what, requester(intent)?.let(::PackageName)))
         if (what == BINDER_REQUEST_STARTS_SERVER) {
             ShizukuReceiverStarter.start(context, trigger = BINDER_REQUEST)
