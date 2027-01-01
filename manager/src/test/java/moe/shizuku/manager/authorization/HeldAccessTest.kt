@@ -2,6 +2,11 @@ package moe.shizuku.manager.authorization
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import rikka.shizuku.server.Decision
+import rikka.shizuku.server.LevelDecisions
+import rikka.shizuku.server.PersistedLease
+import rikka.shizuku.server.PowerLevel
+import rikka.shizuku.server.computeCertSha256
 
 class HeldAccessTest {
     private val held = mapOf(1 to HeldAccess.None, 2 to HeldAccess.Permanent, 3 to HeldAccess.Until(9))
@@ -19,4 +24,19 @@ class HeldAccessTest {
 
     @Test
     fun `undo of revoking all leaves out what had nothing`() = assertEquals(held - 1, held.changedBy(grant = false))
+
+    @Test
+    fun `undo on a root server gives root for a time back to an app without ADB`() {
+        val signer = computeCertSha256("a".toByteArray())
+        val timed = Decision.Timed(signer, PersistedLease(1, 1, "boot"))
+        val before = LevelDecisions(adb = Decision.Undecided, root = timed)
+        // Revoked meanwhile.
+        var now = LevelDecisions(adb = Decision.Undecided, root = Decision.Undecided)
+        undoBatch(
+            mapOf(1 to HeldAccess.Until(9)),
+            setOther = { now = now.decided(PowerLevel.ADB, Decision.Undecided) },
+            give = { now = now.copy(root = timed) },
+        )
+        assertEquals(before, now)
+    }
 }

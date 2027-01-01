@@ -80,6 +80,7 @@ import moe.shizuku.manager.authorization.labelRes
 import moe.shizuku.manager.authorization.packagesByUid
 import moe.shizuku.manager.authorization.remainingTime
 import moe.shizuku.manager.authorization.showGrantUntilPicker
+import moe.shizuku.manager.authorization.undoBatch
 import moe.shizuku.manager.authorization.undone
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.start.liveServerKind
@@ -360,9 +361,9 @@ private class AppsState(
             // Undoing a revoke is a new grant, so it is authenticated too.
             if (before.values.any { it != HeldAccess.None } && !GrantAuthenticator.authenticate(host)) return@launch
             withContext(Dispatchers.IO) {
-                val _ = setAccess(before)
-                // What was allowed or taken away at the one level may have moved the other.
-                if (other != null) before.keys.forEach { setOther(other, it, it in otherBefore) }
+                undoBatch(before, { uid -> if (other != null) setOther(other, uid, uid in otherBefore) }) {
+                    val _ = setAccess(it)
+                }
             }
             version++
         }

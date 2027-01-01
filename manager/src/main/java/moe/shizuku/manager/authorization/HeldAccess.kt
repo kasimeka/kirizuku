@@ -52,3 +52,12 @@ internal fun HeldAccess.giveTo(uid: Int) {
         }
     }
 }
+
+/**
+ * Gives back what each app had [before]. What is allowed or taken away at one level moves the other, and time at a
+ * level ends with its permission for ADB: so the level that the server does not run at, [setOther], goes first.
+ */
+internal fun undoBatch(before: Map<Int, HeldAccess>, setOther: (Int) -> Unit, give: (Map<Int, HeldAccess>) -> Unit) {
+    before.keys.forEach(setOther)
+    give(before)
+}
