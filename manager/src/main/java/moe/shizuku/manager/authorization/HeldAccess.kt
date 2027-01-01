@@ -18,16 +18,22 @@ internal sealed interface HeldAccess {
 internal fun heldAccess(uids: List<Int>): Map<Int, HeldAccess> {
     val expiries = TemporaryGrants.expiries()
     return uids.associateWith { uid ->
-        val isPermanent = runCatching { AuthorizationManager.granted(uid) }.getOrNull()
-        val expiryMs = expiries?.get(uid)
-        when {
-            isPermanent == true -> HeldAccess.Permanent
-            expiryMs != null -> HeldAccess.Until(expiryMs)
-            isPermanent == null || expiries == null -> HeldAccess.Unknown
-            else -> HeldAccess.None
-        }
+        heldAccessOf(
+            isAllowed = runCatching { AuthorizationManager.granted(uid) }.getOrNull(),
+            expiryMs = expiries?.get(uid),
+            areExpiriesKnown = expiries != null,
+        )
     }
 }
+
+/** The server calls an app allowed whose time still runs, so without the expiries nobody knows for how long. */
+internal fun heldAccessOf(isAllowed: Boolean?, expiryMs: Long?, areExpiriesKnown: Boolean): HeldAccess =
+    when {
+        expiryMs != null -> HeldAccess.Until(expiryMs)
+        isAllowed == false -> HeldAccess.None
+        isAllowed == null || !areExpiriesKnown -> HeldAccess.Unknown
+        else -> HeldAccess.Permanent
+    }
 
 /** Those that granting, or revoking, may change. */
 internal fun Map<Int, HeldAccess>.changedBy(grant: Boolean): Map<Int, HeldAccess> = filterValues {

@@ -12,6 +12,14 @@ class HeldAccessTest {
     private val held = mapOf(1 to HeldAccess.None, 2 to HeldAccess.Permanent, 3 to HeldAccess.Until(9))
 
     @Test
+    fun `an app that is allowed for a time is not taken for one that is allowed for good`() {
+        assertEquals(HeldAccess.Until(9), heldAccessOf(isAllowed = true, expiryMs = 9, areExpiriesKnown = true))
+        assertEquals(HeldAccess.Permanent, heldAccessOf(isAllowed = true, expiryMs = null, areExpiriesKnown = true))
+        assertEquals(HeldAccess.Unknown, heldAccessOf(isAllowed = true, expiryMs = null, areExpiriesKnown = false))
+        assertEquals(HeldAccess.None, heldAccessOf(isAllowed = false, expiryMs = null, areExpiriesKnown = true))
+    }
+
+    @Test
     fun `what could not be read is changed all the same, and never undone`() {
         val unread = mapOf(4 to HeldAccess.Unknown)
         for (grant in listOf(true, false)) assertEquals(unread, unread.changedBy(grant))
