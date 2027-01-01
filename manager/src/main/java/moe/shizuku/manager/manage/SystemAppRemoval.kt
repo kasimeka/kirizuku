@@ -94,6 +94,9 @@ private fun askInstaller(context: Context, app: UserPackage, keepsData: Boolean)
                 )
         answers.poll(ANSWER_MS_MAX, TimeUnit.MILLISECONDS)
             ?: unanswered(InstalledPackages.query(context, app, flags = 0))
+    } catch (e: InterruptedException) {
+        Thread.currentThread().interrupt()
+        throw e
     } catch (e: Exception) {
         AppChange.Refused((e.cause ?: e).message)
     } finally {
