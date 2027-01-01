@@ -19,6 +19,26 @@ class WirelessPortHuntTest {
     }
 
     @Test
+    fun `a question about the network that comes while the switch is still written is heard of once it is`() {
+        var told = 0
+        val news = HeldNews { told++ }
+        repeat(2) { news.heard() }
+        assertEquals(0, told)
+        news.release(tellsOfWhatWasHeard = true)
+        assertEquals(1, told)
+        news.heard()
+        assertEquals(2, told)
+    }
+
+    @Test
+    fun `nothing is told where nothing was heard, or where it was the hunt's own doing`() {
+        var told = 0
+        HeldNews { told++ }.release(tellsOfWhatWasHeard = true)
+        HeldNews { told++ }.apply { heard() }.release(tellsOfWhatWasHeard = false)
+        assertEquals(0, told)
+    }
+
+    @Test
     fun `a port that turned out dead is looked for at once, however long the pause has grown`() {
         val grown = generateSequence(SCAN_PAUSE_MS_MIN) { ScanPace.after(null, it).pauseMs }.take(10).last()
         assertTrue(grown > AdbStarter.FRESH_PORT_TIMEOUT_MS)

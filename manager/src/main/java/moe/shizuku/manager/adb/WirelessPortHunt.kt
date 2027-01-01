@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
 import android.provider.Settings
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -197,18 +198,20 @@ class WirelessPortHunt(
         if (enabling is WirelessEnabling.Requested) promoteForHotspot()
 
         val discovery = AdbMdns(appContext, AdbMdns.TLS_CONNECT) { found(it.second, MDNS, ANNOUNCED) }
-        val watcher = SettingObserver { onWirelessDebuggingChanged() }
+        val news = HeldNews(::onWirelessDebuggingChanged)
+        val watcher = SettingObserver(news::heard)
         synchronized(lock) {
             if (closed) return REFUSED
             mdns = discovery
             observer = watcher
         }
+        // Before the write: Android may ask about the network, which turns the switch off again, while that still runs.
+        cr.registerContentObserver(Settings.Global.getUriFor("adb_wifi_enabled"), false, watcher)
 
         // Without it _adb-tls-connect is never advertised. Best effort.
         val answer = appContext.writeGlobal("adb_wifi_enabled", "1")
         val way = enabling.afterRequest(answer)
         enabling = way
-        cr.registerContentObserver(Settings.Global.getUriFor("adb_wifi_enabled"), false, watcher)
         if (closed) {
             val _ = runCatching { cr.unregisterContentObserver(watcher) }
             return answer
@@ -240,6 +243,8 @@ class WirelessPortHunt(
             }
             WirelessEnabling.Toggle -> startDiscovery()
         }
+        // For Loopback this is the echo of its own write, and its discovery waits for the hotspot.
+        news.release(tellsOfWhatWasHeard = way is WirelessEnabling.Toggle)
         scope.launch { scanWhileNothingIsAnnounced() }
         return answer
     }
@@ -385,6 +390,27 @@ class WirelessPortHunt(
 
         /** For the user to answer whether wireless debugging is allowed on this network. */
         const val AUTHORIZATION_MS_MAX = 60_000L
+    }
+}
+
+/**
+ * Keeps the news of a change until [release]: several say no more than one, as whoever hears it looks for themselves.
+ */
+internal class HeldNews(private val tell: () -> Unit) {
+    private enum class Phase {
+        QUIET,
+        HEARD,
+        OPEN,
+    }
+
+    private val phase = AtomicReference(Phase.QUIET)
+
+    fun heard() {
+        if (!phase.compareAndSet(Phase.QUIET, Phase.HEARD) && phase.get() == Phase.OPEN) tell()
+    }
+
+    fun release(tellsOfWhatWasHeard: Boolean) {
+        if (phase.getAndSet(Phase.OPEN) == Phase.HEARD && tellsOfWhatWasHeard) tell()
     }
 }
 
