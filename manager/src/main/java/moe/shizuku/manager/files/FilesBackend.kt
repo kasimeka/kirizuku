@@ -49,12 +49,10 @@ object FilesBackend : FileStore {
     }
 
     @Throws(IOException::class)
-    override fun exists(path: String): Boolean =
-        if (PrivilegedFiles.isAvailable()) {
-            PrivilegedFiles.exists(path)
-        } else {
-            LocalFilesBackend.exists(path)
-        }
+    override fun exists(path: String): Boolean {
+        PrivatePaths.requireOutside(path)
+        return if (PrivilegedFiles.isAvailable()) PrivilegedFiles.exists(path) else LocalFilesBackend.exists(path)
+    }
 
     @Throws(IOException::class)
     override fun mkdir(path: String) {
