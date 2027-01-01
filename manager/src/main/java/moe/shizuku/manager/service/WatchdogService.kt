@@ -54,7 +54,6 @@ import moe.shizuku.manager.receiver.decideStartNow
 import moe.shizuku.manager.start.AdbStartRun
 import moe.shizuku.manager.start.applyPostStartToggles
 import moe.shizuku.manager.start.comesBackWith
-import moe.shizuku.manager.start.liveServerKind
 import moe.shizuku.manager.start.runningAsLabel
 import moe.shizuku.manager.start.runningAsSuffix
 import moe.shizuku.manager.starter.Starter
@@ -89,9 +88,7 @@ class WatchdogService : Service() {
     /** Set while the user owes a notification that an outage is over. */
     @Volatile private var awaitingRecovery = false
 
-    @Volatile private var lastServer = liveServerKind()
-
-    private fun restartMethod() = lastServer.comesBackWith(ShizukuSettings.getStartMethod())
+    private fun restartMethod() = ShizukuSettings.getLastServer().comesBackWith(ShizukuSettings.getStartMethod())
 
     private val restartClaim = RestartClaim(STALE_RESTART_MS)
 
@@ -140,7 +137,6 @@ class WatchdogService : Service() {
                 isQueuedForWifi = false
                 // Unconditional: a server back by any route proves the counted failures were not permanent.
                 breaker.reset()
-                lastServer = liveServerKind()
                 WatchdogGuard.startWanted()
                 if (awaitingRecovery) {
                     awaitingRecovery = false

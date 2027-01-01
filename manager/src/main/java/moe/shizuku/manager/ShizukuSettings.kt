@@ -15,6 +15,7 @@ import moe.shizuku.manager.receiver.BootCompleteReceiver
 import moe.shizuku.manager.receiver.WatchdogAlarmReceiver
 import moe.shizuku.manager.service.WatchdogService
 import moe.shizuku.manager.start.DeveloperOptionsPreference
+import moe.shizuku.manager.start.StartConfigPolicy.ServerKind
 import moe.shizuku.manager.stop.StopMark
 import moe.shizuku.manager.stop.afterBoot
 import moe.shizuku.manager.storage.Keeping
@@ -59,6 +60,7 @@ object ShizukuSettings {
                     Keys.KEY_PERSIST_ADB_PORT_AUTO,
                     Keys.KEY_PERSIST_ADB_PORT_REFUSED_BUILD,
                     Keys.KEY_ROOT_WORKED,
+                    Keys.KEY_LAST_SERVER,
                     Keys.KEY_SERVER_RAN_SINCE_BOOT,
                     // The mode that the lock is holding, not whether it is on.
                     Keys.KEY_RINGER_LOCK_MODE,
@@ -113,6 +115,7 @@ object ShizukuSettings {
         const val KEY_START_METHOD = "start_method"
         const val KEY_ROOT_DROP = "root_drop"
         const val KEY_ROOT_WORKED = "root_worked"
+        const val KEY_LAST_SERVER = "last_server"
         const val KEY_WAIT_FOR_WIFI = "wait_for_wifi"
 
         /** Replaced by the Loopback start method; read once, to carry it over. */
@@ -383,9 +386,16 @@ object ShizukuSettings {
     /** A start that was asked for counts: from there on a server that is gone is an outage. */
     fun noteStartWantedSinceBoot() = put(Keys.KEY_SERVER_RAN_SINCE_BOOT, true)
 
-    fun noteServerRan() {
+    fun noteServerRan(kind: ServerKind) {
         put(Keys.KEY_SERVER_RAN_SINCE_BOOT, true)
         put(Keys.KEY_SERVER_EVER_RAN, true)
+        if (kind != ServerKind.NOT_RUNNING) put(Keys.KEY_LAST_SERVER, kind.name)
+    }
+
+    /** What ran last since the phone started, stored as its server may die while this app is not there to see it. */
+    fun getLastServer(): ServerKind {
+        val stored = preferences.getString(Keys.KEY_LAST_SERVER, null)
+        return ServerKind.entries.firstOrNull { it.name == stored } ?: ServerKind.NOT_RUNNING
     }
 
     fun isWatchdogStartAllowed(): Boolean = startsOnBoot() || getServerRanSinceBoot()
@@ -399,6 +409,7 @@ object ShizukuSettings {
         preferences.edit {
             putInt(Keys.KEY_BOOT_COUNT, bootCount)
             putBoolean(Keys.KEY_SERVER_RAN_SINCE_BOOT, false)
+            remove(Keys.KEY_LAST_SERVER)
             putString(Keys.KEY_STOP_MARK, mark.stored)
             remove(Keys.KEY_MANUALLY_STOPPED)
         }

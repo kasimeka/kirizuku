@@ -27,6 +27,7 @@ import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.start.grantLocalHotspotPermissionIfNeeded
 import moe.shizuku.manager.start.grantWriteSecureSettingsIfNeeded
 import moe.shizuku.manager.start.letServerExit
+import moe.shizuku.manager.start.liveServerKind
 import moe.shizuku.manager.start.writeGlobalSetting
 import moe.shizuku.manager.stop.Background
 import moe.shizuku.manager.stop.StopMark
@@ -137,7 +138,7 @@ object ShizukuStateMachine {
     private fun announce(oldState: State, newState: State) {
         Log.event(ServerStateChange(oldState.logged(), newState.logged()))
         if (newState == RUNNING) {
-            ShizukuSettings.noteServerRan()
+            ShizukuSettings.noteServerRan(liveServerKind())
             grantWriteSecureSettingsIfNeeded()
             // Android 17 asks for a different permission, leaving this one ungranted on a fresh install.
             grantLocalHotspotPermissionIfNeeded()

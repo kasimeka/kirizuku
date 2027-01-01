@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import moe.shizuku.manager.ShizukuSettings.Keys
 import moe.shizuku.manager.ShizukuSettings.StartMethod
 import moe.shizuku.manager.start.DeveloperOptionsPreference
+import moe.shizuku.manager.start.StartConfigPolicy.ServerKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
@@ -86,6 +87,7 @@ class ShizukuSettingsTest {
                 "start_method",
                 "root_drop",
                 "root_worked",
+                "last_server",
                 "wait_for_wifi",
                 "force_wireless_debugging",
                 "persist_adb_port",
@@ -137,6 +139,7 @@ class ShizukuSettingsTest {
                 Keys.KEY_START_METHOD,
                 Keys.KEY_ROOT_DROP,
                 Keys.KEY_ROOT_WORKED,
+                Keys.KEY_LAST_SERVER,
                 Keys.KEY_WAIT_FOR_WIFI,
                 Keys.KEY_FORCE_WIRELESS_DEBUGGING,
                 Keys.KEY_PERSIST_ADB_PORT,
@@ -211,6 +214,18 @@ class ShizukuSettingsTest {
         assertEquals(0, stored.values[Keys.KEY_UPDATE_MODE])
         ShizukuSettings.setCheckForUpdatesEnabled(true)
         assertEquals(1, stored.values[Keys.KEY_UPDATE_MODE])
+    }
+
+    @Test
+    fun `what ran last is known after this app was ended, and one that was gone at once says nothing`() {
+        withStored()
+        assertEquals(ServerKind.NOT_RUNNING, ShizukuSettings.getLastServer())
+        ShizukuSettings.noteServerRan(ServerKind.ROOT)
+        ShizukuSettings.noteServerRan(ServerKind.NOT_RUNNING)
+        withStored()
+        assertEquals(ServerKind.ROOT, ShizukuSettings.getLastServer())
+        ShizukuSettings.noteServerRan(ServerKind.ADB)
+        assertEquals(ServerKind.ADB, ShizukuSettings.getLastServer())
     }
 
     @Test
