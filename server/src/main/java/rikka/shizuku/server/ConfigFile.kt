@@ -31,10 +31,11 @@ internal class ConfigFile(private val level: PowerLevel) {
     private fun <T> asOwner(work: () -> T): T = if (level == PowerLevel.ROOT) work() else ShellUser.act(work)
 
     private fun read(): ShizukuConfig? {
+        // O_NONBLOCK: a pipe in the file's place would hold the server up until somebody writes to it.
         // Open with O_NOFOLLOW and validate via fstat(fd) to prevent symlink-swap TOCTOU between stat and open.
         val fd =
             try {
-                Os.open(file.path, OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW, 0)
+                Os.open(file.path, READ_FLAGS, 0)
             } catch (e: ErrnoException) {
                 if (e.errno == OsConstants.ENOENT) {
                     Log.event(ServerEvent.ConfigCreated)
@@ -111,6 +112,7 @@ internal class ConfigFile(private val level: PowerLevel) {
 
     private companion object {
         const val ROOT_UID = 0
+        val READ_FLAGS = OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW or OsConstants.O_NONBLOCK
         const val ROOT_FOLDER = "/data/adb"
         const val ROOT_FOLDER_MODE = 0b111_000_000
     }
