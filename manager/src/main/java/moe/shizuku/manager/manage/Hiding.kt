@@ -451,8 +451,11 @@ object Hiding {
 
         val written =
             signal.keys.map { key ->
+                // Before the write: where nobody can read the key, the mark is all that tells of it later.
+                val isNewlyMarked = isRedacted(key) && key.id !in hiddenKeys()
+                if (isNewlyMarked) markHidden(key, true)
                 val wrote = writeKey(key, key.hidden)
-                if (wrote && isRedacted(key)) markHidden(key, true)
+                if (!wrote && isNewlyMarked) markHidden(key, false)
                 wrote
             }
         return written.all { it }

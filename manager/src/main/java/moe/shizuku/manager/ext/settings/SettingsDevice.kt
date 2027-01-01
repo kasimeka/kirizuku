@@ -59,15 +59,15 @@ internal class SettingsDevice(private val context: Context) {
 
     private fun readDirect(setting: AndroidSetting): Reading =
         try {
-            if (EnvironmentUtils.isDebugSwitchReadRedacted(setting.name)) Reading.Unreadable
-            else
-                Reading.Known(
-                    when (setting.table) {
-                        SettingsTable.SYSTEM -> Settings.System.getString(context.contentResolver, setting.name)
-                        SettingsTable.SECURE -> Settings.Secure.getString(context.contentResolver, setting.name)
-                        SettingsTable.GLOBAL -> Settings.Global.getString(context.contentResolver, setting.name)
-                    }
-                )
+            val value =
+                when (setting.table) {
+                    SettingsTable.SYSTEM -> Settings.System.getString(context.contentResolver, setting.name)
+                    SettingsTable.SECURE -> Settings.Secure.getString(context.contentResolver, setting.name)
+                    SettingsTable.GLOBAL -> Settings.Global.getString(context.contentResolver, setting.name)
+                }
+            // Hidden ones read as 0, so anything else is true.
+            val isHidden = EnvironmentUtils.isDebugSwitchReadRedacted(setting.name) && (value == null || value == "0")
+            if (isHidden) Reading.Unreadable else Reading.Known(value)
         } catch (_: SecurityException) {
             Reading.Unreadable
         }

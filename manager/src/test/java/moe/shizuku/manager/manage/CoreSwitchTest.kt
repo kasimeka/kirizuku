@@ -1,6 +1,7 @@
 package moe.shizuku.manager.manage
 
 import moe.shizuku.manager.start.StartStatus
+import moe.shizuku.manager.utils.DebugSwitchState
 import moe.shizuku.manager.utils.ShizukuStateMachine.State
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -19,6 +20,17 @@ class CoreSwitchTest {
         check(true, State.STOPPED, start = StartStatus.WaitingForWirelessDebugging)
         check(true, State.CRASHED, start = StartStatus.Starting)
         check(true, State.STARTING)
+    }
+
+    @Test
+    fun `a debugging switch that Android shows as on is on, whoever else can be asked`() {
+        fun isOn(read: DebugSwitchState, server: Boolean? = null, own: Boolean? = null, isHidden: Boolean = true) =
+            platformSwitchIsOn(read, isHidden, { server }, own)
+        assertEquals(true, isOn(DebugSwitchState.ON))
+        assertEquals(null, isOn(DebugSwitchState.UNKNOWN))
+        assertEquals("the server knows best", false, isOn(DebugSwitchState.UNKNOWN, server = false, own = true))
+        assertEquals(true, isOn(DebugSwitchState.UNKNOWN, own = true))
+        assertEquals(false, isOn(DebugSwitchState.OFF, isHidden = false))
     }
 
     @Test

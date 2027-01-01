@@ -1,5 +1,7 @@
 package moe.shizuku.manager.manage
 
+import java.util.concurrent.atomic.AtomicReference
+
 /**
  * The last value this process wrote to a setting that Android 17 does not let it read. Any change of the setting is
  * told of, without who made it, so one that comes [OWN_CHANGE_MS_MAX] after the write is somebody else's.
@@ -7,18 +9,18 @@ package moe.shizuku.manager.manage
 internal class OwnWrite {
     private data class Written(val isOn: Boolean, val atMs: Long)
 
-    @Volatile private var written: Written? = null
+    private val written = AtomicReference<Written?>(null)
 
     val isOn: Boolean?
-        get() = written?.isOn
+        get() = written.get()?.isOn
 
     /** Null where the write was refused. */
     fun wrote(isOn: Boolean?, nowMs: Long) {
-        written = isOn?.let { Written(it, nowMs) }
+        written.set(isOn?.let { Written(it, nowMs) })
     }
 
     fun settingChanged(nowMs: Long) {
-        if (written?.let { nowMs - it.atMs > OWN_CHANGE_MS_MAX } == true) written = null
+        val _ = written.updateAndGet { last -> last?.takeIf { nowMs - it.atMs <= OWN_CHANGE_MS_MAX } }
     }
 
     internal companion object {

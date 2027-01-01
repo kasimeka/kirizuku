@@ -111,12 +111,7 @@ abstract class LabTileService(private val switch: LabSwitch) : TileService() {
             val tile = qsTile ?: return@withContext
             val look = LabSwitch.Look.of(on)
 
-            tile.state =
-                when (look) {
-                    ON -> Tile.STATE_ACTIVE
-                    OFF -> Tile.STATE_INACTIVE
-                    UNKNOWN -> Tile.STATE_UNAVAILABLE
-                }
+            tile.state = look.tileState
             tile.label = getString(switch.label)
             // The very icon the Toolbox screen draws, rasterized at the size a tile wants.
             val size = (24 * resources.displayMetrics.density).toInt().coerceAtLeast(1)
@@ -141,6 +136,10 @@ abstract class LabTileService(private val switch: LabSwitch) : TileService() {
         const val READ_RETRY_MS = 500L
     }
 }
+
+/** Never unavailable: Android passes no tap on then, and a tap does something in every state. The subtitle tells. */
+internal val LabSwitch.Look.tileState: Int
+    get() = if (this == ON) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
 
 // One class per tile because a Quick Settings tile *is* a component: the system binds the one the
 // user put in the shade, and there is no way to hand it a parameter instead.

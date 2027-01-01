@@ -120,14 +120,14 @@ enum class CoreSwitch(
         return result
     }
 
-    /** On Android 17 [read] is a redacted 0: ask the shell, then this process's last write, else unknown. */
     private fun readPlatformSwitch(read: DebugSwitchState): Boolean? {
-        val key = settingKey
-        return if (key != null && EnvironmentUtils.isDebugSwitchReadRedacted(key)) {
-            readFromShell(key) ?: redactedWrite.isOn
-        } else {
-            read.isOnIfKnown
-        }
+        val key = settingKey ?: return read.isOnIfKnown
+        return platformSwitchIsOn(
+            read,
+            isHidden = EnvironmentUtils.isDebugSwitchReadRedacted(key),
+            askServer = { readFromShell(key) },
+            ownWrite = redactedWrite.isOn,
+        )
     }
 
     private fun readFromShell(key: String): Boolean? =
@@ -159,6 +159,22 @@ enum class CoreSwitch(
                 .conflate()
     }
 }
+
+/**
+ * Android 17 shows a hidden setting as 0, so a 1 is always true. Otherwise the server is asked, then what this process
+ * wrote last; null where nobody can tell.
+ */
+internal fun platformSwitchIsOn(
+    read: DebugSwitchState,
+    isHidden: Boolean,
+    askServer: () -> Boolean?,
+    ownWrite: Boolean?,
+): Boolean? =
+    when {
+        read == ON -> true
+        isHidden -> askServer() ?: ownWrite
+        else -> read.isOnIfKnown
+    }
 
 /**
  * A start has no state of its own until it knows a port, which can take minutes: [start] tells of it from the tap on.

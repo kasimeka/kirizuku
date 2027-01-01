@@ -54,8 +54,9 @@ abstract class LabWidgetProvider(internal val switch: LabSwitch) : AppWidgetProv
                 val changed = if (isLate) current else switch.toggle(context, current)
 
                 if (changed != null) awaitKnownState()
-                val state = showLatest(switch, { if (changed != null) switch.isOn() else null }) { show(context, it) }
-                switch.announce(context, state)
+                // A change that was refused leaves the state as it was, which is what the widget goes on showing.
+                val state = showLatest(switch, switch::isOn) { show(context, it) }
+                switch.announce(context, state.takeIf { changed != null })
             } finally {
                 pending.finish()
             }

@@ -1,6 +1,8 @@
 package moe.shizuku.manager.manage
 
+import android.service.quicksettings.Tile
 import moe.shizuku.manager.R
+import moe.shizuku.manager.service.tileState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -35,6 +37,13 @@ class LabSwitchTest {
         assertTrue(LabSwitch.tapTurnsOn(false))
         assertFalse(LabSwitch.tapTurnsOn(true))
     }
+
+    @Test
+    fun `Android passes every tap on a tile on, whatever the state`() =
+        assertEquals(
+            listOf(Tile.STATE_ACTIVE, Tile.STATE_INACTIVE, Tile.STATE_INACTIVE),
+            listOf(LabSwitch.Look.ON, LabSwitch.Look.OFF, LabSwitch.Look.UNKNOWN).map { it.tileState },
+        )
 
     @Test
     fun `every switch has a name and an icon of its own`() {
