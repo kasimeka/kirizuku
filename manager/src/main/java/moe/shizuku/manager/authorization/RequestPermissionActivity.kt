@@ -252,6 +252,7 @@ class RequestPermissionActivity : AppActivity() {
                             val isSameServer = Shizuku.binder == askedBy
                             if (!isSameServer || !TemporaryGrants.grant(request.uid, lifetime, request.prompt)) {
                                 refuse(request)
+                                sayNotTaken()
                             }
                         }
                     }
