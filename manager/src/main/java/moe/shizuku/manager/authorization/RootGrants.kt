@@ -227,6 +227,12 @@ internal object RootGrants {
         if (hasRootServer()) remove(switch.key) else if (UserHandleCompat.myUserId() == 0) putBoolean(switch.key, isOn)
     }
 
+    /** The server took a yes from a prompt, so a "no" from before that it was not told of is over. */
+    @Synchronized
+    fun allowedByPrompt(uid: Int) {
+        if (hasRootServer()) prefs.edit { remove("$uid") }
+    }
+
     private fun tellAccess() {
         val chosen = prefs.all
         val taken =

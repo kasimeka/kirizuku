@@ -244,7 +244,11 @@ class RequestPermissionActivity : AppActivity() {
                 withContext(Dispatchers.IO) {
                     when (lifetime) {
                         GrantLifetime.Permanent -> {
-                            if (!setResult(request, allowed = true, onetime = false)) sayNotTaken()
+                            if (setResult(request, allowed = true, onetime = false)) {
+                                RootGrants.allowedByPrompt(request.uid)
+                            } else {
+                                sayNotTaken()
+                            }
                             RootGrants.sync()
                         }
                         is GrantLifetime.Timed -> {
