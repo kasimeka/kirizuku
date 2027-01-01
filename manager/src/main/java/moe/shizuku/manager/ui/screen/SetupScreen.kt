@@ -462,9 +462,20 @@ private fun LoopbackPage(onPickRoot: () -> Unit) {
             }
         }
 
+        val start = SetupStart.of(startStatus, running)
         when {
-            starting -> SetupBody(stringResource(R.string.wadb_notification_title))
-            !running -> {
+            start == WAITS_FOR_USER -> {
+                SetupBody(stringResource(R.string.start_waits_for_wireless_debugging))
+                PillButton(
+                    onClick = {
+                        val _ = runCatching { SettingsPage.Developer.HighlightWirelessDebugging.launch(context) }
+                    }
+                ) {
+                    Text(stringResource(R.string.wireless_debugging))
+                }
+            }
+            start == UNDER_WAY -> SetupBody(stringResource(R.string.wadb_notification_title))
+            start == NO_SERVER -> {
                 SetupBody(stringResource(R.string.setup_loopback_needs_server))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (wirelessOn || canWriteSecure) {
