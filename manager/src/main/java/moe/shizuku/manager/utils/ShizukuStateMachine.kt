@@ -28,6 +28,7 @@ import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.start.grantLocalHotspotPermissionIfNeeded
 import moe.shizuku.manager.start.grantWriteSecureSettingsIfNeeded
 import moe.shizuku.manager.start.letServerExit
+import moe.shizuku.manager.start.writeGlobalSetting
 import moe.shizuku.manager.stop.Background
 import moe.shizuku.manager.stop.StopMark
 import moe.shizuku.manager.stop.switchesOffAfterStop
@@ -198,10 +199,10 @@ object ShizukuStateMachine {
 
             val off = switchesOffAfterStop()
             if (off.usbDebugging) {
-                Settings.Global.putInt(appContext.contentResolver, Settings.Global.ADB_ENABLED, 0)
+                val _ = appContext.writeGlobalSetting(Settings.Global.ADB_ENABLED, 0)
             }
             if (off.wirelessDebugging) {
-                Settings.Global.putInt(appContext.contentResolver, "adb_wifi_enabled", 0)
+                val _ = appContext.writeGlobalSetting("adb_wifi_enabled", 0)
             }
         } catch (e: SecurityException) {
             noteFailure(TOGGLES_OFF_FAILED, e)

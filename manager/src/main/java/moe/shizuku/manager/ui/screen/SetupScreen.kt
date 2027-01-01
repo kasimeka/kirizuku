@@ -67,6 +67,7 @@ import moe.shizuku.manager.start.canWriteSecureSettings
 import moe.shizuku.manager.start.chooseStartMethod
 import moe.shizuku.manager.start.hasPermission
 import moe.shizuku.manager.start.isPermissionPermanentlyDenied
+import moe.shizuku.manager.start.isUnderWay
 import moe.shizuku.manager.start.localNetworkPermission
 import moe.shizuku.manager.start.notificationsAllowed
 import moe.shizuku.manager.start.openAppSettings
@@ -427,7 +428,7 @@ private fun LoopbackPage(onPickRoot: () -> Unit) {
     var canWriteSecure by remember { mutableStateOf(context.canWriteSecureSettings()) }
     val miui = remember { runCatching { DeviceCompatibility.isMiui() }.getOrDefault(false) }
     val startStatus by StartStatusReporter.status.collectAsState()
-    val starting = startStatus is Starting
+    val starting = startStatus.isUnderWay
 
     DisposableEffect(Unit) {
         val listener: (ShizukuStateMachine.State) -> Unit = {

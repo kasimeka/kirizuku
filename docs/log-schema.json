@@ -1377,7 +1377,8 @@
                                 "tls_property",
                                 "remembered",
                                 "app_setting",
-                                "mdns"
+                                "mdns",
+                                "scan"
                             ],
                             "required": true
                         },
@@ -1618,6 +1619,7 @@
                     "connection_lost",
                     "usb_without_port",
                     "no_wireless_port",
+                    "wireless_debugging_off",
                     "root_not_there",
                     "root_gone",
                     "root_refused",
@@ -1719,7 +1721,6 @@
                     "queued_waiting_for_wifi",
                     "queue_failed",
                     "wifi_required",
-                    "secure_settings_missing",
                     "before_unlock_service",
                     "before_unlock_service_refused",
                     "left_for_unlock_needs_wifi",

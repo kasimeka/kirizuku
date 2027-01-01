@@ -145,6 +145,7 @@ enum class PortSource {
     REMEMBERED,
     APP_SETTING,
     MDNS,
+    SCAN,
 }
 
 enum class PortVerdict {

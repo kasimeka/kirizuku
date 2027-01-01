@@ -1,5 +1,6 @@
 package moe.shizuku.manager.manage
 
+import moe.shizuku.manager.start.SettingTable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -43,8 +44,8 @@ class SettingValueTest {
         assertFalse(sameSettingValue(ReadBack.EXACT, read = null, written = ""))
     }
 
-    private val exact = SettingKey("global", "private_dns_mode", hidden = "off")
-    private val list = SettingKey("secure", "services", hidden = "", readBack = services)
+    private val exact = SettingKey(SettingTable.GLOBAL, "private_dns_mode", hidden = "off")
+    private val list = SettingKey(SettingTable.SECURE, "services", hidden = "", readBack = services)
 
     @Test
     fun `what was hidden goes back to what it was`() {

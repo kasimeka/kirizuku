@@ -125,6 +125,7 @@ import moe.shizuku.manager.start.StartStatusReporter
 import moe.shizuku.manager.start.canWriteSecureSettings
 import moe.shizuku.manager.start.isDeveloperOptionsEnabled
 import moe.shizuku.manager.start.isPermissionPermanentlyDenied
+import moe.shizuku.manager.start.isUnderWay
 import moe.shizuku.manager.start.labelRes
 import moe.shizuku.manager.start.liveAdbEnvironment
 import moe.shizuku.manager.start.liveAdbTransports
@@ -481,7 +482,7 @@ fun HomeScreen(bottomPadding: Dp, onPickRoot: () -> Unit) {
     var showAdbCommand by remember { mutableStateOf(false) }
     val startStatus by StartStatusReporter.status.collectAsState()
     LaunchedEffect(startStatus) {
-        if (startStatus !is Starting) state.startedWithoutNetwork = false
+        if (!startStatus.isUnderWay) state.startedWithoutNetwork = false
     }
 
     // A failed handshake is the only way to learn the device is not paired, so the pairing flow opens itself; if it
@@ -622,6 +623,15 @@ private fun HomeList(
             }
         }
 
+        if (startStatus is WaitingForWirelessDebugging) {
+            item {
+                WirelessDebuggingNote(
+                    developerOptionsOn = state.developerOptionsOn,
+                    onTurnDeveloperOptionsOn = state::turnDeveloperOptionsBackOn,
+                )
+            }
+        }
+
         (startStatus as? Failed)?.let { failed ->
             item {
                 StartFailureCard(
@@ -664,7 +674,7 @@ private fun HomeList(
         item {
             ServerActionButtons(
                 running = state.running,
-                starting = startStatus is Starting,
+                starting = startStatus.isUnderWay,
                 onStart = {
                     startWithPermissions(StartRequest.START)
                 },
@@ -796,6 +806,27 @@ private fun HidingActiveNote() {
             text = stringResource(R.string.home_hiding_active_note),
             modifier = Modifier.padding(16.dp),
             style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
+/** The start goes on by itself once the user has done this. */
+@Composable
+private fun WirelessDebuggingNote(developerOptionsOn: Boolean, onTurnDeveloperOptionsOn: () -> Unit) {
+    val context = LocalContext.current
+    if (developerOptionsOn) {
+        ActionNote(
+            text = stringResource(R.string.start_waits_for_wireless_debugging),
+            action = stringResource(R.string.wireless_debugging),
+            onAction = {
+                val _ = runCatching { SettingsPage.Developer.HighlightWirelessDebugging.launch(context) }
+            },
+        )
+    } else {
+        ActionNote(
+            text = stringResource(R.string.start_failed_developer_options_off),
+            action = stringResource(R.string.action_turn_on_developer_options),
+            onAction = onTurnDeveloperOptionsOn,
         )
     }
 }

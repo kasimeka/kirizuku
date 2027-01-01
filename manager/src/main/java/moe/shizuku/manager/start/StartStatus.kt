@@ -38,6 +38,9 @@ sealed interface StartStatus {
 
     data object Starting : StartStatus
 
+    /** Android refused to let the app do it. The start goes on by itself once the user has. */
+    data object WaitingForWirelessDebugging : StartStatus
+
     data object Succeeded : StartStatus
 
     data class Failed(
@@ -45,6 +48,10 @@ sealed interface StartStatus {
         val kind: StartFailureKind = GENERIC,
     ) : StartStatus
 }
+
+/** Whether a start is going on, waiting for the user included. */
+val StartStatus.isUnderWay: Boolean
+    get() = this is Starting || this is WaitingForWirelessDebugging
 
 /**
  * A start usually runs in the background (AdbStartWorker), so failures used to be invisible in the app. Both the
@@ -94,6 +101,10 @@ object StartStatusReporter {
 
     fun starting() {
         _status.value = Starting
+    }
+
+    fun waitingForWirelessDebugging() {
+        _status.value = WaitingForWirelessDebugging
     }
 
     fun succeeded() {

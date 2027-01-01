@@ -116,6 +116,7 @@ import moe.shizuku.manager.start.AdbPortPersistence
 import moe.shizuku.manager.start.applyAdbWithoutDeveloperOptions
 import moe.shizuku.manager.start.canWriteSecureSettings
 import moe.shizuku.manager.start.chooseStartMethod
+import moe.shizuku.manager.start.hasWriteSecureSettings
 import moe.shizuku.manager.start.liveAdbEnvironment
 import moe.shizuku.manager.start.restoreDeveloperOptions
 import moe.shizuku.manager.start.startMethodLabelRes
@@ -383,7 +384,10 @@ private class SettingsState(private val context: Context, val scope: CoroutineSc
         if (!applied) {
             Toast.makeText(
                     context,
-                    context.getString(R.string.settings_adb_without_developer_options_failed),
+                    context.getString(
+                        if (context.hasWriteSecureSettings()) R.string.settings_adb_without_developer_options_refused
+                        else R.string.settings_adb_without_developer_options_failed
+                    ),
                     Toast.LENGTH_LONG,
                 )
                 .show()

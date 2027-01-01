@@ -2,13 +2,12 @@ package moe.shizuku.manager.receiver
 
 import android.app.Notification
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
-import androidx.core.net.toUri
 import androidx.work.WorkManager
 import moe.shizuku.manager.AppConstants
+import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ktx.ensureWorkManager
@@ -26,8 +25,7 @@ import moe.shizuku.manager.start.AdbStartRun
 import moe.shizuku.manager.start.StartConfigPolicy
 import moe.shizuku.manager.start.StartStatusReporter
 import moe.shizuku.manager.start.StartTransport
-import moe.shizuku.manager.start.canWriteSecureSettings
-import moe.shizuku.manager.start.needsWriteSecureSettingsFor
+import moe.shizuku.manager.start.isDeveloperOptionsEnabled
 import moe.shizuku.manager.start.startMethodLabelRes
 import moe.shizuku.manager.start.startMethodOf
 import moe.shizuku.manager.stop.Background
@@ -55,6 +53,7 @@ object ShizukuReceiverStarter {
         CONNECTING,
         WAITING_FOR_UNLOCK,
         REQUESTING_WIRELESS,
+        TURN_ON_WIRELESS_DEBUGGING,
         WATCHING_UNTIL_UNLOCK,
         RUNNING,
         STOPPED,
@@ -188,8 +187,6 @@ object ShizukuReceiverStarter {
 
     private fun adbStart(context: Context, request: Request, lockedStart: Boolean, record: StartRequest, id: RecordId) {
         val startMethod = request.startMethod
-        if (!canStart(context, startMethod, record)) return
-
         val plan = networkPlan(request.userInitiated, startMethod)
         when {
             // Unattended starts wait instead: Wi-Fi routinely arrives seconds after boot, and the worker has the
@@ -205,20 +202,6 @@ object ShizukuReceiverStarter {
             else -> enqueue(context, startMethod, plan, record, id)
         }
     }
-
-    private fun canStart(context: Context, startMethod: ShizukuSettings.StartMethod, record: StartRequest): Boolean =
-        when {
-            context.needsWriteSecureSettingsFor(startMethod) && !context.canWriteSecureSettings() -> {
-                record.handling = SECURE_SETTINGS_MISSING
-                StartStatusReporter.failed(
-                    context.getString(R.string.start_failed_write_secure_settings, context.packageName),
-                    SETTINGS,
-                )
-                showPermissionErrorNotification(context, startMethod)
-                false
-            }
-            else -> true
-        }
 
     private fun networkPlan(userInitiated: Boolean, startMethod: ShizukuSettings.StartMethod): NetworkPlan {
         // Asked as the worker asks it: Loopback and a kept TCP port need no network (#79).
@@ -317,10 +300,12 @@ object ShizukuReceiverStarter {
             )
         }
 
-    fun buildNotification(
+    private fun buildNotification(
         context: Context,
         msg: String?,
         startMethod: ShizukuSettings.StartMethod,
+        /** Where a tap leads. */
+        opens: Intent = SettingsPage.InternetPanel.buildIntent(context),
     ): Notification {
         startChannel(context)
         val attemptNow =
@@ -343,9 +328,17 @@ object ShizukuReceiverStarter {
                 context.pendingBroadcast(0, Intent(context, NotifCancelReceiver::class.java)),
             )
             .setDeleteIntent(context.pendingBroadcast(0, Intent(context, NotifRestoreReceiver::class.java)))
-            .setContentIntent(context.pendingActivity(0, SettingsPage.InternetPanel.buildIntent(context)))
+            .setContentIntent(context.pendingActivity(0, opens))
             .build()
     }
+
+    /** The app itself while Developer options are off, as Android then opens nothing and the card on Home says why. */
+    private fun wirelessDebuggingPage(context: Context): Intent =
+        if (context.isDeveloperOptionsEnabled()) {
+            SettingsPage.Developer.HighlightWirelessDebugging.buildIntent(context)
+        } else {
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
 
     fun updateNotification(
         context: Context,
@@ -353,54 +346,30 @@ object ShizukuReceiverStarter {
         startMethod: ShizukuSettings.StartMethod = ShizukuSettings.getStartMethod(),
     ) {
         if (state == STOPPED) return
-        val msgId =
+        context.notificationManager.notify(NOTIFICATION_ID, progressNotification(context, state, startMethod))
+    }
+
+    fun progressNotification(
+        context: Context,
+        state: WorkerState,
+        startMethod: ShizukuSettings.StartMethod,
+    ): Notification {
+        val message =
             when (state) {
                 AWAITING_WIFI -> R.string.wadb_notification_wifi_required
                 AWAITING_RETRY -> R.string.wadb_notification_retry
                 CONNECTING -> R.string.wadb_notification_connecting
                 WAITING_FOR_UNLOCK -> R.string.wadb_notification_waiting_for_unlock
+                TURN_ON_WIRELESS_DEBUGGING -> R.string.start_waits_for_wireless_debugging
                 REQUESTING_WIRELESS -> R.string.wadb_notification_forcing_wireless
                 WATCHING_UNTIL_UNLOCK -> R.string.wadb_notification_watching_until_unlock
-                else -> null
-            }
-        val msg = if (msgId != null) context.getString(msgId) else null
-        context.notificationManager.notify(NOTIFICATION_ID, buildNotification(context, msg, startMethod))
-    }
-
-    private fun showPermissionErrorNotification(
-        context: Context,
-        startMethod: ShizukuSettings.StartMethod,
-    ) {
-        val nm = startChannel(context)
-
-        val webpageIntent =
-            Intent(
-                Intent.ACTION_VIEW,
-                "https://github.com/kasimeka/kirizuku/wiki/Troubleshooting#shizuku-isnt-starting-on-boot".toUri(),
-            )
-        val pendingWebpageIntent =
-            PendingIntent.getActivity(
-                context,
-                0,
-                webpageIntent,
-                PendingIntent.FLAG_IMMUTABLE,
-            )
-
-        val msg =
-            context.getString(R.string.wadb_permission_error_notification_content) +
-                " · " +
-                context.getString(startMethodLabelRes(startMethod))
-
-        val notification =
-            NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_system_icon)
-                .setContentTitle(context.getString(R.string.wadb_permission_error_notification_title))
-                .setContentText(msg)
-                .setSilent(true)
-                .setContentIntent(pendingWebpageIntent)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(msg))
-                .build()
-
-        nm.notify(NOTIFICATION_ID, notification)
+                RUNNING,
+                STOPPED -> null
+            }?.let(context::getString)
+        return if (state == TURN_ON_WIRELESS_DEBUGGING) {
+            buildNotification(context, message, startMethod, opens = wirelessDebuggingPage(context))
+        } else {
+            buildNotification(context, message, startMethod)
+        }
     }
 }

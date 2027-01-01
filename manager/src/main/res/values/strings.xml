@@ -10,7 +10,7 @@
     <string name="home_usb_adb_needs_network">A USB start uses the TCP port, and reopening it needs a network. Connect to Wi-Fi once, or choose <b>Loopback</b> as the start method to start over wireless debugging instead.</string>
     <string name="home_wireless_adb_summary">Starts using wireless debugging.</string>
     <string name="home_loopback_title">Start via Loopback</string>
-    <string name="home_loopback_summary">Experimental. Starts over wireless debugging with no Wi-Fi network or USB, on Android 11 to 16. Losing Wi-Fi interrupts Shizuku, and it recovers by itself.</string>
+    <string name="home_loopback_summary">Experimental. Starts over wireless debugging with no Wi-Fi network or USB. Losing Wi-Fi interrupts Shizuku, and it recovers by itself.</string>
     <string name="home_usb_adb_title"><![CDATA[Start via USB debugging]]></string>
     <string name="home_usb_adb_summary">Starts using USB debugging.</string>
     <string name="diagnostics_title">Diagnostics</string>
@@ -287,10 +287,10 @@
     <string name="intents_title">Intents</string>
     <string name="check_for_updates_now">Check now</string>
     <string name="start_failed">Could not start Shizuku</string>
-    <string name="start_failed_write_secure_settings">Shizuku cannot switch wireless debugging on without the WRITE_SECURE_SETTINGS permission. Turn it on yourself under Developer options &gt; Wireless debugging, or grant the permission with <b>adb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS</b>. Once Shizuku is running it keeps that permission itself, so this is a one-off.\n[Important] On OPPO, OnePlus, and realme, enable “Disable permission monitoring” in Developer options; on Xiaomi, Redmi, and POCO, enable “USB debugging (Security settings)”, or the grant will be refused.</string>
     <string name="start_failed_wifi_required">Connect to a Wi-Fi network: the system turns wireless debugging off without one. Or start from a computer using the ADB command below.</string>
     <string name="start_failed_no_port">No wireless debugging port was found. Make sure wireless debugging is enabled and Wi-Fi is connected.</string>
-    <string name="start_failed_no_port_no_permission">No wireless debugging port was found, and Shizuku can’t turn wireless debugging on without WRITE_SECURE_SETTINGS: <b>adb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS</b>. Or start Shizuku over USB debugging once; it grants itself the permission afterwards.\n[Important] On OPPO, OnePlus, and realme, enable “Disable permission monitoring” in Developer options; on Xiaomi, Redmi, and POCO, enable “USB debugging (Security settings)”, or the grant will be refused.</string>
+    <string name="start_waits_for_wireless_debugging">Turn on Wireless debugging. Shizuku then starts by itself.</string>
+    <string name="start_failed_wireless_debugging_off">Wireless debugging is off, and Android does not let Shizuku turn it on. Turn it on, then start again.</string>
     <string name="start_failed_no_auth">Wireless debugging is not allowed on this network. Pair the device again.</string>
     <string name="action_dismiss">Dismiss</string>
     <string name="connect">Connect</string>
@@ -464,7 +464,7 @@
     <string name="settings_auto_disable_wireless_after_start_summary">Also turn off wireless debugging after every start, not only a TCP start. Doesn’t work with Loopback, or with Wireless debugging while TCP mode is off.</string>
     <string name="settings_start_method">Default start method</string>
     <string name="start_method_loopback">Loopback</string>
-    <string name="start_method_loopback_detail">Experimental. Starts over wireless debugging with no Wi-Fi network or USB, on Android 11 to 16. Losing Wi-Fi interrupts Shizuku, and Loopback brings it back by itself. Needs TCP mode, so choosing it turns TCP mode on. It also switches off Wait for Wi-Fi and Disable wireless debugging; you can switch those back on.</string>
+    <string name="start_method_loopback_detail">Experimental. Starts over wireless debugging with no Wi-Fi network or USB. Losing Wi-Fi interrupts Shizuku, and Loopback brings it back by itself. Needs TCP mode, so choosing it turns TCP mode on. It also switches off Wait for Wi-Fi and Disable wireless debugging; you can switch those back on.</string>
     <string name="start_method_wireless" tools:ignore="DuplicateStrings">Wireless</string>
     <string name="start_method_usb">USB</string>
     <string name="start_method_root" tools:ignore="DuplicateStrings">Root</string>
@@ -494,6 +494,7 @@
     <string name="settings_adb_without_developer_options_confirm_message">Shizuku keeps working and restores its ADB settings after a reboot. Until you turn Developer options back on, you can’t change USB or wireless debugging or pair a new device there.</string>
     <string name="turn_off">Turn off</string>
     <string name="settings_adb_without_developer_options_failed">Shizuku could not change the settings. Grant WRITE_SECURE_SETTINGS on the permissions page first.</string>
+    <string name="settings_adb_without_developer_options_refused">Android does not let Shizuku change these settings. Start Shizuku, then try again.</string>
     <string name="settings_wait_for_wifi">Wait for Wi-Fi</string>
     <string name="settings_wait_for_wifi_summary">Automatic Shizuku restarts wait for a Wi-Fi connection. Only works with the Wireless debugging start method.</string>
     <string name="settings_needs_write_secure_settings">Needs the WRITE_SECURE_SETTINGS permission. Start Shizuku once to grant it, then come back.</string>
@@ -699,8 +700,6 @@
     <string name="wadb_notification_watching_until_unlock">Running. Starts again if it stops before you unlock</string>
     <string name="wadb_error_title">Could not start after reboot</string>
     <string name="wadb_error_notify_dev">Tap to report this to the developer.</string>
-    <string name="wadb_permission_error_notification_title">Permission error</string>
-    <string name="wadb_permission_error_notification_content">Shizuku needs WRITE_SECURE_SETTINGS to turn wireless debugging on. Tap to learn how to grant it.</string>
 
     <string name="force_stop">Force stop</string>
 
@@ -912,7 +911,7 @@
     <string name="health_check_status_unknown">Can’t confirm</string>
     <string name="health_check_summary_counts">OK: %1$d · Needs attention: %2$d · Can’t confirm: %3$d</string>
     <string name="health_check_write_secure_granted">Granted. kirizuku can change the debugging switches it needs.</string>
-    <string name="health_check_write_secure_missing">Not granted. Loopback and automatic recovery may not be able to turn wireless debugging back on.\n[Important] On OPPO, OnePlus, and realme, enable “Disable permission monitoring” in Developer options; on Xiaomi, Redmi, and POCO, enable “USB debugging (Security settings)”. Then restart the service.</string>
+    <string name="health_check_write_secure_missing">Not granted. Loopback and automatic recovery may not be able to turn wireless debugging back on.\n[Important] On OPPO, OnePlus, and realme, enable “Disable permission monitoring” in Developer options (on ColorOS 17 “Disable system optimization”, which may only show while the phone is in English); on Xiaomi, Redmi, and POCO, enable “USB debugging (Security settings)”. Then restart the service.</string>
     <string name="health_check_battery_unrestricted">Battery optimization is off for kirizuku.</string>
     <string name="health_check_battery_optimized">Battery optimization may stop the watchdog or delay recovery.</string>
     <string name="health_check_background_title">Background restriction</string>

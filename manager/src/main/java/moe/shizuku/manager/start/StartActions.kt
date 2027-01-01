@@ -73,7 +73,7 @@ private val stopScope = guardedScope()
  * start in flight, Start stays unusable.
  */
 fun clearStartingStatus() {
-    if (StartStatusReporter.status.value is Starting) {
+    if (StartStatusReporter.status.value.isUnderWay) {
         StartStatusReporter.clear()
     }
 }

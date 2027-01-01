@@ -17,7 +17,9 @@ import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.Opened
 import moe.shizuku.manager.log.PackageName
 import moe.shizuku.manager.start.AdbEnvironment
+import moe.shizuku.manager.start.SettingTable
 import moe.shizuku.manager.start.liveAdbEnvironment
+import moe.shizuku.manager.start.writeSetting
 import moe.shizuku.manager.storage.Keeping
 import moe.shizuku.manager.storage.KeyRule
 import moe.shizuku.manager.users.UserPackage
@@ -43,7 +45,7 @@ object HoldRequests {
 
 /** One setting a restrictive app reads, and [hidden], the value it should see instead. */
 data class SettingKey(
-    val namespace: String,
+    val table: SettingTable,
     val name: String,
     val hidden: String,
     /**
@@ -53,7 +55,7 @@ data class SettingKey(
     val readBack: ReadBack = ReadBack.EXACT,
 ) {
     val id: String
-        get() = "$namespace/$name"
+        get() = "${table.wire}/$name"
 }
 
 /** How a written value is recognised when read back. */
@@ -74,22 +76,22 @@ enum class Signal(
 ) {
     DEVELOPER_OPTIONS(
         R.string.developer_options,
-        listOf(SettingKey("global", "development_settings_enabled", "0", visible = "1")),
+        listOf(SettingKey(GLOBAL, "development_settings_enabled", "0", visible = "1")),
     ),
     USB_DEBUGGING(
         R.string.usb_debugging,
-        listOf(SettingKey("global", "adb_enabled", "0", visible = "1")),
+        listOf(SettingKey(GLOBAL, "adb_enabled", "0", visible = "1")),
     ),
     WIRELESS_DEBUGGING(
         R.string.wireless_debugging,
-        listOf(SettingKey("global", "adb_wifi_enabled", "0", visible = "1")),
+        listOf(SettingKey(GLOBAL, "adb_wifi_enabled", "0", visible = "1")),
     ),
     ACCESSIBILITY(
         R.string.accessibility_services,
         // The list first both ways: the switch on with an empty list is turned back off by the platform, for good.
         listOf(
-            SettingKey("secure", "enabled_accessibility_services", "", readBack = ReadBack.COMPONENT_LIST),
-            SettingKey("secure", "accessibility_enabled", "0", visible = "1"),
+            SettingKey(SECURE, "enabled_accessibility_services", "", readBack = ReadBack.COMPONENT_LIST),
+            SettingKey(SECURE, "accessibility_enabled", "0", visible = "1"),
         ),
     ),
 
@@ -97,8 +99,8 @@ enum class Signal(
     PRIVATE_DNS(
         R.string.hiding_signal_private_dns,
         listOf(
-            SettingKey("global", "private_dns_mode", "off"),
-            SettingKey("global", "private_dns_specifier", ""),
+            SettingKey(GLOBAL, "private_dns_mode", "off"),
+            SettingKey(GLOBAL, "private_dns_specifier", ""),
         ),
     ),
 
@@ -142,21 +144,15 @@ object Hiding {
      * Null when never set, unlike empty (an emptied accessibility list); the shell's `settings get` can't tell them
      * apart.
      */
-    private fun readKey(key: SettingKey): String? =
-        runCatching { resolver.getString(key.namespace, key.name) }.getOrNull()
+    private fun readKey(key: SettingKey): String? = runCatching { resolver.getString(key.table, key.name) }.getOrNull()
 
-    /**
-     * Direct, with WRITE_SECURE_SETTINGS: through Shizuku, hiding the debugging switch would kill the server restoring
-     * it.
-     */
     private val resolver: ContentResolver
         get() = ShizukuApplication.application.contentResolver
 
-    private fun ContentResolver.getString(namespace: String, name: String): String? =
-        when (namespace) {
-            "global" -> Settings.Global.getString(this, name)
-            "secure" -> Settings.Secure.getString(this, name)
-            else -> null
+    private fun ContentResolver.getString(table: SettingTable, name: String): String? =
+        when (table) {
+            GLOBAL -> Settings.Global.getString(this, name)
+            SECURE -> Settings.Secure.getString(this, name)
         }
 
     /** Checked before every pass: without the shell nobody can say which app is in front. */
@@ -173,7 +169,7 @@ object Hiding {
         }
 
     private fun isRedacted(key: SettingKey): Boolean =
-        key.namespace == "global" && EnvironmentUtils.isDebugSwitchReadRedacted(key.name)
+        key.table == GLOBAL && EnvironmentUtils.isDebugSwitchReadRedacted(key.name)
 
     private fun hiddenKeys(): Set<String> =
         ShizukuSettings.getPreferences().getStringSet(PREF_HIDDEN_KEYS, emptySet()).orEmpty().toSet()
@@ -581,24 +577,12 @@ object Hiding {
     }
 
     /** Null deletes the key: the only way back to one that was never set, since empty is a value somebody chose. */
-    private fun writeKey(key: SettingKey, value: String?): Boolean =
-        runCatching {
-                val put =
-                    when (key.namespace) {
-                        "global" -> Settings.Global.putString(resolver, key.name, value)
-                        "secure" -> Settings.Secure.putString(resolver, key.name, value)
-                        else -> false
-                    }
-                when {
-                    !put -> false
-                    // Android 17 reads a redacted switch as 0 whatever was written, so the accepted write is all there
-                    // is.
-                    isRedacted(key) -> true
-                    // An accepted write is not a setting the platform is using.
-                    else -> sameSettingValue(key.readBack, readKey(key), value)
-                }
-            }
-            .getOrDefault(false)
+    private fun writeKey(key: SettingKey, value: String?): Boolean {
+        val reads = { sameSettingValue(key.readBack, readKey(key), value) }
+        return ShizukuApplication.appContext
+            .writeSetting(key.table, key.name, value, reads.takeUnless { isRedacted(key) })
+            .took
+    }
 }
 
 /**

@@ -19,12 +19,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import moe.shizuku.manager.R
-import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
-import moe.shizuku.manager.log.Log
-import moe.shizuku.manager.log.SettingsWrite
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.service.HidingWatchService
+import moe.shizuku.manager.start.writeGlobalSetting
 import moe.shizuku.manager.stop.StopActivity
 import moe.shizuku.manager.stop.StopMark
 import moe.shizuku.manager.stop.stopShizuku
@@ -111,7 +109,7 @@ enum class CoreSwitch(
         }
 
     private fun applySetting(context: Context, key: String, on: Boolean): Boolean? {
-        val result = writeGlobal(context, key, on)
+        val result = on.takeIf { context.writeGlobalSetting(key, if (on) 1 else 0) }
         if (EnvironmentUtils.isDebugSwitchReadRedacted(key)) {
             redactedWrite = result
         }
@@ -135,38 +133,6 @@ enum class CoreSwitch(
             "1" -> true
             "0" -> false
             else -> null
-        }
-    }
-
-    private fun readGlobal(key: String): Boolean? =
-        runCatching {
-                Settings.Global.getInt(ShizukuApplication.application.contentResolver, key, 0) != 0
-            }
-            .getOrNull()
-
-    /**
-     * Directly with WRITE_SECURE_SETTINGS (so it works with the server stopped), else through the shell. On Android 17
-     * an unthrown direct write is the answer, and the uncheckable shell fallback is not used.
-     */
-    private fun writeGlobal(context: Context, key: String, on: Boolean): Boolean? {
-        val value = if (on) 1 else 0
-        val direct =
-            runCatching {
-                    Settings.Global.putInt(context.contentResolver, key, value)
-                }
-                .isSuccess
-
-        return when {
-            EnvironmentUtils.isDebugSwitchReadRedacted(key) -> if (direct) on else null
-            readGlobal(key) == on -> on
-            Looper.myLooper() == Looper.getMainLooper() -> {
-                Log.event(SettingsWrite(MAIN_THREAD, key))
-                null
-            }
-            else -> {
-                runShellCommand("settings put global $key $value")
-                if (readGlobal(key) == on) on else null
-            }
         }
     }
 

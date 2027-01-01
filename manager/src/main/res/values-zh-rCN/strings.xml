@@ -11,7 +11,7 @@
     <string name="home_usb_adb_needs_network">通过 USB 启动会使用 TCP 端口，重新打开它需要网络。连接一次 Wi-Fi，或将启动方式选为 <b>Loopback</b>，改为通过无线调试启动。</string>
     <string name="home_wireless_adb_summary">使用无线调试启动。</string>
     <string name="home_loopback_title">通过 Loopback 启动</string>
-    <string name="home_loopback_summary">实验性功能。通过无线调试启动，无需 Wi-Fi 网络或 USB，适用于 Android 11 至 16。失去 Wi-Fi 会中断 Shizuku，它会自动恢复。</string>
+    <string name="home_loopback_summary">实验性功能。通过无线调试启动，无需 Wi-Fi 网络或 USB。失去 Wi-Fi 会中断 Shizuku，它会自动恢复。</string>
     <string name="home_usb_adb_title">通过 USB 调试启动</string>
     <string name="home_usb_adb_summary">使用 USB 调试启动。</string>
     <string name="diagnostics_title">诊断</string>
@@ -311,10 +311,10 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="intents_title">Intents</string>
     <string name="check_for_updates_now">立即检查</string>
     <string name="start_failed">无法启动 Shizuku</string>
-    <string name="start_failed_write_secure_settings">没有 WRITE_SECURE_SETTINGS 权限，Shizuku 无法开启无线调试。请自行在开发者选项 > 无线调试中打开，或用 <b>adb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS</b> 授予该权限。Shizuku 运行后会自行保留该权限，因此只需操作一次。\n【重要】OPPO / 一加 / realme 请在开发者选项中开启“禁用权限监控”；小米 / 红米 / POCO 请开启“USB 调试（安全设置）”，否则授予会被系统拒绝。</string>
     <string name="start_failed_wifi_required">请连接到 Wi-Fi 网络：没有 Wi-Fi 时系统会关闭无线调试。或使用下方的 ADB 命令从电脑启动。</string>
     <string name="start_failed_no_port">未找到无线调试端口。请确保无线调试已启用且 Wi-Fi 已连接。</string>
-    <string name="start_failed_no_port_no_permission">未找到无线调试端口，并且 Shizuku 在没有 WRITE_SECURE_SETTINGS 的情况下无法开启无线调试：<b>adb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS</b>。或者通过 USB 调试启动一次 Shizuku；之后它会自行授予该权限。\n【重要】OPPO / 一加 / realme 请在开发者选项中开启“禁用权限监控”；小米 / 红米 / POCO 请开启“USB 调试（安全设置）”，否则授予会被系统拒绝。</string>
+    <string name="start_waits_for_wireless_debugging">请打开“无线调试”。随后 Shizuku 会自动启动。</string>
+    <string name="start_failed_wireless_debugging_off">无线调试已关闭，而 Android 不允许 Shizuku 打开它。请打开无线调试，然后重新启动。</string>
     <string name="start_failed_no_auth">当前网络不允许使用无线调试。请重新配对设备。</string>
     <string name="action_dismiss">关闭</string>
     <string name="connect">连接</string>
@@ -464,7 +464,7 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="settings_auto_disable_wireless_after_start_summary">每次启动后也关闭无线调试，而不仅仅是 TCP 启动时。不适用于 Loopback，也不适用于 TCP 模式关闭时的无线调试。</string>
     <string name="settings_start_method">默认启动方式</string>
     <string name="start_method_loopback">Loopback</string>
-    <string name="start_method_loopback_detail">实验性功能。通过无线调试启动，无需 Wi-Fi 网络或 USB，适用于 Android 11 至 16。失去 Wi-Fi 会中断 Shizuku，Loopback 会自行将其恢复。需要 TCP 模式，因此选择它会开启 TCP 模式。它还会关闭“等待 Wi-Fi”和“停用无线调试”；你可以再将它们打开。</string>
+    <string name="start_method_loopback_detail">实验性功能。通过无线调试启动，无需 Wi-Fi 网络或 USB。失去 Wi-Fi 会中断 Shizuku，Loopback 会自行将其恢复。需要 TCP 模式，因此选择它会开启 TCP 模式。它还会关闭“等待 Wi-Fi”和“停用无线调试”；你可以再将它们打开。</string>
     <string name="start_method_wireless" tools:ignore="DuplicateStrings">无线</string>
     <string name="start_method_usb">USB</string>
     <string name="start_method_root" tools:ignore="DuplicateStrings">Root</string>
@@ -494,6 +494,7 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="settings_adb_without_developer_options_confirm_message">Shizuku 会继续工作，并在重启后恢复其 ADB 设置。在你重新打开开发者选项之前，你无法在那里更改 USB 或无线调试，也无法配对新设备。</string>
     <string name="turn_off">关闭</string>
     <string name="settings_adb_without_developer_options_failed">Shizuku 无法更改设置。请先在权限页面授予 WRITE_SECURE_SETTINGS。</string>
+    <string name="settings_adb_without_developer_options_refused">Android 不允许 Shizuku 更改这些设置。请启动 Shizuku 后重试。</string>
     <string name="settings_wait_for_wifi">等待 Wi-Fi</string>
     <string name="settings_wait_for_wifi_summary">Shizuku 自动重启会等待 Wi-Fi 连接。仅适用于无线调试启动方式。</string>
     <string name="settings_needs_write_secure_settings">需要 WRITE_SECURE_SETTINGS 权限。启动一次 Shizuku 以授予它，然后返回此处。</string>
@@ -693,8 +694,6 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="wadb_notification_watching_until_unlock">正在运行。如果在你解锁前停止，会再次启动</string>
     <string name="wadb_error_title">重启后无法启动</string>
     <string name="wadb_error_notify_dev">点击向开发者报告此问题。</string>
-    <string name="wadb_permission_error_notification_title">权限错误</string>
-    <string name="wadb_permission_error_notification_content">Shizuku 需要 WRITE_SECURE_SETTINGS 才能开启无线调试。点击了解如何授予。</string>
     <string name="force_stop">强行停止</string>
     <string name="watchdog_running">看门狗已激活</string>
     <string name="watchdog_shizuku_crashed_title">Shizuku 最近崩溃过</string>
@@ -888,7 +887,7 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="health_check_status_unknown">无法确认</string>
     <string name="health_check_summary_counts">%1$d 项正常 · %2$d 项需处理 · %3$d 项无法确认</string>
     <string name="health_check_write_secure_granted">已授予。kirizuku 可以修改它需要的调试开关。</string>
-    <string name="health_check_write_secure_missing">未授予。Loopback 和自动恢复可能无法重新开启无线调试。\n【重要】OPPO / 一加 / realme 请在开发者选项中开启“禁用权限监控”；小米 / 红米 / POCO 请开启“USB 调试（安全设置）”。然后重启服务。</string>
+    <string name="health_check_write_secure_missing">未授予。Loopback 和自动恢复可能无法重新开启无线调试。\n【重要】OPPO / 一加 / realme 请在开发者选项中开启“禁用权限监控”（ColorOS 17 上为“Disable system optimization”，可能仅在系统语言为英语时显示）；小米 / 红米 / POCO 请开启“USB 调试（安全设置）”。然后重启服务。</string>
     <string name="health_check_battery_unrestricted">kirizuku 已关闭电池优化。</string>
     <string name="health_check_battery_optimized">电池优化可能停止看门狗或延迟恢复。</string>
     <string name="health_check_background_title">后台限制</string>

@@ -3,6 +3,7 @@ package moe.shizuku.manager.start
 import androidx.annotation.StringRes
 import java.io.IOException
 import java.io.InputStream
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
@@ -65,13 +66,13 @@ internal object RootStarter {
     private const val ANSWER_MS_MAX = 90_000L
 
     /**
-     * Runs the starter as root. This is the one place that asks for root, and only a start with Root comes here: root
-     * managers put a question on the screen for it.
+     * Runs the starter as root. Only a start with Root comes here: root managers put a question on the screen for it.
      */
     suspend fun start(record: Start) {
         val command = Starter.internalCommand + if (ShizukuSettings.getRootDrop()) " --drop" else ""
         val run = run(command, record)
         val failure = rootFailure(run, workedBefore = ShizukuSettings.getRootWorked())
+        if (failure == REFUSED) ShizukuSettings.setRootWorked(false)
         if (failure != null) throw RootStartException(failure)
         ShizukuSettings.setRootWorked(true)
     }
@@ -121,4 +122,29 @@ internal object RootStarter {
     }
 
     private const val BUFFER_BYTES = 4096
+}
+
+private const val ROOT_COMMAND_MS_MAX = 10_000L
+
+/**
+ * Runs [command] as root and tells whether it did its work. Blocking. Only for a user whose start with Root succeeded,
+ * so that no root manager asks out of nowhere; one that refuses meanwhile is not asked again.
+ */
+internal fun runAsRoot(command: String): Boolean {
+    val process =
+        try {
+            ProcessBuilder("su", "-c", "echo root; $command && echo ok").redirectErrorStream(true).start()
+        } catch (_: IOException) {
+            return false
+        }
+    try {
+        if (!process.waitFor(ROOT_COMMAND_MS_MAX, TimeUnit.MILLISECONDS)) return false
+        val said = process.inputStream.bufferedReader().use { it.readText() }.trim()
+        if (!said.startsWith("root")) ShizukuSettings.setRootWorked(false)
+        return said.saysOk()
+    } catch (_: IOException) {
+        return false
+    } finally {
+        process.destroy()
+    }
 }

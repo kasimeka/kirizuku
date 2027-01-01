@@ -99,15 +99,13 @@ object WirelessDebuggingRequest {
         onHotspotSettled: () -> Unit,
     ) =
         withContext(Dispatchers.IO) {
-            val cr = context.contentResolver
-
             // The interface first: on some devices it alone keeps wireless debugging on. Not where the hotspot takes
             // the Wi-Fi client down: there the start waits for Wi-Fi, and no-network starts use the persistent port.
             val displaces = ClientWifi.hotspotDisplacesClient(context)
             if (shouldAvoidHotspot(ClientWifi.wantsWifi(context), displaces)) {
                 start.hotspot = AVOIDED_IT_DISPLACES_WIFI
                 onHotspotSettled()
-                awaitWifiAndAsk(context, cr, start, onNetworkChanged)
+                awaitWifiAndAsk(context, start, onNetworkChanged)
                 return@withContext
             }
 
@@ -132,7 +130,7 @@ object WirelessDebuggingRequest {
                 }
             onHotspotSettled()
 
-            val asked = ask(cr, start, displaced)
+            val asked = ask(context, start, displaced)
             watch?.cancel()
 
             if (asked && displaced.get()) {
@@ -140,17 +138,17 @@ object WirelessDebuggingRequest {
                 // Now: the start goes on to wait for this Wi-Fi.
                 release(context, start)
                 start.hotspot = GIVEN_UP_IT_DISPLACED_WIFI
-                awaitWifiAndAsk(context, cr, start, onNetworkChanged)
+                awaitWifiAndAsk(context, start, onNetworkChanged)
             }
         }
 
     /** False when the setting cannot be written. Reads first: SettingsProvider ignores a same-value write (#79). */
-    private suspend fun ask(cr: ContentResolver, start: Start, displaced: AtomicBoolean): Boolean {
+    private suspend fun ask(context: Context, start: Start, displaced: AtomicBoolean): Boolean {
         fun pass(): Boolean {
             start.wirelessPasses++
-            if (isEnabled(cr)) return true
+            if (isEnabled(context.contentResolver)) return true
             start.wirelessWrites++
-            return writeOnce(cr, start)
+            return writeValue(context, 1, start)
         }
 
         if (!pass()) return false
@@ -173,7 +171,6 @@ object WirelessDebuggingRequest {
     /** Without Wi-Fi every write is refused, so here the setting is only bounced each time Wi-Fi connects. */
     private suspend fun awaitWifiAndAsk(
         context: Context,
-        cr: ContentResolver,
         start: Start,
         onNetworkChanged: () -> Unit,
     ) {
@@ -184,12 +181,12 @@ object WirelessDebuggingRequest {
             val now = ClientWifi.isConnected(context)
             if (now && !connected) {
                 start.wifiWaitAsks = (start.wifiWaitAsks ?: 0) + 1
-                writeValue(cr, 0, start)
+                writeValue(context, 0, start)
                 try {
                     delay(BOUNCE_MS)
                 } finally {
                     // Cancellation can land in the delay.
-                    writeValue(cr, 1, start)
+                    writeValue(context, 1, start)
                 }
                 onNetworkChanged()
             }
@@ -231,12 +228,11 @@ object WirelessDebuggingRequest {
         runCatching { reservation.close() }.onFailure { Log.event(ClientWifiEvent(HOTSPOT_CLOSE_FAILED)) }
     }
 
-    private fun writeOnce(cr: ContentResolver, start: Start): Boolean = writeValue(cr, 1, start)
-
-    private fun writeValue(cr: ContentResolver, value: Int, start: Start): Boolean =
-        runCatching { Settings.Global.putInt(cr, KEY_WIFI_ENABLED, value) }
-            .onFailure { start.wirelessWriteFailed = true }
-            .isSuccess
+    private fun writeValue(context: Context, value: Int, start: Start): Boolean =
+        // Not read back: Android turns it off again within moments, which the writes are there to outlast.
+        context.writeSetting(GLOBAL, KEY_WIFI_ENABLED, value.toString(), isKept = null).took.also { took ->
+            if (!took) start.wirelessWriteFailed = true
+        }
 
     private fun isEnabled(cr: ContentResolver): Boolean =
         runCatching { Settings.Global.getInt(cr, KEY_WIFI_ENABLED, 0) == 1 }.getOrDefault(false)

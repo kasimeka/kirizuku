@@ -24,7 +24,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import moe.shizuku.manager.log.Start
 import moe.shizuku.manager.start.ClientWifi
+import moe.shizuku.manager.start.SettingWrite
 import moe.shizuku.manager.start.WirelessDebuggingRequest
+import moe.shizuku.manager.start.writeGlobal
 import moe.shizuku.manager.start.writeGlobalSetting
 import moe.shizuku.manager.utils.EnvironmentUtils
 
@@ -75,7 +77,8 @@ class WirelessPortHunt(
     private val startMutex = Mutex()
     private val lock = Any()
 
-    private var started = false
+    /** How Android took the request to turn wireless debugging on; null before it was asked. */
+    private var asked: SettingWrite? = null
 
     @Volatile private var closed = false
     private var mdns: AdbMdns? = null
@@ -88,8 +91,7 @@ class WirelessPortHunt(
      * failure.
      */
     suspend fun fresh(exclude: Set<Int>, timeoutMs: Long): Int? {
-        if (closed) return null
-        ensureStarted()
+        if (begin() == null) return null
         while (true) {
             // Unbounded: the hotspot attempt or an unlock may take longer than the window; a failure ends it instead.
             state.first { it.discovering || it.failure != null || usable(it.port, exclude) }
@@ -104,15 +106,15 @@ class WirelessPortHunt(
 
     private fun usable(port: Int, exclude: Set<Int>) = port > 0 && port !in exclude
 
-    private suspend fun ensureStarted() {
-        startMutex.withLock {
-            if (started || closed) return
-            started = true
-            startLocked()
+    /** Starts the search, once, and tells how Android took the request it makes; null for a closed hunt. */
+    internal suspend fun begin(): SettingWrite? = startMutex.withLock {
+        when {
+            closed -> null
+            else -> asked ?: startLocked().also { asked = it }
         }
     }
 
-    private suspend fun startLocked() {
+    private suspend fun startLocked(): SettingWrite {
         // A background worker's request is refused as ERROR_INCOMPATIBLE_MODE.
         if (enabling is WirelessEnabling.Requested) promoteForHotspot()
 
@@ -125,17 +127,17 @@ class WirelessPortHunt(
             }
         val watcher = SettingObserver { onWirelessDebuggingChanged() }
         synchronized(lock) {
-            if (closed) return
+            if (closed) return REFUSED
             mdns = discovery
             observer = watcher
         }
 
         // Without it _adb-tls-connect is never advertised. Best effort.
-        appContext.writeGlobalSetting("adb_wifi_enabled", 1)
+        val answer = appContext.writeGlobal("adb_wifi_enabled", "1")
         cr.registerContentObserver(Settings.Global.getUriFor("adb_wifi_enabled"), false, watcher)
         if (closed) {
             val _ = runCatching { cr.unregisterContentObserver(watcher) }
-            return
+            return answer
         }
 
         // Discovery waits for the hotspot attempt: NsdManager never queries an interface that appeared later.
@@ -164,6 +166,8 @@ class WirelessPortHunt(
             }
             WirelessEnabling.Toggle -> startDiscovery()
         }
+        scope.launch { scanWhileNothingIsAnnounced() }
+        return answer
     }
 
     private fun onWirelessDebuggingChanged() {
@@ -191,6 +195,20 @@ class WirelessPortHunt(
                 state.update { it.copy(port = port) }
             }
             delay(TLS_PROPERTY_POLL_MS)
+        }
+    }
+
+    /** For phones that do not announce the port. Less often with time, as each scan knocks on thousands of ports. */
+    private suspend fun scanWhileNothingIsAnnounced() {
+        var pauseMs = SCAN_PAUSE_MS_MIN
+        while (true) {
+            delay(pauseMs)
+            pauseMs = (pauseMs * 2).coerceAtMost(SCAN_PAUSE_MS_MAX)
+            val mayBeOn = EnvironmentUtils.wirelessDebuggingState() != OFF
+            if (!mayBeOn || AdbStarter.isPortListening(state.value.port)) continue
+            val port = findWirelessPort() ?: continue
+            start.ports.add(port, SCAN, ANSWERED)
+            state.update { it.copy(port = port) }
         }
     }
 
@@ -282,6 +300,10 @@ class WirelessPortHunt(
 
     private companion object {
         const val TLS_PROPERTY_POLL_MS = 1_000L
+
+        /** An announcement comes well within this. */
+        const val SCAN_PAUSE_MS_MIN = 5_000L
+        const val SCAN_PAUSE_MS_MAX = 40_000L
 
         /** For the user to answer whether wireless debugging is allowed on this network. */
         const val AUTHORIZATION_MS_MAX = 60_000L

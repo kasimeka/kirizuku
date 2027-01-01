@@ -194,7 +194,7 @@ class LockedBootStartService : Service() {
 
     private fun enterForeground(method: ShizukuSettings.StartMethod): Boolean =
         try {
-            val notification = ShizukuReceiverStarter.buildNotification(this, null, method)
+            val notification = ShizukuReceiverStarter.progressNotification(this, RUNNING, method)
             startForegroundSpecialUse(ShizukuReceiverStarter.NOTIFICATION_ID, notification)
             true
         } catch (e: IllegalStateException) {

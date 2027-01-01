@@ -394,17 +394,38 @@ class AdbStartRun(
         hunt: WirelessPortHunt,
     ): StartTransport.PortCandidate {
         val loopback = method == LOOPBACK
+        val byHand = hunt.begin() == REFUSED && EnvironmentUtils.wirelessDebuggingState() != ON
         val deadline =
             when {
                 lockedStart -> LOCKED_DISCOVERY_TIMEOUT_MS
+                byHand -> SWITCH_BY_HAND_MS_MAX
                 loopback -> LOOPBACK_DISCOVERY_TIMEOUT_MS
                 else -> DISCOVERY_TIMEOUT_MS
             }
         return try {
-            firstAnswering(hunt, deadline, probedPort = tcpPort?.takeIf { loopback })
-                ?: throw TimeoutException("Timed out during mDNS port discovery")
+            val found =
+                if (byHand && !lockedStart)
+                    askingTheUser { firstAnswering(hunt, deadline, tcpPort?.takeIf { loopback }) }
+                else firstAnswering(hunt, deadline, tcpPort?.takeIf { loopback })
+            found
+                ?: throw if (byHand) WirelessDebuggingOffException() else TimeoutException("No wireless port was found")
         } catch (e: TimeoutException) {
             tcpPortAfterNoDiscovery(tcpPort, e)
+        }
+    }
+
+    /** Shows that the switch is for the user to turn on, for as long as [search] finds nothing. */
+    private suspend fun <T> askingTheUser(search: suspend () -> T): T = coroutineScope {
+        val asking = launch {
+            // Where Android hides the switch it may be on already, and the search then ends before this does.
+            if (EnvironmentUtils.wirelessDebuggingState() == UNKNOWN) delay(SWITCH_UNKNOWN_MS)
+            StartStatusReporter.waitingForWirelessDebugging()
+            notify(TURN_ON_WIRELESS_DEBUGGING)
+            promoteForHotspot()
+        }
+        search().also {
+            asking.cancel()
+            StartStatusReporter.starting()
         }
     }
 
@@ -552,7 +573,8 @@ class AdbStartRun(
         StartStatusReporter.failed(message, kind)
         when {
             // The card on Home says it to somebody who asked just now.
-            e is RootStartException -> if (!byUser) showErrorNotification(message, MainActivity::class.java)
+            e is RootStartException || e is WirelessDebuggingOffException ->
+                if (!byUser) showErrorNotification(message, MainActivity::class.java)
             SILENT_FAILURES.none { it.isInstance(e) } ->
                 showErrorNotification(
                     "$e. ${applicationContext.getString(R.string.wadb_error_notify_dev)}",
@@ -568,8 +590,8 @@ class AdbStartRun(
             reconcileAndApplyTogglesLater()
             return SUCCESS
         }
-        // Only pairing again helps, and the card offers that. Root that was not given is not asked for again unasked.
-        if (e is AdbPairingRequiredException || e is RootStartException) {
+        // Only the user can go on: to pair again, to give root, or to turn wireless debugging on.
+        if (e is AdbPairingRequiredException || e is RootStartException || e is WirelessDebuggingOffException) {
             record.outcome = FAILED
             clearProgress()
             return FAILURE
@@ -586,6 +608,7 @@ class AdbStartRun(
             is AdbPairingRequiredException -> PAIRING_REQUIRED
             is RootStartException -> e.failure.logged
             is RootServerStaysException -> ROOT_SERVER_STAYS
+            is WirelessDebuggingOffException -> WIRELESS_DEBUGGING_OFF
             is TimeoutException -> TIMED_OUT
             is AdbdLostException -> ADBD_LOST
             is SecurityException -> NOT_AUTHORISED
@@ -602,6 +625,8 @@ class AdbStartRun(
             is AdbKeyException -> pairing
             is RootStartException -> applicationContext.getString(e.failure.message) to StartFailureKind.ROOT
             is RootServerStaysException -> generic(R.string.start_failed_root_server_stays)
+            is WirelessDebuggingOffException ->
+                applicationContext.getString(R.string.start_failed_wireless_debugging_off) to StartFailureKind.SETTINGS
             is TimeoutException -> timeoutMessage()
             is AdbdLostException -> generic(R.string.start_failed_adbd_lost)
             is SecurityException -> generic(R.string.start_failed_no_auth)
@@ -626,16 +651,7 @@ class AdbStartRun(
                 "Start without Wi-Fi could not start a local-only hotspot because tethering is disallowed on this device." to
                     StartFailureKind.GENERIC
 
-            else ->
-                applicationContext.getString(
-                    if (applicationContext.hasWriteSecureSettings()) {
-                        R.string.start_failed_no_port
-                    } else {
-                        R.string.start_failed_no_port_no_permission
-                    },
-                    // The installed name: a hidden copy has a different one from the build.
-                    applicationContext.packageName,
-                ) to StartFailureKind.GENERIC
+            else -> applicationContext.getString(R.string.start_failed_no_port) to StartFailureKind.GENERIC
         }
 
     private class PortTries(var current: StartTransport.PortCandidate) {
@@ -787,7 +803,8 @@ class AdbStartRun(
      * SettingsProvider does not notify on writing the same value, so 1 over 1 never restarts adbd's wireless server.
      */
     private suspend fun bounceWirelessDebugging() {
-        if (!applicationContext.writeGlobalSetting("adb_wifi_enabled", 0)) return
+        // By this app alone: a server that turned it off would end with it, and nobody be left to turn it on again.
+        if (!applicationContext.putSetting(GLOBAL, "adb_wifi_enabled", "0")) return
         record.switched.add(WIRELESS_DEBUGGING_BOUNCED)
         try {
             delay(BOUNCE_MS)
@@ -894,6 +911,12 @@ class AdbStartRun(
 
         /** An estimate: before the unlock a long search is more likely stuck on the lock than about to succeed. */
         private const val LOCKED_DISCOVERY_TIMEOUT_MS = 30_000L
+
+        /** For the user to turn wireless debugging on. WorkManager ends a worker after ten minutes. */
+        private const val SWITCH_BY_HAND_MS_MAX = 5 * 60_000L
+
+        /** An announced port is found well within this. */
+        private const val SWITCH_UNKNOWN_MS = 3_000L
 
         private const val TCP_PORT_READBACK_TIMEOUT_MS = 3000L
         private const val TCP_PORT_READBACK_INTERVAL_MS = 200L

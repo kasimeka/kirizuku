@@ -81,8 +81,13 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
         return Result.failure()
     }
 
-    override fun notify(state: WorkerState) =
+    /** The foreground notification is the same one, and is posted a moment after it is asked for. */
+    @Volatile private var shown = WorkerState.RUNNING
+
+    override fun notify(state: WorkerState) {
+        shown = state
         ShizukuReceiverStarter.updateNotification(applicationContext, state, requestedMethod)
+    }
 
     override suspend fun promoteToForeground() = setForeground(buildForegroundInfo())
 
@@ -112,11 +117,7 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
     /** With the type: without it Android 14 refuses the foreground service and kills the process. */
     private fun buildForegroundInfo(): ForegroundInfo {
         val notification: Notification =
-            ShizukuReceiverStarter.buildNotification(
-                applicationContext,
-                null,
-                requestedMethod,
-            )
+            ShizukuReceiverStarter.progressNotification(applicationContext, shown, requestedMethod)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ForegroundInfo(
                 ShizukuReceiverStarter.NOTIFICATION_ID,
