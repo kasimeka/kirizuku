@@ -22,6 +22,9 @@ internal fun shortcutsApi(app: Context): ApiNamespace =
             if (ExtensionHost.find(context.extensionId)?.manifest?.hooks?.onShortcut != true) {
                 refuse(ApiErrorCode.UNSUPPORTED, "the manifest has no 'hooks.on_shortcut'")
             }
+            if (!Shortcuts.isAllowed(app, context.extensionId)) {
+                refuse(ApiErrorCode.DENIED, "allowed only once, and listening needs a permission that lasts")
+            }
             Shortcuts.set(app, context.extensionId, events)
             LuaValue.Nil
         }

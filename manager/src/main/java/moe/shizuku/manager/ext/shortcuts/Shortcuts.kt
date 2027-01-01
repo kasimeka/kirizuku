@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import kotlin.concurrent.thread
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.stop.BackgroundPart
@@ -25,10 +26,14 @@ internal val STORED_SHORTCUTS = StoredPreferences("ext_shortcuts", Area.CREDENTI
 internal val STORED_SYSTEM_ACTIONS =
     StoredPreferences("ext_shortcuts_system", Area.CREDENTIAL, listOf(KeyRule.Every(Keeping.PRIVATE)))
 
-/** Which extensions listen for which events. */
+/** Which extensions listen for which events, for as long as the user allows it. */
 internal object Shortcuts {
     fun of(context: Context, id: ExtensionId): Set<ShortcutEvent> =
-        eventsOf(STORED_SHORTCUTS.open(context).getStringSet(id.value, null))
+        if (isAllowed(context, id)) eventsOf(STORED_SHORTCUTS.open(context).getStringSet(id.value, null))
+        else emptySet()
+
+    fun isAllowed(context: Context, id: ExtensionId): Boolean =
+        ExtensionHost.permissions(context).check(id, Capability.SHORTCUTS)
 
     fun set(context: Context, id: ExtensionId, events: Set<ShortcutEvent>) {
         STORED_SHORTCUTS.open(context).edit { putStringSet(id.value, events.map { it.wire }.toSet()) }
@@ -52,14 +57,9 @@ internal object Shortcuts {
 
     /** Those of extensions that are on. */
     fun active(context: Context): Map<ExtensionId, Set<ShortcutEvent>> =
-        STORED_SHORTCUTS.open(context)
-            .all
-            .mapNotNull { (id, wires) ->
-                val extension = ExtensionId.parse(id)?.takeIf { ExtensionHost.isExtensionEnabled(context, id) }
-                val events = eventsOf(wires as? Set<*>)
-                if (extension != null && events.isNotEmpty()) extension to events else null
-            }
-            .toMap()
+        listening(STORED_SHORTCUTS.open(context).all) {
+            ExtensionHost.isExtensionEnabled(context, it.value) && isAllowed(context, it)
+        }
 
     /** Not without Shizuku: [PutBackProcess] ended the waiting. */
     fun isSystemActionWaiting(context: Context, events: Set<ShortcutEvent>): Boolean =
@@ -79,6 +79,19 @@ internal object Shortcuts {
         return SystemAction.entries.mapNotNull { sync(it, it.event in taken, before, ShizukuShell) }
     }
 }
+
+/** [stored] has the events of each extension by its id. */
+internal fun listening(
+    stored: Map<String, *>,
+    mayListen: (ExtensionId) -> Boolean,
+): Map<ExtensionId, Set<ShortcutEvent>> =
+    stored
+        .mapNotNull { (id, wires) ->
+            val extension = ExtensionId.parse(id)?.takeIf(mayListen)
+            val events = eventsOf(wires as? Set<*>)
+            if (extension != null && events.isNotEmpty()) extension to events else null
+        }
+        .toMap()
 
 /** None after a stop, which leaves nobody who would put the phone's own delay back. */
 internal fun takenEvents(active: Map<ExtensionId, Set<ShortcutEvent>>, mark: StopMark): Set<ShortcutEvent> =

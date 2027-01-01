@@ -108,6 +108,14 @@ class ShortcutsSyncTest {
     }
 
     @Test
+    fun `an extension hears the buttons only while the user allows it`() {
+        val stored = mapOf("shots" to setOf(ShortcutEvent.POWER_VOLUME_DOWN.wire), "other" to setOf("gone"))
+        val id = checkNotNull(ExtensionId.parse("shots"))
+        assertEquals(mapOf(id to setOf(ShortcutEvent.POWER_VOLUME_DOWN)), listening(stored) { true })
+        assertEquals(emptyMap<ExtensionId, Set<ShortcutEvent>>(), listening(stored) { false })
+    }
+
+    @Test
     fun `after a stop no buttons are taken, as nobody is left to put the delay back`() {
         val id = checkNotNull(ExtensionId.parse("shots"))
         val active = mapOf(id to setOf(ShortcutEvent.POWER_VOLUME_DOWN))
