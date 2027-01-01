@@ -135,6 +135,22 @@ class ServerTransitionsTest {
     }
 
     @Test
+    fun `widgets that cannot be drawn keep nobody from hearing`() {
+        val failures = mutableListOf<String?>()
+        val heard = mutableListOf<State>()
+        listOf(State.RUNNING, State.CRASHED).forEach { state ->
+            tellEveryone(
+                state,
+                redraw = { error("the user is locked") },
+                listeners = listOf({ error("a listener") }, { heard += it }),
+                onFailure = { failures += it.message },
+            )
+        }
+        assertEquals(listOf(State.RUNNING, State.CRASHED), heard)
+        assertEquals(listOf("the user is locked", "a listener", "the user is locked", "a listener"), failures)
+    }
+
+    @Test
     fun `asking again does not begin the wait again`() =
         assertEquals(
             ServerMoment(State.STOPPING, sinceMs = 1, byUser = true),

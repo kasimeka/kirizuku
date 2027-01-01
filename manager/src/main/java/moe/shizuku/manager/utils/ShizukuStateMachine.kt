@@ -168,11 +168,14 @@ object ShizukuStateMachine {
             CRASHED -> sendShizukuChangedBroadcast(newState)
             else -> Unit
         }
-        // Before Harakiri ends this process as well.
-        if (newState != STARTING) redrawWidgets(appContext, CoreSwitch.SERVICE, on = newState == RUNNING)
-        listeners.forEach { listener ->
-            runCatching { listener(newState) }.onFailure { noteFailure(LISTENER_FAILED, it) }
-        }
+        tellEveryone(
+            newState,
+            redraw = {
+                if (newState != STARTING) redrawWidgets(appContext, CoreSwitch.SERVICE, on = newState == RUNNING)
+            },
+            listeners,
+            onFailure = { noteFailure(LISTENER_FAILED, it) },
+        )
     }
 
     // For automation apps (MacroDroid, Tasker).

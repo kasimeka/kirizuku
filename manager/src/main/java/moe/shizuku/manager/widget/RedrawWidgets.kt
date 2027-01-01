@@ -1,6 +1,7 @@
 package moe.shizuku.manager.widget
 
 import android.content.Context
+import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.manage.LabSwitch
 
 private val WIDGETS =
@@ -18,7 +19,10 @@ private val WIDGETS =
 
 /**
  * Shows [on] on the widgets of [switch], and has when it returns. Not by a broadcast: Android 17 leaves what an app
- * sends to itself until the app's process is awake again.
+ * sends to itself until the app's process is awake again. Before the first unlock there are no widgets to ask for, and
+ * Android throws at the question; it has them drawn when the user unlocks.
  */
-fun redrawWidgets(context: Context, switch: LabSwitch, on: Boolean?) =
+fun redrawWidgets(context: Context, switch: LabSwitch, on: Boolean?) {
+    if (!context.isUserUnlockedCompat()) return
     WIDGETS.filter { it.switch == switch }.forEach { it.show(context, on) }
+}

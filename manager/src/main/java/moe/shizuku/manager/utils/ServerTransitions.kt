@@ -139,3 +139,14 @@ private fun State.polled(isAlive: Boolean, ageMs: Long): State =
         STOPPED,
         CRASHED -> if (isAlive) RUNNING else STOPPED
     }
+
+/** Whatever fails, every listener hears [state]. [redraw] comes first, as a listener may end this process. */
+internal fun tellEveryone(
+    state: ShizukuStateMachine.State,
+    redraw: () -> Unit,
+    listeners: Iterable<(ShizukuStateMachine.State) -> Unit>,
+    onFailure: (Throwable) -> Unit,
+) {
+    runCatching(redraw).onFailure(onFailure)
+    listeners.forEach { listener -> runCatching { listener(state) }.onFailure(onFailure) }
+}
