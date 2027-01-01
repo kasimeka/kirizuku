@@ -54,6 +54,7 @@ internal class ConfigFile(private val level: PowerLevel) {
                         isRegularFile = OsConstants.S_ISREG(st.st_mode),
                         uid = st.st_uid,
                         mode = st.st_mode,
+                        sizeBytes = st.st_size,
                     ),
                     expectedUid = if (level == PowerLevel.ROOT) ROOT_UID else ShellUser.UID,
                 )
@@ -64,7 +65,8 @@ internal class ConfigFile(private val level: PowerLevel) {
                 }
                 ConfigFileCheck.NotRegularFile,
                 is ConfigFileCheck.WrongOwner,
-                is ConfigFileCheck.UnsafePermissions -> {
+                is ConfigFileCheck.UnsafePermissions,
+                is ConfigFileCheck.TooLarge -> {
                     Log.event(ServerEvent.ConfigUnreadable(SecurityException("Rejected config file: $check")))
                     null
                 }
