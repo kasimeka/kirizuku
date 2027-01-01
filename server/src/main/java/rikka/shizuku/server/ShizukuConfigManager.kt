@@ -210,6 +210,8 @@ internal class ShizukuConfigManager(managerPackage: String?, val level: PowerLev
 
     @Synchronized fun grantOf(uid: Int): Grant? = entries[uid]?.let { PermissionFlags.grantOf(it.flags) }
 
+    @Synchronized fun decisionOf(uid: Int): Decision = entries[uid]?.decision ?: Decision.Undecided
+
     @Synchronized fun find(uid: Int): ShizukuConfig.PackageEntry? = entries[uid]
 
     fun timedLease(uid: Int): TimedLease? = timedLeases[uid]

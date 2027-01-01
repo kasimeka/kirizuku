@@ -1,7 +1,5 @@
 package rikka.shizuku.server
 
-import rikka.shizuku.protocol.Grant
-
 /** What a server can do, and so what a saved permission allows: each server asks only for its own. */
 enum class PowerLevel(val wire: String) {
     ADB("adb"),
@@ -32,16 +30,28 @@ enum class ServerPower(val wire: String, val level: PowerLevel) {
     }
 }
 
-/** What was decided for one app at each level. */
-data class LevelGrants(val adb: Grant?, val root: Grant?) {
-    operator fun get(level: PowerLevel): Grant? = if (level == PowerLevel.ADB) adb else root
+/** What was decided for one app at each level; [root] is null for a server that does not know. */
+data class LevelDecisions(val adb: Decision, val root: Decision?) {
+    operator fun get(level: PowerLevel): Decision? = if (level == PowerLevel.ADB) adb else root
 
-    /** Root can do all that ADB can: allowing root allows ADB, and what may not use ADB may not use root. */
-    fun decided(level: PowerLevel, grant: Grant?): LevelGrants =
+    /**
+     * With [decision] made for good at [level]. Root can do all that ADB can: allowing root allows ADB, which for a
+     * time is not enough, and what may not use ADB may not use root.
+     */
+    fun decided(level: PowerLevel, decision: Decision): LevelDecisions =
         when {
-            level == PowerLevel.ROOT && grant == Allowed -> LevelGrants(Allowed, Allowed)
-            level == PowerLevel.ROOT -> copy(root = grant)
-            grant == Allowed -> copy(adb = grant)
-            else -> LevelGrants(adb = grant, root = root.takeUnless { it == Allowed })
+            level == PowerLevel.ROOT && decision is Decision.Allowed ->
+                LevelDecisions(adb = adb as? Decision.Allowed ?: decision, root = decision)
+            level == PowerLevel.ROOT -> copy(root = decision)
+            decision is Decision.Allowed -> copy(adb = decision)
+            else -> LevelDecisions(adb = decision, root = if (root?.isGrant() == true) Decision.Undecided else root)
         }
 }
+
+internal fun Decision.isGrant(): Boolean =
+    when (this) {
+        Decision.Undecided,
+        Decision.Denied -> false
+        is Decision.Allowed,
+        is Decision.Timed -> true
+    }

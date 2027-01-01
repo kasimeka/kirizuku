@@ -4,33 +4,47 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PowerLevelTest {
-    private val undecided = LevelGrants(adb = null, root = null)
-    private val both = LevelGrants(adb = Allowed, root = Allowed)
+    private val allowed = Decision.Allowed(SignerSha256.parseOrNull("ab".repeat(32)))
+    private val timed = Decision.Timed(checkNotNull(allowed.signer), PersistedLease(1, 1, "boot"))
+    private val undecided = LevelDecisions(adb = Undecided, root = Undecided)
+    private val both = LevelDecisions(adb = allowed, root = allowed)
 
     @Test
     fun allowingRootAllowsAdbToo() {
-        assertEquals(both, undecided.decided(PowerLevel.ROOT, Allowed))
-        assertEquals(both, LevelGrants(adb = Denied, root = null).decided(PowerLevel.ROOT, Allowed))
+        assertEquals(both, undecided.decided(ROOT, allowed))
+        assertEquals(both, LevelDecisions(adb = Denied, root = Undecided).decided(ROOT, allowed))
+    }
+
+    @Test
+    fun allowingRootForGoodOutlastsATimeThatAdbHad() =
+        assertEquals(both, LevelDecisions(adb = timed, root = Undecided).decided(ROOT, allowed))
+
+    @Test
+    fun allowingRootLeavesAnAdbPermissionWithTheSignerItHas() {
+        val older = Decision.Allowed(signer = null)
+        assertEquals(LevelDecisions(older, allowed), LevelDecisions(older, Undecided).decided(ROOT, allowed))
     }
 
     @Test
     fun refusingRootLeavesAdbAsItWas() {
-        assertEquals(LevelGrants(adb = Allowed, root = Denied), both.decided(PowerLevel.ROOT, Denied))
-        assertEquals(LevelGrants(adb = Allowed, root = null), both.decided(PowerLevel.ROOT, null))
+        assertEquals(LevelDecisions(adb = allowed, root = Denied), both.decided(ROOT, Denied))
+        assertEquals(LevelDecisions(adb = allowed, root = Undecided), both.decided(ROOT, Undecided))
     }
 
     @Test
     fun takingAdbAwayTakesRootToo() {
-        assertEquals(undecided, both.decided(PowerLevel.ADB, null))
-        assertEquals(LevelGrants(adb = Denied, root = null), both.decided(PowerLevel.ADB, Denied))
+        assertEquals(undecided, both.decided(ADB, Undecided))
+        assertEquals(LevelDecisions(adb = Denied, root = Undecided), both.decided(ADB, Denied))
+        assertEquals(undecided, LevelDecisions(adb = allowed, root = timed).decided(ADB, Undecided))
     }
 
     @Test
     fun adbAloneSaysNothingAboutRoot() {
-        assertEquals(LevelGrants(adb = Allowed, root = null), undecided.decided(PowerLevel.ADB, Allowed))
+        assertEquals(LevelDecisions(adb = allowed, root = Undecided), undecided.decided(ADB, allowed))
+        assertEquals(LevelDecisions(adb = allowed, root = null), LevelDecisions(Undecided, null).decided(ADB, allowed))
         assertEquals(
-            LevelGrants(adb = null, root = Denied),
-            LevelGrants(adb = Allowed, root = Denied).decided(PowerLevel.ADB, null),
+            LevelDecisions(adb = Undecided, root = Denied),
+            LevelDecisions(adb = allowed, root = Denied).decided(ADB, Undecided),
         )
     }
 
