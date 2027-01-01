@@ -116,6 +116,12 @@ class BackgroundServicesTest {
     }
 
     @Test
+    fun `Harakiri leaves the screen before it waits for a server that may still come`() {
+        val end = sourceOf("Stopping", "endWithoutServer")
+        assertTrue(end, end.indexOf("finishAndRemoveTask()") in 0..<end.indexOf("withTimeoutOrNull("))
+    }
+
+    @Test
     fun `a stop takes back what the watchdog told of the server`() {
         val settle = sourceOf("Background", "settle")
         assertTrue(settle, "if (!BackgroundPart.WATCHDOG.mayRunNow()) WatchdogService.withdrawNotices(" in settle)
@@ -140,6 +146,6 @@ class BackgroundServicesTest {
     @Test
     fun `only a start of the user ends a stop`() {
         val decide = sourceOf("ShizukuReceiverStarter", "decide")
-        assertTrue(decide, "if (isUsers) Background.startWanted(" in decide)
+        assertTrue(decide, "if (endsStop) Background.startWanted(" in decide)
     }
 }

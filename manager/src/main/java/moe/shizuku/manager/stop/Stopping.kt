@@ -212,23 +212,30 @@ internal fun SwitchesOff.whileStopped(mark: StopMark): SwitchesOff =
     if (mark == StopMark.NONE) SwitchesOff(usbDebugging = false, wirelessDebugging = false) else this
 
 /**
- * With a server this process ends before the wait does. One that a called-off start still brings is sent away first.
+ * The app leaves the screen at once. Its process waits for a server that a called-off start still brings, to send it
+ * away; with a server running, that one ends the process before the wait does.
  */
 internal suspend fun endWithoutServer(context: Context) {
+    if (ShizukuSettings.getStopMark() != StopMark.HARAKIRI) return
+    context.tasks().forEach { it.finishAndRemoveTask() }
     val _ =
         withTimeoutOrNull(SERVER_GONE_MAX) {
             ShizukuStateMachine.asFlow().first { it == STOPPED || it == CRASHED }
         }
     if (ShizukuSettings.getStopMark() != StopMark.HARAKIRI) return
-    context.getSystemService(ActivityManager::class.java)?.appTasks?.forEach { it.finishAndRemoveTask() }
     // The other services ended with the mark; Android delivers a pairing under way again to a process that was killed.
     context.stopService(Intent(context, AdbPairingService::class.java))
     AdbPairingAccessibilityService.turnOff()
     context.notificationManager.cancelAll()
     // For the services and the tasks to be gone, or Android starts the process again for them.
     delay(SETTLED_AFTER)
-    if (ShizukuSettings.getStopMark() == StopMark.HARAKIRI) Process.killProcess(Process.myPid())
+    // Opened again meanwhile, it is not ended under the user's hands: nothing runs in the background all the same.
+    val isOver = ShizukuSettings.getStopMark() == StopMark.HARAKIRI && context.tasks().isEmpty()
+    if (isOver) Process.killProcess(Process.myPid())
 }
+
+private fun Context.tasks(): List<ActivityManager.AppTask> =
+    getSystemService(ActivityManager::class.java)?.appTasks.orEmpty()
 
 /** A called-off start may bring its server for a minute, which then has to go. */
 private val SERVER_GONE_MAX = 2.minutes
