@@ -28,13 +28,14 @@ class AppAccessTest {
         assertEquals(UserKind.ISOLATED, UserKind.of(999, null, 0))
         assertEquals(UserKind.ISOLATED, UserKind.of(150, null, 0x20))
         assertEquals(UserKind.ISOLATED, UserKind.of(95, null, 0))
-        assertEquals(UserKind.ISOLATED, UserKind.of(13, null, 0x1000 or 0x20))
     }
 
     @Test
     fun `a managed profile is a work profile`() {
         assertEquals(UserKind.WORK_PROFILE, UserKind.of(10, "android.os.usertype.profile.MANAGED", 0))
         assertEquals(UserKind.WORK_PROFILE, UserKind.of(10, null, 0x20))
+        // What Android 11 and newer give it: FLAG_PROFILE is 0x1000.
+        assertEquals(UserKind.WORK_PROFILE, UserKind.of(10, "android.os.usertype.profile.MANAGED", 0x1030))
     }
 
     @Test

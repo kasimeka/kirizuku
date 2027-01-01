@@ -24,7 +24,6 @@ enum class UserKind(val wire: String) {
 
         // UserInfo's flags and user types, hidden from the SDK.
         private const val FLAG_MANAGED_PROFILE = 0x20
-        private const val FLAG_KNOX_WORKSPACE = 0x1000
         private const val TYPE_MANAGED = "android.os.usertype.profile.MANAGED"
         private val ISOLATED_TYPES = setOf("android.os.usertype.profile.PRIVATE", "android.os.usertype.profile.CLONE")
 
@@ -33,11 +32,11 @@ enum class UserKind(val wire: String) {
 
         fun fromWire(wire: String?): UserKind? = entries.firstOrNull { it.wire == wire }
 
-        /** Isolated is asked before work profile: Knox and Secure Folder also carry the managed-profile flag. */
+        /** Isolated is asked before work profile: Secure Folder also carries the managed-profile flag. */
         fun of(userId: Int, userType: String?, flags: Int): UserKind =
             when {
                 userId == MAIN_USER_ID -> MAIN
-                userType in ISOLATED_TYPES || userId in ISOLATED_IDS || flags and FLAG_KNOX_WORKSPACE != 0 -> ISOLATED
+                userType in ISOLATED_TYPES || userId in ISOLATED_IDS -> ISOLATED
                 userType == TYPE_MANAGED || flags and FLAG_MANAGED_PROFILE != 0 -> WORK_PROFILE
                 else -> SECONDARY
             }
