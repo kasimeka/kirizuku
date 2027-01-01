@@ -17,6 +17,7 @@ import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.FilesEvent
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.utils.ShizukuStateMachine
+import rikka.shizuku.Shizuku
 import rikka.shizuku.UserServices
 import rikka.shizuku.protocol.UserServiceId
 import rikka.shizuku.protocol.UserServiceOptions
@@ -207,7 +208,11 @@ object PrivilegedFiles {
 
         private var binding: CountDownLatch? = null
 
-        fun alive(): IPrivilegedFiles? = service?.takeIf { it.asBinder().isBinderAlive }
+        /** Who [service] was asked of: its process outlives that server for a moment, and may have more power. */
+        private var server: IBinder? = null
+
+        fun alive(): IPrivilegedFiles? =
+            synchronized(lock) { service?.takeIf { it.asBinder().isBinderAlive && server === Shizuku.binder } }
 
         fun connect(options: UserServiceOptions): IPrivilegedFiles? {
             val pending =
@@ -216,7 +221,9 @@ object PrivilegedFiles {
                         null
                     } else {
                         binding?.let { PendingBind(it, starts = false) }
-                            ?: PendingBind(CountDownLatch(1).also { binding = it }, starts = true)
+                            ?: PendingBind(CountDownLatch(1).also { binding = it }, starts = true).also {
+                                server = Shizuku.binder
+                            }
                     }
                 } ?: return alive()
 
@@ -229,7 +236,7 @@ object PrivilegedFiles {
             }
 
             // Callbacks arrive on the main looper, so waiting there would deadlock.
-            return if (Looper.myLooper() == Looper.getMainLooper()) service else await(pending.latch)
+            return if (Looper.myLooper() == Looper.getMainLooper()) alive() else await(pending.latch)
         }
 
         private fun await(latch: CountDownLatch): IPrivilegedFiles? {

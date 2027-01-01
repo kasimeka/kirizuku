@@ -22,6 +22,9 @@ private val SHELL_FOLDERS =
         listOf("data", "user_de", "0", "com.android.shell"),
         listOf("data", "user", "0", "com.android.shell"),
         listOf("data", "data", "com.android.shell"),
+        // The same two again: "null" is the phone's own storage.
+        listOf("data_mirror", "data_de", "null", "0", "com.android.shell"),
+        listOf("data_mirror", "data_ce", "null", "0", "com.android.shell"),
     )
 
 /**

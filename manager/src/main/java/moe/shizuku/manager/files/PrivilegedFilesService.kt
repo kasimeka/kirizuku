@@ -258,7 +258,7 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
         val childrenGone =
             !OsConstants.S_ISDIR(mode) ||
                 !recursive ||
-                file.listFiles()?.all { child -> deleteAt(child.path, true) } ?: true
+                file.listFiles()?.all { child -> reaching(child.path) { deleteAt(child.path, true) } } ?: true
         return childrenGone && file.delete()
     }
 

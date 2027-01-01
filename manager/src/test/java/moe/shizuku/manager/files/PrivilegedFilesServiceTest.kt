@@ -88,7 +88,8 @@ class PrivilegedFilesServiceTest {
             listOf("/data/local/tmp", "/data/local/tmp/", "//data/./local//tmp/a", "/data/adb/../local/tmp/a") +
                 listOf("/data/local/tmp/link/../../adb/kirizuku.json", "/data/local/tmp/../../adb") +
                 listOf("/data/user_de/0/com.android.shell/a", "/data/user/0/com.android.shell/a") +
-                listOf("/data/data/com.android.shell/a", "/data/local/tests/a")
+                listOf("/data/data/com.android.shell/a", "/data/local/tests/a") +
+                listOf("/data_mirror/data_de/null/0/com.android.shell/a")
         for (path in led) assertTrue(path, leadsThroughShellFolder(path))
         for (path in listOf("/", "/data/adb/tmp", "/data/local", "/data/local/tmpfile", "/sdcard/data/local/tmp")) {
             assertFalse(path, leadsThroughShellFolder(path))
