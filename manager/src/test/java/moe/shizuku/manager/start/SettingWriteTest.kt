@@ -1,5 +1,7 @@
 package moe.shizuku.manager.start
 
+import moe.shizuku.manager.manage.Signal
+import moe.shizuku.manager.manage.hidingStopsShizuku
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -51,6 +53,33 @@ class SettingWriteTest {
             SettingWrite.REFUSED,
             writeInTurn(way("app", REFUSED), way("server", REFUSED), way("root", REFUSED)),
         )
+    }
+
+    @Test
+    fun `the server is not asked to turn off what it runs on`() {
+        assertEquals(
+            SettingWrite.WRITTEN,
+            writeInTurn(way("app", REFUSED), way("server", WRITTEN), way("root", WRITTEN), endsServer = { true }),
+        )
+        assertEquals(listOf("app", "root"), asked)
+        assertEquals(
+            SettingWrite.REFUSED,
+            writeInTurn(way("app", REFUSED), way("server", WRITTEN), root = null, endsServer = { true }),
+        )
+    }
+
+    @Test
+    fun `hiding the only debugging switch that is on stops a server started over ADB`() {
+        fun environment(usb: Boolean) =
+            AdbEnvironment(
+                usbDebugging = usb,
+                wirelessDebugging = true,
+                tcpPort = AdbEnvironment.TcpPort.Unset,
+                server = StartConfigPolicy.ServerKind.ADB,
+            )
+        assertTrue(hidingStopsShizuku(Signal.WIRELESS_DEBUGGING) { environment(usb = false) })
+        assertFalse(hidingStopsShizuku(Signal.WIRELESS_DEBUGGING) { environment(usb = true) })
+        assertFalse(hidingStopsShizuku(Signal.PRIVATE_DNS) { environment(usb = false) })
     }
 
     @Test

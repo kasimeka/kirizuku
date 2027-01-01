@@ -30,16 +30,18 @@ enum class SettingTable(val wire: String) {
 
 /**
  * The first way that works: this app itself, then the server, then root. Root is for what Android refuses this app, and
- * is not asked about what Android changes back. Null is a way that is not there.
+ * is not asked about what Android changes back. Null is a way that is not there. A write that [endsServer] is not for
+ * the server: nobody might be left to put the setting back.
  */
 internal fun writeInTurn(
     direct: () -> SettingWrite,
     server: (() -> SettingWrite)?,
     root: (() -> SettingWrite)?,
+    endsServer: () -> Boolean = { false },
 ): SettingWrite {
     val byApp = direct()
     if (byApp.took) return byApp
-    val byServer = server?.invoke() ?: byApp
+    val byServer = server?.takeUnless { endsServer() }?.invoke() ?: byApp
     return when {
         byServer.took -> byServer
         byApp == NOT_KEPT || byServer == NOT_KEPT -> NOT_KEPT
@@ -56,6 +58,7 @@ internal fun Context.writeSetting(
     name: String,
     value: String?,
     isKept: (() -> Boolean)?,
+    endsServer: () -> Boolean = { false },
 ): SettingWrite {
     fun checked(took: Boolean): SettingWrite =
         when {
@@ -74,6 +77,7 @@ internal fun Context.writeSetting(
                 mayWait && Shizuku.pingBinder()
             },
         root = { checked(runAsRoot(command)) }.takeIf { mayWait && ShizukuSettings.getRootWorked() },
+        endsServer,
     )
 }
 

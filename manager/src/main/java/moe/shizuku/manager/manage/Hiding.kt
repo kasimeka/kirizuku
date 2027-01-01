@@ -360,19 +360,21 @@ object Hiding {
         interval?.opened?.record?.restoreSkipped?.add(signal.logged())
     }
 
-    /** The server is a child of adbd, so switching off its transport kills it mid-hide, and the watchdog loops. */
-    private fun stopsShizuku(event: AdbEnvironment.Event): Boolean =
-        ShizukuStops in ShizukuApplication.application.liveAdbEnvironment().lossesFrom(event)
-
     fun carriesSession(signal: Signal): Boolean =
         !HidingForeground.hasUsageAccess() &&
-            when (signal) {
-                // adbd runs while either switch is on: one carries the server when it is the only one on.
-                WIRELESS_DEBUGGING -> stopsShizuku(AdbEnvironment.Event.WirelessDebugging(on = false))
+            hidingStopsShizuku(signal) { ShizukuApplication.application.liveAdbEnvironment() }
 
-                USB_DEBUGGING -> stopsShizuku(AdbEnvironment.Event.UsbDebugging(on = false))
-
-                else -> false
+    /** As [carriesSession], where a switch counts as on only when the server says so, as the app may not read it. */
+    private fun endsServer(key: SettingKey, value: String?): Boolean =
+        value == key.hidden &&
+            Signal.entries.any { signal ->
+                key in signal.keys &&
+                    hidingStopsShizuku(signal) {
+                        ShizukuApplication.application.liveAdbEnvironment(
+                            usbDebugging = CoreSwitch.USB_DEBUGGING.isOn() == true,
+                            wirelessDebugging = CoreSwitch.WIRELESS_DEBUGGING.isOn() == true,
+                        )
+                    }
             }
 
     fun isListed(app: UserPackage): Boolean =
@@ -580,9 +582,30 @@ object Hiding {
     private fun writeKey(key: SettingKey, value: String?): Boolean {
         val reads = { sameSettingValue(key.readBack, readKey(key), value) }
         return ShizukuApplication.appContext
-            .writeSetting(key.table, key.name, value, reads.takeUnless { isRedacted(key) })
+            .writeSetting(
+                key.table,
+                key.name,
+                value,
+                reads.takeUnless { isRedacted(key) },
+                endsServer = { endsServer(key, value) },
+            )
             .took
     }
+}
+
+/** The server is a child of adbd, so switching off its transport kills it mid-hide, and the watchdog loops. */
+internal fun hidingStopsShizuku(signal: Signal, environment: () -> AdbEnvironment): Boolean {
+    val off =
+        when (signal) {
+            // adbd runs while either switch is on: one carries the server when it is the only one on.
+            WIRELESS_DEBUGGING -> AdbEnvironment.Event.WirelessDebugging(on = false)
+            USB_DEBUGGING -> AdbEnvironment.Event.UsbDebugging(on = false)
+            DEVELOPER_OPTIONS,
+            ACCESSIBILITY,
+            PRIVATE_DNS,
+            VPN -> return false
+        }
+    return ShizukuStops in environment().lossesFrom(off)
 }
 
 /**
