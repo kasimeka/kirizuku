@@ -16,6 +16,7 @@ import moe.shizuku.manager.ext.manifest.ServerEvent
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ext.store.InstalledExtension
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
+import moe.shizuku.manager.manage.LabsReapply
 import moe.shizuku.manager.service.WatchdogService
 import moe.shizuku.manager.storage.Area
 import moe.shizuku.manager.storage.Keeping
@@ -73,7 +74,10 @@ internal object ServerEvents {
 
     fun start(context: Context) {
         val app = context.applicationContext
-        ShizukuStateMachine.addTransitionListener { from, to -> changeOf(from, to)?.let { offer(Task.Tell(it)) } }
+        ShizukuStateMachine.addTransitionListener { from, to ->
+            if (to.state == RUNNING) LabsReapply.expect()
+            changeOf(from, to)?.let { offer(Task.Tell(it)) }
+        }
         working = scope.launch {
             var underWay = emptyList<Delivery>()
             for (task in tasks) {
@@ -173,6 +177,8 @@ internal object ServerEvents {
             }
         scope.launch {
             for (delivery in deliveries) {
+                // An extension may go by what the firewall does.
+                if (delivery.change.event == ServerEvent.STARTED) LabsReapply.awaitPutBack()
                 val arg = delivery.change.lua(delivery.server)
                 ExtensionHost.tell(id, "on_server_changed", arg, context)
                 heard.told(id, delivery.event)

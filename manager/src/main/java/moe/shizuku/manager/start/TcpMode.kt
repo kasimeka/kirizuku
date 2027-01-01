@@ -5,10 +5,12 @@ import android.widget.Toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
+import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ShizukuSettings.StartMethod
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.SettingsWrite
+import moe.shizuku.manager.manage.NetworkHold
 
 /** The TCP mode rule for the stored start method [method]. */
 fun tcpModeRuleFor(method: StartMethod): StartConfigPolicy.Rule =
@@ -24,12 +26,14 @@ fun turnOnTcpMode() {
 fun turnOffTcpMode() {
     ShizukuSettings.setTcpMode(false)
     Log.event(SettingsWrite(TCP_MODE_OFF))
+    NetworkHold.endIfStartNeedsWifi(ShizukuApplication.appContext)
 }
 
 /** Chooses [method] for every start from now on, and turns on TCP mode when it requires it. */
 fun chooseStartMethod(method: StartMethod) {
     ShizukuSettings.setStartMethod(method)
     if (tcpModeRuleFor(method) == REQUIRED && !ShizukuSettings.getTcpMode()) turnOnTcpMode()
+    NetworkHold.endIfStartNeedsWifi(ShizukuApplication.appContext)
 }
 
 /**

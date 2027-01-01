@@ -106,6 +106,23 @@ enum class FirewallWhat(override val text: String, override val failed: Boolean 
     INTERFACE_CALL_FAILED("the connectivity interface refused the call", failed = true),
     REAPPLY_FAILED("the firewall list could not be put back", failed = true),
     REAPPLIED("the firewall list was put back"),
+    WIFI_RULES_REFUSED("the kernel did not take the rules for Wi-Fi", failed = true),
+    WIFI_RULES_REAPPLIED("the rules for Wi-Fi were put back"),
+}
+
+enum class HoldWhat(override val text: String, override val failed: Boolean = false) : Happening {
+    RELEASED("the phone was let online after a restart"),
+    NOT_RELEASED("the phone could not be let online after a restart", failed = true),
+    ENDED_NEEDS_WIFI("the phone no longer stays offline after a restart, as Shizuku needs Wi-Fi to start"),
+}
+
+@Serializable
+@SerialName("network_hold")
+data class HoldEvent(val what: HoldWhat) : Record {
+    override val level
+        get() = level(what.failed)
+
+    override fun readable() = describe(what)
 }
 
 @Serializable

@@ -1,7 +1,7 @@
 return {
   id = "powerthermal",
   name = "Performance & throttling",
-  version = "1.4.0",
+  version = "1.5.0",
   repo = "kasimeka/kirizuku-extensions",
   description = "Android/MIUI performance modes, CPU frequency caps, thermal telemetry, and sconfig",
   translations = {
@@ -13,5 +13,5 @@ return {
   icon = "outlined.speed",
   api = 6,
   entry = "init.lua",
-  capabilities = { "power.thermal" },
+  capabilities = { "power.control", "power.thermal" },
 }

@@ -3,10 +3,13 @@ package moe.shizuku.manager.utils
 import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import moe.shizuku.manager.ext.api.ApiErrorCode
+import moe.shizuku.manager.ext.api.ApiException
 import moe.shizuku.manager.ext.api.ApiNamespace
 import moe.shizuku.manager.ext.api.apiNamespace
 import moe.shizuku.manager.ext.api.atItsLevel
 import moe.shizuku.manager.ext.api.blocking
+import moe.shizuku.manager.ext.api.refuse
 import moe.shizuku.manager.ext.cap.CallContext
 import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.cap.CapabilityRegistry
@@ -64,5 +67,18 @@ class WithoutRootTest {
             val _ = registry.invokeApi(call, "power.screen_off", LuaValue.map())
         }
         assertEquals(listOf(true, false), seen)
+    }
+
+    @Test
+    fun `what an extension may not do now is refused before the user is asked`() {
+        val namespace =
+            apiNamespace("power") {
+                    onChecked("reset_cpu", { refuse(ApiErrorCode.UNAVAILABLE, "no root") }) { LuaValue.Nil }
+                }
+                .atItsLevel()
+        val registry = CapabilityRegistry({ _, _, _ -> LuaValue.Nil }, listOf(namespace))
+        val call = CallContext(checkNotNull(ExtensionId.parse("demo")), setOf(Capability.POWER_CONTROL))
+        val refused = runCatching { registry.prompts(call, "power.reset_cpu", LuaValue.map()) }.exceptionOrNull()
+        assertEquals(ApiErrorCode.UNAVAILABLE, (refused as? ApiException)?.code)
     }
 }

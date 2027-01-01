@@ -6,6 +6,8 @@ import moe.shizuku.manager.log.FirewallEvent
 import moe.shizuku.manager.log.FirewallWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.PackageName
+import moe.shizuku.manager.manage.gate.BlockedGates
+import moe.shizuku.manager.manage.gate.FIREWALL_GATE
 import moe.shizuku.manager.users.InstalledPackages
 import moe.shizuku.manager.users.UserApps
 import moe.shizuku.manager.users.UserPackage
@@ -98,7 +100,7 @@ object AppFirewall {
     }
 
     /** Through the shell, so hidden and other-user packages resolve. */
-    private fun uidOf(context: Context, app: UserPackage): Int? = lookupUid(context, app).uid
+    internal fun uidOf(context: Context, app: UserPackage): Int? = lookupUid(context, app).uid
 
     /** Only when the lookup confirmed the package is gone; a failed lookup keeps the record. */
     internal fun unblockMissingUidApplied(blocked: Boolean, confirmedAbsent: Boolean): Boolean =
@@ -111,6 +113,21 @@ object AppFirewall {
             FirewallApi.CHAIN
         }
 
+    /** Every block there is, on Wi-Fi alone too, in force or let go. False when not every app took it. Blocking. */
+    fun setEnabled(context: Context, on: Boolean): Boolean {
+        val isDone =
+            BlockedGates.set(FIREWALL_GATE, on, FirewallList::readFirewallBlockedInstalled) { app, block ->
+                setNetworkBlocked(context, app, block)
+            }
+        return (!WifiFirewall.isSupported() || WifiFirewall.reapply(context)) && isDone
+    }
+
+    /** The switch for all rules at once, which keeps them. False when Android left it as it was. Blocking. */
+    fun setInForce(context: Context, on: Boolean): Boolean {
+        val isSet = FirewallChain.setOn(on)
+        return WifiFirewall.setLifted(context, !on) && isSet
+    }
+
     /** The chain is switched on first and left on: turning it off would unblock what others blocked through it. */
     fun setNetworkBlocked(
         context: Context,
@@ -122,6 +139,7 @@ object AppFirewall {
         val chainOn = FirewallChain.isOn() == true || FirewallChain.setOn(true)
         // A rule on a chain that is off blocks nothing, so a block is not reported as made.
         if (blocked && !chainOn) return false
+        if (chainOn) WifiFirewall.followChain(context)
 
         val chain = firewallChain(app)
         val lookup = lookupUid(context, app)
@@ -182,22 +200,27 @@ object AppFirewall {
         blockedNow: (UserPackage) -> Boolean,
     ): Set<UserPackage> = (recorded intersect installed).filterNot(blockedNow).toSet()
 
-    /**
-     * Framework state, lost on a soft reboot too, so the platform is asked what is still blocked. Returns how many
-     * took.
-     */
-    fun reapplyNetworkBlocked(context: Context, shell: Shell = ShizukuShell): Int {
+    /** Framework state, lost on a soft reboot too, so the platform is asked what is still blocked. */
+    fun reapplyNetworkBlocked(context: Context, shell: Shell = ShizukuShell): Reapplied {
         val recorded = FirewallList.readFirewallBlocked()
-        if (recorded.isEmpty()) return 0
+        if (recorded.isEmpty()) return Reapplied(count = 0, isWhole = true)
 
         // Android 13 cannot read, so everything is put back; elsewhere a failed read counts as blocked.
         val canRead = FirewallChain.canReadRule()
+        val installed = installedApps(context)
+        var isKnown = (recorded - installed).all(::isUninstalled)
         val gone =
-            toReapply(recorded, installedApps(context)) { app ->
-                !canRead || readNetworkBlocked(context, app, shell) != false
+            toReapply(recorded, installed) { app ->
+                val isBlocked = if (canRead) readNetworkBlocked(context, app, shell) else false
+                if (isBlocked == null) isKnown = false
+                isBlocked != false
             }
-        return gone.count { setNetworkBlocked(context, it, true, shell) }
+        val count = gone.count { setNetworkBlocked(context, it, true, shell) }
+        return Reapplied(count, isWhole = isKnown && count == gone.size)
     }
+
+    /** [count] blocks were put back; [isWhole] when every block there is to be is known to be in force. */
+    data class Reapplied(val count: Int, val isWhole: Boolean)
 
     /** Including work profiles and clones. */
     private fun installedApps(context: Context): Set<UserPackage> =

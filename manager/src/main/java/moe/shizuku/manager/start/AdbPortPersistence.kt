@@ -8,12 +8,14 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.adb.Port
 import moe.shizuku.manager.log.AdbPortEvent
 import moe.shizuku.manager.log.AdbPortWhat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.manage.NetworkHold
 import moe.shizuku.manager.shell.ShellSession
 import moe.shizuku.manager.utils.ShizukuStateMachine
 
@@ -77,6 +79,7 @@ object AdbPortPersistence {
                 // The fallback neither takes back a port the user switched on nor restores one switched off.
                 ShizukuSettings.setPersistAdbPortAuto(false)
                 ShizukuSettings.setPersistAdbPortDeclined(!enable)
+                NetworkHold.endIfStartNeedsWifi(ShizukuApplication.appContext)
             }
             outcome
         }
@@ -145,6 +148,7 @@ object AdbPortPersistence {
                 ShizukuSettings.setPersistAdbPort(false)
                 ShizukuSettings.setPersistAdbPortAuto(false)
                 Log.event(AdbPortEvent(CLEARED))
+                NetworkHold.endIfStartNeedsWifi(ShizukuApplication.appContext)
             }
 
             else -> Log.event(AdbPortEvent(CLEAR_FAILED))

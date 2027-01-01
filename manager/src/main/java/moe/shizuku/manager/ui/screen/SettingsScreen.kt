@@ -107,6 +107,7 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.adb.AdbStarter
 import moe.shizuku.manager.manage.CoreSwitch
+import moe.shizuku.manager.manage.NetworkHold
 import moe.shizuku.manager.move.MoveActivity
 import moe.shizuku.manager.move.newApp
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
@@ -1479,6 +1480,11 @@ private fun StartMethodDialog(state: SettingsState, onPickRoot: () -> Unit) {
         val noNetworkValue = ShizukuSettings.StartMethod.LOOPBACK.name
         // Loopback writes secure settings; once chosen it stays selectable so it can be left.
         val noNetworkUnavailable = !writeSecureSettings && !overLoopback
+        val endsHold = stringResource(R.string.start_method_ends_hold)
+        val endingHold =
+            ShizukuSettings.StartMethod.entries
+                .filter { NetworkHold.isSet() && ShizukuReceiverStarter.startAfterRestartNeedsWifi(it) }
+                .associate { it.name to endsHold }
         ChoiceDialog(
             title = stringResource(R.string.settings_start_method),
             options =
@@ -1498,7 +1504,7 @@ private fun StartMethodDialog(state: SettingsState, onPickRoot: () -> Unit) {
                             else R.string.start_method_loopback_detail
                         ),
                     ShizukuSettings.StartMethod.ROOT.name to stringResource(R.string.start_method_root_detail),
-                ),
+                ) + endingHold,
             onDismiss = { dialog = null },
             onSelect = {
                 val value = ShizukuSettings.StartMethod.entries.firstOrNull { method -> method.name == it } ?: USB

@@ -101,7 +101,14 @@ class DeveloperToolsExtensionsTest {
             mapOf(
                 "activities" to setOf(Capability.ACTIVITIES),
                 "log" to setOf(Capability.LOGCAT),
-                "files" to setOf(Capability.APP, Capability.FILES_READ, Capability.FILES_WRITE, Capability.PREFS),
+                "files" to
+                    setOf(
+                        Capability.APP,
+                        Capability.FILES_READ,
+                        Capability.FILES_ROOT,
+                        Capability.FILES_WRITE,
+                        Capability.PREFS,
+                    ),
                 "app-manager" to
                     setOf(
                         Capability.APP,
@@ -110,10 +117,13 @@ class DeveloperToolsExtensionsTest {
                         Capability.APPS_MANAGE_KIRIZUKU,
                         Capability.APPOPS,
                         Capability.FIREWALL,
+                        Capability.FIREWALL_ROOT,
                         Capability.FORCEDARK,
                         Capability.INSTALLER,
                         Capability.MERGESPLITS,
+                        Capability.NETWORK_HOLD,
                         Capability.ROTATION,
+                        Capability.SERVER_EVENTS,
                     ),
                 "shell" to
                     setOf(

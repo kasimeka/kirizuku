@@ -377,21 +377,26 @@ Closed sets of values are enums of their namespace, such as `kiri.files.sort.mod
 | `device` | `device.info` (standard) | `snapshot` | – |
 | `display` | `display` (elevated) | `status` | `set_size`, `set_density`, `set_min_refresh`, `set_max_refresh`, `reset` |
 | `files` | `files.read` (high) | `status`, `storages`, `found`, `found_paths`, `stop_search`, `can_install` | `list`, `names`, `search`, `stat`, `preview`, `read_text`, `open`, `archive_entries`, `open_with`, `install` |
+| `files` | `files.root` (high) | `system` | `set_system_writable`, and beside `files.read` or `files.write` what reaches root's files |
 | `files` | `files.write` (high) | `job`, `resolve`, `cancel` | `mkdir`, `create_file`, `rename`, `chmod`, `chown`, `write_text`, `write`, `start` |
 | `gallery` | `gallery` (standard) | `save` | – |
 | `firewall` | `firewall` (elevated) | `status`, `rules` | `set_blocked`, `set_mobile_only`, `set_chain`, `set_gate` |
+| `firewall` | `firewall.root` (high) | – | `set_wifi_blocked` |
 | `force_dark` | `forcedark` (elevated) | `status` | `set_enabled`, `set_forced`, `restart` |
 | `installer` | `installer` (high) | `options`, `save_options`, `users`, `take_inbox`, `stage`, `inspect`, `job`, `cancel`, `open_app` | `start_server`, `start` |
 | `logcat` | `logcat` (elevated) | `capture`, `dismiss_stop`, `apps`, `sessions`, `read`, `share`, `delete` | `start`, `stop` |
 | `monet` | `monet` (elevated) | `theme`, `styles`, `wallpaper_seed` | `apply_preset`, `apply_wallpaper` |
+| `network_hold` | `network.hold` (high) | `status`, `ready`, `unset` | `set` |
 | `notifications` | `notifications` (standard) | `status`, `show`, `cancel` | – |
 | `pins` | `pins` (standard) | `list`, `toggle`, `clear` | – |
 | `power` | `power.actions` (high) | – | `reboot`, `shutdown`, `screen_off`, `restart_system_ui` |
+| `power` | `power.control` (high) | `charging`, `cpu` | `set_charge_limit`, `set_cpu`, `reset_cpu` |
 | `prefs` | `prefs` (standard) | `get`, `set`, `delete`, `keys` | – |
 | `quick_tiles` | `quicktiles` (standard) | `list`, `set_enabled` | – |
 | `ringer` | `ringer` (elevated) | `status` | `set_enabled` |
 | `rotation` | `rotation` (elevated) | `status` | `set_enabled`, `set_mode` |
 | `screenshot` | `screenshot` (elevated) | `status` | `check`, `take` |
+| `screenshot` | `screenshot.secure` (high) | – | `check` and `take` with `protected`, beside `screenshot` |
 | `settings` | `settings` (high) | `names`, `status`, `reset`, `keep`, `unwatch` | `get`, `set`, `watch` |
 | `settings` | `settings.any_read` (high) | `names`, `status`, `unwatch` | `get_any`, `watch_any` |
 | `settings` | `settings.any_write` (high) | `names`, `status`, `reset`, `keep` | `set_any` |
@@ -542,6 +547,8 @@ end
 - An extension has one search at a time: the next one ends it, as `kiri.files.stop_search` does.
 - Folders that cannot be read are passed over. Links to folders are not followed: what they lead to is found where it is.
 
+While Shizuku runs as root, a path outside shared storage and `/data/local/tmp` needs `files.root` as well; looking at `/` itself and reading the system's partitions do not. What root makes in a folder of `/data` belongs to that folder's owner, and a file it replaces keeps its owner, mode and SELinux label. `set_system_writable` mounts the system's partitions writable for Shizuku until the phone restarts. Ask the user twice before it, and recommend a systemless module instead; `unsupported` says that the phone cannot do it.
+
 #### `kiri.firewall`
 
 ```lua
@@ -549,6 +556,25 @@ if kiri.value(kiri.firewall.status(), { supported = false }).supported then
   kiri.firewall.set_blocked({ package_name = "com.example", blocked = true })
 end
 ```
+
+While Shizuku runs as root, `status().value.wifi_supported` is true, and `set_wifi_blocked` blocks an app on Wi-Fi alone. That list is apart from the other one and is gone from the kernel after a restart, until Shizuku puts it back. `kiri.network_hold` closes that gap. `status().value.rules_restored` says whether every rule is back since Shizuku started, and is settled before `on_server_changed` runs for `started`.
+
+#### `kiri.network_hold`
+
+```lua
+kiri.network_hold.set()
+
+-- After each start of Shizuku, from the hook `on_server_changed`:
+if kiri.value(kiri.firewall.status(), {}).rules_restored then kiri.network_hold.ready() end
+```
+
+Keeps the phone offline after a restart until the extension is ready. Wi-Fi and mobile data go off as the phone shuts down, and those that were on come back once every extension with a hold has called `ready`.
+
+- `set` lasts until `unset`. `ready` counts for one restart, so call it after each.
+- Each extension has one hold, and cannot end another's. Turning the extension off, removing it or taking its permission away ends it.
+- It works with root and over ADB. `set` needs the permission for good, and answers `denied` with one for a while. It answers `unavailable` when Shizuku cannot start while the phone is offline, and changing to such a start method ends every hold.
+- Hooks run after the first unlock, so the phone stays offline until then. A notification says who it waits for.
+- A flat battery or a forced restart skips it, and so do a soft restart and a restart while Shizuku is stopped.
 
 #### `kiri.force_dark`
 
@@ -615,6 +641,8 @@ local pinned = kiri.value(kiri.pins.toggle({ package_name = "com.example" }), fa
 
 #### `kiri.power`
 
+`charging`, `cpu` and what changes them need `power.control` and a server that runs as root. All of it ends when Shizuku is stopped, when the last extension with that capability is turned off, and when the phone restarts. Should the server die, the limits stay until one of these.
+
 ```lua
 kiri.power.reboot({ mode = kiri.power.reboot_mode.recovery })
 ```
@@ -662,6 +690,8 @@ It hands over the picture as a [stream](#bytes), so where it goes is up to the e
 Every screenshot lights the screen up for a moment, so that the user knows of each one; an extension cannot switch that off. `sound`, off by default, also plays the shutter sound, unless the phone is on silent or vibrate. The light is not in the picture.
 
 A hook has no screen to ask the user on: call `kiri.screenshot.check()` while the extension is open, and `status().value.always_allowed` says whether a hook may take one.
+
+Windows that their app protects are black. With `protected = true` they show, which needs `screenshot.secure` as well, a server that runs as root and Android 12; `status().value.protected_supported` says whether it works now. A video under hardware protection stays black.
 
 #### `kiri.foreground`
 

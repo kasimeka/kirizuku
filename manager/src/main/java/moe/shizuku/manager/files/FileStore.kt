@@ -27,6 +27,9 @@ interface FileStore {
     /** False when the two lie on different filesystems, or the system refuses. */
     @Throws(IOException::class) fun rename(from: String, to: String): Boolean
 
+    /** Gives [path] the owner and the mode of [like], whose place it is about to take, where root has to see to it. */
+    @Throws(IOException::class) fun becomeLike(path: String, like: String)
+
     @Throws(IOException::class) fun delete(path: String, recursive: Boolean = true)
 
     @Throws(IOException::class) fun chmod(path: String, mode: Int)

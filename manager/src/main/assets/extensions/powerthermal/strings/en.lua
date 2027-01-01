@@ -43,4 +43,13 @@ return {
   battery = "Battery",
   battery_charging = "Charging",
   apply = "Apply",
+  charge_title = "Charging",
+  charge_limit = "Limit charging",
+  charge_limit_summary = "Until Shizuku is stopped or the phone restarts",
+  charge_stops_at = "Stop at",
+  cpu_title = "CPU limits",
+  cpu_note = "These last until Shizuku is stopped or the phone restarts. Protection against heat stays on, and the phone may change them itself.",
+  cpu_max = "Top speed, {1}",
+  cpu_governor = "Governor, {1}",
+  cpu_reset = "Back to the phone's own",
 }

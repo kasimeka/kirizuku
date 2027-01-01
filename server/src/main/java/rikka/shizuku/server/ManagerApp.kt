@@ -24,11 +24,13 @@ internal object ManagerApp {
         exitProcess(ServerConstants.MANAGER_APP_NOT_FOUND)
     }
 
+    fun starter(info: ApplicationInfo): File = File(info.nativeLibraryDir, "libshizuku.so")
+
     /** A short path for the USB start command instead of the APK's randomised folder; one rename, never missing. */
     @Synchronized
     fun linkStarter(manager: String) {
         val ai = applicationInfo(manager) ?: return
-        val starter = File(ai.nativeLibraryDir, "libshizuku.so")
+        val starter = starter(ai)
         val link = File(ServerConstants.STARTER_LINK)
         val staged = File(link.path + ".new")
         try {

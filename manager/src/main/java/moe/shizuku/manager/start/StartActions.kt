@@ -9,6 +9,7 @@ import moe.shizuku.manager.adb.Port
 import moe.shizuku.manager.ext.server.ServerEvents
 import moe.shizuku.manager.ktx.ensureWorkManager
 import moe.shizuku.manager.log.CancelReason
+import moe.shizuku.manager.manage.PowerControl
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.service.LockedBootStartService
 import moe.shizuku.manager.service.WatchdogService
@@ -49,6 +50,8 @@ internal fun letServerExit() {
         val _ = withTimeoutOrNull(EXTENSIONS_MS_MAX) { ServerEvents.awaitHeard() }
         // Not when a start was asked for meanwhile.
         if (ShizukuStateMachine.get() != STOPPING) return@launch
+        // After the extensions, which could still set a limit.
+        val _ = runCatching { PowerControl.restoreUnderRoot() }
         ShizukuStateMachine.tell(ExitSent)
         val _ = runCatching { sendServerAway() }
         // For a server that did not go, which nothing else reports.

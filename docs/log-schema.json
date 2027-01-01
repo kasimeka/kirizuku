@@ -27,6 +27,7 @@
             "locked_boot",
             "locked_boot_service",
             "log_cleared",
+            "network_hold",
             "pairing",
             "pairing_event",
             "pairing_native",
@@ -295,7 +296,8 @@
                     "stealth_prepare_failed",
                     "start_failure_dropped",
                     "shell_output_copy_failed",
-                    "power_action"
+                    "power_action",
+                    "power_not_restored"
                 ],
                 "required": true
             },
@@ -492,7 +494,9 @@
                     "interface_unreachable",
                     "interface_call_failed",
                     "reapply_failed",
-                    "reapplied"
+                    "reapplied",
+                    "wifi_rules_refused",
+                    "wifi_rules_reapplied"
                 ],
                 "required": true
             },
@@ -843,6 +847,17 @@
             }
         },
         "log_cleared": {},
+        "network_hold": {
+            "what": {
+                "type": "enum",
+                "values": [
+                    "released",
+                    "not_released",
+                    "ended_needs_wifi"
+                ],
+                "required": true
+            }
+        },
         "pairing": {
             "route": {
                 "type": "enum",

@@ -280,6 +280,7 @@ class FileJobRunner(private val store: FileStore, private val serverNow: () -> A
 
     private fun Job.replace(source: String, dest: String, isDirectory: Boolean, move: Boolean): Boolean {
         if (move && swapIn(source, dest)) return true
+        val skippedBefore = skipped
         val isPut =
             put(dest) { part ->
                 if (isDirectory) {
@@ -289,7 +290,8 @@ class FileJobRunner(private val store: FileStore, private val serverNow: () -> A
                     files.read(source).use { input -> files.write(part).use { pump(input, it) } }
                 }
             }
-        if (isPut && move) files.delete(source, recursive = true)
+        // What was left out is nowhere else.
+        if (isPut && move && skipped == skippedBefore) files.delete(source, recursive = true)
         return isPut
     }
 
@@ -298,6 +300,7 @@ class FileJobRunner(private val store: FileStore, private val serverNow: () -> A
         val part = hiddenBeside(dest)
         val isPut = runCatching {
             make(part)
+            if (!cancelled.get() && files.statRich(dest) != null) files.becomeLike(part, dest)
             !cancelled.get() &&
                 (swapIn(part, dest) || throw IOException("could not put ${File(dest).name} in its place"))
         }
@@ -342,7 +345,18 @@ class FileJobRunner(private val store: FileStore, private val serverNow: () -> A
         check(!listing.truncated) { "${File(source).name} holds more files than can be copied at once" }
         for (child in listing.entries) {
             if (cancelled.get()) return false
-            val _ = transfer(FsPath.join(source, child.name.display), dest, move)
+            when (child.kind) {
+                ModeBits.EntryKind.DIRECTORY,
+                ModeBits.EntryKind.REGULAR_FILE ->
+                    if (!transfer(FsPath.join(source, child.name.display), dest, move) && !cancelled.get()) skipped++
+                // Where a link leads is its owner's choice, and root reads everywhere; a pipe may never end.
+                ModeBits.EntryKind.SYMLINK,
+                ModeBits.EntryKind.SOCKET,
+                ModeBits.EntryKind.FIFO,
+                ModeBits.EntryKind.BLOCK_DEVICE,
+                ModeBits.EntryKind.CHAR_DEVICE,
+                ModeBits.EntryKind.UNKNOWN -> skipped++
+            }
         }
         if (cancelled.get()) return false
         if (move) {

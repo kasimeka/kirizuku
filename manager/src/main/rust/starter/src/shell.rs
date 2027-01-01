@@ -15,6 +15,7 @@ use crate::paths::{
 use crate::run::{Call, End, Failure, OldServers, PanicAt, Progress, Server, StarterRun, Watch, WatchEnd};
 use crate::say::{Line, Say};
 use crate::server::{APP_PROCESS, Abi, AppProcess, Build, ProcFiles, is_old_server};
+use crate::shutdown;
 use crate::sys::{self, Fd, Forked};
 
 /// Beside the server's spool (kirizuku-api's `Spool.SERVER_PATH`), in the shell user's device-encrypted directory:
@@ -51,7 +52,38 @@ const fn build(api_level: Option<u32>) -> Build {
     if cfg!(feature = "jdwp") { Build::Debug { api_level } } else { Build::Release }
 }
 
+/// Ends with the server that started it, until the shutdown comes: from then on the command is run to its end.
+fn run_at_shutdown(command: &CStr) -> ! {
+    if sys::end_with_parent(true) {
+        sys::wait_for_property(shutdown::PROPERTY);
+        let _ = sys::end_with_parent(false);
+        // Last, as a change of user takes the parent's hold away. Root would follow a link left in the shell's folder.
+        if Caller::of(sys::uid()) == Some(Caller::Root) && drop_powers(sys::take_drop_step).is_err() {
+            sys::exit(1)
+        }
+        let _ = sys::execvp(&[c"/system/bin/sh", c"-c", command]);
+    }
+    sys::exit(1)
+}
+
 pub fn run<'a>(args: impl Iterator<Item = &'a CStr> + Clone) -> ! {
+    if let Some(command) = shutdown::command(args.clone()) {
+        run_at_shutdown(command);
+    }
+    start(args)
+}
+
+/// Where the plain log goes: the first place that opens, as the shell user.
+fn open_plain_log(plan: &LogPlan) -> Option<(Fd, &Path)> {
+    sys::as_shell(|| {
+        for dir in &plan.dirs {
+            let _ = sys::mkdir(dir.as_cstr());
+        }
+        plan.candidates.iter().find_map(|path| Some((sys::open_log(path.as_cstr(), LOG_MAX_BYTES)?, path)))
+    })?
+}
+
+fn start<'a>(args: impl Iterator<Item = &'a CStr> + Clone) -> ! {
     let logger = Logger::new(Process::Starter, app_version(), SPOOL);
     let unit = Logger::begin();
 
@@ -70,14 +102,7 @@ pub fn run<'a>(args: impl Iterator<Item = &'a CStr> + Clone) -> ! {
         sys::leave_app();
     }
     // Before anything can fail, so the uid guard below is in the plain log too.
-    let opened = plan.as_ref().and_then(|plan| {
-        sys::as_shell(|| {
-            for dir in &plan.dirs {
-                let _ = sys::mkdir(dir.as_cstr());
-            }
-            plan.candidates.iter().find_map(|path| Some((sys::open_log(path.as_cstr(), LOG_MAX_BYTES)?, path)))
-        })?
-    });
+    let opened = plan.as_ref().and_then(open_plain_log);
     let (log, log_path) = opened.unzip();
     let out = Output { log };
     let mut progress = Progress {

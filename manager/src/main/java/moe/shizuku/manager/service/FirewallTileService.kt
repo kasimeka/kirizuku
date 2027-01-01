@@ -6,6 +6,7 @@ import androidx.compose.material.icons.outlined.Shield
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ext.appmanager.AppManager
 import moe.shizuku.manager.ext.appmanager.AppManagerFeature
+import moe.shizuku.manager.manage.AppFirewall
 import moe.shizuku.manager.manage.FirewallChain
 import moe.shizuku.manager.manage.LabSwitch
 
@@ -22,7 +23,7 @@ internal object FirewallSwitch : LabSwitch {
     override fun apply(context: Context, on: Boolean): Boolean? {
         if (!AppManager.isOn()) return null
         if (on && !AppManagerFeature.FIREWALL.isOn()) AppManagerFeature.FIREWALL.set(context, true)
-        val _ = FirewallChain.setOn(on)
+        val _ = AppFirewall.setInForce(context, on)
         return isOn()
     }
 }

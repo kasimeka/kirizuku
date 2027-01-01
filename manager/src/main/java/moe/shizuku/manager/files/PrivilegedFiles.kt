@@ -106,13 +106,14 @@ object PrivilegedFiles {
     private fun lines(listing: ParcelFileDescriptor): List<String> =
         ParcelFileDescriptor.AutoCloseInputStream(listing).bufferedReader().use { it.readLines() }
 
+    @Throws(IOException::class) fun realPath(path: String): String? = call { it.realPath(path) }
+
     @Throws(IOException::class)
     fun statRich(path: String): RichEntry? = call { it.statRich(path) }?.let(::parseRichLine)
 
     @Throws(IOException::class)
     fun search(query: FileQuery, isWanted: () -> Boolean, onFound: (FoundFile) -> Unit): TreeSearch.End {
-        val ownPackage = ShizukuApplication.appContext.packageName
-        val stream = call { it.search(query.root, query.text, query.showHidden, ownPackage) }
+        val stream = call { it.search(query.root, query.text, query.showHidden) }
         return ParcelFileDescriptor.AutoCloseInputStream(stream).bufferedReader().use { reader ->
             generateSequence { reader.readLine() }
                 .firstNotNullOfOrNull { line ->
@@ -155,6 +156,11 @@ object PrivilegedFiles {
 
     /** False means the caller has to copy instead. */
     @Throws(IOException::class) fun rename(from: String, to: String): Boolean = call { it.rename(from, to) }
+
+    @Throws(IOException::class)
+    fun becomeLike(path: String, like: String) {
+        val _ = call { it.becomeLike(path, like) }
+    }
 
     @Throws(IOException::class)
     fun delete(path: String, recursive: Boolean = true) {

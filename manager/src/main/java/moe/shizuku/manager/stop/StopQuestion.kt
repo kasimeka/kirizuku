@@ -21,20 +21,30 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.manage.NetworkHold
 import moe.shizuku.manager.manage.Signal
+import moe.shizuku.manager.manage.WifiFirewall
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.ConfirmDialog
 import moe.shizuku.manager.ui.component.PillButton
 
 /** What the user is told before a stop. */
-private data class Consequences(val ends: List<String>, val returnsAtBoot: Boolean, val needsWifi: Boolean)
+private data class Consequences(
+    val ends: List<String>,
+    val returnsAtBoot: Boolean,
+    val needsWifi: Boolean,
+    val pausesHold: Boolean,
+    val leavesWifiBlocks: Boolean,
+)
 
 private fun consequences(context: Context, mark: StopMark) =
     Consequences(
         ends = Background.endedBy(mark, context),
         returnsAtBoot = mark == StopMark.STOP && ShizukuSettings.startsOnBoot(),
         needsWifi = ShizukuReceiverStarter.nextStartNeedsWifi(),
+        pausesHold = NetworkHold.isSet(),
+        leavesWifiBlocks = WifiFirewall.outlivesStop(),
     )
 
 /** Asks, stops, and says so when hiding stands in the way. [onDone] hears whether it was stopped. */
@@ -105,6 +115,8 @@ private fun ConsequencesText(mark: StopMark, told: Consequences) {
             )
         )
         if (told.needsWifi) Text(stringResource(R.string.stop_needs_wifi))
+        if (told.leavesWifiBlocks) Text(stringResource(R.string.stop_leaves_wifi_blocks))
+        if (told.pausesHold) Text(stringResource(R.string.stop_pauses_hold))
     }
 }
 

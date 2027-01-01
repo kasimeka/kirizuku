@@ -72,6 +72,15 @@ internal val CAPABILITY_TEXTS: Map<Capability, CapabilityText> =
         Capability.SHORTCUTS to CapabilityText(R.string.capability_shortcuts, R.string.capability_shortcuts_summary),
         Capability.NOTIFICATIONS to
             CapabilityText(R.string.capability_notifications, R.string.capability_notifications_summary),
+        Capability.NETWORK_HOLD to
+            CapabilityText(R.string.capability_network_hold, R.string.capability_network_hold_summary),
+        Capability.FIREWALL_ROOT to
+            CapabilityText(R.string.capability_firewall_root, R.string.capability_firewall_root_summary),
+        Capability.POWER_CONTROL to
+            CapabilityText(R.string.capability_power_control, R.string.capability_power_control_summary),
+        Capability.FILES_ROOT to CapabilityText(R.string.capability_files_root, R.string.capability_files_root_summary),
+        Capability.SCREENSHOT_SECURE to
+            CapabilityText(R.string.capability_screenshot_secure, R.string.capability_screenshot_secure_summary),
         Capability.SWITCH to CapabilityText(R.string.capability_switch, R.string.capability_switch_summary),
     )
 

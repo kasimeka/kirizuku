@@ -1,9 +1,18 @@
 package moe.shizuku.manager.manage
 
+import android.content.Context
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.FirewallEvent
@@ -27,8 +36,36 @@ import moe.shizuku.manager.log.Log
  * design, not kept on for the device.
  */
 object LabsReapply {
+    /** Android may still be starting, and then refuses. */
+    private const val TRIES = 3
+    private const val TRY_AGAIN_MS = 5_000L
+
+    /** Far beyond what the commands of a list of every app take. */
+    private const val PUT_BACK_MS_MAX = 600_000L
+
+    private enum class Rules {
+        /** Since a server came up, until they were all tried. */
+        PENDING,
+        RESTORED,
+        INCOMPLETE,
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val rules = MutableStateFlow(Rules.PENDING)
+    private val job = AtomicReference<Job?>()
+
+    /** Whether every firewall rule is in force again since the server came up. */
+    fun areRulesRestored(): Boolean = rules.value == RESTORED
+
+    /** A server came up, and [putBack] is about to be called for it. */
+    fun expect() {
+        rules.value = PENDING
+    }
+
+    /** Returns once [putBack] is through. */
+    suspend fun awaitPutBack() {
+        val _ = withTimeoutOrNull(PUT_BACK_MS_MAX) { rules.first { it != PENDING } }
+    }
 
     /**
      * Forgets the records of users confirmed gone, which needs the shell too, then looks at the firewall list and puts
@@ -39,15 +76,42 @@ object LabsReapply {
      */
     fun putBack() {
         val context = ShizukuApplication.appContext
+        expect()
 
-        scope.launch {
-            val _ = runCatching { UserRecords.forgetDeletedUsers() }
-            if (FirewallList.readFirewallBlocked().isEmpty()) return@launch
-            val restored =
-                runCatching { AppFirewall.reapplyNetworkBlocked(context) }
-                    .onFailure { Log.event(FirewallEvent(REAPPLY_FAILED, error = ErrorClass.of(it))) }
-                    .getOrDefault(0)
-            Log.event(FirewallEvent(REAPPLIED, count = restored))
-        }
+        WifiFirewall.watch(context)
+        val before = job.getAndSet(null)
+        job.set(
+            scope.launch {
+                // One of an earlier server would answer for this one.
+                before?.cancelAndJoin()
+                val _ = runCatching { UserRecords.forgetDeletedUsers() }
+                ensureActive()
+                var isDone = putBackBlocks(context)
+                repeat(TRIES - 1) {
+                    if (isDone) return@repeat
+                    delay(TRY_AGAIN_MS)
+                    isDone = putBackBlocks(context)
+                }
+                ensureActive()
+                rules.value = if (isDone) RESTORED else INCOMPLETE
+            }
+        )
+    }
+
+    private fun putBackBlocks(context: Context): Boolean {
+        val isWifiInForce =
+            runCatching { WifiFirewall.reapply(context) }
+                .onFailure { Log.event(FirewallEvent(REAPPLY_FAILED, error = ErrorClass.of(it))) }
+                .getOrDefault(false)
+        return putBackPlatformBlocks(context) && isWifiInForce
+    }
+
+    private fun putBackPlatformBlocks(context: Context): Boolean {
+        if (FirewallList.readFirewallBlocked().isEmpty()) return true
+        return runCatching { AppFirewall.reapplyNetworkBlocked(context) }
+            .onSuccess { Log.event(FirewallEvent(REAPPLIED, count = it.count)) }
+            .onFailure { Log.event(FirewallEvent(REAPPLY_FAILED, error = ErrorClass.of(it))) }
+            .getOrNull()
+            ?.isWhole == true
     }
 }

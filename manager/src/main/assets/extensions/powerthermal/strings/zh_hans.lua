@@ -43,4 +43,13 @@ return {
   battery_charging = "充电中",
   apply = "应用",
   power_sconfig = "sconfig",
+  charge_title = "充电",
+  charge_limit = "限制充电",
+  charge_limit_summary = "直到 Shizuku 停止或手机重启",
+  charge_stops_at = "充到",
+  cpu_title = "CPU 限制",
+  cpu_note = "在 Shizuku 停止或手机重启前有效。过热保护仍然开启，手机也可能自行更改这些设置。",
+  cpu_max = "最高速度，{1}",
+  cpu_governor = "调速器，{1}",
+  cpu_reset = "恢复手机默认值",
 }

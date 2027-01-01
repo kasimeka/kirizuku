@@ -16,6 +16,7 @@ mod say;
 mod server;
 #[cfg(target_os = "android")]
 mod shell;
+mod shutdown;
 #[cfg(target_os = "android")]
 mod sys;
 mod text;

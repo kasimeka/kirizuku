@@ -85,11 +85,11 @@ fn write_file(path: &CStr, bytes: &[u8]) -> Result<(), Errno> {
     if fd < 0 { Err(errno()) } else { Fd(fd).write_all(bytes) }
 }
 
-/// Has KernelSU refuse this process, and all that it starts, a way back to root: its `su` goes by the app that started
-/// the server, whatever user that became. None when the kernel has no KernelSU to ask, else whether it agreed, which one
+/// Has `KernelSU` refuse this process, and all that it starts, a way back to root: its `su` goes by the app that started
+/// the server, whatever user that became. None when the kernel has no `KernelSU` to ask, else whether it agreed, which one
 /// older than its version 3 does not. `run-as` keeps working.
 pub fn give_up_kernelsu() -> Option<bool> {
-    /// `KSU_INSTALL_MAGIC1` and `2` of KernelSU's `uapi/supercall.h`. Any other kernel refuses a reboot it does not
+    /// `KSU_INSTALL_MAGIC1` and `2` of `KernelSU`'s `uapi/supercall.h`. Any other kernel refuses a reboot it does not
     /// know the first number of.
     const MAGIC: [libc::c_ulong; 2] = [0xDEAD_BEEF, 0xCAFE_BABE];
     /// `KSU_IOCTL_DISABLE_ESCAPE_TO_ROOT`, which is `_IO('K', 21)`.
@@ -398,6 +398,36 @@ pub fn clear_umask() {
 pub fn setenv(name: &CStr, value: &CStr) -> Result<(), Errno> {
     // SAFETY: both are C strings, and the process is single-threaded, so nothing reads the environment meanwhile.
     check(unsafe { libc::setenv(name.as_ptr(), value.as_ptr(), 1) })
+}
+
+/// Whether this process is killed once the thread that started it ends. False when that could not be set, or when the
+/// parent has ended already.
+pub fn end_with_parent(ends: bool) -> bool {
+    const INIT: c_int = 1;
+    let signal = if ends { libc::SIGKILL } else { 0 };
+    // SAFETY: both calls take and return numbers.
+    unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, signal, 0, 0, 0) == 0 && libc::getppid() != INIT }
+}
+
+/// Sleeps until the property `name` has a value.
+pub fn wait_for_property(name: &CStr) {
+    unsafe extern "C" {
+        /// With no property, waits for a change of any: one that was never set is nothing to wait for.
+        fn __system_property_wait(
+            property: *const libc::c_void,
+            old_serial: u32,
+            new_serial: *mut u32,
+            timeout: *const libc::timespec,
+        ) -> bool;
+    }
+    let mut value = [0 as c_char; libc::PROP_VALUE_MAX as usize];
+    let mut serial = 0;
+    // SAFETY: `name` is a C string, and `value` has the room that the call may write.
+    while unsafe { libc::__system_property_get(name.as_ptr(), value.as_mut_ptr()) } == 0 {
+        // The first wait returns at once, as no serial is 0, so a value set since the look above is not missed.
+        // SAFETY: `serial` is a number the call may write, and the two nulls are allowed.
+        unsafe { __system_property_wait(core::ptr::null(), serial, &raw mut serial, core::ptr::null()) };
+    }
 }
 
 /// Replaces this process with `args[0]`, or returns why it could not.

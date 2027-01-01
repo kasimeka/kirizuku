@@ -8,6 +8,9 @@ import android.system.StructStat
 import java.io.File
 import java.io.IOException
 
+internal val ErrnoException.meansRefused: Boolean
+    get() = errno == OsConstants.EACCES || errno == OsConstants.EPERM
+
 internal val ErrnoException.meansAbsent: Boolean
     get() = errno == OsConstants.ENOENT || errno == OsConstants.ENOTDIR
 

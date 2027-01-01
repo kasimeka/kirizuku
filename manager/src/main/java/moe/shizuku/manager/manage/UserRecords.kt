@@ -11,11 +11,14 @@ import moe.shizuku.manager.users.users
 object UserRecords {
 
     fun forgetDeletedUsers() {
-        val named = (HidingLists.appsOnLists() + PinnedApps.all() + BlockedGates.allKept()).users()
+        val named =
+            (HidingLists.appsOnLists() + PinnedApps.all() + BlockedGates.allKept() + FirewallList.readWifiBlocked())
+                .users()
         val gone = Users.deletedAmong(named)
         if (gone.isEmpty()) return
         HidingLists.forgetUsers(gone)
         PinnedApps.forgetUsers(gone)
         BlockedGates.forgetUsers(gone)
+        WifiFirewall.forgetUsers(gone)
     }
 }

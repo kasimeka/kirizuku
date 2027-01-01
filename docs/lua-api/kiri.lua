@@ -9,12 +9,15 @@
 ---| "clipboard.read"
 ---| "appops"
 ---| "firewall"
+---| "firewall.root"
+---| "network.hold"
 ---| "display"
 ---| "rotation"
 ---| "forcedark"
 ---| "ringer"
 ---| "power.actions"
 ---| "power.thermal"
+---| "power.control"
 ---| "device.info"
 ---| "monet"
 ---| "accessibility"
@@ -23,6 +26,7 @@
 ---| "activities"
 ---| "files.read"
 ---| "files.write"
+---| "files.root"
 ---| "installer"
 ---| "mergesplits"
 ---| "wifi"
@@ -32,6 +36,7 @@
 ---| "prefs"
 ---| "pins"
 ---| "screenshot"
+---| "screenshot.secure"
 ---| "server.events"
 ---| "settings"
 ---| "settings.any_read"
@@ -1071,6 +1076,13 @@ function ui.drawer(props) end
 ---@class KiriFilesStatus
 ---@field access "privileged" | "local" `privileged` reads what Shizuku can, `local` only what the app itself can.
 
+---@class KiriSystemPartitions
+---@field writable boolean
+---@field root boolean Whether Shizuku runs as root, without which nothing can be changed.
+
+---@class KiriSystemWritableArgs
+---@field writable boolean
+
 ---@class KiriStorage
 ---@field path string
 ---@field label string
@@ -1271,16 +1283,24 @@ function ui.drawer(props) end
 ---@field gate_on boolean Whether the rules are put back after a restart.
 ---@field chain_on boolean? Whether Android enforces them right now; absent when unknown.
 ---@field blocked_count integer
+---@field wifi_supported boolean Whether `set_wifi_blocked` works now, as Shizuku runs as root.
+---@field rules_restored boolean Whether every rule is back in force since Shizuku started. `on_server_changed` runs for `started` once this is known.
 
 ---@class KiriFirewallRule : KiriApp
 ---@field blocked boolean
 ---@field mobile_only boolean Blocked on mobile data only.
+---@field wifi_blocked boolean Blocked on Wi-Fi.
 
 ---@class KiriFirewallSetBlockedArgs : KiriAppArgs
 ---@field blocked boolean
 
 ---@class KiriFirewallSetMobileOnlyArgs : KiriAppArgs
 ---@field mobile_only boolean
+
+---@class KiriNetworkHoldStatus
+---@field supported boolean Whether `set` works now: Shizuku runs, and can start offline.
+---@field is_set boolean Whether this extension has a hold.
+---@field waiting boolean Whether the phone is offline now and waits for this extension.
 
 ---@class KiriForceDarkStatus
 ---@field enabled boolean
@@ -1456,6 +1476,31 @@ function ui.drawer(props) end
 ---@class KiriRebootArgs
 ---@field mode KiriRebootMode? `normal` when left out.
 
+---@class KiriCharging
+---@field supported boolean Whether the phone has a limit that is safe to set, and Shizuku runs as root.
+---@field limit_percent integer? Absent when it charges fully.
+
+---@class KiriChargeLimitArgs
+---@field percent integer? From 50 to 95. Charges fully when left out.
+
+---@class KiriCpu
+---@field supported boolean Whether Shizuku runs as root and the phone can be changed.
+---@field clusters KiriCpuPolicy[]
+
+---@class KiriCpuPolicy
+---@field policy integer
+---@field first_core integer
+---@field last_core integer
+---@field governor string
+---@field governors string[]
+---@field max_khz integer
+---@field frequencies_khz integer[] What `max_khz` can be, lowest first.
+
+---@class KiriCpuArgs
+---@field policy integer
+---@field max_khz integer?
+---@field governor string?
+
 ---@class KiriPrefsGetArgs
 ---@field key string At most 256 characters.
 ---@field default any
@@ -1493,8 +1538,14 @@ function ui.drawer(props) end
 ---@class KiriScreenshotStatus
 ---@field shizuku_running boolean
 ---@field always_allowed boolean Whether a hook, which cannot ask, may take one.
+---@field protected_supported boolean Whether `protected` works now, as Shizuku runs as root.
+---@field protected_always_allowed boolean Whether a hook may take one with `protected`.
+
+---@class KiriScreenshotCheckArgs
+---@field public protected boolean? Ask for `screenshot.secure` too, as `take` does with it.
 
 ---@class KiriScreenshotTakeArgs
+---@field public protected boolean? Show protected windows too, which needs `screenshot.secure` as well. `unavailable` without root.
 ---@field sound boolean? Play the shutter sound, unless the phone is on silent or vibrate. Off by default.
 
 ---@class KiriScreenshot
@@ -1502,6 +1553,7 @@ function ui.drawer(props) end
 ---@field name string A file name for it that no other screenshot has.
 ---@field width_px integer
 ---@field height_px integer
+---@field contains_protected boolean? Whether a protected window is in it; absent when `protected` was not set.
 
 ---@class KiriStorageWriteArgs
 ---@field name string A file name. One that is there is replaced once the new one is whole.
@@ -2136,6 +2188,9 @@ function display.reset(args) end
 ---@field operation KiriEnum<KiriFileOperation> | { copy: "copy", move: "move", delete: "delete", archive: "archive", extract: "extract" }
 ---@field order KiriEnum<KiriSortOrder> | { ascending: "ascending", descending: "descending" }
 ---@field sort KiriEnum<KiriFileSort> | { name: "name", modified: "modified", size: "size", extension: "extension" }
+--- While Shizuku runs as root, a path outside the shared storage and `/data/local/tmp` needs `files.root` beside
+--- `files.read` or `files.write`, but for `/` itself and for reading the system's partitions. `denied` is the answer
+--- without it. Over ADB, Android decides.
 local files = {}
 
 --- Needs `files.read`.
@@ -2146,19 +2201,19 @@ function files.status() end
 ---@return KiriOk<KiriStorage[]> | KiriErr
 function files.storages() end
 
---- Needs `files.read`, and asks the user.
+--- Needs `files.read` and maybe `files.root`, and asks the user.
 ---@param args KiriFileListArgs
 ---@return KiriOk<KiriFilePage> | KiriErr
 function files.list(args) end
 
 --- The names alone, up to 16384 in one page.
---- Needs `files.read`, and asks the user.
+--- Needs `files.read` and maybe `files.root`, and asks the user.
 ---@param args KiriFolderArgs
 ---@return KiriOk<KiriPage<string>> | KiriErr
 function files.names(args) end
 
 --- Starts to look for files by name, the nearest folders first. Read what it finds with `kiri.files.found`.
---- Needs `files.read`, and asks the user.
+--- Needs `files.read` and maybe `files.root`, and asks the user.
 ---@param args KiriSearchArgs
 ---@return KiriOk<KiriSearchStarted> | KiriErr
 function files.search(args) end
@@ -2181,42 +2236,42 @@ function files.found_paths(args) end
 ---@return KiriOk<nil> | KiriErr
 function files.stop_search(args) end
 
---- Needs `files.read`, and asks the user.
+--- Needs `files.read` and maybe `files.root`, and asks the user.
 ---@param args KiriPathArgs
 ---@return KiriOk<KiriFileEntry> | KiriErr
 function files.stat(args) end
 
 --- The first 64 KiB.
---- Needs `files.read`, and asks the user.
+--- Needs `files.read` and maybe `files.root`, and asks the user.
 ---@param args KiriPreviewArgs
 ---@return KiriOk<KiriTextPreview | KiriBinaryPreview> | KiriErr
 function files.preview(args) end
 
 --- A text file of at most 256 KiB, whole.
---- Needs `files.read`, and asks the user.
+--- Needs `files.read` and maybe `files.root`, and asks the user.
 ---@param args KiriPathArgs
 ---@return KiriOk<string> | KiriErr
 function files.read_text(args) end
 
---- Needs `files.read`, and asks the user.
+--- Needs `files.read` and maybe `files.root`, and asks the user.
 ---@param args KiriArchiveEntriesArgs
 ---@return KiriOk<KiriArchivePage> | KiriErr
 function files.archive_entries(args) end
 
 --- Hands the file to another app, which may read it while its screen is open.
---- Needs `files.read`, and asks the user.
+--- Needs `files.read` and maybe `files.root`, and asks the user.
 ---@param args KiriOpenWithArgs
 ---@return KiriOk<nil> | KiriErr
 function files.open_with(args) end
 
 --- Lets the user pick an app to send the files to, which may read them.
---- Needs `files.read`, and asks the user.
+--- Needs `files.read` and maybe `files.root`, and asks the user.
 ---@param args KiriShareFilesArgs
 ---@return KiriOk<nil> | KiriErr
 function files.share(args) end
 
 --- A file of any size, to be read in pieces or sent on.
---- Needs `files.read`, and asks the user.
+--- Needs `files.read` and maybe `files.root`, and asks the user.
 ---@param args KiriPathArgs
 ---@return KiriOk<KiriOpenedStream> | KiriErr
 function files.open(args) end
@@ -2227,48 +2282,48 @@ function files.open(args) end
 function files.can_install(args) end
 
 --- Hands packages to the app's installer, where the user goes on.
---- Needs `files.read`, and asks the user.
+--- Needs `files.read` and maybe `files.root`, and asks the user.
 ---@param args KiriInstallFilesArgs
 ---@return KiriOk<nil> | KiriErr
 function files.install(args) end
 
---- Needs `files.write`, and asks the user.
+--- Needs `files.write` and maybe `files.root`, and asks the user.
 ---@param args KiriPathArgs
 ---@return KiriOk<nil> | KiriErr
 function files.mkdir(args) end
 
---- Needs `files.write`, and asks the user.
+--- Needs `files.write` and maybe `files.root`, and asks the user.
 ---@param args KiriPathArgs
 ---@return KiriOk<nil> | KiriErr
 function files.create_file(args) end
 
---- Needs `files.write`, and asks the user.
+--- Needs `files.write` and maybe `files.root`, and asks the user.
 ---@param args KiriRenameArgs
 ---@return KiriOk<nil> | KiriErr
 function files.rename(args) end
 
---- Needs `files.write`, and asks the user.
+--- Needs `files.write` and maybe `files.root`, and asks the user.
 ---@param args KiriChmodArgs
 ---@return KiriOk<nil> | KiriErr
 function files.chmod(args) end
 
---- Needs `files.write`, and asks the user.
+--- Needs `files.write` and maybe `files.root`, and asks the user.
 ---@param args KiriChownArgs
 ---@return KiriOk<nil> | KiriErr
 function files.chown(args) end
 
 --- Of any size: the bytes go from the stream to the file without passing through Lua.
---- Needs `files.write`, and asks the user.
+--- Needs `files.write` and maybe `files.root`, and asks the user.
 ---@param args KiriFilesWriteArgs
 ---@return KiriOk<KiriBytesWritten> | KiriErr
 function files.write(args) end
 
---- Needs `files.write`, and asks the user.
+--- Needs `files.write` and maybe `files.root`, and asks the user.
 ---@param args KiriWriteTextArgs
 ---@return KiriOk<nil> | KiriErr
 function files.write_text(args) end
 
---- Needs `files.write`, and asks the user.
+--- Needs `files.write` and maybe `files.root`, and asks the user.
 ---@param args KiriFileJobRequest
 ---@return KiriOk<KiriJobStarted> | KiriErr
 function files.start(args) end
@@ -2288,6 +2343,19 @@ function files.resolve(args) end
 ---@param args KiriJobArgs
 ---@return KiriOk<nil> | KiriErr
 function files.cancel(args) end
+
+--- Whether the system's partitions can be written to, which a restart of the phone ends.
+--- Needs `files.root`.
+---@return KiriOk<KiriSystemPartitions> | KiriErr
+function files.system() end
+
+--- Makes the system's partitions writable, or read-only again. Strongly advised against: one wrong file, and the phone
+--- no longer starts. A module that mounts over the partition does the same and can be taken out. `unsupported` is the
+--- answer where the phone cannot, with the reason.
+--- Needs `files.root`, and asks the user.
+---@param args KiriSystemWritableArgs
+---@return KiriOk<nil> | KiriErr
+function files.set_system_writable(args) end
 
 ---@class KiriFirewallNamespace
 local firewall = {}
@@ -2320,6 +2388,13 @@ function firewall.set_chain(args) end
 ---@param args KiriEnabledArgs
 ---@return KiriOk<nil> | KiriErr
 function firewall.set_gate(args) end
+
+--- Needs a server that runs as root. Blocks the app on Wi-Fi, whatever its other rules say, until the phone restarts;
+--- Shizuku blocks it again as soon as it runs. What goes through a VPN is the VPN app's.
+--- Needs `firewall.root`, and asks the user.
+---@param args KiriFirewallSetBlockedArgs
+---@return KiriOk<nil> | KiriErr
+function firewall.set_wifi_blocked(args) end
 
 ---@class KiriForceDarkNamespace
 local force_dark = {}
@@ -2478,6 +2553,32 @@ function monet.apply_preset(args) end
 ---@return KiriOk<KiriMonetApplied> | KiriErr
 function monet.apply_wallpaper() end
 
+---@class KiriNetworkHoldNamespace
+local network_hold = {}
+
+--- Needs `network.hold`.
+---@return KiriOk<KiriNetworkHoldStatus> | KiriErr
+function network_hold.status() end
+
+--- From now on the phone turns Wi-Fi and mobile data off as it shuts down, and those that were on come back once every
+--- extension with a hold has called `ready`. `unavailable` when Shizuku cannot start offline, and `denied` without the
+--- permission for good. An empty battery, a forced restart and a soft one are not covered. Lasts until `unset`; a second
+--- call changes nothing.
+--- Needs `network.hold`, and asks the user.
+---@return KiriOk<nil> | KiriErr
+function network_hold.set() end
+
+--- This extension is done for this restart; its hold stays for the next one. Call it after each start of Shizuku, from
+--- `on_server_changed`. Does nothing when the phone does not wait for it.
+--- Needs `network.hold`.
+---@return KiriOk<nil> | KiriErr
+function network_hold.ready() end
+
+--- Gives the hold up for good: the phone no longer waits for this extension, now or after a later restart.
+--- Needs `network.hold`.
+---@return KiriOk<nil> | KiriErr
+function network_hold.unset() end
+
 ---@class KiriNotificationsNamespace
 local notifications = {}
 
@@ -2536,6 +2637,34 @@ function power.screen_off() end
 --- Needs `power.actions`, and asks the user.
 ---@return KiriOk<nil> | KiriErr
 function power.restart_system_ui() end
+
+--- Needs `power.control`.
+---@return KiriOk<KiriCharging> | KiriErr
+function power.charging() end
+
+--- Needs a server that runs as root, and a phone whose charger stops by itself: `unsupported` on any other. Ends when
+--- Shizuku is stopped and when the phone restarts.
+--- Needs `power.control`, and asks the user.
+---@param args KiriChargeLimitArgs
+---@return KiriOk<KiriCharging> | KiriErr
+function power.set_charge_limit(args) end
+
+--- Needs `power.control`.
+---@return KiriOk<KiriCpu> | KiriErr
+function power.cpu() end
+
+--- Needs a server that runs as root. What is left out stays as it is. The phone's own protection against heat goes on,
+--- and may hold the speed lower. When the phone keeps one of the two and not the other, the answer is `failed`, and
+--- `reset_cpu` takes back the one it kept. Ends when Shizuku is stopped and when the phone restarts.
+--- Needs `power.control`, and asks the user.
+---@param args KiriCpuArgs
+---@return KiriOk<KiriCpu> | KiriErr
+function power.set_cpu(args) end
+
+--- Gives every cluster back the governor it had before the first `set_cpu`, and lifts the limits that were set.
+--- Needs `power.control`, and asks the user.
+---@return KiriOk<KiriCpu> | KiriErr
+function power.reset_cpu() end
 
 ---@class KiriPrefsNamespace
 local prefs = {}
@@ -2613,13 +2742,15 @@ local screenshot = {}
 function screenshot.status() end
 
 --- Asks for the permission without taking a screenshot, for a hook that takes them later.
---- Needs `screenshot`, and asks the user.
+--- Needs `screenshot` and maybe `screenshot.secure`, and asks the user.
+---@param args? KiriScreenshotCheckArgs
 ---@return KiriOk<nil> | KiriErr
-function screenshot.check() end
+function screenshot.check(args) end
 
 --- Takes one and hands it over; where it goes is up to the extension. The screen lights up each time, which nothing
---- can turn off, and protected windows are black in it.
---- Needs `screenshot`, and asks the user.
+--- can turn off. Protected windows are black in it, unless `protected` is set and Shizuku runs as root; a video under
+--- hardware protection stays black even then.
+--- Needs `screenshot` and maybe `screenshot.secure`, and asks the user.
 ---@param args? KiriScreenshotTakeArgs
 ---@return KiriOk<KiriScreenshot> | KiriErr
 function screenshot.take(args) end
@@ -2916,6 +3047,7 @@ function wifi.import_backup(args) end
 ---@field installer KiriInstallerNamespace
 ---@field logcat KiriLogcatNamespace
 ---@field monet KiriMonetNamespace
+---@field network_hold KiriNetworkHoldNamespace
 ---@field notifications KiriNotificationsNamespace
 ---@field storage KiriStorageNamespace
 ---@field gallery KiriGalleryNamespace

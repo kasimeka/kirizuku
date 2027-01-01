@@ -4,6 +4,7 @@ import android.os.Environment
 import java.io.IOException
 import java.io.InputStream
 import moe.shizuku.manager.ext.app.OPENED_MAX
+import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.stored.copyAll
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.ext.vm.asMapOrNull
@@ -22,6 +23,7 @@ import moe.shizuku.manager.files.FsPath
 import moe.shizuku.manager.files.ModeBits
 import moe.shizuku.manager.files.PrivatePaths
 import moe.shizuku.manager.files.PrivilegedFiles
+import moe.shizuku.manager.manage.SystemPartitions
 import moe.shizuku.manager.toolbox.files.FileKind
 import moe.shizuku.manager.toolbox.files.editableText
 import moe.shizuku.manager.toolbox.files.fileKindIconName
@@ -68,6 +70,7 @@ internal fun filesApi(
     apiNamespace("files") {
         on("status") { record("access" to handover.access().wire.lua()) }
         on("storages") { storages() }
+        system()
         folders(files)
         search(searches)
         contents(files)
@@ -76,9 +79,51 @@ internal fun filesApi(
         fileJobs(files, jobs, handover)
     }
 
+private fun reading(reach: Reach = Reach.LOOK): ApiNeeds = {
+    needsOf(Capability.FILES_READ, listOf(args.path("path").value to reach))
+}
+
+private fun readingEach(): ApiNeeds = {
+    needsOf(Capability.FILES_READ, args.paths("paths").map { it.value to Reach.LOOK })
+}
+
+private fun changing(vararg names: String): ApiNeeds = {
+    needsOf(Capability.FILES_WRITE, names.map { args.path(it).value to Reach.CHANGE })
+}
+
+private fun ApiCall.jobPaths(): List<Pair<String, Reach>> {
+    val op = args.choice("op", FileJobRunner.Op.entries) { it.wire }
+    val target = if (op == FileJobRunner.Op.DELETE) null else args.path("target").value to Reach.CHANGE
+    val sources =
+        when (op) {
+            FileJobRunner.Op.COPY,
+            FileJobRunner.Op.ARCHIVE -> args.paths("paths").map { it.value to Reach.READ_ALL }
+            FileJobRunner.Op.MOVE,
+            FileJobRunner.Op.DELETE -> args.paths("paths").map { it.value to Reach.CHANGE }
+            FileJobRunner.Op.EXTRACT -> listOf(args.path("path").value to Reach.LOOK)
+            FileJobRunner.Op.SAVE -> emptyList()
+        }
+    return sources + listOfNotNull(target)
+}
+
+private fun ApiNamespaceBuilder.system() {
+    on("system") {
+        val isRoot = isServerRoot()
+        record("writable" to (isRoot && SystemPartitions.isWritable()).lua(), "root" to isRoot.lua())
+    }
+    onChecked("set_system_writable", { requireRoot() }) {
+        val writable = args.flag("writable")
+        when (val change = SystemPartitions.setWritable(writable)) {
+            SystemPartitions.Change.Done -> LuaValue.Nil
+            is SystemPartitions.Change.Impossible -> refuse(ApiErrorCode.UNSUPPORTED, change.reason)
+            SystemPartitions.Change.Refused -> refuse(ApiErrorCode.FAILED, "Android did not allow it")
+        }
+    }
+}
+
 private fun ApiNamespaceBuilder.folders(files: FileStore) {
     val pages = DirectoryPages(serverNow = { Shizuku.binder }) { path -> files.listRich(path) }
-    on("list") {
+    onNeeding("list", reading()) {
         val path = args.path("path").value
         val page = pages.read(path, args, LIST_ROWS_MAX, refresh = args.flagOrNull("refresh") == true)
         record(
@@ -88,7 +133,7 @@ private fun ApiNamespaceBuilder.folders(files: FileStore) {
             "truncated" to page.truncated.lua(),
         )
     }
-    on("names") {
+    onNeeding("names", reading()) {
         val page = pages.read(args.path("path").value, args, NAMES_MAX, refresh = false)
         record(
             "items" to page.entries.lua { it.name.display.lua() },
@@ -96,14 +141,14 @@ private fun ApiNamespaceBuilder.folders(files: FileStore) {
             "total" to page.total.lua(),
         )
     }
-    on("stat") {
+    onNeeding("stat", reading()) {
         val path = args.path("path")
         entryRecord(files.existing(path.value), path.parent)
     }
 }
 
 private fun ApiNamespaceBuilder.search(searches: FileSearches) {
-    on("search") {
+    onNeeding("search", reading(Reach.READ_ALL)) {
         val text = args.text("query").trim()
         if (text.isEmpty()) refuse(ApiErrorCode.INVALID, "'query' is empty")
         val query = FileQuery(args.path("path").value, text, showHidden = args.flagOrNull("show_hidden") == true)
@@ -141,7 +186,7 @@ private fun FileSearches.Snapshot.lua(request: PageRequest, encode: (FoundFile) 
 }
 
 private fun ApiNamespaceBuilder.contents(files: FileStore) {
-    on("preview") {
+    onNeeding("preview", reading()) {
         val bytes = files.head(args.path("path").value, PREVIEW_BYTES_MAX)
         if (0.toByte() in bytes && args.flagOrNull("as_text") != true) {
             record("kind" to "binary".lua())
@@ -153,7 +198,7 @@ private fun ApiNamespaceBuilder.contents(files: FileStore) {
             )
         }
     }
-    on("read_text") {
+    onNeeding("read_text", reading()) {
         val path = args.path("path")
         val bytes = files.head(path.value, READ_TEXT_BYTES_MAX + 1)
         if (bytes.size > READ_TEXT_BYTES_MAX) {
@@ -162,8 +207,8 @@ private fun ApiNamespaceBuilder.contents(files: FileStore) {
         // Shown as text it is not, a file would be saved as that text too.
         editableText(bytes)?.lua() ?: refuse(ApiErrorCode.UNSUPPORTED, "${path.name} is not a text file")
     }
-    on("open") { record("stream" to handOver(files.read(args.path("path").value)).lua()) }
-    on("archive_entries") {
+    onNeeding("open", reading()) { record("stream" to handOver(files.read(args.path("path").value)).lua()) }
+    onNeeding("archive_entries", reading()) {
         val path = args.path("path")
         val format = files.archiveFormat(path)
         val list = { files.read(path.value).use { ArchiveCodec.list(it, format) } }
@@ -181,7 +226,7 @@ private fun ApiNamespaceBuilder.contents(files: FileStore) {
 }
 
 private fun ApiNamespaceBuilder.otherApps(files: FileStore, handover: FileHandover) {
-    on("open_with") {
+    onNeeding("open_with", reading()) {
         val path = args.path("path")
         val _ = files.existing(path.value)
         val opened =
@@ -193,7 +238,7 @@ private fun ApiNamespaceBuilder.otherApps(files: FileStore, handover: FileHandov
             )
         if (opened) LuaValue.Nil else refuse(ApiErrorCode.UNSUPPORTED, "no app opens ${path.name}")
     }
-    on("share") {
+    onNeeding("share", readingEach()) {
         val paths = args.paths("paths", SHARE_PATHS_MAX)
         paths.forEach {
             if (files.existing(it.value).opensAsDirectory) refuse(ApiErrorCode.UNSUPPORTED, "${it.name} is a folder")
@@ -202,7 +247,7 @@ private fun ApiNamespaceBuilder.otherApps(files: FileStore, handover: FileHandov
         LuaValue.Nil
     }
     on("can_install") { (handover.hasInstaller() && isInstallerPackage(args.text("name"))).lua() }
-    on("install") {
+    onNeeding("install", readingEach()) {
         val paths = args.paths("paths", INSTALL_PATHS_MAX)
         if (!handover.hasInstaller()) refuse(ApiErrorCode.UNSUPPORTED, "the installer is switched off")
         paths
@@ -215,17 +260,17 @@ private fun ApiNamespaceBuilder.otherApps(files: FileStore, handover: FileHandov
 }
 
 private fun ApiNamespaceBuilder.changes(files: FileStore) {
-    on("mkdir") {
+    onNeeding("mkdir", changing("path")) {
         val path = files.free(args.path("path"))
         files.mkdir(path)
         LuaValue.Nil
     }
-    on("create_file") {
+    onNeeding("create_file", changing("path")) {
         val path = files.free(args.path("path"))
         files.createFile(path)
         LuaValue.Nil
     }
-    on("rename") {
+    onNeeding("rename", changing("from", "to")) {
         val from = args.path("from")
         val to = args.path("to")
         val _ = files.existing(from.value)
@@ -233,14 +278,14 @@ private fun ApiNamespaceBuilder.changes(files: FileStore) {
         if (!from.value.equals(to.value, ignoreCase = true)) files.free(to)
         changed(files.rename(from.value, to.value), "could not rename ${from.name}")
     }
-    on("chmod") {
+    onNeeding("chmod", changing("path")) {
         val path = args.path("path").value
         val mode = args.int("mode", 0..MODE_MAX)
         val _ = files.existing(path)
         files.chmod(path, mode)
         LuaValue.Nil
     }
-    on("chown") {
+    onNeeding("chown", changing("path")) {
         val path = args.path("path").value
         val uid = args.int("uid", 0..Int.MAX_VALUE)
         val gid = args.int("gid", 0..Int.MAX_VALUE)
@@ -248,7 +293,7 @@ private fun ApiNamespaceBuilder.changes(files: FileStore) {
         files.chown(path, uid, gid)
         LuaValue.Nil
     }
-    on("write_text") {
+    onNeeding("write_text", changing("path")) {
         val path = args.path("path")
         val bytes = args.text("text", WRITE_TEXT_BYTES_MAX).toByteArray()
         if (bytes.size > WRITE_TEXT_BYTES_MAX) {
@@ -257,7 +302,7 @@ private fun ApiNamespaceBuilder.changes(files: FileStore) {
         files.write(path.value).use { it.write(bytes) }
         LuaValue.Nil
     }
-    on("write") {
+    onNeeding("write", changing("path")) {
         val path = args.path("path")
         val isAdded = args.flagOrNull("append") == true
         val written = source().use { bytes -> files.write(path.value, isAdded).use { copyAll(bytes, it) } }
@@ -266,7 +311,7 @@ private fun ApiNamespaceBuilder.changes(files: FileStore) {
 }
 
 private fun ApiNamespaceBuilder.fileJobs(files: FileStore, jobs: FileJobRunner, handover: FileHandover) {
-    on("start") {
+    onNeeding("start", { needsOf(Capability.FILES_WRITE, jobPaths()) }) {
         val id =
             jobs.start(owner, jobRequest(files, handover))
                 ?: refuse(ApiErrorCode.BUSY, "${FileJobRunner.JOBS_MAX} file jobs run already")

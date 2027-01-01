@@ -55,6 +55,10 @@ object ShizukuSettings {
                     "mode",
                     "running_start_method",
                     Keys.KEY_BOOT_COUNT,
+                    // Stands for a file on this phone, see NetworkHold.
+                    Keys.KEY_NETWORK_HOLDS,
+                    Keys.KEY_NETWORK_HOLDS_READY,
+                    Keys.KEY_WIFI_FIREWALL_LIFTED,
                     Keys.KEY_HOTSPOT_DISPLACES_WIFI_BUILD,
                     Keys.KEY_HANDED_OVER_BY,
                     Keys.KEY_LAST_NOTIFIED_UPDATE,
@@ -83,6 +87,9 @@ object ShizukuSettings {
         const val KEY_ADB_WITHOUT_DEVELOPER_OPTIONS = "adb_without_developer_options"
         const val KEY_ADB_WITHOUT_DEVELOPER_OPTIONS_AFTER_START = "adb_without_developer_options_after_start"
         const val KEY_WATCHDOG = "watchdog"
+        const val KEY_NETWORK_HOLDS = "network_holds"
+        const val KEY_NETWORK_HOLDS_READY = "network_holds_ready"
+        const val KEY_WIFI_FIREWALL_LIFTED = "wifi_firewall_lifted"
         const val KEY_SERVER_RAN_SINCE_BOOT = "server_ran_since_boot"
         const val KEY_SERVER_EVER_RAN = "server_ever_ran"
         const val KEY_BOOT_COUNT = "boot_count"
@@ -367,7 +374,7 @@ object ShizukuSettings {
 
     /** The boot receiver puts the ADB settings back after a reboot too, so either setting needs it. */
     fun updateBootReceiver(context: Context) {
-        val needed = getStartOnBoot() || getAdbWithoutDeveloperOptions()
+        val needed = getStartOnBoot() || getAdbWithoutDeveloperOptions() || hasNetworkHolds()
         context.packageManager.setComponentEnabledSetting(
             ComponentName(context.packageName, BootCompleteReceiver::class.java.name),
             if (needed) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
@@ -375,6 +382,8 @@ object ShizukuSettings {
             PackageManager.DONT_KILL_APP,
         )
     }
+
+    private fun hasNetworkHolds() = preferences.getStringSet(Keys.KEY_NETWORK_HOLDS, null).orEmpty().isNotEmpty()
 
     fun getWatchdog(): Boolean = bool(Keys.KEY_WATCHDOG, true)
 

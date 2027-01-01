@@ -75,6 +75,7 @@ enum class AppWhat(override val text: String, override val failed: Boolean = fal
     START_FAILURE_DROPPED("a start failure whose cause is gone was dropped"),
     SHELL_OUTPUT_COPY_FAILED("the shell output could not be copied", failed = true),
     POWER_ACTION("a power action was sent"),
+    POWER_NOT_RESTORED("the charge limit or the limits of the cores would not go back", failed = true),
 }
 
 @Serializable

@@ -5,6 +5,8 @@ import android.os.Build
 import moe.shizuku.manager.manage.AppFirewall
 import moe.shizuku.manager.manage.FirewallChain
 import moe.shizuku.manager.manage.FirewallList
+import moe.shizuku.manager.manage.LabsReapply
+import moe.shizuku.manager.manage.WifiFirewall
 import moe.shizuku.manager.manage.gate.BlockedGates
 import moe.shizuku.manager.manage.gate.FIREWALL_GATE
 
@@ -17,16 +19,23 @@ internal fun firewallApi(app: Context): ApiNamespace =
                 "mobile_only_supported" to AppFirewall.supportsMobileOnly().lua(),
                 "gate_on" to BlockedGates.isEnabled(FIREWALL_GATE).lua(),
                 "chain_on" to FirewallChain.isOn()?.lua(),
+                "wifi_supported" to WifiFirewall.isSupported().lua(),
+                "rules_restored" to LabsReapply.areRulesRestored().lua(),
                 "blocked_count" to FirewallList.readFirewallBlockedInstalled().size.lua(),
             )
         }
         on("rules") {
             val blocked = FirewallList.readFirewallBlockedInstalled()
             val mobileOnly = FirewallList.readFirewallMobileOnly()
-            (blocked + mobileOnly).sortedWith(compareBy({ it.packageName }, { it.user.value })).pageOf(
+            val wifi = FirewallList.readWifiBlocked()
+            (blocked + mobileOnly + wifi).sortedWith(compareBy({ it.packageName }, { it.user.value })).pageOf(
                 args.page(LIST_ROWS_MAX)
             ) { rule ->
-                rule.lua("blocked" to (rule in blocked).lua(), "mobile_only" to (rule in mobileOnly).lua())
+                rule.lua(
+                    "blocked" to (rule in blocked).lua(),
+                    "mobile_only" to (rule in mobileOnly).lua(),
+                    "wifi_blocked" to (rule in wifi).lua(),
+                )
             }
         }
         on("set_blocked") {
@@ -49,18 +58,22 @@ internal fun firewallApi(app: Context): ApiNamespace =
                 "the rule of ${target.packageName} did not change",
             )
         }
+        onChecked("set_wifi_blocked", { requireRoot() }) {
+            val target = args.app()
+            val blocked = args.flag("blocked")
+            changed(
+                WifiFirewall.setBlocked(app, target, blocked),
+                "the rule of ${target.packageName} did not change",
+            )
+        }
         on("set_chain") {
             val enabled = args.flag("enabled")
             requireShizuku()
-            changed(FirewallChain.setOn(enabled), "Android kept the firewall chain as it was")
+            changed(AppFirewall.setInForce(app, enabled), "Android kept the firewall chain as it was")
         }
         on("set_gate") {
             val enabled = args.flag("enabled")
             requireShizuku()
-            val done =
-                BlockedGates.set(FIREWALL_GATE, enabled, FirewallList::readFirewallBlockedInstalled) { target, block ->
-                    AppFirewall.setNetworkBlocked(app, target, block)
-                }
-            changed(done, "not every app could be changed")
+            changed(AppFirewall.setEnabled(app, enabled), "not every app could be changed")
         }
     }

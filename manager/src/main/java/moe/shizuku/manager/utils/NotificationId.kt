@@ -20,4 +20,5 @@ enum class NotificationId(val value: Int) {
     RINGER_LOCK(1460),
     ACCESSIBILITY(1461),
     EXTENSION(1462),
+    NETWORK_HOLD(1463),
 }

@@ -18,7 +18,8 @@ class PrivilegedFilesServiceTest {
         PrivilegedFilesService(
             object : ShellIdentity {
                 override fun <T> act(work: () -> T): T = throw Refused()
-            }
+            },
+            ownPackage = "moe.shizuku.privileged.api",
         )
 
     private val operations: Map<String, (String) -> Unit> =
@@ -52,11 +53,11 @@ class PrivilegedFilesServiceTest {
                 },
             "rename from" to
                 { path ->
-                    val _ = refusing.rename(path, "/nowhere/else")
+                    val _ = refusing.rename(path, "$path-2")
                 },
             "rename to" to
                 { path ->
-                    val _ = refusing.rename("/nowhere/else", path)
+                    val _ = refusing.rename("$path-2", path)
                 },
             "delete" to
                 { path ->
@@ -70,6 +71,12 @@ class PrivilegedFilesServiceTest {
     @Test
     fun `nothing is done as root in the folder of the shell`() {
         assertEquals(operations.keys, refusedAt("/data/local/tmp/install-1/kirizuku.json"))
+    }
+
+    @Test
+    fun `what nobody can move by itself is copied`() {
+        val (shells, other) = "/data/local/tmp/a" to "/data/data/a.b/a"
+        assertEquals(listOf(false, false), listOf(refusing.rename(shells, other), refusing.rename(other, shells)))
     }
 
     @Test

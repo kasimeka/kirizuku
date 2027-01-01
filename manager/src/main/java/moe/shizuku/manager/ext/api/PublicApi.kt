@@ -38,6 +38,7 @@ internal fun publicApi(app: Context): List<ApiNamespace> =
             installerApi(app),
             logcatApi(app),
             monetApi(app),
+            networkHoldApi(app),
             notificationsApi(app),
             pinsApi(),
             powerApi(),
@@ -64,6 +65,7 @@ internal fun ApiNamespace.atItsLevel(): ApiNamespace =
         },
         followers,
         needs,
+        checks,
     )
 
 private class DeviceFileHandover(private val app: Context) : FileHandover {

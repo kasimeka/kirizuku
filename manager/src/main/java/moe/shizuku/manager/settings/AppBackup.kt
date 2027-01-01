@@ -36,7 +36,9 @@ import moe.shizuku.manager.log.STORED_LOG
 import moe.shizuku.manager.log.STORED_LOG_FILES
 import moe.shizuku.manager.manage.AppFirewall
 import moe.shizuku.manager.manage.Hiding
+import moe.shizuku.manager.manage.NetworkHold
 import moe.shizuku.manager.manage.RotationLock
+import moe.shizuku.manager.manage.WifiFirewall
 import moe.shizuku.manager.move.STORED_MOVE
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.storage.AndroidFiles
@@ -176,7 +178,9 @@ object AppBackup {
             HidingWatchService.refresh(context)
             ExtensionHost.restored(context)
             // The firewall list is this app's own record; the platform has to be asked to apply it.
-            AppFirewall.reapplyNetworkBlocked(context)
+            val _ = AppFirewall.reapplyNetworkBlocked(context)
+            val _ = WifiFirewall.reapply(context)
+            NetworkHold.refresh(context)
             receipt
         }
 

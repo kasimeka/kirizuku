@@ -59,6 +59,8 @@ internal class TempFileStore : FileStore {
 
     override fun rename(from: String, to: String): Boolean = File(from).renameTo(File(to))
 
+    override fun becomeLike(path: String, like: String) = Unit
+
     override fun delete(path: String, recursive: Boolean) {
         val done = if (recursive) File(path).deleteRecursively() else File(path).delete()
         if (!done) throw IOException("could not delete $path")

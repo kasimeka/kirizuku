@@ -2,6 +2,7 @@ package moe.shizuku.manager.files
 
 import java.io.File
 import java.io.InputStream
+import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
@@ -61,6 +62,17 @@ class FileJobRunnerTest {
     @Test
     fun `a conflict waits and replacing puts the new file in place`() =
         checkResolved(ConflictPlan.Action.REPLACE, mapOf("a.txt" to "new"))
+
+    @Test
+    fun `a link in a folder is neither followed nor lost`() {
+        val secret = file("other/secret.txt", "secret")
+        val _ = file("from/app/a.txt", "a")
+        val link = Files.createSymbolicLink(File(folder.root, "from/app/link").toPath(), secret.toPath())
+        val id = requireNotNull(runner.start(OWNER, FileJobRunner.Request.Copy(listOf(path("from/app")), path("into"))))
+        assertEquals(1, (runner.awaitEnd(id) as FileJobRunner.JobState.Done).skippedCount)
+        assertEquals(listOf("a.txt"), File(folder.root, "into/app").list()?.toList())
+        assertTrue(Files.isSymbolicLink(link))
+    }
 
     @Test fun `a skipped file stays as it was`() = checkResolved(ConflictPlan.Action.SKIP, mapOf("a.txt" to "old"))
 

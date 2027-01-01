@@ -2,7 +2,6 @@ package moe.shizuku.manager.ext.appmanager
 
 import android.content.Context
 import moe.shizuku.manager.manage.AppFirewall
-import moe.shizuku.manager.manage.FirewallList
 import moe.shizuku.manager.manage.RotationLock
 import moe.shizuku.manager.manage.RotationOverride
 import moe.shizuku.manager.manage.gate.BlockedGates
@@ -18,9 +17,7 @@ internal enum class AppManagerFeature(val startsOn: Boolean) {
 
         override fun set(context: Context, on: Boolean) {
             val _ = runCatching {
-                BlockedGates.set(FIREWALL_GATE, on, FirewallList::readFirewallBlockedInstalled) { app, block ->
-                    AppFirewall.setNetworkBlocked(context, app, block)
-                }
+                AppFirewall.setEnabled(context, on)
             }
         }
     },

@@ -196,12 +196,13 @@ private constructor(
         return stored
     }
 
-    private fun serve(managerApk: String) {
+    private fun serve(managerApp: ApplicationInfo) {
         LastStop.clear()
-        apkWatch.watch(managerApk)
+        apkWatch.watch(managerApp.sourceDir)
         scheduleNextExpiry()
 
         BinderSender.register(handover, ::sweepIfDue)
+        ShutdownWatch.start(ManagerApp.starter(managerApp))
 
         // Before the hand-over: a hung looper is invisible to the manager's watchdog unless it becomes a binder death.
         ServerWatchdog.start(mainHandler)
@@ -602,6 +603,7 @@ private constructor(
             ServerConstants.BINDER_TRANSACTION_EXIT_AND_END -> onExitAndEnd(data)
             ServerConstants.BINDER_TRANSACTION_GET_LEVEL_GRANTS -> onGetLevelGrants(data, reply)
             ServerConstants.BINDER_TRANSACTION_SET_LEVEL_GRANT -> onSetLevelGrant(data, reply)
+            ServerConstants.BINDER_TRANSACTION_SECURE_CAPTURE -> onSecureCapture(data, reply)
             else -> onAccessTransact(code, data, reply)
         }
 
@@ -708,6 +710,25 @@ private constructor(
         val layer = LightLayer.create(widthPx = data.readInt(), heightPx = data.readInt(), order = data.readInt())
         out.writeNoException()
         layer.writeTo(out)
+        return true
+    }
+
+    /** The manager's alone; anyone else's call fails. */
+    private fun onSecureCapture(data: Parcel, reply: Parcel?): Boolean {
+        data.enforceInterface(Protocol.DESCRIPTOR)
+        if (!isManagerAppId(Binder.getCallingUid())) return false
+        val out = checkNotNull(reply) { "a reply is expected" }
+        check(power.level == PowerLevel.ROOT) { "the server does not run as root" }
+        // Android looks at who asks it, which would be the manager.
+        val _ = Binder.clearCallingIdentity()
+        val capture =
+            try {
+                SecureCapture.take()
+            } catch (e: ReflectiveOperationException) {
+                throw IllegalStateException("this Android gives no such picture: ${e.cause ?: e}", e)
+            }
+        out.writeNoException()
+        capture.writeTo(out)
         return true
     }
 
@@ -852,7 +873,7 @@ private constructor(
                 exitProcess(ServerConstants.MANAGER_APP_NOT_FOUND)
             }
             val started = StartedManager(manager, managerApp, managerSigner)
-            ShizukuService(started, mainHandler, power, saved, apps, servicesWaitMs).serve(managerApp.sourceDir)
+            ShizukuService(started, mainHandler, power, saved, apps, servicesWaitMs).serve(managerApp)
         }
 
         internal fun waitSystemService(name: String) {

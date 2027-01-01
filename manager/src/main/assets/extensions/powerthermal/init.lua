@@ -15,6 +15,9 @@ local MODE_SUMMARY_KEY = {
   fixed = "power_mode_fixed_summary",
 }
 
+local CHARGE_PERCENT_MIN, CHARGE_PERCENT_MAX, CHARGE_PERCENT_STEP = 50, 95, 5
+local CHARGE_PERCENT_DEFAULT = 80
+
 local function apply_reading(result)
   local s = kiri.state()
   if result.ok then
@@ -35,6 +38,31 @@ local function follow_readings()
     for result in kiri.follow(kiri.thermal.telemetry) do
       apply_reading(result)
     end
+  end)
+end
+
+-- What root can limit, which changes only from here.
+local function read_limits()
+  kiri.spawn(function()
+    local charging = kiri.value(kiri.power.charging(), { supported = false })
+    local cpu = kiri.value(kiri.power.cpu(), { supported = false, clusters = {} })
+    local s = kiri.state()
+    s.charging, s.cpu = charging, cpu
+    kiri.commit(s)
+  end)
+end
+
+-- Runs one change of a limit; the phone's own answer is what shows after it.
+local function change_limit(state, run, args)
+  if state.busy then return end
+  state.busy = true
+  kiri.spawn(function()
+    local result = run(args)
+    local s = kiri.state()
+    s.busy = false
+    s.notice = not result.ok and { text = result.error.message, error = true } or nil
+    kiri.commit(s)
+    read_limits()
   end)
 end
 
@@ -73,6 +101,85 @@ local function cluster_title(c)
   return name .. " · " .. cores_text
 end
 
+-- What is in force may be none of ours: the phone's own charge limit, or a clock that heat holds down.
+---@param options {value: string, label: string}[]
+local function with_current(options, value, label)
+  for _, option in ipairs(options) do
+    if option.value == value then return options end
+  end
+  table.insert(options, 1, { value = value, label = label })
+  return options
+end
+
+local function charging_section(state)
+  local charging = state.charging
+  local limit = charging.limit_percent
+  local rows = {
+    ui.switch {
+      id = "charge_limit",
+      label = t("charge_limit"),
+      supporting = t("charge_limit_summary"),
+      checked = limit ~= nil,
+      enabled = not state.busy,
+    },
+  }
+  if limit ~= nil then
+    local options = {}
+    for percent = CHARGE_PERCENT_MIN, CHARGE_PERCENT_MAX, CHARGE_PERCENT_STEP do
+      options[#options + 1] = { value = tostring(percent), label = percent .. "%" }
+    end
+    rows[#rows + 1] = ui.dropdown {
+      id = "charge_percent",
+      label = t("charge_stops_at"),
+      selected = tostring(limit),
+      options = with_current(options, tostring(limit), limit .. "%"),
+      enabled = not state.busy,
+    }
+  end
+  return { ui.segmented_column { items = rows } }
+end
+
+local function cpu_section(state)
+  local rows = {}
+  for _, cluster in ipairs(state.cpu.clusters) do
+    local cores = format_cores(cluster.first_core, cluster.last_core)
+    local speeds = {}
+    for i = #cluster.frequencies_khz, 1, -1 do
+      local khz = cluster.frequencies_khz[i]
+      speeds[#speeds + 1] = { value = tostring(khz), label = format_ghz(khz) }
+    end
+    rows[#rows + 1] = ui.dropdown {
+      id = "cpu_max:" .. cluster.policy,
+      label = t("cpu_max", cores),
+      selected = tostring(cluster.max_khz),
+      options = with_current(speeds, tostring(cluster.max_khz), format_ghz(cluster.max_khz)),
+      enabled = not state.busy,
+    }
+    if #cluster.governors > 1 then
+      local governors = {}
+      for i, name in ipairs(cluster.governors) do
+        governors[i] = { value = name, label = name }
+      end
+      rows[#rows + 1] = ui.dropdown {
+        id = "cpu_governor:" .. cluster.policy,
+        label = t("cpu_governor", cores),
+        selected = cluster.governor,
+        options = governors,
+        enabled = not state.busy,
+      }
+    end
+  end
+  return {
+    ui.note { text = t("cpu_note") },
+    ui.segmented_column { items = rows },
+    ui.button { id = "cpu_reset", label = t("cpu_reset"), quiet = true, enabled = not state.busy },
+  }
+end
+
+local function add_all(items, more)
+  table.move(more, 1, #more, #items + 1, items)
+end
+
 local function verdict_card(verdict)
   if verdict.kind == "none" then
     return ui.segmented_card {
@@ -107,24 +214,52 @@ end
 return {
   init = function()
     follow_readings()
+    read_limits()
     return {
       read_status = "loading",
       telemetry = nil,
       busy = false,
       notice = nil,
       profile_field = "",
+      charging = { supported = false },
+      cpu = { supported = false, clusters = {} },
     }
   end,
 
   update = function(state, event)
     if event.type == "resume" then
       follow_readings()
+      read_limits()
       return state
     end
 
     if event.type == "change" and event.id == "profile_field" then
       local digits = string.gsub(tostring(event.value or ""), "%D", "")
       state.profile_field = digits
+      return state
+    end
+
+    if event.type == "change" then
+      local policy = tonumber(event.id:match("^cpu_%a+:(%d+)$"))
+      if event.id == "charge_limit" then
+        local percent = event.value and CHARGE_PERCENT_DEFAULT or nil
+        change_limit(state, kiri.power.set_charge_limit, { percent = percent })
+      elseif event.id == "charge_percent" then
+        change_limit(state, kiri.power.set_charge_limit, { percent = tonumber(event.value) })
+      elseif policy and event.id:find("^cpu_max") then
+        change_limit(
+          state,
+          kiri.power.set_cpu,
+          { policy = policy, max_khz = tonumber(event.value) }
+        )
+      elseif policy then
+        change_limit(state, kiri.power.set_cpu, { policy = policy, governor = event.value })
+      end
+      return state
+    end
+
+    if event.type == "click" and event.id == "cpu_reset" then
+      change_limit(state, kiri.power.reset_cpu)
       return state
     end
 
@@ -273,6 +408,17 @@ return {
           }
         end
         items[#items + 1] = ui.segmented_column { items = cluster_items }
+      end
+
+      if telemetry.uid == 0 then
+        if state.charging.supported then
+          items[#items + 1] = ui.section_title { text = t("charge_title") }
+          add_all(items, charging_section(state))
+        end
+        if state.cpu.supported then
+          items[#items + 1] = ui.section_title { text = t("cpu_title") }
+          add_all(items, cpu_section(state))
+        end
       end
 
       items[#items + 1] = ui.section_title { text = t("power_sconfig_title") }

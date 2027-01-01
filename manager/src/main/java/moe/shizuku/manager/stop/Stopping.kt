@@ -17,6 +17,7 @@ import moe.shizuku.manager.adb.AdbPairingService
 import moe.shizuku.manager.authorization.UnknownToServerException
 import moe.shizuku.manager.authorization.serverTransact
 import moe.shizuku.manager.manage.Hiding
+import moe.shizuku.manager.manage.NetworkHold
 import moe.shizuku.manager.manage.Signal
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.start.AdbStartRun
@@ -65,6 +66,9 @@ internal interface StopSteps {
     /** What a start without a server turned on, which no server turns off as it goes. */
     fun turnOffWhatAStartLeft()
 
+    /** What nobody would take back once the server is gone. */
+    fun takeServerChangesBack()
+
     fun askServerToGo()
 
     /** Once no server is left that does it. */
@@ -101,6 +105,7 @@ internal fun stop(mark: StopMark, comeback: Comeback, steps: StopSteps): StopOut
                     steps.settle()
                     return@duringStop StopOutcome.Overtaken
                 }
+                steps.takeServerChangesBack()
                 steps.askServerToGo()
                 if (mark == StopMark.HARAKIRI) steps.endApp()
             }
@@ -157,6 +162,10 @@ private class AndroidStopSteps(private val context: Context, private val byUser:
         // One that is called off in the middle of a bounce writes the switch on once more as it ends.
         repeat(START_END_LOOKS) { if (AdbStartRun.inFlight) Thread.sleep(START_END_PAUSE_MS) }
         ShizukuStateMachine.disableDebuggingTogglesIfAsked()
+    }
+
+    override fun takeServerChangesBack() {
+        NetworkHold.releaseForStop(context)
     }
 
     override fun askServerToGo() = askToStop(byUser)

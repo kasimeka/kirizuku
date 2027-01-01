@@ -12,6 +12,7 @@ import moe.shizuku.manager.authorization.AuthorizationManager
 import moe.shizuku.manager.authorization.RootGrants
 import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.manage.CoreSwitch
+import moe.shizuku.manager.manage.PowerControl
 import moe.shizuku.manager.start.StartConfigPolicy.ServerKind
 import moe.shizuku.manager.utils.EnvironmentUtils
 import rikka.shizuku.Shizuku
@@ -100,6 +101,7 @@ internal fun keepsAdbdUp(isOn: Boolean?): Boolean = isOn == true
 internal fun endRootServer(): Boolean {
     val old = Shizuku.binder ?: return true
     if (liveServerKind() != ROOT) return true
+    PowerControl.restoreUnderRoot()
     // It may be gone before it answers.
     val _ = runCatching { ShizukuManager.exit() }
     val until = SystemClock.elapsedRealtime() + ROOT_SERVER_LEAVES_MS_MAX

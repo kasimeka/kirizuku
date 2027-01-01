@@ -15,6 +15,7 @@ import moe.shizuku.manager.ext.api.publicApi
 import moe.shizuku.manager.ext.app.ExtensionApps
 import moe.shizuku.manager.ext.appmanager.AppManager
 import moe.shizuku.manager.ext.cap.AppCoreFunctions
+import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.cap.CapabilityRegistry
 import moe.shizuku.manager.ext.cap.ExtensionPermissions
 import moe.shizuku.manager.ext.cap.ExtensionPrefs
@@ -48,6 +49,8 @@ import moe.shizuku.manager.log.HidingWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.WatchCause
 import moe.shizuku.manager.manage.LabSwitch
+import moe.shizuku.manager.manage.NetworkHold
+import moe.shizuku.manager.manage.PowerControl
 import moe.shizuku.manager.start.StartConfigPolicy.ServerKind
 import moe.shizuku.manager.start.liveServerKind
 import moe.shizuku.manager.toolbox.ForegroundHold
@@ -249,6 +252,9 @@ object ExtensionHost {
         ForegroundService.refresh(context)
         SettingsWatchService.refresh(context)
         AccessibilityKeepAliveService.refresh(context)
+        NetworkHold.refresh(context)
+        // A server that died could not, and its extension may be gone since.
+        thread(name = "kiri-ext-limits") { endUnownedLimits(store(context)) }
     }
 
     fun isExtensionEnabled(id: String): Boolean = isExtensionEnabled(ShizukuApplication.appContext, id)
@@ -280,8 +286,21 @@ object ExtensionHost {
             ExtensionReviews.cancel(id)
             ExtensionSettings.forget(id)
             ExtensionSettings.release(id)
-            thread(name = "kiri-ext-settings-undo") { ExtensionSettings.putBack() }
+            NetworkHold.unset(appContext, id)
+            thread(name = "kiri-ext-undo") {
+                ExtensionSettings.putBack()
+                endUnownedLimits(extStore)
+            }
         }
+    }
+
+    /** The limits are the phone's, not one extension's: they go with the last that can set them. Blocking. */
+    private fun endUnownedLimits(extStore: ExtensionStore) {
+        val isOwned =
+            extStore.listEffective().any {
+                Capability.POWER_CONTROL in it.manifest.capabilities && extStore.isEnabled(it.manifest.id)
+            }
+        if (!isOwned) PowerControl.restoreUnderRoot()
     }
 
     fun setExtensionHidden(context: Context, extension: InstalledExtension, hidden: Boolean) {

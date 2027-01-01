@@ -15,7 +15,7 @@ class HeldPathTest {
     private class Device(private val entries: Map<String, Entry>) {
         var open = 0
 
-        inner class Step(val path: String) : PathStep {
+        inner class Step(val path: String) : PathStep<Step> {
             init {
                 open++
             }
@@ -33,7 +33,7 @@ class HeldPathTest {
             }
         }
 
-        fun walk(path: String): String = (walkTo(path) { Step("/") } as Step).use { it.path }
+        fun walk(path: String): String = walkTo(path) { Step("/") }.use { it.path }
     }
 
     private fun system(target: String) = Linked(PathStep.Link(target, isSafe = true))

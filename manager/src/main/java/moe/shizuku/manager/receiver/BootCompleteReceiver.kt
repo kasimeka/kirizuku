@@ -12,6 +12,7 @@ import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.BootEvent
 import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.manage.NetworkHold
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.service.WatchdogService
 import moe.shizuku.manager.start.reapplyAdbWithoutDeveloperOptionsIfEnabled
@@ -52,6 +53,7 @@ class BootCompleteReceiver : BroadcastReceiver() {
      */
     private fun onLockedBoot(context: Context) {
         Log.event(BootEvent(LOCKED_BOOT_COMPLETED))
+        NetworkHold.tellAtBoot(context)
 
         val startOnBoot = ShizukuSettings.startsOnBoot()
         when (
@@ -84,6 +86,8 @@ class BootCompleteReceiver : BroadcastReceiver() {
 
     private fun onBootCompleted(context: Context) {
         Log.event(BootEvent(BOOT_COMPLETED))
+
+        NetworkHold.tellAtBoot(context)
 
         // The receiver is enabled by either start on boot or ADB without Developer options,
         // so its presence says nothing about this setting; ask the setting itself.

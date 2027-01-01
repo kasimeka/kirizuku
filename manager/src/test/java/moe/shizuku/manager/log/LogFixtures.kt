@@ -248,6 +248,7 @@ internal fun samples(): List<Record> =
             count = 1,
             error = ErrorClass("x.Y"),
         ),
+        HoldEvent(RELEASED),
         WifiEvent(IMPORTED, exitCode = 0, count = 2, total = 3, joined = true, error = ErrorClass("x.Y")),
         ActivitiesEvent(STARTED, "com.example/.Main", ErrorClass("x.Y")),
         LabsEvent(TOGGLE_FAILED, "FIREWALL", PackageName("com.example.app")),

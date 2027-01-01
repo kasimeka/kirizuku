@@ -64,9 +64,12 @@ interface IPrivilegedFiles {
      * Files under [root] with [text] in their name, as they are found: `folderB64 \t` and a record of [listRich].
      *
      * Empty lines keep the pipe busy, so that closing it ends the search. A last `#TRUNCATED` line says that there are
-     * more. The data of [ownPackage] is left out.
+     * more. This app's own data is left out.
      */
-    ParcelFileDescriptor search(String root, String text, boolean showHidden, String ownPackage);
+    ParcelFileDescriptor search(String root, String text, boolean showHidden);
+
+    /** Where [path] leads, or null when that cannot be told: the app itself cannot look into every folder. */
+    String realPath(String path);
 
     /** Single-entry `lstat` record in the same format as [listRich], or null when absent/unreadable. */
     String statRich(String path);
@@ -83,6 +86,12 @@ interface IPrivilegedFiles {
     /** Stops the service. Unbinding alone only drops the connection, not the process. */
     void destroy();
 
-    /** Who it runs as, which the server that started it decided. Last, as the calls are numbered in order. */
+    /** Who it runs as, which the server that started it decided. */
     int uid();
+
+    /**
+     * Gives [path] the owner, the mode and the label of [like], whose place it is about to take. False where there is
+     * nothing to give. Last, as the calls are numbered in order.
+     */
+    boolean becomeLike(String path, String like);
 }

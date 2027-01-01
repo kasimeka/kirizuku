@@ -369,7 +369,7 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="settings_backup_damaged">该备份已损坏。未做任何更改。</string>
     <string name="settings_backup_too_large">该备份过大。未做任何更改。</string>
     <string name="settings_backup_restore_title">恢复此备份？</string>
-    <string name="settings_backup_restore_message">您的设置和扩展将被备份中的内容替换。备份中的扩展会获得原有的权限，因此请只恢复您自己创建的备份。</string>
+    <string name="settings_backup_restore_message">你的设置和扩展将被备份中的内容替换。备份中的扩展会获得原有的权限，因此请只恢复你自己创建的备份。</string>
     <string name="settings_backup_restored">备份已恢复。重启 Shizuku 以应用启动相关的更改。</string>
     <string name="settings_backup_restored_partly">备份已恢复，以下项目除外：%1$s</string>
     <string name="backup_part_shell">Shell 书签和历史记录</string>
@@ -859,7 +859,7 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="app_network_block_note">系统会丢弃其流量。</string>
     <string name="all_networks">所有网络</string>
     <string name="firewall_mobile_only_failed">无法更改移动数据规则</string>
-    <string name="firewall_scope_note">Android 仅支持阻止移动数据或所有网络，不支持单独阻止 Wi-Fi。</string>
+    <string name="firewall_scope_note">Android 仅支持阻止移动数据或所有网络。仅阻止 Wi-Fi 需要 Shizuku 以 root 运行。</string>
     <string name="firewall_block_scope_label">阻止：</string>
     <string name="firewall_block_mobile_data">移动数据</string>
     <string name="lab_state_unavailable">不可用</string>
@@ -1151,4 +1151,23 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="live_log_status">%1$s · %2$s</string>
     <string name="shell_jump_to_newest">跳到最新输出</string>
     <string name="shell_exit_note">没有可退出的 shell，因为每条命令都是单独运行的。你当前的文件夹和环境变量会被保留。</string>
+    <string name="capability_firewall_root">以 root 运行防火墙</string>
+    <string name="capability_firewall_root_summary">仅在 Wi-Fi 上阻止应用</string>
+    <string name="capability_power_control">充电与 CPU</string>
+    <string name="capability_power_control_summary">限制电池充电上限和处理器速度</string>
+    <string name="capability_files_root">系统文件和应用数据</string>
+    <string name="capability_files_root_summary">打开和更改只有 root 才能访问的文件，包括其他应用的数据。这等同于 root 本身：它更改的文件可能会以 root 运行。</string>
+    <string name="capability_screenshot_secure">受保护的窗口</string>
+    <string name="capability_screenshot_secure_summary">在截图中显示被应用隐藏的窗口，例如银行应用</string>
+    <string name="stop_leaves_wifi_blocks">仅在 Wi-Fi 上被阻止的应用在手机重启前仍会被阻止。</string>
+    <string name="stop_pauses_hold">Shizuku 停止期间，重启后手机不会保持离线。</string>
+    <string name="start_method_ends_hold">离线时无法启动，因此手机重启后将不再保持离线</string>
+    <string name="network_hold">重启后保持离线</string>
+    <string name="network_hold_title">正在保持离线</string>
+    <string name="network_hold_text">在 Shizuku 运行且以下扩展就绪之前，Wi-Fi 和移动数据会保持关闭：%s</string>
+    <string name="network_hold_text_locked">在你解锁手机、Shizuku 运行且扩展就绪之前，Wi-Fi 和移动数据会保持关闭。</string>
+    <string name="network_hold_turn_on">仍然打开</string>
+    <string name="network_hold_ended">Shizuku 现在无法离线启动，因此已关闭重启后保持离线</string>
+    <string name="capability_network_hold">重启后保持离线</string>
+    <string name="capability_network_hold_summary">重启后关闭 Wi-Fi 和移动数据，直到扩展就绪</string>
 </resources>

@@ -17,6 +17,7 @@ import moe.shizuku.manager.authorization.RootGrants
 import moe.shizuku.manager.log.Start
 import moe.shizuku.manager.log.StartFailure
 import moe.shizuku.manager.log.StarterFatal
+import moe.shizuku.manager.manage.PowerControl
 import moe.shizuku.manager.starter.Starter
 import moe.shizuku.manager.utils.UserHandleCompat
 import rikka.shizuku.server.RevokedRoot
@@ -77,6 +78,8 @@ internal object RootStarter {
      * Runs the starter as root. Only a start with Root comes here: root managers put a question on the screen for it.
      */
     suspend fun start(record: Start) {
+        // The server that comes could not.
+        if (ShizukuSettings.getRootDrop()) PowerControl.restoreUnderRoot()
         val command =
             rootStart(
                 Starter.internalCommand,

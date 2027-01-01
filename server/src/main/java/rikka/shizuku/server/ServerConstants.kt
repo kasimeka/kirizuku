@@ -66,6 +66,12 @@ object ServerConstants {
     /** Manager only: a [PowerLevel.wire], a uid and permission flags; replies 1 when they were saved. */
     const val BINDER_TRANSACTION_SET_LEVEL_GRANT = 10012
 
+    /**
+     * Manager only, and only as root: replies 1 when a protected window is in the picture, and a pipe with the PNG of
+     * the main display.
+     */
+    const val BINDER_TRANSACTION_SECURE_CAPTURE = 10013
+
     const val KEY_CLIENT_PROCESS_UID = "client_process_uid"
     const val KEY_CLIENT_PROCESS_PID = "client_process_pid"
     const val KEY_CLIENT_PROCESS_PACKAGE = "client_process_package"

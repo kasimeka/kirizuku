@@ -26,6 +26,15 @@ object FirewallList {
     /** Where the apps that lose only mobile data are kept. */
     private const val PREF_FIREWALL_MOBILE_ONLY = "firewall_mobile_only_packages"
 
+    /** Where the apps are kept that the kernel's rules block on Wi-Fi; see [WifiFirewall]. */
+    private const val PREF_FIREWALL_WIFI = "firewall_wifi_packages"
+
+    fun readWifiBlocked(): Set<UserPackage> = ShizukuSettings.getPreferences().getUserPackages(PREF_FIREWALL_WIFI)
+
+    internal fun rememberWifiBlocked(apps: Set<UserPackage>) {
+        ShizukuSettings.getPreferences().edit { putUserPackages(PREF_FIREWALL_WIFI, apps) }
+    }
+
     /** Apps this list should block only on metered networks. */
     fun readFirewallMobileOnly(): Set<UserPackage> =
         ShizukuSettings.getPreferences().getUserPackages(PREF_FIREWALL_MOBILE_ONLY)

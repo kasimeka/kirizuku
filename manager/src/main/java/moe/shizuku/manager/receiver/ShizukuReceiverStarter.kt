@@ -275,6 +275,15 @@ object ShizukuReceiverStarter {
             EnvironmentUtils.isTelevision(),
         )
 
+    /** As [nextStartNeedsWifi], once a restart has closed every TCP port but one that is kept open. */
+    internal fun startAfterRestartNeedsWifi(method: ShizukuSettings.StartMethod = ShizukuSettings.getStartMethod()) =
+        StartTransport.nextStartNeedsWifi(
+            method,
+            if (ShizukuSettings.getPersistAdbPort()) ShizukuSettings.getTcpPort() else -1,
+            ShizukuSettings.getTcpMode(),
+            EnvironmentUtils.isTelevision(),
+        )
+
     private fun startLocked(
         context: Context,
         startMethod: ShizukuSettings.StartMethod,

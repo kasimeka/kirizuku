@@ -78,6 +78,12 @@ object FilesBackend : FileStore {
     }
 
     @Throws(IOException::class)
+    override fun becomeLike(path: String, like: String) {
+        PrivatePaths.requireOutside(path)
+        if (PrivilegedFiles.isAvailable()) PrivilegedFiles.becomeLike(path, like)
+    }
+
+    @Throws(IOException::class)
     override fun delete(path: String, recursive: Boolean) {
         PrivatePaths.requireApart(path)
         if (PrivilegedFiles.isAvailable()) {

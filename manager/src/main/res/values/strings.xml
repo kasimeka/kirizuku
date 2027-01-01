@@ -876,7 +876,7 @@
 
     <string name="all_networks">All networks</string>
     <string name="firewall_mobile_only_failed">Could not change the mobile data rule</string>
-    <string name="firewall_scope_note">Android can block mobile data only or all networks. Blocking Wi-Fi alone is not supported.</string>
+    <string name="firewall_scope_note">Android can block mobile data only or all networks. Blocking Wi-Fi alone needs Shizuku to run as root.</string>
     <string name="firewall_block_scope_label">Block:</string>
     <string name="firewall_block_mobile_data">Mobile data</string>
 
@@ -1197,4 +1197,23 @@
     <string name="live_log_status">%1$s · %2$s</string>
     <string name="shell_jump_to_newest">Jump to the newest output</string>
     <string name="shell_exit_note">There is no shell to exit because each command runs separately. Your current folder and environment variables are kept.</string>
+    <string name="capability_firewall_root">Firewall as root</string>
+    <string name="capability_firewall_root_summary">Block apps on Wi-Fi alone</string>
+    <string name="capability_power_control">Charging and CPU</string>
+    <string name="capability_power_control_summary">Limit how far the battery charges, and the speed of the processor</string>
+    <string name="capability_files_root">System files and app data</string>
+    <string name="capability_files_root_summary">Open and change files that only root can reach, other apps’ data included. As much as root itself: what it changes can run as root.</string>
+    <string name="capability_screenshot_secure">Protected windows</string>
+    <string name="capability_screenshot_secure_summary">Show windows in screenshots that their app hides, such as a bank’s</string>
+    <string name="stop_leaves_wifi_blocks">Apps blocked on Wi-Fi alone stay blocked until the phone restarts.</string>
+    <string name="stop_pauses_hold">While Shizuku is stopped, a restart does not keep the phone offline.</string>
+    <string name="start_method_ends_hold">Can’t start while offline, so the phone will no longer stay offline after a restart</string>
+    <string name="network_hold">Offline after a restart</string>
+    <string name="network_hold_title">Staying offline</string>
+    <string name="network_hold_text">Wi-Fi and mobile data are off until Shizuku runs and these extensions are ready: %s</string>
+    <string name="network_hold_text_locked">Wi-Fi and mobile data are off until you unlock the phone, Shizuku runs and your extensions are ready.</string>
+    <string name="network_hold_turn_on">Turn on anyway</string>
+    <string name="network_hold_ended">Shizuku can’t start offline now, so staying offline after a restart is off</string>
+    <string name="capability_network_hold">Stay offline after a restart</string>
+    <string name="capability_network_hold_summary">Keep Wi-Fi and mobile data off after a restart until the extension is ready</string>
 </resources>

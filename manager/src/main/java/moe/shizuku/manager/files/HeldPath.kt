@@ -6,12 +6,12 @@ import android.system.OsConstants
 import java.io.Closeable
 
 /** One entry of the filesystem, which stays the same one whatever takes its place on its path. */
-internal interface PathStep : Closeable {
+internal interface PathStep<out Self : PathStep<Self>> : Closeable {
     /** Where this leads when it is a link, or null. */
     val link: Link?
 
     /** What has this [name] here, where `..` is the folder above. A link is not followed. */
-    fun child(name: String): PathStep
+    fun child(name: String): Self
 
     /**
      * @param target from the root on.
@@ -27,7 +27,7 @@ private const val LINKS_MAX = 40
  * The entry at [path], walked to from [root] name by name. Only the system's own links are followed: root goes where it
  * was told to, not where the owner of a folder on the way points it.
  */
-internal fun walkTo(path: String, root: () -> PathStep): PathStep {
+internal fun <Step : PathStep<Step>> walkTo(path: String, root: () -> Step): Step {
     val left = ArrayDeque(namesOf(path))
     var links = 0
     var here = root()
@@ -51,7 +51,7 @@ private fun namesOf(path: String): List<String> = path.split('/').filter { it.is
 
 /** An open entry of the device. */
 internal class HeldPath
-private constructor(private val opened: ParcelFileDescriptor, override val link: PathStep.Link?) : PathStep {
+private constructor(private val opened: ParcelFileDescriptor, override val link: PathStep.Link?) : PathStep<HeldPath> {
     /** Leads to this very entry. */
     val at = "/proc/self/fd/${opened.fd}"
 
@@ -96,6 +96,6 @@ private constructor(private val opened: ParcelFileDescriptor, override val link:
          * What [path] leads to, for a change. The shell follows any link, as it can do no more there than who made it.
          */
         fun forChange(path: String): HeldPath =
-            if (Os.geteuid() == ROOT_UID) walkTo(path) { following("/") } as HeldPath else following(path)
+            if (Os.geteuid() == ROOT_UID) walkTo(path) { following("/") } else following(path)
     }
 }
