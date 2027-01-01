@@ -23,6 +23,9 @@ object ServerConstants {
      */
     fun requestPermissionAction(managerPackage: String): String = "$managerPackage.intent.action.REQUEST_PERMISSION"
 
+    /** Call on the manager's provider: the manager of another user had the server stopped. */
+    const val METHOD_STOPPED_ELSEWHERE = "stoppedElsewhere"
+
     const val BINDER_TRANSACTION_GET_APPLICATIONS = 10001
     const val BINDER_TRANSACTION_GET_CLIENT_PROCESSES = 10002
     const val BINDER_TRANSACTION_STOP_CLIENT_PROCESS = 10003

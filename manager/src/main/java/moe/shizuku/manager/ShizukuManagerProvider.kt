@@ -17,6 +17,7 @@ import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.service.WatchdogGuard
 import moe.shizuku.manager.start.endRootServer
 import moe.shizuku.manager.start.liveServerKind
+import moe.shizuku.manager.stop.Background
 import moe.shizuku.manager.utils.ServerInput
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import rikka.shizuku.Shizuku
@@ -27,6 +28,7 @@ import rikka.shizuku.protocol.Protocol
 import rikka.shizuku.protocol.UserServiceHandover
 import rikka.shizuku.protocol.deliveredBinder
 import rikka.shizuku.protocol.deliveryBundle
+import rikka.shizuku.server.ServerConstants
 import rikka.shizuku.server.ktx.workerHandler
 
 /**
@@ -49,6 +51,8 @@ internal fun maySendUserService(uid: Int, ownUid: Int, hasRootServer: Boolean): 
         else -> false
     }
 
+internal fun isServerUid(uid: Int): Boolean = uid == Process.ROOT_UID || uid == Process.SHELL_UID
+
 class ShizukuManagerProvider : ShizukuProvider() {
 
     companion object {
@@ -59,6 +63,11 @@ class ShizukuManagerProvider : ShizukuProvider() {
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? =
         when {
             extras == null -> null
+            method == ServerConstants.METHOD_STOPPED_ELSEWHERE -> {
+                if (!isServerUid(Binder.getCallingUid())) throw SecurityException("only the server tells of a stop")
+                Background.stoppedElsewhere(ShizukuApplication.appContext)
+                Bundle()
+            }
             method == METHOD_SEND_USER_SERVICE -> {
                 val sender = Binder.getCallingUid()
                 // Before its bundle is unparcelled or a provider thread waits up to [BINDER_WAIT_MS] for it.

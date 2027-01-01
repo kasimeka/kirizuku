@@ -11,7 +11,9 @@ import moe.shizuku.manager.manage.Signal
 import moe.shizuku.manager.sourceOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 
 /** A stop that was confirmed on a screen, and the screen drawn anew before it is through. */
 class StopRunTest {
@@ -19,6 +21,9 @@ class StopRunTest {
     private val isThrough = CountDownLatch(1)
     private val stopped = mutableListOf<StopMark>()
     private val scope = CoroutineScope(Dispatchers.Unconfined)
+
+    @get:Rule val limit: Timeout = Timeout.seconds(10)
+
     private val run =
         StopRun(scope) { mark ->
             isThrough.await()

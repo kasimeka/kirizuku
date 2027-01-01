@@ -19,6 +19,7 @@ import moe.shizuku.manager.toolbox.accessibility.AccessibilityKeepAlive
 import moe.shizuku.manager.toolbox.accessibility.AccessibilityKeepAliveService
 import moe.shizuku.manager.toolbox.ringerlock.RingerLock
 import moe.shizuku.manager.toolbox.ringerlock.RingerLockService
+import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.UpdateHelper
 import moe.shizuku.manager.utils.guardedScope
 import moe.shizuku.manager.worker.UpdateCheckWorker
@@ -34,6 +35,13 @@ internal object Background {
     fun startWanted(context: Context) = settleIf(comeback.onStartWanted(), context)
 
     fun serverRuns(context: Context) = settleIf(comeback.onServerRuns(), context)
+
+    /** Somebody stopped Shizuku in the kirizuku of another user: here too, nothing starts it again. */
+    fun stoppedElsewhere(context: Context) {
+        val _ = ShizukuSettings.changeStopMark { it.stoppedElsewhere() }
+        ShizukuStateMachine.tell(StoppedElsewhere)
+        settleIf(isDue = true, context)
+    }
 
     private fun settleIf(isDue: Boolean, context: Context) {
         if (isDue) {

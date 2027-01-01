@@ -4,16 +4,20 @@ import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
@@ -54,7 +58,10 @@ internal fun StopQuestion(mark: StopMark, run: StopRun = viewModel(), onDone: (s
                 }
             }
         // The answer may still be that nothing was stopped.
-        UnderWay -> BackHandler {}
+        UnderWay -> {
+            BackHandler {}
+            StoppingDialog()
+        }
         is Through ->
             when (val outcome = progress.outcome) {
                 Stopping -> LaunchedEffect(Unit) { onDone(true) }
@@ -63,6 +70,25 @@ internal fun StopQuestion(mark: StopMark, run: StopRun = viewModel(), onDone: (s
             }
     }
 }
+
+/** Most stops are through before it shows. */
+@Composable
+private fun StoppingDialog() {
+    val isSlow by
+        produceState(false) {
+            delay(QUICK_STOP_MS_MAX)
+            value = true
+        }
+    if (!isSlow) return
+    AppAlertDialog(
+        onDismissRequest = {},
+        title = { Text(stringResource(R.string.stop_under_way)) },
+        text = { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) },
+        confirmButton = {},
+    )
+}
+
+private const val QUICK_STOP_MS_MAX = 300L
 
 @Composable
 private fun ConsequencesText(mark: StopMark, told: Consequences) {

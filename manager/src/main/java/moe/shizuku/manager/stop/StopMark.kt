@@ -21,6 +21,9 @@ enum class StopMark(val stored: String) {
 internal fun StopMark.afterBoot(startsOnBoot: Boolean): StopMark =
     if (this == StopMark.STOP && startsOnBoot) StopMark.NONE else this
 
+/** There is one server for the phone, and every user has a kirizuku of their own with its own mark. */
+internal fun StopMark.stoppedElsewhere(): StopMark = maxOf(this, StopMark.STOP)
+
 /** For a stop that did not happen after it had [set] its mark: whatever came meanwhile stays. */
 internal fun StopMark.takenBack(set: StopMark, before: StopMark): StopMark = if (this == set) before else this
 

@@ -38,6 +38,13 @@ class ServerTransitionsTest {
         }
 
     @Test
+    fun `a server that another user sent away has not crashed`() =
+        assertEquals(
+            State.STOPPED,
+            State.RUNNING.after(ServerInput.StoppedElsewhere).after(ServerInput.BinderDied),
+        )
+
+    @Test
     fun `a server that is about to exit still answers`() =
         listOf(State.STOPPING, State.EXITING, State.PORT_CLOSING).forEach {
             assertEquals("from $it", it, it.after(alive))

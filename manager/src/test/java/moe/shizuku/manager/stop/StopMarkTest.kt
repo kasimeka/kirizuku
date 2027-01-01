@@ -25,6 +25,13 @@ class StopMarkTest {
     }
 
     @Test
+    fun `a stop in the kirizuku of another user holds here too, and ends no more than Shizuku`() =
+        assertEquals(
+            listOf(StopMark.STOP, StopMark.STOP, StopMark.HARAKIRI),
+            listOf(StopMark.NONE, StopMark.STOP, StopMark.HARAKIRI).map { it.stoppedElsewhere() },
+        )
+
+    @Test
     fun `a restart of the phone ends a stop only, and only with start on boot`() {
         val afterBoot =
             StopMark.entries.flatMap { mark ->

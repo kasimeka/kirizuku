@@ -4,6 +4,7 @@ import android.app.IActivityManager
 import android.content.Context
 import android.content.IContentProvider
 import android.os.Binder
+import android.os.Bundle
 import android.os.IBinder
 import android.os.ServiceManager
 import java.util.concurrent.Executors
@@ -191,6 +192,38 @@ class BinderHandover(
         return toApp(packageName, userId, APP, START, attempt = 2)
     }
 
+    /**
+     * Tells the manager of every other user that this stop was wanted, or its watchdog starts the server again. Waited
+     * for together, and only so long: a manager that never answers must not keep the server from going.
+     */
+    fun tellOthersOfStop(stoppedBy: Int, userIds: Collection<Int>) {
+        val told = userIds.filter { it != stoppedBy }.map { userId -> waits.submit { tellOfStop(userId) } }
+        val giveUpAtNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(STOP_NEWS_MS_MAX)
+        told.forEach {
+            val _ = runCatching { it.get(giveUpAtNs - System.nanoTime(), TimeUnit.NANOSECONDS) }
+        }
+    }
+
+    private fun tellOfStop(userId: Int) {
+        val name = "$manager.shizuku"
+        PlatformProviders.lend(
+            name,
+            userId,
+            onReleaseFailed = { Log.event(ServerEvent.ProviderReleaseFailed(manager, userId, it.cause ?: it)) },
+        ) { provider ->
+            provider?.let {
+                IContentProviderCompat.call(
+                    it,
+                    null,
+                    name,
+                    ServerConstants.METHOD_STOPPED_ELSEWHERE,
+                    null,
+                    Bundle(),
+                )
+            }
+        }
+    }
+
     /** One hand-over, written as one record. */
     fun toApp(packageName: String, userId: Int, to: Recipient, trigger: BinderTrigger, attempt: Int): Handover {
         try {
@@ -249,6 +282,9 @@ class BinderHandover(
 
     private companion object {
         const val MANAGER_RESTART_WAIT_MS = 1000L
+
+        /** Well within what the manager that asked gives a server to go. */
+        const val STOP_NEWS_MS_MAX = 3000L
 
         const val APP_RESTART_WAIT_MS = 1000L
 
