@@ -68,7 +68,7 @@ fun newShellProcess(cmd: String): Process? {
     if (!Shizuku.pingBinder()) return null
 
     return try {
-        Shizuku.newProcess(listOf("sh", "-c", cmd))
+        Shizuku.newProcess(listOf("sh", "-c", WithoutRoot.command(cmd)))
     } catch (e: RuntimeException) {
         Log.event(ShellEvent(PROCESS_FAILED, error = ErrorClass.of(e)))
         null

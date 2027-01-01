@@ -5,6 +5,7 @@ import androidx.core.net.toUri
 import java.io.IOException
 import java.io.InputStream
 import moe.shizuku.manager.ext.appmanager.AppManager
+import moe.shizuku.manager.ext.cap.PermissionLevel
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.files.FileJobRunner
 import moe.shizuku.manager.files.FileSearches
@@ -13,43 +14,56 @@ import moe.shizuku.manager.toolbox.files.PrivilegedFileProvider
 import moe.shizuku.manager.toolbox.files.mimeOf
 import moe.shizuku.manager.toolbox.files.openFileWith
 import moe.shizuku.manager.toolbox.files.shareUris
+import moe.shizuku.manager.utils.WithoutRoot
 
 /** Everything behind `kiri.<namespace>`. A new namespace is listed here and in [ApiContract]. */
 internal fun publicApi(app: Context): List<ApiNamespace> =
     listOf(
-        accessibilityApi(app),
-        activitiesApi(app),
-        apksApi(app),
-        appApi(app),
-        appLogApi(app),
-        appOpsApi(),
-        appsApi(app),
-        autostartApi(),
-        clipboardApi(app),
-        deviceApi(),
-        displayApi(),
-        filesApi(FilesBackend, FileJobRunner.onDevice, FileSearches.onDevice, DeviceFileHandover(app)),
-        firewallApi(app),
-        forceDarkApi(app),
-        foregroundApi(app),
-        galleryApi(app),
-        installerApi(app),
-        logcatApi(app),
-        monetApi(app),
-        notificationsApi(app),
-        pinsApi(),
-        powerApi(),
-        prefsApi(app),
-        quickTilesApi(app),
-        ringerApi(app),
-        rotationApi(app),
-        screenshotApi(app),
-        settingsApi(app),
-        shellApi(app),
-        shortcutsApi(app),
-        storageApi(app),
-        thermalApi(),
-        wifiApi(app),
+            accessibilityApi(app),
+            activitiesApi(app),
+            apksApi(app),
+            appApi(app),
+            appLogApi(app),
+            appOpsApi(),
+            appsApi(app),
+            autostartApi(),
+            clipboardApi(app),
+            deviceApi(),
+            displayApi(),
+            filesApi(FilesBackend, FileJobRunner.onDevice, FileSearches.onDevice, DeviceFileHandover(app)),
+            firewallApi(app),
+            forceDarkApi(app),
+            foregroundApi(app),
+            galleryApi(app),
+            installerApi(app),
+            logcatApi(app),
+            monetApi(app),
+            notificationsApi(app),
+            pinsApi(),
+            powerApi(),
+            prefsApi(app),
+            quickTilesApi(app),
+            ringerApi(app),
+            rotationApi(app),
+            screenshotApi(app),
+            settingsApi(app),
+            shellApi(app),
+            shortcutsApi(app),
+            storageApi(app),
+            thermalApi(),
+            wifiApi(app),
+        )
+        .map { it.atItsLevel() }
+
+/** What the user allowed over ADB is not done by root, should a server that runs as root come during the call. */
+internal fun ApiNamespace.atItsLevel(): ApiNamespace =
+    ApiNamespace(
+        name,
+        handlers.mapValues { (_, handler) ->
+            { WithoutRoot.hold(context.level != PermissionLevel.ROOT) { handler() } }
+        },
+        followers,
+        needs,
     )
 
 private class DeviceFileHandover(private val app: Context) : FileHandover {

@@ -82,4 +82,7 @@ interface IPrivilegedFiles {
 
     /** Stops the service. Unbinding alone only drops the connection, not the process. */
     void destroy();
+
+    /** Who it runs as, which the server that started it decided. Last, as the calls are numbered in order. */
+    int uid();
 }

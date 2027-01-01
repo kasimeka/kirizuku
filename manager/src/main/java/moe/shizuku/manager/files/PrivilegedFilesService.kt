@@ -272,6 +272,8 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
         System.exit(0)
     }
 
+    override fun uid(): Int = Os.getuid()
+
     private companion object {
         /** Well under the binder's reply limit, so a long error cannot fail the call itself. */
         const val MAX_MESSAGE = 16 * 1024

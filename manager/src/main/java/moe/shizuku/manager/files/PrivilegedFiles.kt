@@ -17,6 +17,7 @@ import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.FilesEvent
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.utils.ShizukuStateMachine
+import moe.shizuku.manager.utils.WithoutRoot
 import rikka.shizuku.Shizuku
 import rikka.shizuku.UserServices
 import rikka.shizuku.protocol.UserServiceId
@@ -33,6 +34,7 @@ object PrivilegedFiles {
     private const val PROCESS_SUFFIX = "files"
 
     private const val BIND_TIMEOUT_SECONDS = 10L
+    private const val ROOT_UID = 0
 
     /** Name, kind, size and modification time. */
     private const val LISTING_FIELDS = 4
@@ -183,6 +185,10 @@ object PrivilegedFiles {
     private fun <T> call(call: (IPrivilegedFiles) -> T): T {
         val connected = connected()
         return try {
+            // Asked of the process that does it: the server may be another one than the call was allowed for.
+            if (WithoutRoot.holds && connected.uid() == ROOT_UID) {
+                throw IOException("Shizuku runs as root since this was allowed")
+            }
             call(connected)
         } catch (e: RemoteException) {
             // Not retried: the command may already have run.

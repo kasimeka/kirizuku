@@ -12,6 +12,7 @@ import kotlin.concurrent.thread
 import moe.shizuku.manager.ext.api.Changes
 import moe.shizuku.manager.ext.api.Followed
 import moe.shizuku.manager.utils.OwnedJobs
+import moe.shizuku.manager.utils.WithoutRoot
 import rikka.shizuku.Shizuku
 
 /**
@@ -139,7 +140,7 @@ class FileJobRunner(private val store: FileStore, private val serverNow: () -> A
     fun start(owner: String, request: Request): Int? {
         val job = Job(request, serverNow())
         val id = jobs.add(owner, job) ?: return null
-        thread(name = "kiri-file-job-$id", isDaemon = true) { run(job) }
+        thread(name = "kiri-file-job-$id", isDaemon = true, block = WithoutRoot.carried { run(job) })
         return id
     }
 

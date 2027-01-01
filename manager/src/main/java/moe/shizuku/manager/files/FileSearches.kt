@@ -4,6 +4,7 @@ import java.io.IOException
 import kotlin.concurrent.thread
 import moe.shizuku.manager.ext.api.Changes
 import moe.shizuku.manager.ext.api.Followed
+import moe.shizuku.manager.utils.WithoutRoot
 
 /** Searches that run in the background, one for each owner: the next one of an owner ends the one before. */
 class FileSearches(private val files: FileStore) {
@@ -52,7 +53,11 @@ class FileSearches(private val files: FileStore) {
         idLast += 1
         val search = Search(idLast)
         searches[owner] = search
-        thread(name = "kiri-file-search-$idLast", isDaemon = true) { run(search, query) }
+        thread(
+            name = "kiri-file-search-$idLast",
+            isDaemon = true,
+            block = WithoutRoot.carried { run(search, query) },
+        )
         return idLast
     }
 
