@@ -74,6 +74,10 @@ object StartTransport {
     fun opensPortOverWireless(tcpPort: Port?, isListening: Boolean, tookUsbSwitch: Boolean): Boolean =
         tcpPort == null || !(isListening || tookUsbSwitch)
 
+    /** Whether a USB start has no port to go on with, and no network to open one over. A TV has a wired one. */
+    internal fun usbStartNeedsWifi(tcpPort: Port?, isWifiConnected: Boolean, isTelevision: Boolean): Boolean =
+        tcpPort == null && !isWifiConnected && !isTelevision
+
     enum class PortSource(val label: String) {
         TCP_PORT_PROPERTY("TCP port property"),
         TLS_PROPERTY("service.adb.tls.port"),

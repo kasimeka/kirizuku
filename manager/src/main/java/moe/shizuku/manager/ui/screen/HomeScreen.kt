@@ -142,6 +142,7 @@ import moe.shizuku.manager.start.openAppSettings
 import moe.shizuku.manager.start.startMethodLabelRes
 import moe.shizuku.manager.start.stillInTheWay
 import moe.shizuku.manager.start.turnDeveloperOptionsOn
+import moe.shizuku.manager.start.usbStartNeedsWifi
 import moe.shizuku.manager.starter.Starter
 import moe.shizuku.manager.stop.StopMark
 import moe.shizuku.manager.stop.StopQuestion
@@ -1051,7 +1052,7 @@ private fun OtherStartMethods(
 @Composable
 private fun usbStartBody(): String =
     stringResource(
-            if (!EnvironmentUtils.isWifiConnected() && EnvironmentUtils.getAdbTcpPort() <= 0) {
+            if (usbStartNeedsWifi()) {
                 R.string.home_usb_adb_needs_network
             } else {
                 R.string.home_usb_adb_summary

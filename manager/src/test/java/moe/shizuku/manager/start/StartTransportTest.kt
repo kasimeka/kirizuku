@@ -450,6 +450,16 @@ class StartTransportTest {
     }
 
     @Test
+    fun `a USB start needs Wi-Fi only to open a port that is not there, and a TV has its wire`() {
+        fun needsWifi(tcpPort: Port? = null, isWifiConnected: Boolean = false, isTelevision: Boolean = false) =
+            StartTransport.usbStartNeedsWifi(tcpPort, isWifiConnected, isTelevision)
+        assertEquals(true, needsWifi())
+        assertEquals(false, needsWifi(tcpPort = port(5555)))
+        assertEquals(false, needsWifi(isTelevision = true))
+        assertEquals(false, needsWifi(isWifiConnected = true))
+    }
+
+    @Test
     fun `nothing recorded is nothing remembered`() {
         assertEquals(
             StartTransport.RememberedPort.None,

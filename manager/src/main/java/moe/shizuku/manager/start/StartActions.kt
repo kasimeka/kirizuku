@@ -5,6 +5,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.adb.Port
 import moe.shizuku.manager.ext.server.ServerEvents
 import moe.shizuku.manager.ktx.ensureWorkManager
 import moe.shizuku.manager.log.CancelReason
@@ -73,6 +74,13 @@ fun clearStartingStatus() {
     }
 }
 
+internal fun usbStartNeedsWifi(): Boolean =
+    StartTransport.usbStartNeedsWifi(
+        Port.of(EnvironmentUtils.getAdbTcpPort()),
+        EnvironmentUtils.isWifiConnected(),
+        EnvironmentUtils.isTelevision(),
+    )
+
 /**
  * The one-tap repair behind the "no ADB port" card, so the user doesn't have to go and run a command on a computer: a
  * start with USB opens the port by itself, and asks for Wireless debugging where Android refuses it.
@@ -82,7 +90,7 @@ fun clearStartingStatus() {
  * into "Connect" and leaves the user one tap from the actual fix.
  */
 fun openAdbPortAndStart(context: Context) {
-    if (!EnvironmentUtils.isWifiConnected()) {
+    if (usbStartNeedsWifi()) {
         StartStatusReporter.failed(context.usbStartNoPortMessage(), WIFI)
         return
     }
