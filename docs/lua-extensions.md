@@ -478,7 +478,8 @@ end
 
 - `set_frozen` keeps apps off, with their data, until they are unfrozen. `suspend` leaves the icon, and Android refuses it for a few apps, such as the home screen; `disable` takes the icon away too and works for those.
 - `uninstall` is for one user's copy. The user always sees the whole list first and can untick some. It needs the extension's screen to be open. `keep_data` leaves the app's data on the phone.
-- `restore` brings back what is still on the phone, which system apps are.- `open_settings` opens Android's own page for the app, for what is not here, such as force stop and clear data.
+- `restore` brings back what is still on the phone, which system apps are.
+- `open_settings` opens Android's own page for the app, for what is not here, such as force stop and clear data.
 
 To let the user choose the apps, use [`ui.app_list`](#lists-of-apps).
 
