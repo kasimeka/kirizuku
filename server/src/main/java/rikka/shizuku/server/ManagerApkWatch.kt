@@ -26,8 +26,8 @@ internal class ManagerApkWatch(
         /** Before this process ends. */
         fun savePermissions()
 
-        /** Each time the installed manager is read. */
-        fun onInstalled(manager: ApplicationInfo)
+        /** Each time the installed manager is read; whether it was shown to be genuine. */
+        fun onInstalled(manager: ApplicationInfo): Boolean
 
         /** The server keeps running on an update it could not relaunch from. */
         fun onKept()
@@ -55,7 +55,7 @@ internal class ManagerApkWatch(
             mainHandler.postDelayed(
                 {
                     val installed = ManagerApp.applicationInfo(manager) ?: return@postDelayed exitMissing()
-                    host.onInstalled(installed)
+                    val _ = host.onInstalled(installed)
                     if (sourceDir != installed.sourceDir || !File(sourceDir).exists()) {
                         onManagerApkChanged()
                     }
@@ -92,8 +92,7 @@ internal class ManagerApkWatch(
             }
             exitMissing()
         }
-        host.onInstalled(installed)
-        ManagerApp.linkStarter(manager)
+        val isGenuine = host.onInstalled(installed)
         val starterFile = File(installed.nativeLibraryDir, "libshizuku.so")
         val decision =
             decideServerUpgrade(
@@ -102,10 +101,16 @@ internal class ManagerApkWatch(
                     installedApk = ApkPath(installed.sourceDir),
                     starter = StarterPath(starterFile.path),
                     starterExecutable = starterFile.isFile && starterFile.canExecute(),
+                    isGenuine = isGenuine,
                     attempts = upgradeAttempts,
                 )
             )
+        if (decision != UpgradeDecision.Unverified) ManagerApp.linkStarter(manager)
         when (decision) {
+            UpgradeDecision.Unverified -> {
+                val delay = nextUpgradeSettleDelayMs(settleRetry) ?: exitMissing()
+                val _ = mainHandler.postDelayed({ onManagerApkChanged(settleRetry + 1) }, delay)
+            }
             UpgradeDecision.AlreadyCurrent -> {
                 val delay = nextUpgradeSettleDelayMs(settleRetry)
                 if (delay != null && !File(runningSourceDir.value).exists()) {

@@ -25,6 +25,8 @@ data class UpgradeCheck(
     val installedApk: ApkPath,
     val starter: StarterPath,
     val starterExecutable: Boolean,
+    /** Whether the installed manager was shown to have the signer that the server started with. */
+    val isGenuine: Boolean,
     val attempts: Int,
 )
 
@@ -34,6 +36,8 @@ sealed interface UpgradeDecision {
     data class Relaunch(val apk: ApkPath, val starter: StarterPath) : UpgradeDecision
 
     data object MissingStarter : UpgradeDecision
+
+    data object Unverified : UpgradeDecision
 
     data object BudgetExhausted : UpgradeDecision
 }
@@ -49,6 +53,7 @@ enum class FallbackAction {
 fun decideServerUpgrade(check: UpgradeCheck): UpgradeDecision =
     when {
         check.runningApk == check.installedApk -> UpgradeDecision.AlreadyCurrent
+        !check.isGenuine -> UpgradeDecision.Unverified
         check.attempts >= MAX_UPGRADE_ATTEMPTS -> UpgradeDecision.BudgetExhausted
         !check.starterExecutable -> UpgradeDecision.MissingStarter
         else -> UpgradeDecision.Relaunch(check.installedApk, check.starter)
@@ -72,6 +77,22 @@ fun upgradeCommand(plan: UpgradeDecision.Relaunch, power: ServerPower): List<Str
 
 /** Short bounded backoff while PackageManager finishes committing the replacement APK. */
 fun nextUpgradeSettleDelayMs(retryIndex: Int): Long? = UPGRADE_SETTLE_DELAYS_MS.getOrNull(retryIndex)
+
+/**
+ * Where the manager's APK is, once [isGenuine] said so of what is [installed]; null when it did not say so in the time
+ * that an update takes to settle.
+ */
+tailrec fun genuineApk(
+    installed: () -> ApkPath?,
+    isGenuine: () -> Boolean,
+    pause: (Long) -> Unit,
+    attempt: Int = 0,
+): ApkPath? {
+    val apk = installed()
+    if (apk != null && isGenuine()) return apk
+    pause(nextUpgradeSettleDelayMs(attempt) ?: return null)
+    return genuineApk(installed, isGenuine, pause, attempt + 1)
+}
 
 /** Reads the server content hash from an installed APK; null on any error (callers treat null as changed). */
 fun readServerHashFromApk(apk: ApkPath): ServerHash? =

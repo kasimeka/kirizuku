@@ -8,7 +8,8 @@ import rikka.shizuku.server.util.Android17Compat
 import rikka.shizuku.server.util.UsersCompat
 
 /** How kirizuku starts user services, and how it notices that the app behind one went away or was updated. */
-class ShizukuUserServiceManager(private val manager: String) : UserServiceHost {
+class ShizukuUserServiceManager(private val manager: String, private val isManagerGenuine: () -> Boolean) :
+    UserServiceHost {
 
     private val apkChangedListeners = HashMap<UserServiceRecord, ApkChangedListener>()
 
@@ -16,8 +17,13 @@ class ShizukuUserServiceManager(private val manager: String) : UserServiceHost {
         val binary =
             if (appProcess == AppProcess.ThirtyTwoBit && File(APP_PROCESS_32).exists()) APP_PROCESS_32 else APP_PROCESS
         val managerApk =
-            checkNotNull(Android17Compat.getApplicationInfo(manager, 0, 0)) { "kirizuku is not installed" }.sourceDir
-        return ServiceStarter.commandForUserService(binary, managerApk, manager, launch)
+            genuineApk(
+                installed = { ManagerApp.applicationInfo(manager)?.let { ApkPath(it.sourceDir) } },
+                isManagerGenuine,
+                pause = Thread::sleep,
+            )
+        checkNotNull(managerApk) { "kirizuku is not installed, or it cannot be told whether it is genuine" }
+        return ServiceStarter.commandForUserService(binary, managerApk.value, manager, launch)
     }
 
     override fun onRecordCreated(record: UserServiceRecord, packageInfo: PackageInfo) {

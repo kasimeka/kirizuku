@@ -70,7 +70,11 @@ private constructor(
     /** Handed on once, so start-up lists packages only once. */
     private val installedAtStart = AtomicReference(apps.byUser)
 
-    private val server = ShizukuServer(this, UserServiceRegistry(ShizukuUserServiceManager(manager), mainHandler))
+    private val server =
+        ShizukuServer(
+            this,
+            UserServiceRegistry(ShizukuUserServiceManager(manager, ::isManagerGenuineOrExit), mainHandler),
+        )
     private val clients = server.clients
     private val handover = BinderHandover(server, manager, ::servesUser, ::isManagerGenuineOrExit, ::isManagerAttached)
 
@@ -109,7 +113,7 @@ private constructor(
             object : ManagerApkWatch.Host {
                 override fun savePermissions() = saved.flush()
 
-                override fun onInstalled(manager: ApplicationInfo) = onManagerInstalled(manager)
+                override fun onInstalled(manager: ApplicationInfo): Boolean = onManagerInstalled(manager)
 
                 override fun onKept() = UsersCompat.getUserIdsNoThrow().forEach { handover.toManager(it, START) }
             },
@@ -245,10 +249,12 @@ private constructor(
         }
     }
 
-    internal fun onManagerInstalled(installed: ApplicationInfo) {
-        if (isManagerGenuineOrExit()) {
+    internal fun onManagerInstalled(installed: ApplicationInfo): Boolean {
+        val isGenuine = isManagerGenuineOrExit()
+        if (isGenuine) {
             val _ = updateManagerAppId(installed)
         }
+        return isGenuine
     }
 
     private fun updateManagerAppId(ai: ApplicationInfo): Boolean {

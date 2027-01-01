@@ -18,6 +18,7 @@ class ServerUpgradeTest {
                     installedApk = oldApk,
                     starter = newStarter,
                     starterExecutable = true,
+                    isGenuine = true,
                     attempts = 0,
                 )
             )
@@ -33,6 +34,7 @@ class ServerUpgradeTest {
                     installedApk = newApk,
                     starter = newStarter,
                     starterExecutable = true,
+                    isGenuine = true,
                     attempts = 0,
                 )
             )
@@ -56,6 +58,7 @@ class ServerUpgradeTest {
                     installedApk = newApk,
                     starter = newStarter,
                     starterExecutable = false,
+                    isGenuine = true,
                     attempts = 0,
                 )
             )
@@ -71,10 +74,34 @@ class ServerUpgradeTest {
                     installedApk = newApk,
                     starter = newStarter,
                     starterExecutable = true,
+                    isGenuine = true,
                     attempts = MAX_UPGRADE_ATTEMPTS,
                 )
             )
         assertEquals(UpgradeDecision.BudgetExhausted, decision)
+    }
+
+    @Test
+    fun `nothing is run of a manager whose signer could not be read`() {
+        for (attempts in 0..MAX_UPGRADE_ATTEMPTS) {
+            for (starterExecutable in listOf(true, false)) {
+                val check = UpgradeCheck(oldApk, newApk, newStarter, starterExecutable, isGenuine = false, attempts)
+                assertEquals(UpgradeDecision.Unverified, decideServerUpgrade(check))
+            }
+        }
+    }
+
+    @Test
+    fun `a manager is asked about again while an update settles, and then left alone`() {
+        fun find(installed: List<ApkPath?>, genuine: List<Boolean>): Pair<ApkPath?, List<Long>> {
+            val apks = installed.iterator()
+            val answers = genuine.iterator()
+            val pauses = mutableListOf<Long>()
+            return genuineApk(apks::next, answers::next, { pauses += it }) to pauses
+        }
+        assertEquals(newApk to emptyList<Long>(), find(listOf(newApk), listOf(true)))
+        assertEquals(newApk to listOf(50L, 150L), find(listOf(null, oldApk, newApk), listOf(false, true)))
+        assertEquals(null to listOf(50L, 150L, 400L, 1000L), find(List(5) { newApk }, List(5) { false }))
     }
 
     @Test
