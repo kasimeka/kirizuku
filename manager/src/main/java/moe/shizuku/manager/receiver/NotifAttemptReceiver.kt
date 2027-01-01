@@ -10,6 +10,7 @@ import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.StartRequest
 import moe.shizuku.manager.service.LockedBootStartService
 import moe.shizuku.manager.start.startMethodOf
+import moe.shizuku.manager.stop.Background
 import moe.shizuku.manager.worker.AdbStartWorker
 
 class NotifAttemptReceiver : BroadcastReceiver() {
@@ -30,6 +31,7 @@ class NotifAttemptReceiver : BroadcastReceiver() {
             return
         }
 
+        Background.startWanted(context.applicationContext)
         // User-initiated ("Retry now") never wait for Wi-Fi. It replaces the start in flight, and
         // one the foreground service began before the unlock is not queued work for the enqueue
         // to replace: it is cancelled first, and the new one queued once it has really ended.

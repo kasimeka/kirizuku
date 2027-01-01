@@ -44,6 +44,12 @@ class BackgroundServicesTest {
         assertTrue(callOff, "notificationManager.cancel(ShizukuReceiverStarter.NOTIFICATION_ID)" in callOff)
     }
 
+    @Test
+    fun `Retry in the notification ends a stop like every start of the user`() {
+        val retry = sourceOf("NotifAttemptReceiver", "onReceive")
+        assertTrue(retry, retry.indexOf("Background.startWanted(") in 0..<retry.indexOf("AdbStartWorker.enqueue("))
+    }
+
     private fun sources() = File("src/main/java").walk().filter { it.extension == "kt" }
 
     private fun foregroundServices(): Set<String> {
