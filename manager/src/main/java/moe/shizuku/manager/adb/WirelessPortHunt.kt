@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -92,6 +93,9 @@ internal data class ScanPace(val scans: Boolean, val pauseMs: Long) {
 internal const val SCAN_PAUSE_MS_MIN = 5_000L
 private const val SCAN_PAUSE_MS_MAX = 40_000L
 
+/** A switch that changes does not hide that a port is dead; more than these at a time say nothing new. */
+private const val SCAN_NEWS_MAX = 8
+
 enum class HotspotRefusal {
     KEEP_SEARCHING,
 
@@ -146,7 +150,7 @@ class WirelessPortHunt(
     @Volatile private var awaitingAuth = false
 
     /** What the scan has not heard of. */
-    private val scanNews = Channel<ScanNews>(Channel.CONFLATED)
+    private val scanNews = Channel<ScanNews>(SCAN_NEWS_MAX, BufferOverflow.DROP_OLDEST)
 
     /**
      * The clock runs only while discovery does (not while authorization waits on a lock screen). Throws the hunt's

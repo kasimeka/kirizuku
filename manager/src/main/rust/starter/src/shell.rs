@@ -176,8 +176,8 @@ pub fn run<'a>(args: impl Iterator<Item = &'a CStr> + Clone) -> ! {
     sys::exit(exit.code())
 }
 
-/// Kills every old server this uid may kill, and starts anyway past the rest: one that the shell cannot
-/// kill was started by root, which kirizuku asks to go before it starts another, and if it really is in the way, the new server's bind fails and says so.
+/// Kills every old server this uid may kill. The shell cannot kill one that root started: kirizuku asks that one to
+/// go before it starts another, and if it stays all the same, the new server's bind fails and says so.
 fn kill_old_servers(out: &Output) -> OldServers {
     out.say(Say::Checking);
     let me = sys::pid();
