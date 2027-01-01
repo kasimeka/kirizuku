@@ -15,6 +15,7 @@ import android.os.IBinder
 import android.os.ServiceManager
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import java.lang.reflect.InvocationTargetException
 import java.util.UUID
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -97,6 +98,11 @@ private fun askInstaller(context: Context, app: UserPackage, keepsData: Boolean)
     } catch (e: InterruptedException) {
         Thread.currentThread().interrupt()
         throw e
+    } catch (e: InvocationTargetException) {
+        AppChange.Refused(e.cause?.message)
+    } catch (_: ReflectiveOperationException) {
+        // This Android has no such call, which says nothing of the app.
+        AppChange.Refused(reason = null)
     } catch (e: Exception) {
         AppChange.Refused((e.cause ?: e).message)
     } finally {
