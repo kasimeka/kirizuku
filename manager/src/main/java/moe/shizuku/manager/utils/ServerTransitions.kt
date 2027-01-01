@@ -85,12 +85,19 @@ internal fun State.after(input: ServerInput, ageMs: Long): State =
                 input.isAlive -> RUNNING
                 else -> STOPPED
             }
-        ServerInput.BinderArrived -> if (this == STOPPING || this == CALLED_OFF) STOPPING else RUNNING
+        ServerInput.BinderArrived ->
+            when (this) {
+                CALLED_OFF,
+                STOPPING -> STOPPING
+                SENT_AWAY -> SENT_AWAY
+                else -> RUNNING
+            }
         ServerInput.BinderDied ->
             when (this) {
                 RUNNING -> CRASHED
                 STOPPING,
                 EXITING,
+                SENT_AWAY,
                 PORT_CLOSING -> STOPPED
                 STARTING,
                 CALLED_OFF,
@@ -105,11 +112,12 @@ internal fun State.after(input: ServerInput, ageMs: Long): State =
                 CALLED_OFF,
                 STOPPING,
                 EXITING,
+                SENT_AWAY,
                 STOPPED,
                 CRASHED -> this
             }
         ServerInput.ExitSent -> if (this == STOPPING) EXITING else this
-        ServerInput.StoppedElsewhere -> if (this == RUNNING || this == STOPPING) EXITING else this
+        ServerInput.StoppedElsewhere -> if (this == RUNNING || this == STOPPING) SENT_AWAY else this
         ServerInput.PortClosing -> if (this == RUNNING) PORT_CLOSING else this
         is ServerInput.PortClosed ->
             if (this == PORT_CLOSING) (if (input.isAlive) RUNNING else STOPPED) else polled(input.isAlive, ageMs)
@@ -136,6 +144,7 @@ private fun State.polled(isAlive: Boolean, ageMs: Long): State =
             }
         STOPPING,
         EXITING,
+        SENT_AWAY,
         PORT_CLOSING ->
             when {
                 !isAlive -> STOPPED

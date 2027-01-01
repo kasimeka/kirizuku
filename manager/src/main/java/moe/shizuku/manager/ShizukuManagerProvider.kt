@@ -2,8 +2,12 @@ package moe.shizuku.manager
 
 import android.os.Binder
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.Process
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.flow.first
@@ -58,6 +62,9 @@ class ShizukuManagerProvider : ShizukuProvider() {
     companion object {
         private const val METHOD_SEND_USER_SERVICE = "sendUserService"
         private const val BINDER_WAIT_MS = 5000L
+
+        /** Less than the server waits. */
+        private const val APP_CREATED_MS_MAX = 2000L
     }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? =
@@ -65,6 +72,7 @@ class ShizukuManagerProvider : ShizukuProvider() {
             extras == null -> null
             method == ServerConstants.METHOD_STOPPED_ELSEWHERE -> {
                 if (!isServerUid(Binder.getCallingUid())) throw SecurityException("only the server tells of a stop")
+                awaitAppCreated()
                 Background.stoppedElsewhere(ShizukuApplication.appContext)
                 Bundle()
             }
@@ -85,6 +93,16 @@ class ShizukuManagerProvider : ShizukuProvider() {
                 super.call(method, arg, extras)
             }
         }
+
+    /**
+     * Android starts a process for a provider's call and lets it through before the application is created, which opens
+     * the settings and ends a stop from before a reboot. What is posted to the main thread comes after both.
+     */
+    private fun awaitAppCreated() {
+        val created = CountDownLatch(1)
+        val _ = Handler(Looper.getMainLooper()).post(created::countDown)
+        val _ = created.await(APP_CREATED_MS_MAX, TimeUnit.MILLISECONDS)
+    }
 
     /**
      * A start from a computer cannot end a server that runs as root, and that one would go on beside it, unseen: the

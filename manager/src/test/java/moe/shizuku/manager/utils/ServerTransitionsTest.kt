@@ -40,8 +40,12 @@ class ServerTransitionsTest {
     @Test
     fun `a server that another user sent away has not crashed`() =
         assertEquals(
-            State.STOPPED,
-            State.RUNNING.after(ServerInput.StoppedElsewhere).after(ServerInput.BinderDied),
+            listOf(State.SENT_AWAY, State.STOPPED),
+            listOf(ServerInput.StoppedElsewhere, ServerInput.BinderDied)
+                .runningFold(State.RUNNING) { state, input ->
+                    state.after(input)
+                }
+                .drop(1),
         )
 
     @Test

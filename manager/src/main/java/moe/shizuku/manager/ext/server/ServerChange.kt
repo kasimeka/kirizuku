@@ -28,6 +28,7 @@ internal fun serverEvent(from: State, to: State): ServerEvent? =
         STOPPING -> ServerEvent.STOPPING
         CALLED_OFF,
         EXITING,
+        SENT_AWAY,
         PORT_CLOSING -> null
         STOPPED ->
             when (from) {
@@ -35,6 +36,7 @@ internal fun serverEvent(from: State, to: State): ServerEvent? =
                 CALLED_OFF -> ServerEvent.START_FAILED
                 STOPPING,
                 EXITING,
+                SENT_AWAY,
                 PORT_CLOSING -> ServerEvent.STOPPED
                 RUNNING,
                 STOPPED,
@@ -82,6 +84,7 @@ internal fun missed(now: State, heard: Heard?): ServerChange? =
         CALLED_OFF,
         STOPPING,
         EXITING,
+        SENT_AWAY,
         PORT_CLOSING,
         CRASHED -> null
     }
@@ -107,6 +110,7 @@ private val State.wire: String
             RUNNING -> "running"
             STOPPING,
             EXITING,
+            SENT_AWAY,
             PORT_CLOSING -> "stopping"
             STOPPED -> "stopped"
             CRASHED -> "crashed"

@@ -185,7 +185,8 @@ internal fun isServiceOn(state: ShizukuStateMachine.State, isAnswering: Boolean,
             STARTING -> true
             CALLED_OFF,
             STOPPING,
-            EXITING -> false
+            EXITING,
+            SENT_AWAY -> false
             RUNNING,
             PORT_CLOSING,
             STOPPED,

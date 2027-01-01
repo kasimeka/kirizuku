@@ -40,7 +40,8 @@ fun ShizukuStateMachine.State.logged(): ServerState =
         ShizukuStateMachine.State.CALLED_OFF -> ServerState.CALLED_OFF
         ShizukuStateMachine.State.RUNNING -> ServerState.RUNNING
         ShizukuStateMachine.State.STOPPING -> ServerState.STOPPING
-        ShizukuStateMachine.State.EXITING -> ServerState.EXITING
+        ShizukuStateMachine.State.EXITING,
+        ShizukuStateMachine.State.SENT_AWAY -> ServerState.EXITING
         ShizukuStateMachine.State.PORT_CLOSING -> ServerState.PORT_CLOSING
         ShizukuStateMachine.State.STOPPED -> ServerState.STOPPED
         ShizukuStateMachine.State.CRASHED -> ServerState.CRASHED
@@ -69,6 +70,9 @@ object ShizukuStateMachine {
 
         /** Told to exit. */
         EXITING,
+
+        /** Told to exit by the kirizuku of another user. What this one does after a stop is not asked for. */
+        SENT_AWAY,
 
         /** adbd restarts to close its TCP port, and may or may not take the server with it. */
         PORT_CLOSING,
@@ -235,7 +239,7 @@ object ShizukuStateMachine {
     fun isRunning(): Boolean = get().let { it == RUNNING || it == STOPPING }
 
     /** Whether the server was told to stop. */
-    fun isStopping(): Boolean = get().let { it == CALLED_OFF || it == STOPPING || it == EXITING }
+    fun isStopping(): Boolean = get().let { it == CALLED_OFF || it == STOPPING || it == EXITING || it == SENT_AWAY }
 
     fun addListener(listener: (State) -> Unit) {
         listeners.add(listener)
