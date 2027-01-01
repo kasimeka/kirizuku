@@ -23,7 +23,14 @@ internal class OwnWrite {
         written.set(next)
         val isTaken = set()
         if (!isTaken) {
-            val _ = written.compareAndSet(next, before)
+            val _ = written.updateAndGet { last ->
+                when {
+                    last === next -> before
+                    // The news was of somebody else's change, as this one did not happen.
+                    last == next.copy(isHeardOf = true) -> null
+                    else -> last
+                }
+            }
         }
         return isTaken
     }
