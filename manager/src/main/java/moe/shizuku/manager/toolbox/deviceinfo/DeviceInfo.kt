@@ -496,7 +496,7 @@ object DeviceInfo {
                     NOT_RUNNING -> "Not running"
                     ADB -> "ADB"
                     ROOT -> "Root"
-                    ROOT_DROPPED -> "Root, with ADB powers"
+                    ROOT_DROPPED -> "Root start, drops to shell privileges"
                 },
             transport = if (running) ShizukuApplication.appContext.liveAdbTransports() else "—",
             watchdog = ShizukuSettings.getWatchdog(),

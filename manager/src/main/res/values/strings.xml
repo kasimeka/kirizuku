@@ -308,7 +308,7 @@
     <string name="start_failed_root_gone">Root is gone, as happens after a system update. Set it up again, or use another method.</string>
     <string name="start_failed_root_refused">Root was refused. Allow this app in your root app, then try again. In Magisk that is under Superuser.</string>
     <string name="start_failed_root_unanswered">Your root app did not answer. Try again, and allow this app when it asks.</string>
-    <string name="start_failed_root_cannot_drop">Root’s powers could not be dropped, so Shizuku was not started. Turn off Drop to ADB powers after starting, or use another method.</string>
+    <string name="start_failed_root_cannot_drop">Root’s powers could not be dropped, so Shizuku was not started. Turn off Drop to shell privileges after starting, or use another method.</string>
     <string name="start_failed_root_starter">Root was given, but the Shizuku service did not start. Try again.</string>
     <string name="start_failed_root_server_stays">The Shizuku that runs as root did not stop. Stop it, then start again.</string>
     <string name="start_failed_usb_no_port" tools:ignore="PluralsCandidate">No TCP port is open: Android clears it on every reboot, and reopening it needs a connection to borrow. Connect to Wi-Fi and Shizuku will reopen it over wireless debugging, run <b>adb tcpip %1$d</b> from a computer, or choose <b>Loopback</b> as the start method to start over wireless debugging instead.</string>
@@ -480,14 +480,14 @@
     <string name="root_access_warning">Shizuku then runs as root. An app that you allow to use it as root can control the whole phone: read what every app stores, change the system, install and remove anything.</string>
     <string name="root_access_allow_first">Allow this app in your root app first. Some do not ask: in Magisk 31.1 and later, add it under Superuser.</string>
     <string name="root_access_who_summary">These may use Shizuku over ADB. Switch on the ones that may use it as root too. The others ask when they need it.</string>
-    <string name="root_drop">Drop to ADB powers after starting</string>
-    <string name="root_drop_summary">Root only starts Shizuku, which then has the powers that ADB gives it. No app gets root. Holds from the next start on.</string>
+    <string name="root_drop">Drop to shell privileges after starting</string>
+    <string name="root_drop_summary">Root only starts Shizuku, which then has shell privileges, the same as over ADB. No app gets root. Holds from the next start on.</string>
     <string name="root_access_use">Use root</string>
     <string name="home_root_summary">Needs a phone that has root, and no debugging, pairing or Wi-Fi.</string>
     <string name="setup_use_root">This phone has root</string>
     <string name="setup_root_done">Shizuku starts with root from now on.</string>
     <string name="transport_root">root</string>
-    <string name="transport_root_dropped">root, with ADB powers</string>
+    <string name="transport_root_dropped">root start, drops to shell privileges</string>
     <string name="transport_adb">adb</string>
     <string name="transport_classic_port">port %1$d</string>
     <string name="transport_wireless" tools:ignore="DuplicateStrings">wireless</string>

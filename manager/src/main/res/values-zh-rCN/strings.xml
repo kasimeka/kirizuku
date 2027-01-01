@@ -332,7 +332,7 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="start_failed_root_gone">root 已丢失，系统更新后常会如此。请重新获取 root，或使用其他启动方式。</string>
     <string name="start_failed_root_refused">root 请求被拒绝。请在你的 root 应用中允许本应用，然后重试。在 Magisk 中，位于“超级用户”。</string>
     <string name="start_failed_root_unanswered">你的 root 应用没有回应。请重试，并在它询问时允许本应用。</string>
-    <string name="start_failed_root_cannot_drop">无法放弃 root 权限，因此未启动 Shizuku。请关闭“启动后降为 ADB 权限”，或使用其他启动方式。</string>
+    <string name="start_failed_root_cannot_drop">无法放弃 root 权限，因此未启动 Shizuku。请关闭“启动后降为 shell 权限”，或使用其他启动方式。</string>
     <string name="start_failed_root_starter">已获得 root，但 Shizuku 服务未能启动。请重试。</string>
     <string name="start_failed_root_server_stays">以 root 身份运行的 Shizuku 没有停止。请先停止它，然后重新启动。</string>
     <string name="start_failed_usb_no_port" tools:ignore="PluralsCandidate">没有打开的 TCP 端口：Android 会在每次重启时清除它，重新打开需要借用一个连接。连接到 Wi-Fi，Shizuku 会通过无线调试重新打开它；或在电脑上运行 <b>adb tcpip %1$d</b>；或将启动方式选为 <b>Loopback</b>，改用无线调试启动。</string>
@@ -480,14 +480,14 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="root_access_warning">Shizuku 将以 root 身份运行。你允许以 root 使用它的应用可以控制整部手机：读取所有应用的数据、更改系统、安装和卸载任何内容。</string>
     <string name="root_access_allow_first">请先在你的 root 应用中允许本应用。有些应用不会询问：在 Magisk 31.1 及更高版本中，请在“超级用户”中添加它。</string>
     <string name="root_access_who_summary">以下应用可通过 ADB 使用 Shizuku。请打开也可以 root 使用它的应用，其余应用会在需要时询问。</string>
-    <string name="root_drop">启动后降为 ADB 权限</string>
-    <string name="root_drop_summary">root 只用于启动 Shizuku，之后它只有 ADB 所给的权限，任何应用都不会获得 root。从下次启动起生效。</string>
+    <string name="root_drop">启动后降为 shell 权限</string>
+    <string name="root_drop_summary">root 只用于启动 Shizuku，之后它只有 shell 权限，与通过 ADB 启动时相同，任何应用都不会获得 root。从下次启动起生效。</string>
     <string name="root_access_use">使用 root</string>
     <string name="home_root_summary">需要已获取 root 的手机，无需调试、配对或 Wi-Fi。</string>
     <string name="setup_use_root">这部手机已获取 root</string>
     <string name="setup_root_done">Shizuku 今后将以 root 启动。</string>
     <string name="transport_root">root</string>
-    <string name="transport_root_dropped">root，权限等同 ADB</string>
+    <string name="transport_root_dropped">root 启动，降为 shell 权限</string>
     <string name="transport_adb">adb</string>
     <string name="transport_classic_port">端口 %1$d</string>
     <string name="transport_wireless" tools:ignore="DuplicateStrings">无线</string>
