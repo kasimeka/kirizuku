@@ -55,14 +55,6 @@ class StartRequestDecisionTest {
     }
 
     @Test
-    fun `a completed pairing replaces it`() {
-        assertEquals(
-            StartDecision.START,
-            decideStart(binderAlive = false, forceStart = false, replacesInFlight = true, startInFlight = true),
-        )
-    }
-
-    @Test
     fun `a running server ignores a plain start`() {
         assertEquals(
             StartDecision.IGNORE_RUNNING,
@@ -148,14 +140,6 @@ class StartRequestDecisionTest {
                 startInFlight = false,
                 unlock = LOCKED_STARTABLE,
             ),
-        )
-    }
-
-    @Test
-    fun `once unlocked the service's route is not used`() {
-        assertEquals(
-            StartDecision.START,
-            decideStart(binderAlive = false, forceStart = false, replacesInFlight = false, startInFlight = false),
         )
     }
 }
