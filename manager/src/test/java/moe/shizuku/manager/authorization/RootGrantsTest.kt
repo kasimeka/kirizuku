@@ -3,6 +3,7 @@ package moe.shizuku.manager.authorization
 import android.os.IBinder
 import android.os.Process
 import java.lang.reflect.Proxy
+import moe.shizuku.manager.storage.Destination
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -12,6 +13,12 @@ import rikka.shizuku.server.SavedGrant
 import rikka.shizuku.server.computeCertSha256
 
 class RootGrantsTest {
+    @Test
+    fun `choices about root go to the app that takes over and into no file`() {
+        val carriedBy = Destination.entries.filter { STORED_ROOT_GRANTS.keeping("10123") in it.carries }
+        assertEquals(listOf(Destination.SAME_SIGNER), carriedBy)
+    }
+
     private val yes = RootChoice(isAllowed = true, setOf("a.app"), isTold = false)
     private val signer = computeCertSha256("a".toByteArray())
     private val signed = yes.copy(signer = signer)

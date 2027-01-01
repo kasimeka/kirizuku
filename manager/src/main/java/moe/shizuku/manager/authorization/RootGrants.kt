@@ -22,9 +22,11 @@ import rikka.shizuku.server.SignerSha256
 import rikka.shizuku.server.checkSavedGrant
 import rikka.shizuku.server.computePackageSignerSha256
 
-/** Uids mean nothing on another phone, as with the permissions that the server keeps. */
-internal val STORED_ROOT_GRANTS =
-    StoredPreferences("root_grants", Area.DEVICE, listOf(KeyRule.Every(Keeping.MOMENTARY)))
+/**
+ * Uids mean nothing on another phone, so no file has them. On this one an app that takes over needs them: root that was
+ * taken from an app, and that no root server was told of yet, would come back.
+ */
+internal val STORED_ROOT_GRANTS = StoredPreferences("root_grants", Area.DEVICE, listOf(KeyRule.Every(Keeping.PRIVATE)))
 
 /** What the user decided about root for one uid. */
 internal data class RootChoice(

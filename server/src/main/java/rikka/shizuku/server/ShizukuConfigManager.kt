@@ -279,10 +279,9 @@ internal class ShizukuConfigManager(managerPackage: String?, val level: PowerLev
         if (mask and PermissionFlags.MASK_PERMISSION != 0) {
             val _ = heldBack.remove(uid)
         }
-        val wasAllowed = PermissionFlags.grantOf(entries[uid]?.flags ?: 0) == Allowed
+        val before = entries[uid]?.decision ?: Decision.Undecided
         if (!change(uid) { it.changed(packages, mask, values, signer) }) return
-        val isAllowed = PermissionFlags.grantOf(entries[uid]?.flags ?: 0) == Allowed
-        if (wasAllowed && !isAllowed) writeSoonLocked() else scheduleWriteLocked()
+        if (entries[uid]?.decision != before) writeSoonLocked() else scheduleWriteLocked()
     }
 
     /** Whether [edit] changed the record of [uid]. */
@@ -326,7 +325,7 @@ internal class ShizukuConfigManager(managerPackage: String?, val level: PowerLev
         val _ = workerHandler.postDelayed(writeRunner, WRITE_DELAY_MS)
     }
 
-    /** What takes something away is not left to a server that may be stopped or killed first. */
+    /** What the user decided is not left to a server that may be stopped or killed first. */
     private fun writeSoonLocked() {
         isDirty = true
         workerHandler.removeCallbacks(writeRunner)

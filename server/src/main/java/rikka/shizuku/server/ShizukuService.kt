@@ -655,12 +655,14 @@ private constructor(
         val held = saved.at(level)
         if (held != null) {
             updateFlags(level, uid, PermissionFlags.MASK_PERMISSION, flags)
-            held.flush()
+            // Both levels: root stands at the next start only with what ADB's file says.
+            saved.flush()
         }
         out.writeNoException()
         // An app that is gone, or that has no signer to tie the grant to, was not allowed. What is not in the file yet
         // would be as it was after the next start.
-        val isKept = held != null && held.isSaved && held.find(uid)?.grantForGood == PermissionFlags.grantOf(flags)
+        val isAllowed = held?.find(uid)?.grantForGood == Allowed
+        val isKept = held != null && saved.isSaved && isAllowed == (PermissionFlags.grantOf(flags) == Allowed)
         out.writeInt(if (isKept) 1 else 0)
         return true
     }

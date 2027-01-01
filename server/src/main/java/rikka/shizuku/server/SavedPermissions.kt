@@ -76,4 +76,7 @@ internal class SavedPermissions(managerPackage: String?, ownLevel: PowerLevel, a
         adb.flush()
         root?.flush()
     }
+
+    val isSaved: Boolean
+        get() = adb.isSaved && root?.isSaved != false
 }
