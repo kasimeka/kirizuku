@@ -132,7 +132,6 @@ pub fn run<'a>(args: impl Iterator<Item = &'a CStr> + Clone) -> ! {
             }
         };
         out.say(Say::Begin);
-        progress.old_servers = Some(kill_old_servers(&out));
 
         if given.is_some_and(|apk| sys::access(apk).is_ok()) {
             out.say(Say::ApkFromArgv);
@@ -156,6 +155,8 @@ pub fn run<'a>(args: impl Iterator<Item = &'a CStr> + Clone) -> ! {
         // The kernel takes no path of PATH_MAX bytes or more, so one it let through fits.
         let apk_path = Path::concat(&[apk.to_bytes()]).expect("an accessible path is under PATH_MAX");
 
+        // Only once a new one can be started in their place.
+        progress.old_servers = Some(kill_old_servers(&out));
         out.say(Say::Starting);
         let process = AppProcess::new(&apk_path, Abi::CURRENT, build(logger.environment().api_level), powers);
         match start_server(&out, apk, &process) {
