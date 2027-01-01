@@ -1070,6 +1070,7 @@
                     "clients_unlisted",
                     "process_observer_failed",
                     "uid_observer_failed",
+                    "package_listener_failed",
                     "client_attached",
                     "client_died_attaching",
                     "client_bind_failed",

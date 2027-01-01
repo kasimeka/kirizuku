@@ -12,9 +12,18 @@ interface ApkChangedListener {
 /** inotify's IN_IGNORED: the watch was removed, by the observer being stopped or the folder going away. */
 private const val IN_IGNORED = 0x00008000
 
+private const val APK_NAME = "base.apk"
+
 private val observers = Collections.synchronizedMap(HashMap<String, ApkChangedObserver>())
 
 object ApkChangedObservers {
+
+    private val packageNews = lazy { PackageNews.follow(::lookAgain) }
+
+    /** Tells of each watched APK that is gone, for where the watch itself is refused. */
+    private fun lookAgain() {
+        synchronized(observers) { observers.values.toList() }.forEach { it.goneIfDeleted() }
+    }
 
     /**
      * Starts watching the folder that holds [apkPath] and adds [listener].
@@ -27,6 +36,7 @@ object ApkChangedObservers {
         // inotify watches the inode, and while a process still holds the file DELETE_SELF is not triggered, so the
         // parent folder is watched instead.
         val path = File(apkPath).parent ?: return false
+        packageNews.value
         return synchronized(observers) {
             val observer = observers[path] ?: watch(path)
             val _ = observer?.addListener(listener)
@@ -99,12 +109,19 @@ class ApkChangedObserver(private val path: String) : FileObserver(path, DELETE) 
             return
         }
 
-        if (path == "base.apk") {
-            stopWatching()
-            // Out of the map as well, or a later start() for the same folder would be handed
-            // this stopped observer back and the new listener would never hear anything.
-            observers.remove(this.path, this)
-            ArrayList(listeners).forEach { it.onApkChanged() }
-        }
+        if (path == APK_NAME) gone()
+    }
+
+    internal fun goneIfDeleted() {
+        if (!File(path, APK_NAME).exists()) gone()
+    }
+
+    /** Once: the folder's event and the package manager's news both tell of it. */
+    private fun gone() {
+        // Out of the map as well, or a later start() for the same folder would be handed this stopped observer back
+        // and the new listener would never hear anything.
+        if (!observers.remove(path, this)) return
+        stopWatching()
+        ArrayList(listeners).forEach { it.onApkChanged() }
     }
 }
