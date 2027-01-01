@@ -58,6 +58,10 @@ internal class ShizukuConfigManager(managerPackage: String?, val level: PowerLev
     /** Whether the kinds of users to serve were ever chosen: the file leaves out what was not. */
     private var hasChosenUsers = config.servedUserKinds != null
 
+    /** [accessPolicy], where the file names no kinds of users together with those of [other]. */
+    fun accessPolicyWith(other: AccessPolicy): AccessPolicy =
+        other.and(if (hasChosenUsers) accessPolicy else accessPolicy.copy(served = other.served))
+
     init {
         var changed = entries.size < config.packages.size
 

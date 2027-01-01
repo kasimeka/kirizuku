@@ -62,6 +62,15 @@ class AppAccessTest {
     }
 
     @Test
+    fun `of two records the stricter one counts, whichever it is`() {
+        val open = AccessPolicy.DEFAULT.withServed(UserKind.ISOLATED, true)
+        val strict = AccessPolicy(paused = true, served = setOf(UserKind.MAIN))
+        assertEquals(strict, open.and(strict))
+        assertEquals(strict, strict.and(open))
+        assertEquals(open, open.and(open))
+    }
+
+    @Test
     fun `the main user cannot be dropped`() {
         assertThrows(IllegalArgumentException::class.java) { AccessPolicy.DEFAULT.withServed(UserKind.MAIN, false) }
         assertThrows(IllegalArgumentException::class.java) { AccessPolicy(paused = false, served = emptySet()) }

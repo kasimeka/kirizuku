@@ -10,6 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import rikka.shizuku.server.SavedGrant
+import rikka.shizuku.server.UserKind
 import rikka.shizuku.server.computeCertSha256
 
 class RootGrantsTest {
@@ -17,6 +18,13 @@ class RootGrantsTest {
     fun `choices about root go to the app that takes over and into no file`() {
         val carriedBy = Destination.entries.filter { STORED_ROOT_GRANTS.keeping("10123") in it.carries }
         assertEquals(listOf(Destination.SAME_SIGNER), carriedBy)
+    }
+
+    @Test
+    fun `a switch about all apps is not taken for a choice about one`() {
+        val keys = AccessSwitch.all.map { it.key }
+        assertEquals(1 + UserKind.SWITCHABLE.size, keys.toSet().size)
+        assertEquals(emptyList<Int>(), keys.mapNotNull { it.toIntOrNull() })
     }
 
     private val yes = RootChoice(isAllowed = true, setOf("a.app"), isTold = false)

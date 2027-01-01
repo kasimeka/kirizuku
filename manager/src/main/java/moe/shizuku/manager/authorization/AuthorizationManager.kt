@@ -136,13 +136,25 @@ object AuthorizationManager {
         }
     }
 
-    fun setAccessPaused(paused: Boolean): Boolean =
-        changeAccess(ServerConstants.BINDER_TRANSACTION_SET_ACCESS_PAUSED) { writeInt(if (paused) 1 else 0) }
+    fun setAccessPaused(paused: Boolean): Boolean = setAccess(AccessSwitch.Pause, paused)
 
-    fun setUserKindServed(kind: UserKind, served: Boolean): Boolean =
-        changeAccess(ServerConstants.BINDER_TRANSACTION_SET_USER_KIND_SERVED) {
-            writeString(kind.wire)
-            writeInt(if (served) 1 else 0)
+    fun setUserKindServed(kind: UserKind, served: Boolean): Boolean = setAccess(AccessSwitch.Serve(kind), served)
+
+    private fun setAccess(switch: AccessSwitch, isOn: Boolean): Boolean {
+        val isTaken = tellAccess(switch, isOn)
+        if (isTaken) RootGrants.accessChosen(switch, isOn)
+        return isTaken
+    }
+
+    internal fun tellAccess(switch: AccessSwitch, isOn: Boolean): Boolean =
+        when (switch) {
+            AccessSwitch.Pause ->
+                changeAccess(ServerConstants.BINDER_TRANSACTION_SET_ACCESS_PAUSED) { writeInt(if (isOn) 1 else 0) }
+            is AccessSwitch.Serve ->
+                changeAccess(ServerConstants.BINDER_TRANSACTION_SET_USER_KIND_SERVED) {
+                    writeString(switch.kind.wire)
+                    writeInt(if (isOn) 1 else 0)
+                }
         }
 
     // A binder call rethrows whatever the server threw; false is the answer to any failure.

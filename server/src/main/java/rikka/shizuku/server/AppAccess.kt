@@ -52,6 +52,9 @@ data class AccessPolicy(val paused: Boolean, val served: Set<UserKind>) {
 
     fun serves(kind: UserKind): Boolean = kind in served
 
+    /** What both allow. */
+    fun and(other: AccessPolicy): AccessPolicy = AccessPolicy(paused || other.paused, served.intersect(other.served))
+
     fun withServed(kind: UserKind, serve: Boolean): AccessPolicy {
         require(kind in UserKind.SWITCHABLE) { "$kind cannot be switched" }
         return copy(served = if (serve) served + kind else served - kind)

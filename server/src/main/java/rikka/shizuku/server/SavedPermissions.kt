@@ -37,11 +37,18 @@ internal class SavedPermissions(managerPackage: String?, ownLevel: PowerLevel, a
     /** Those that the server goes by. */
     val own: ShizukuConfigManager = root ?: adb
 
-    /** Who may use the server holds for both levels, and is kept with ADB's. */
-    val accessPolicy: AccessPolicy
-        get() = adb.accessPolicy
+    /**
+     * Who may use the server holds for both levels, and is kept with each: a process of the shell's can write ADB's
+     * file, and would end a pause for the next server that runs as root. Read on every call, so kept as a value.
+     */
+    @Volatile
+    var accessPolicy: AccessPolicy = root?.accessPolicyWith(adb.accessPolicy) ?: adb.accessPolicy
+        private set
 
-    fun setAccessPolicy(policy: AccessPolicy) = adb.setAccessPolicy(policy)
+    fun setAccessPolicy(policy: AccessPolicy) {
+        listOfNotNull(adb, root).forEach { it.setAccessPolicy(policy) }
+        accessPolicy = policy
+    }
 
     /** Null for root without root: that server can neither read nor change it. */
     fun at(level: PowerLevel): ShizukuConfigManager? = if (level == PowerLevel.ADB) adb else root

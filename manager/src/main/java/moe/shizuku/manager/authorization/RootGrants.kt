@@ -15,10 +15,12 @@ import moe.shizuku.manager.users.InstalledPackages
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.utils.ShizukuStateMachine
+import moe.shizuku.manager.utils.UserHandleCompat
 import rikka.shizuku.Shizuku
 import rikka.shizuku.server.PowerLevel
 import rikka.shizuku.server.SavedGrant
 import rikka.shizuku.server.SignerSha256
+import rikka.shizuku.server.UserKind
 import rikka.shizuku.server.checkSavedGrant
 import rikka.shizuku.server.computePackageSignerSha256
 
@@ -27,6 +29,24 @@ import rikka.shizuku.server.computePackageSignerSha256
  * taken from an app, and that no root server was told of yet, would come back.
  */
 internal val STORED_ROOT_GRANTS = StoredPreferences("root_grants", Area.DEVICE, listOf(KeyRule.Every(Keeping.PRIVATE)))
+
+/** A switch about all apps, or all of a kind of user. */
+internal sealed interface AccessSwitch {
+    /** Never a number, which would be an app's. */
+    val key: String
+
+    data object Pause : AccessSwitch {
+        override val key = "access_paused"
+    }
+
+    data class Serve(val kind: UserKind) : AccessSwitch {
+        override val key = "access_served_${kind.wire}"
+    }
+
+    companion object {
+        val all: List<AccessSwitch> = listOf(Pause) + UserKind.SWITCHABLE.map(::Serve)
+    }
+}
 
 /** What the user decided about root for one uid. */
 internal data class RootChoice(
@@ -155,7 +175,8 @@ internal object RootGrants {
     @Synchronized
     fun sync() {
         if (!hasRootServer()) return allowAdb()
-        // First and by itself, as listing the apps takes a while and can fail.
+        tellAccess()
+        // By itself, as listing the apps takes a while and can fail.
         tell(read().filterValues { !it.isTold && !it.isAllowed })
         val packages =
             runCatching { AuthorizationManager.getPackages(emptyList()) }.getOrNull()?.packagesByUid() ?: return
@@ -173,9 +194,28 @@ internal object RootGrants {
         if (allowed == null || !hasRootServer()) return
         val settled = read().settled(allowed, packages)
         prefs.edit {
-            clear()
+            prefs.all.keys.filter { it.toIntOrNull() != null }.forEach { remove(it) }
             settled.forEach { (uid, choice) -> put(uid, choice) }
         }
+    }
+
+    /**
+     * A server that does not run as root took this. The next one that does keeps to its own record, which only root can
+     * write, until it is told. By the main user's kirizuku alone: another one could tell it years later.
+     */
+    @Synchronized
+    fun accessChosen(switch: AccessSwitch, isOn: Boolean) = prefs.edit {
+        if (hasRootServer()) remove(switch.key) else if (UserHandleCompat.myUserId() == 0) putBoolean(switch.key, isOn)
+    }
+
+    private fun tellAccess() {
+        val chosen = prefs.all
+        val taken =
+            AccessSwitch.all.filter { switch ->
+                val isOn = chosen[switch.key] as? Boolean
+                isOn != null && AuthorizationManager.tellAccess(switch, isOn) && hasRootServer()
+            }
+        prefs.edit { taken.forEach { remove(it.key) } }
     }
 
     /** What was allowed while no server ran, which is what a server over ADB can take of it. */
