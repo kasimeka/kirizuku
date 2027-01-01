@@ -90,6 +90,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -142,6 +143,7 @@ import moe.shizuku.manager.start.stillInTheWay
 import moe.shizuku.manager.starter.Starter
 import moe.shizuku.manager.stop.StopMark
 import moe.shizuku.manager.stop.StopQuestion
+import moe.shizuku.manager.stop.StopRun
 import moe.shizuku.manager.ui.component.AutoSizeText
 import moe.shizuku.manager.ui.component.BarTitle
 import moe.shizuku.manager.ui.component.ConfirmDialog
@@ -201,7 +203,11 @@ private enum class DebugSwitch(
 }
 
 @Stable
-private class HomeState(private val context: Context, private val scope: CoroutineScope) {
+private class HomeState(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    val stop: StopRun,
+) {
     var running by mutableStateOf(ShizukuStateMachine.isRunning())
     var uid by mutableStateOf(serverUid(running))
     var serverKind by mutableStateOf<ServerKind>(NOT_RUNNING)
@@ -217,7 +223,6 @@ private class HomeState(private val context: Context, private val scope: Corouti
     // Android 17 redacts these and reading them asks the shell, so they start off and are read on Dispatchers.IO.
     val switches = mutableStateMapOf<DebugSwitch, Boolean>().apply { DebugSwitch.entries.forEach { put(it, false) } }
     var pendingStopToggle by mutableStateOf<Pair<DebugSwitch, List<AdbEnvironment.Loss>>?>(null)
-    var pendingStop by mutableStateOf<StopMark?>(null)
     var hidingActive by mutableStateOf(false)
     var accessPaused by mutableStateOf(false)
     // Whether the last start from this screen was the Without Wi-Fi card, whose start says it can take minutes.
@@ -479,7 +484,8 @@ private fun HomeStateEffects(state: HomeState) {
 fun HomeScreen(bottomPadding: Dp, onPickRoot: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val state = remember { HomeState(context, scope) }
+    val stop = viewModel<StopRun>()
+    val state = remember { HomeState(context, scope, stop) }
     var showAdbCommand by remember { mutableStateOf(false) }
     val startStatus by StartStatusReporter.status.collectAsState()
     LaunchedEffect(startStatus) {
@@ -525,7 +531,7 @@ fun HomeScreen(bottomPadding: Dp, onPickRoot: () -> Unit) {
         AdbCommandDialog(onDismiss = { showAdbCommand = false })
     }
 
-    state.pendingStop?.let { mark -> StopQuestion(mark) { state.pendingStop = null } }
+    stop.question?.let { mark -> StopQuestion(mark, stop) { stop.close() } }
 
     val offer = state.updateOffer
     if (state.updateDialogOpen && offer != null) {
@@ -678,8 +684,8 @@ private fun HomeList(
                 onStart = {
                     startWithPermissions(StartRequest.START)
                 },
-                onStop = { state.pendingStop = StopMark.STOP },
-                onHarakiri = { state.pendingStop = StopMark.HARAKIRI },
+                onStop = { state.stop.ask(StopMark.STOP) },
+                onHarakiri = { state.stop.ask(StopMark.HARAKIRI) },
                 onRestart = {
                     startWithPermissions(StartRequest.RESTART)
                 },

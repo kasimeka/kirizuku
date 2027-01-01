@@ -5,17 +5,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
@@ -37,36 +34,30 @@ private fun consequences(context: Context, mark: StopMark) =
 
 /** Asks, stops, and says so when hiding stands in the way. [onDone] hears whether it was stopped. */
 @Composable
-internal fun StopQuestion(mark: StopMark, onDone: (stopped: Boolean) -> Unit) {
+internal fun StopQuestion(mark: StopMark, run: StopRun = viewModel(), onDone: (stopped: Boolean) -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val told by
         produceState<Consequences?>(null, mark) {
             value = withContext(Dispatchers.IO) { consequences(context, mark) }
         }
-    var isStopping by remember { mutableStateOf(false) }
-    var stuck by remember { mutableStateOf(emptySet<Signal>()) }
-
-    val shown = told
-    if (stuck.isNotEmpty()) {
-        StuckDialog(stuck) { onDone(false) }
-    } else if (shown != null && !isStopping) {
-        ConfirmDialog(
-            title = stringResource(if (mark == HARAKIRI) R.string.harakiri_title else R.string.stop_title),
-            onDismiss = { onDone(false) },
-            onConfirm = {
-                isStopping = true
-                val _ = scope.launch {
-                    when (val outcome = withContext(Dispatchers.IO) { stopShizuku(context, mark, byUser = true) }) {
-                        Stopping -> onDone(true)
-                        is HidingStuck -> stuck = outcome.signals
-                    }
+    when (val progress = run.progress) {
+        Asking ->
+            told?.let { shown ->
+                ConfirmDialog(
+                    title = stringResource(if (mark == HARAKIRI) R.string.harakiri_title else R.string.stop_title),
+                    onDismiss = { onDone(false) },
+                    onConfirm = { run.begin(mark) },
+                    confirmLabel = stringResource(if (mark == HARAKIRI) R.string.harakiri else R.string.stop),
+                ) {
+                    ConsequencesText(mark, shown)
                 }
-            },
-            confirmLabel = stringResource(if (mark == HARAKIRI) R.string.harakiri else R.string.stop),
-        ) {
-            ConsequencesText(mark, shown)
-        }
+            }
+        UnderWay -> Unit
+        is Through ->
+            when (val outcome = progress.outcome) {
+                Stopping -> LaunchedEffect(Unit) { onDone(true) }
+                is HidingStuck -> StuckDialog(outcome.signals) { onDone(false) }
+            }
     }
 }
 
