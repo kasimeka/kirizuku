@@ -1,16 +1,14 @@
 package moe.shizuku.manager.utils
 
 import android.app.UiModeManager
-import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.SystemProperties
 import android.provider.Settings
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.start.ClientWifi
 
 private val appContext = ShizukuApplication.appContext
 
@@ -123,9 +121,6 @@ object EnvironmentUtils {
             Build.VERSION.SDK_INT,
         )
 
-    fun isWifiConnected(): Boolean {
-        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        return cm.activeNetwork?.let(cm::getNetworkCapabilities)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ==
-            true
-    }
+    /** Also where it has no internet and Android goes over mobile data: wireless debugging needs none. */
+    fun isWifiConnected(): Boolean = ClientWifi.isConnected(appContext)
 }
