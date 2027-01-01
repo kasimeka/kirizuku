@@ -15,10 +15,10 @@ import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.ui.graphics.vector.ImageVector
-import kotlinx.coroutines.channels.awaitClose
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.MutableSharedFlow
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
@@ -113,11 +113,14 @@ enum class CoreSwitch(
         }
 
     private fun applySetting(context: Context, key: String, on: Boolean): Boolean? {
-        val result = on.takeIf { context.writeGlobalSetting(key, if (on) 1 else 0) }
-        if (EnvironmentUtils.isDebugSwitchReadRedacted(key)) {
-            redactedWrite.wrote(result, SystemClock.elapsedRealtime())
-        }
-        return result
+        val set = { context.writeGlobalSetting(key, if (on) 1 else 0) }
+        val isTaken =
+            if (EnvironmentUtils.isDebugSwitchReadRedacted(key)) {
+                redactedWrite.write(on, SystemClock.elapsedRealtime(), set)
+            } else {
+                set()
+            }
+        return on.takeIf { isTaken }
     }
 
     private fun readPlatformSwitch(read: DebugSwitchState): Boolean? {
@@ -138,25 +141,28 @@ enum class CoreSwitch(
         }
 
     companion object {
-        fun platformSettingChanges(context: Context): Flow<Unit> =
-            callbackFlow {
-                    val observer =
-                        object : ContentObserver(null) {
-                            override fun onChange(selfChange: Boolean, uri: Uri?) {
-                                val changed = entries.find { it.settingKey == uri?.lastPathSegment }
-                                changed?.redactedWrite?.settingChanged(SystemClock.elapsedRealtime())
-                                trySend(Unit)
-                            }
+        private val platformChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = DROP_OLDEST)
+
+        private val isListening = AtomicBoolean(false)
+
+        /** One observer for the whole process: two would each tell [OwnWrite] of the same change. */
+        fun platformSettingChanges(context: Context): Flow<Unit> {
+            if (isListening.compareAndSet(false, true)) {
+                val observer =
+                    object : ContentObserver(null) {
+                        override fun onChange(selfChange: Boolean, uri: Uri?) {
+                            val changed = entries.find { it.settingKey == uri?.lastPathSegment }
+                            changed?.redactedWrite?.settingChanged(SystemClock.elapsedRealtime())
+                            val _ = platformChanges.tryEmit(Unit)
                         }
-                    val resolver = context.contentResolver
-                    entries
-                        .mapNotNull { it.settingKey }
-                        .forEach {
-                            resolver.registerContentObserver(Settings.Global.getUriFor(it), false, observer)
-                        }
-                    awaitClose { resolver.unregisterContentObserver(observer) }
-                }
-                .conflate()
+                    }
+                val resolver = context.applicationContext.contentResolver
+                entries
+                    .mapNotNull { it.settingKey }
+                    .forEach { resolver.registerContentObserver(Settings.Global.getUriFor(it), false, observer) }
+            }
+            return platformChanges
+        }
     }
 }
 

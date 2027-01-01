@@ -3,27 +3,37 @@ package moe.shizuku.manager.manage
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * The last value this process wrote to a setting that Android 17 does not let it read. Any change of the setting is
- * told of, without who made it, so one that comes [OWN_CHANGE_MS_MAX] after the write is somebody else's.
+ * The last value this process wrote to a setting that Android 17 does not let it read. Android tells of every change
+ * without who made it: the first after a write is the write's own, and the next one somebody else's.
  */
 internal class OwnWrite {
-    private data class Written(val isOn: Boolean, val atMs: Long)
+    private data class Written(val isOn: Boolean, val atMs: Long, val isHeardOf: Boolean)
 
     private val written = AtomicReference<Written?>(null)
 
     val isOn: Boolean?
         get() = written.get()?.isOn
 
-    /** Null where the write was refused. */
-    fun wrote(isOn: Boolean?, nowMs: Long) {
-        written.set(isOn?.let { Written(it, nowMs) })
+    /** [set] tells whether Android took [isOn]; one that it refused leaves what was written before. */
+    fun write(isOn: Boolean, nowMs: Long, set: () -> Boolean): Boolean {
+        // First, as its own news may be there before it returns.
+        val next = Written(isOn, nowMs, isHeardOf = false)
+        val before = written.getAndSet(next)
+        val isTaken = set()
+        if (!isTaken) {
+            val _ = written.compareAndSet(next, before)
+        }
+        return isTaken
     }
 
     fun settingChanged(nowMs: Long) {
-        val _ = written.updateAndGet { last -> last?.takeIf { nowMs - it.atMs <= OWN_CHANGE_MS_MAX } }
+        val _ = written.updateAndGet { last ->
+            last?.takeIf { !it.isHeardOf && nowMs - it.atMs <= NEWS_MS_MAX }?.copy(isHeardOf = true)
+        }
     }
 
-    internal companion object {
-        const val OWN_CHANGE_MS_MAX = 2_000L
+    private companion object {
+        /** Android holds news back for 10 s from an app that is not in front. */
+        const val NEWS_MS_MAX = 12_000L
     }
 }
