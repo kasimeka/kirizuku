@@ -738,6 +738,20 @@ private fun AppDetailDialogs(state: AppDetailState, label: String) {
     }
 
     state.uninstallRefused?.let { refused ->
+        if (state.detail?.enabled == false) {
+            // Nothing is left to offer.
+            AppAlertDialog(
+                onDismissRequest = { state.uninstallRefused = null },
+                title = { Text(stringResource(R.string.app_uninstall_refused_title)) },
+                text = { Text(refused.reason ?: label) },
+                confirmButton = {
+                    PillButton(onClick = { state.uninstallRefused = null }) {
+                        Text(stringResource(android.R.string.ok))
+                    }
+                },
+            )
+            return@let
+        }
         val offer = stringResource(R.string.app_uninstall_refused, label)
         ConfirmDialog(
             title = stringResource(R.string.app_uninstall_refused_title),
