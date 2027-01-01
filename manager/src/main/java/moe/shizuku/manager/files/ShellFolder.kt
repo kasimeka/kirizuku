@@ -18,6 +18,7 @@ internal val SHELL_TEMPORARY = listOf("data", "local", "tmp")
 private val SHELL_FOLDERS =
     listOf(
         SHELL_TEMPORARY,
+        listOf("data", "local", "tests"),
         listOf("data", "user_de", "0", "com.android.shell"),
         listOf("data", "user", "0", "com.android.shell"),
         listOf("data", "data", "com.android.shell"),
