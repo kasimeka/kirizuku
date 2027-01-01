@@ -20,6 +20,7 @@ class StopStepsTest {
         var mark: StopMark = StopMark.NONE,
         val unrestored: Set<Signal> = emptySet(),
         val betweenLooks: Phone.() -> Unit = {},
+        val asPartsEnd: Phone.() -> Unit = {},
         val meanwhile: Phone.() -> Unit = {},
     ) : StopSteps {
         private var moment = ServerMoment(state, sinceMs = 0, byUser = false)
@@ -60,6 +61,7 @@ class StopStepsTest {
         override fun settle() {
             done += "parts"
             settledWith = mark
+            if (done.count { it == "parts" } == 1) asPartsEnd()
         }
 
         override fun askServerToGo() {
@@ -129,6 +131,21 @@ class StopStepsTest {
         assertEquals(StopOutcome.Overtaken, phone.stop(StopMark.HARAKIRI))
         assertEquals(State.RUNNING to StopMark.NONE, phone.state to phone.mark)
         assertEquals(listOf("hiding", "parts"), phone.done)
+    }
+
+    @Test
+    fun `a start of the user while the parts end keeps its server`() {
+        val phone = Phone(State.RUNNING, asPartsEnd = { comeback.onStartWanted() })
+        assertEquals(StopOutcome.Overtaken, phone.stop(StopMark.STOP))
+        assertEquals(State.RUNNING to StopMark.NONE, phone.state to phone.mark)
+        assertEquals("the parts are back", StopMark.NONE, phone.settledWith)
+    }
+
+    @Test
+    fun `a stop that no longer holds turns no switch off`() {
+        val both = SwitchesOff(usbDebugging = true, wirelessDebugging = true)
+        val none = SwitchesOff(usbDebugging = false, wirelessDebugging = false)
+        assertEquals(listOf(none, both, both), StopMark.entries.sorted().map(both::whileStopped))
     }
 
     @Test

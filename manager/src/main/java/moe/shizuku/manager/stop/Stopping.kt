@@ -90,6 +90,11 @@ internal fun stop(mark: StopMark, comeback: Comeback, steps: StopSteps): StopOut
             else -> {
                 steps.callOffStarts()
                 steps.settle()
+                // Ending the parts takes a while, and the user may have asked for a start in it.
+                if (steps.changeMark { it } == StopMark.NONE) {
+                    steps.settle()
+                    return@duringStop StopOutcome.Overtaken
+                }
                 steps.askServerToGo()
                 if (mark == StopMark.HARAKIRI) steps.endKirizuku()
             }
@@ -178,10 +183,16 @@ internal data class SwitchesOff(val usbDebugging: Boolean, val wirelessDebugging
 
 internal fun switchesOffAfterStop(): SwitchesOff =
     SwitchesOff(
-        usbDebugging = ShizukuSettings.getAutoDisableUsbDebugging(),
-        // Ignored for Loopback, which would have to win the toggle all over again.
-        wirelessDebugging = ShizukuSettings.getAutoDisableWirelessDebugging() && !ShizukuSettings.startsOverLoopback(),
-    )
+            usbDebugging = ShizukuSettings.getAutoDisableUsbDebugging(),
+            // Ignored for Loopback, which would have to win the toggle all over again.
+            wirelessDebugging =
+                ShizukuSettings.getAutoDisableWirelessDebugging() && !ShizukuSettings.startsOverLoopback(),
+        )
+        .whileStopped(ShizukuSettings.getStopMark())
+
+/** Nothing once the user asked for a start, which needs the switches. */
+internal fun SwitchesOff.whileStopped(mark: StopMark): SwitchesOff =
+    if (mark == StopMark.NONE) SwitchesOff(usbDebugging = false, wirelessDebugging = false) else this
 
 /**
  * With a server this process ends before the wait does. One that a called-off start still brings is sent away first.
