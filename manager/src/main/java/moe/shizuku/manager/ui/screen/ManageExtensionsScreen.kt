@@ -3,6 +3,7 @@ package moe.shizuku.manager.ui.screen
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -50,6 +51,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.authorization.GrantAuthenticator
 import moe.shizuku.manager.ext.app.ExtensionAppPart
 import moe.shizuku.manager.ext.app.ExtensionApps
 import moe.shizuku.manager.ext.app.parts
@@ -459,9 +461,12 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                                     item {
                                         AsRootRow(asRoot) { allowed ->
                                             val grant = if (allowed) ExtensionGrant.Permanent else ExtensionGrant.Denied
-                                            ExtensionHost.permissions(context)
-                                                .record(extId, cap, grant, PermissionLevel.ROOT)
-                                            refresh++
+                                            scope.launch {
+                                                if (allowed && !mayAllowRoot(context)) return@launch
+                                                ExtensionHost.permissions(context)
+                                                    .record(extId, cap, grant, PermissionLevel.ROOT)
+                                                refresh++
+                                            }
                                         }
                                     }
                                 }
@@ -640,6 +645,9 @@ private fun readRootGrants(context: Context): Map<ExtensionId, Set<Capability>>?
     val usesRoot = liveServerKind() == ROOT || ShizukuSettings.getRootWorked() || grants.values.any { it.isNotEmpty() }
     return grants.takeIf { usesRoot }
 }
+
+private suspend fun mayAllowRoot(context: Context): Boolean =
+    (context as? ComponentActivity)?.let { GrantAuthenticator.authenticate(it) } == true
 
 @Composable
 private fun AsRootRow(allowed: Boolean, onChange: (Boolean) -> Unit) {
