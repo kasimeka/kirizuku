@@ -49,7 +49,8 @@ object HidingOpening {
             return hidden
         }
 
-        openingRef.set(app to System.currentTimeMillis())
+        // Where nothing may be hidden there is nothing to hold, and a hold keeps a start waiting.
+        if (BackgroundPart.HIDING_WATCH.mayRunNow()) openingRef.set(app to System.currentTimeMillis())
         runCatching { ShizukuApplication.appContext.startActivity(intent) }
             .onFailure {
                 note(OPEN_HIDDEN_FAILED, app, it)
