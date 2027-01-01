@@ -170,7 +170,8 @@ local function init_shell()
     local reading = kiri.value(kiri.shell.open())
     local hist = store.history_list()
     local st = kiri.state()
-    if reading then
+    -- Output that was followed meanwhile can be newer.
+    if reading and reading.next >= st.cursor then
       st.lines = reading.lines
       apply_reading(st, reading)
     end
@@ -206,7 +207,6 @@ return {
       history = {},
       history_idx = nil,
       bookmarks = {},
-      bookmark_sort_newest = true,
       library = {},
       library_query = "",
       sheet = nil,
@@ -439,8 +439,6 @@ return {
             kiri.commit(st)
           end)
         end
-      elseif id == "bm_sort" then
-        state.bookmark_sort_newest = not state.bookmark_sort_newest
       elseif id == "bm_undo" and state.undo_bookmark then
         local b = state.undo_bookmark
         state.undo_bookmark = nil
@@ -701,13 +699,9 @@ return {
         content = ui.list { items = rows, spacing_dp = 4 },
       }
     elseif state.sheet == "bookmarks" then
-      local rows = {}
-      if #(state.bookmarks or {}) > 1 then
-        rows[#rows + 1] =
-          ui.button { id = "bm_sort", label = t("shell_bookmark_sort_newest"), quiet = true }
-      end
+      local head = {}
       if state.undo_bookmark then
-        rows[#rows + 1] = ui.row {
+        head[#head + 1] = ui.row {
           children = {
             ui.note { text = t("log_session_deleted", state.undo_bookmark.name) },
             ui.button { id = "bm_undo", label = t("action_undo"), quiet = true },
@@ -715,26 +709,31 @@ return {
         }
       end
       if #(state.bookmarks or {}) == 0 then
-        rows[#rows + 1] = ui.empty { text = t("shell_bookmark_empty") }
-      else
-        for i, b in ipairs(state.bookmarks) do
-          rows[#rows + 1] = ui.list_item {
-            id = "bm_use:" .. i,
-            headline = b.name,
-            supporting = b.command,
-            action_id = "bm_run:" .. i,
-            action_icon = "outlined.play_arrow",
-            action_label = t("run"),
-            action2_id = "bm_del:" .. i,
-            action2_icon = "outlined.delete_outline",
-            action2_label = t("delete"),
-          }
-        end
+        head[#head + 1] = ui.empty { text = t("shell_bookmark_empty") }
       end
       sheet = ui.bottom_sheet {
         id = "sheet",
         title = t("saved"),
-        content = ui.list { items = rows, spacing_dp = 4 },
+        content = ui.rows {
+          id = "bookmarks",
+          spacing_dp = 4,
+          head = head,
+          count = #(state.bookmarks or {}),
+          row = function(index)
+            local b = state.bookmarks[index]
+            return ui.list_item {
+              id = "bm_use:" .. index,
+              headline = b.name,
+              supporting = b.command,
+              action_id = "bm_run:" .. index,
+              action_icon = "outlined.play_arrow",
+              action_label = t("run"),
+              action2_id = "bm_del:" .. index,
+              action2_icon = "outlined.delete_outline",
+              action2_label = t("delete"),
+            }
+          end,
+        },
       }
     elseif state.sheet == "library" then
       local rows = {

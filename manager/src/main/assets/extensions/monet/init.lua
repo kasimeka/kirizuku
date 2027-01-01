@@ -42,15 +42,17 @@ local function load_state()
     s.running = res.source ~= "unavailable"
     s.dark = res.dark
     s.applied_text = format_applied(res)
-    local hex = res.hex or "3F51B5"
-    local parsed = assert(color.parse_hex(hex) or color.parse_hex("3F51B5"))
-    s.seed_hex = parsed.hex
-    s.hex_field = parsed.hex
-    s.seed_argb = parsed.argb
-    s.hue = parsed.hue
-    s.saturation = parsed.saturation
-    s.value = parsed.value
-    s.style = res.style or "TONAL_SPOT"
+    if not s.chosen then
+      local hex = res.hex or "3F51B5"
+      local parsed = assert(color.parse_hex(hex) or color.parse_hex("3F51B5"))
+      s.seed_hex = parsed.hex
+      s.hex_field = parsed.hex
+      s.seed_argb = parsed.argb
+      s.hue = parsed.hue
+      s.saturation = parsed.saturation
+      s.value = parsed.value
+      s.style = res.style or "TONAL_SPOT"
+    end
     kiri.commit(s)
     refresh_previews()
   end)
@@ -66,6 +68,8 @@ return {
       dark = false,
       applied_text = "",
       notice = nil,
+      -- Whether the color or the style below is the user's, which the applied theme then leaves alone.
+      chosen = false,
       seed_hex = "3F51B5",
       hex_field = "3F51B5",
       seed_argb = 0xFF3F51B5,
@@ -85,6 +89,7 @@ return {
 
     if event.type == "change" then
       local id = event.id
+      state.chosen = true
       if id == "hue" then
         state.hue = tonumber(event.value) or state.hue
         local res = color.from_hsv(state.hue, state.saturation, state.value)
@@ -128,6 +133,7 @@ return {
           if found then
             local parsed = color.parse_hex(found.hex)
             if parsed ~= nil then
+              s.chosen = true
               s.seed_hex = parsed.hex
               s.hex_field = parsed.hex
               s.seed_argb = parsed.argb

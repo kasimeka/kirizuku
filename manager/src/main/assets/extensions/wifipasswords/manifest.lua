@@ -1,7 +1,7 @@
 return {
   id = "wifipasswords",
   name = "Wi-Fi passwords",
-  version = "1.3.0",
+  version = "1.3.1",
   repo = "kasimeka/kirizuku-extensions",
   description = "View saved Wi-Fi passwords, connect, forget, and back up/restore networks",
   translations = {

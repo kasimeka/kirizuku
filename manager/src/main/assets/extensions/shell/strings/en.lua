@@ -39,7 +39,6 @@ return {
   shell_history_forget = "Remove from history",
   shell_bookmark_save = "Save this command",
   run = "Run",
-  shell_bookmark_sort_newest = "Newest",
   shell_bookmark_empty = "Nothing saved yet. Type a command and press the bookmark button to keep it.",
   shell_quick_apps = "My apps",
   shell_quick_app_ops = "App op",

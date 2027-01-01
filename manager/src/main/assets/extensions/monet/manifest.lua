@@ -1,7 +1,7 @@
 return {
   id = "monet",
   name = "Monet",
-  version = "1.4.0",
+  version = "1.4.1",
   repo = "kasimeka/kirizuku-extensions",
   description = "Customize Material You seed color and platform palette style",
   translations = {

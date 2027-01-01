@@ -205,7 +205,7 @@ class UtilitiesExtensionsTest {
                         session.state.collect { st ->
                             if (st is UiScreenState.Ready) {
                                 if (
-                                    (st.screen.body as? UiNode.ListContainer)?.items?.any {
+                                    (st.screen.body as? UiNode.PagedList)?.items?.any {
                                         it is UiNode.SegmentedCard
                                     } == true
                                 ) {

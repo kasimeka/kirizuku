@@ -194,6 +194,7 @@ return {
   view = function(state)
     local shown = shown_networks(state)
     local items = {}
+    local count = 0
 
     if state.status == "no_shizuku" then
       items[#items + 1] = ui.note { text = t("wifi_passwords_needs_shizuku"), error = true }
@@ -210,55 +211,58 @@ return {
     elseif state.status == "ok" and #shown == 0 then
       items[#items + 1] = ui.empty { text = t("wifi_passwords_no_match") }
     else
-      for _, net in ipairs(shown) do
-        local is_revealed = state.revealed[net.ssid] == true
-        local has_pw = net.password ~= nil
-        local pw_text = not has_pw and t("wifi_passwords_none")
-          or (is_revealed and net.password or string.rep("•", math.min(#net.password, 12)))
-        local subtitle = net.security == "open" and t("wifi_security_open")
-          or SECURITY_LABELS[net.security]
-        if state.connected == net.ssid then
-          subtitle = subtitle .. " · " .. t("wifi_passwords_connected")
-        end
-        local actions = {}
-        if has_pw then
-          actions[#actions + 1] = ui.button {
-            id = "reveal:" .. net.ssid,
-            label = is_revealed and t("wifi_passwords_hide") or t("wifi_passwords_show"),
-            quiet = true,
-          }
-          actions[#actions + 1] = ui.button {
-            id = "copy:" .. net.ssid,
-            label = t("wifi_passwords_copy"),
-            quiet = true,
-          }
-        end
+      count = #shown
+    end
+
+    local function network_row(index)
+      local net = shown[index]
+      local is_revealed = state.revealed[net.ssid] == true
+      local has_pw = net.password ~= nil
+      local pw_text = not has_pw and t("wifi_passwords_none")
+        or (is_revealed and net.password or string.rep("•", math.min(#net.password, 12)))
+      local subtitle = net.security == "open" and t("wifi_security_open")
+        or SECURITY_LABELS[net.security]
+      if state.connected == net.ssid then
+        subtitle = subtitle .. " · " .. t("wifi_passwords_connected")
+      end
+      local actions = {}
+      if has_pw then
         actions[#actions + 1] = ui.button {
-          id = "connect:" .. net.ssid,
-          label = t("connect"),
-          quiet = true,
-          enabled = state.wifi_enabled,
-        }
-        actions[#actions + 1] = ui.button {
-          id = "forget:" .. net.ssid,
-          label = t("wifi_passwords_forget"),
+          id = "reveal:" .. net.ssid,
+          label = is_revealed and t("wifi_passwords_hide") or t("wifi_passwords_show"),
           quiet = true,
         }
-        items[#items + 1] = ui.segmented_card {
-          child = ui.column {
-            spacing_dp = 6,
-            children = {
-              ui.list_item {
-                icon = "outlined.wifi",
-                headline = net.ssid,
-                supporting = subtitle,
-              },
-              ui.text { text = pw_text, monospace = has_pw and is_revealed },
-              ui.flow_row { spacing_dp = 6, children = actions },
-            },
-          },
+        actions[#actions + 1] = ui.button {
+          id = "copy:" .. net.ssid,
+          label = t("wifi_passwords_copy"),
+          quiet = true,
         }
       end
+      actions[#actions + 1] = ui.button {
+        id = "connect:" .. net.ssid,
+        label = t("connect"),
+        quiet = true,
+        enabled = state.wifi_enabled,
+      }
+      actions[#actions + 1] = ui.button {
+        id = "forget:" .. net.ssid,
+        label = t("wifi_passwords_forget"),
+        quiet = true,
+      }
+      return ui.segmented_card {
+        child = ui.column {
+          spacing_dp = 6,
+          children = {
+            ui.list_item {
+              icon = "outlined.wifi",
+              headline = net.ssid,
+              supporting = subtitle,
+            },
+            ui.text { text = pw_text, monospace = has_pw and is_revealed },
+            ui.flow_row { spacing_dp = 6, children = actions },
+          },
+        },
+      }
     end
 
     local dialog = nil
@@ -309,7 +313,13 @@ return {
           { id = "forget_all", label = t("wifi_passwords_forget_all") },
         },
       },
-      body = ui.list { spacing_dp = 10, items = items },
+      body = ui.rows {
+        id = "networks",
+        spacing_dp = 10,
+        head = items,
+        count = count,
+        row = network_row,
+      },
       dialog = dialog,
     }
   end,

@@ -39,7 +39,6 @@ return {
   shell_history_forget = "从历史记录中移除",
   shell_bookmark_save = "保存此命令",
   run = "运行",
-  shell_bookmark_sort_newest = "最新",
   shell_bookmark_empty = "尚未保存任何内容。输入一条命令并按下书签按钮即可保存它。",
   shell_quick_apps = "我的应用",
   shell_quick_app_ops = "应用操作",
