@@ -401,17 +401,17 @@ object ShizukuSettings {
     fun isWatchdogStartAllowed(): Boolean = startsOnBoot() || getServerRanSinceBoot()
 
     /** BOOT_COUNT needs no clock, and WorkManager starts the app at boot even with the boot receiver disabled. */
+    @Synchronized
     fun noteBootIfNeeded(context: Context) {
         val bootCount = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
         if (bootCount <= 0) return
         if (bootCount == preferences.getInt(Keys.KEY_BOOT_COUNT, -1)) return
-        val mark = getStopMark().afterBoot(startsOnBoot())
+        // Before the count: a process that ends in between does it again.
+        val _ = changeStopMark { it.afterBoot(startsOnBoot()) }
         preferences.edit {
             putInt(Keys.KEY_BOOT_COUNT, bootCount)
             putBoolean(Keys.KEY_SERVER_RAN_SINCE_BOOT, false)
             remove(Keys.KEY_LAST_SERVER)
-            putString(Keys.KEY_STOP_MARK, mark.stored)
-            remove(Keys.KEY_MANUALLY_STOPPED)
         }
     }
 

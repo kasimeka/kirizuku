@@ -107,6 +107,13 @@ class BackgroundServicesTest {
     }
 
     @Test
+    fun `the boot changes the stop mark in turn with every other change`() {
+        val boot = sourceOf("ShizukuSettings", "noteBootIfNeeded")
+        assertTrue(boot, "changeStopMark {" in boot)
+        assertTrue(boot, "KEY_STOP_MARK" !in boot)
+    }
+
+    @Test
     fun `only a start of the user ends a stop`() {
         val decide = sourceOf("ShizukuReceiverStarter", "decide")
         assertTrue(decide, "if (isUsers) Background.startWanted(" in decide)
