@@ -154,6 +154,8 @@ def collapseReleaseResourceNames = tasks.register("collapseReleaseResourceNames"
 
 afterEvaluate {
     tasks.getByName("optimizeReleaseResources").finalizedBy(collapseReleaseResourceNames)
+    // A finalizer alone may still be running while its file is packed.
+    tasks.getByName("packageRelease").mustRunAfter(collapseReleaseResourceNames)
 }
 
 // A module's dex as an asset: the stub's, which the stealth screen assembles a stub APK around on device, and
