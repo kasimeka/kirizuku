@@ -42,6 +42,12 @@ object StartTransport {
             else -> CONNECT_WIFI
         }
 
+    /**
+     * The TCP port to go on with where a search found nothing. Not where the user has to do something: nothing answered
+     * at the port before the search, and its refusal would hide what there is to do.
+     */
+    internal fun portAfterSearch(turn: UserTurn, tcpPort: Port?): Port? = tcpPort.takeIf { turn == NONE }
+
     /** [asksUser] is whether the user is asked to turn wireless debugging on for as long as nothing is found. */
     data class WirelessSearch(val limitMs: Long, val asksUser: Boolean)
 

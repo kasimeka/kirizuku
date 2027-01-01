@@ -51,6 +51,19 @@ class StartTransportTest {
     }
 
     @Test
+    fun `a dead TCP port does not hide what the user has to do`() {
+        val after = StartTransport.UserTurn.entries.associateWith { StartTransport.portAfterSearch(it, port(5555)) }
+        assertEquals(
+            mapOf(
+                StartTransport.UserTurn.NONE to port(5555),
+                StartTransport.UserTurn.CONNECT_WIFI to null,
+                StartTransport.UserTurn.TURN_ON_SWITCH to null,
+            ),
+            after,
+        )
+    }
+
+    @Test
     fun `loopback does not wait for a network either`() {
         // Waiting would gate the start the setting exists to make possible.
         assertFalse(StartTransport.wifiRequired(tcpPort = -1, tcpMode = false, overLoopback = true))

@@ -442,7 +442,7 @@ class AdbStartRun(
                     TURN_ON_SWITCH -> WirelessDebuggingOffException()
                 }
         } catch (e: TimeoutException) {
-            tcpPortAfterNoDiscovery(tcpPort, e)
+            tcpPortAfterNoDiscovery(StartTransport.portAfterSearch(turn, tcpPort), e)
         }
     }
 
