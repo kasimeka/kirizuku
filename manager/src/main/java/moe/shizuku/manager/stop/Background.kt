@@ -53,6 +53,7 @@ internal object Background {
             WatchdogService.stop(context)
             WatchdogAlarmReceiver.cancel(context)
         }
+        if (!BackgroundPart.WATCHDOG.mayRunNow()) WatchdogService.withdrawNotices(context)
         HidingWatchService.refresh(context)
         Shortcuts.refresh(context)
         ForegroundService.refresh(context)

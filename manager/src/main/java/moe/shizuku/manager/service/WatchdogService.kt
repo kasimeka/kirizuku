@@ -725,6 +725,12 @@ class WatchdogService : Service() {
             context.stopService(Intent(context, WatchdogService::class.java))
         }
 
+        /** What they say of a server, and the start they offer, is over once it was stopped. */
+        internal fun withdrawNotices(context: Context) {
+            val nm = context.notificationManager
+            listOf(NOTIFICATION_ID_CRASH, NOTIFICATION_ID_GAVE_UP, NOTIFICATION_ID_NOT_RUNNING).forEach(nm::cancel)
+        }
+
         fun isRunning(): Boolean = isRunning.get()
 
         /** Whether a server that is gone now will be started again, at once or later. */

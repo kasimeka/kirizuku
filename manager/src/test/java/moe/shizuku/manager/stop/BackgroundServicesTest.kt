@@ -98,6 +98,15 @@ class BackgroundServicesTest {
     }
 
     @Test
+    fun `a stop takes back what the watchdog told of the server`() {
+        val settle = sourceOf("Background", "settle")
+        assertTrue(settle, "if (!BackgroundPart.WATCHDOG.mayRunNow()) WatchdogService.withdrawNotices(" in settle)
+        val withdraw = sourceOf("WatchdogService", "withdrawNotices")
+        val notices = listOf("NOTIFICATION_ID_CRASH", "NOTIFICATION_ID_GAVE_UP", "NOTIFICATION_ID_NOT_RUNNING")
+        assertEquals(emptyList<String>(), notices.filterNot { it in withdraw })
+    }
+
+    @Test
     fun `only a start of the user ends a stop`() {
         val decide = sourceOf("ShizukuReceiverStarter", "decide")
         assertTrue(decide, "if (isUsers) Background.startWanted(" in decide)
