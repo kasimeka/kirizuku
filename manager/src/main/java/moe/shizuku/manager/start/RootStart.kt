@@ -144,6 +144,14 @@ internal const val ROOT_COMMAND_MS_MAX = 10_000L
 /** A line of its own, as some programs that give root warn about something first. */
 internal fun String.saysRoot(): Boolean = lines().any { it == "root" }
 
+/** What it printed until it ended, or until [limitMs] were over. */
+internal fun Process.saidWithin(limitMs: Long): String = inputStream.use { output ->
+    val hasEnded = waitFor(limitMs, TimeUnit.MILLISECONDS)
+    // The rest of one that still runs could take any time.
+    val bytes = if (hasEnded) output.readBytes() else ByteArray(output.available()).also { output.read(it) }
+    String(bytes).trim()
+}
+
 /**
  * Runs [command] as root and tells whether it did its work. Blocking. Only for a user whose start with Root succeeded,
  * so that no root manager asks out of nowhere; one that refuses or does not answer is not asked again.
@@ -156,12 +164,8 @@ internal fun runAsRoot(command: String): Boolean {
             return false
         }
     try {
-        if (!process.waitFor(ROOT_COMMAND_MS_MAX, TimeUnit.MILLISECONDS)) {
-            // Most likely its question is on the screen, and would come up again each time.
-            ShizukuSettings.setRootWorked(false)
-            return false
-        }
-        val said = process.inputStream.bufferedReader().use { it.readText() }.trim()
+        val said = process.saidWithin(ROOT_COMMAND_MS_MAX)
+        // One that says nothing most likely has its question on the screen, which would come up again each time.
         if (!said.saysRoot()) ShizukuSettings.setRootWorked(false)
         return said.saysOk()
     } catch (_: IOException) {

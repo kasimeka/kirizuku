@@ -83,5 +83,24 @@ class RootFailureTest {
         assertFalse("su: uid 10123 not allowed to su as root".saysRoot())
     }
 
+    @Test
+    fun `root that answered and is slow is no root that did not answer`() {
+        fun said(script: String): String {
+            val process = ProcessBuilder("sh", "-c", script).start()
+            return try {
+                process.saidWithin(SLOW_MS)
+            } finally {
+                process.destroy()
+            }
+        }
+        assertEquals("root", said("echo root; exec sleep 30"))
+        assertEquals("", said("exec sleep 30"))
+        assertEquals("root\nok", said("echo root; echo ok"))
+    }
+
+    private companion object {
+        const val SLOW_MS = 1_000L
+    }
+
     @Test fun `a starter that did its work is no failure`() = assertNull(rootFailure(ended(), workedBefore = false))
 }
