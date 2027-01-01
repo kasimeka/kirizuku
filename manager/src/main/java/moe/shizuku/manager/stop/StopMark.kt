@@ -21,6 +21,9 @@ enum class StopMark(val stored: String) {
 internal fun StopMark.afterBoot(startsOnBoot: Boolean): StopMark =
     if (this == StopMark.STOP && startsOnBoot) StopMark.NONE else this
 
+/** For a stop that did not happen after it had [set] its mark: whatever came meanwhile stays. */
+internal fun StopMark.takenBack(set: StopMark, before: StopMark): StopMark = if (this == set) before else this
+
 /** What kirizuku keeps running in the background. Each part asks [mayRun] before it starts, whoever starts it. */
 enum class BackgroundPart(private val needsServer: Boolean) {
     WATCHDOG(needsServer = true),

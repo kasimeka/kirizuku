@@ -41,12 +41,11 @@ internal fun stopOutcome(unrestored: Set<Signal>, hasShell: Boolean): StopOutcom
 internal fun stopShizuku(context: Context, mark: StopMark, byUser: Boolean): StopOutcome {
     require(mark != StopMark.NONE) { "nothing to stop" }
     val app = context.applicationContext
-    val before = ShizukuSettings.getStopMark()
-    ShizukuSettings.setStopMark(maxOf(before, mark))
+    val before = ShizukuSettings.changeStopMark { maxOf(it, mark) }
     val outcome = stopOutcome(HidingWatchService.endAndRestore(app), hasShell = Hiding.shellAvailable())
     if (outcome is HidingStuck) {
-        ShizukuSettings.setStopMark(before)
-        HidingWatchService.refresh(app)
+        val _ = ShizukuSettings.changeStopMark { it.takenBack(set = maxOf(before, mark), before) }
+        Background.settle(app)
         return outcome
     }
     callOffStarts(app, STOPPED_BY_USER)

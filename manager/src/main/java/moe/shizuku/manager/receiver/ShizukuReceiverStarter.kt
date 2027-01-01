@@ -99,12 +99,13 @@ object ShizukuReceiverStarter {
     }
 
     private fun decide(context: Context, request: Request, record: StartRequest, id: RecordId) {
-        // Whoever asks by itself looks at the mark first; a stop may have come in between.
-        if (ShizukuSettings.getManuallyStopped() && !request.userInitiated && !request.trigger.isUsers) {
+        // Whoever asks by itself looked at the mark first; a stop may have come in between, and may still come.
+        val isUsers = request.userInitiated || request.trigger.isUsers
+        if (isUsers) Background.startWanted(context.applicationContext)
+        else if (ShizukuSettings.getManuallyStopped()) {
             record.decision = STAYS_STOPPED
             return
         }
-        Background.startWanted(context.applicationContext)
         ShizukuSettings.noteStartWantedSinceBoot()
 
         // The binder, not this process's belief; and before anything is marked, so a joining request changes nothing.

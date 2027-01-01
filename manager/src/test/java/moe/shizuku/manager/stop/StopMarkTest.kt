@@ -44,6 +44,15 @@ class StopMarkTest {
     }
 
     @Test
+    fun `a stop that did not happen takes back its own mark only`() {
+        val set = StopMark.STOP
+        assertEquals(
+            listOf(StopMark.NONE, StopMark.NONE, StopMark.HARAKIRI),
+            StopMark.entries.map { it.takenBack(set, before = StopMark.NONE) },
+        )
+    }
+
+    @Test
     fun `each mark is read back as it was stored`() {
         assertEquals(
             StopMark.entries.toList(),

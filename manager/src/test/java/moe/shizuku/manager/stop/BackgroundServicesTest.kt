@@ -50,6 +50,12 @@ class BackgroundServicesTest {
         assertTrue(retry, retry.indexOf("Background.startWanted(") in 0..<retry.indexOf("AdbStartWorker.enqueue("))
     }
 
+    @Test
+    fun `only a start of the user ends a stop`() {
+        val decide = sourceOf("ShizukuReceiverStarter", "decide")
+        assertTrue(decide, "if (isUsers) Background.startWanted(" in decide)
+    }
+
     private fun sources() = File("src/main/java").walk().filter { it.extension == "kt" }
 
     private fun foregroundServices(): Set<String> {

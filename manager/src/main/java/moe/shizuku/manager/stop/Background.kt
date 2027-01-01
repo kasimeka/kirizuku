@@ -35,8 +35,7 @@ internal object Background {
 
     /** The user, or a server that is there all the same, ends the stop. */
     fun startWanted(context: Context) {
-        if (ShizukuSettings.getStopMark() == NONE) return
-        ShizukuSettings.setStopMark(NONE)
+        if (ShizukuSettings.changeStopMark { NONE } == NONE) return
         isComingBack.set(true)
         val _ = scope.launch { settle(context) }
     }

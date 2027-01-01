@@ -108,8 +108,8 @@ object ShizukuStateMachine {
         val new = old.after(input, SystemClock.elapsedRealtime())
         moment = new
         // With the change, not its news: a stop asked for in between would be forgotten.
-        if (input is ServerInput.StopAsked && !ShizukuSettings.getManuallyStopped()) {
-            ShizukuSettings.setStopMark(StopMark.STOP)
+        if (input is ServerInput.StopAsked) {
+            val _ = ShizukuSettings.changeStopMark { maxOf(it, StopMark.STOP) }
         }
         if (new.state == RUNNING && old.state != RUNNING) Background.serverRuns(appContext)
         if (old.state != new.state) transitionListeners.forEach { it(old, new) }

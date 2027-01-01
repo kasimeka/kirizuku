@@ -360,12 +360,22 @@ object ShizukuSettings {
             wasStopped = bool(Keys.KEY_MANUALLY_STOPPED, false),
         )
 
-    /** On disk at once: a process that ends right after must not come back without it. */
-    fun setStopMark(mark: StopMark) =
-        preferences.edit(commit = true) {
-            putString(Keys.KEY_STOP_MARK, mark.stored)
-            remove(Keys.KEY_MANUALLY_STOPPED)
+    /**
+     * One change at a time, each from what the last one left; returns what the mark was. On disk at once: a process
+     * that ends right after must not come back without it.
+     */
+    @Synchronized
+    fun changeStopMark(next: (StopMark) -> StopMark): StopMark {
+        val before = getStopMark()
+        val after = next(before)
+        if (after != before) {
+            preferences.edit(commit = true) {
+                putString(Keys.KEY_STOP_MARK, after.stored)
+                remove(Keys.KEY_MANUALLY_STOPPED)
+            }
         }
+        return before
+    }
 
     fun getManuallyStopped(): Boolean = getStopMark() != StopMark.NONE
 
