@@ -183,13 +183,17 @@ class AdbStartRun(
         ShizukuStateMachine.tell(ServerInput.StartBegan(byUser))
         host.checkCancelled()
         RootStarter.start(record)
+        try {
+            Starter.waitForBinder()
+        } catch (e: TimeoutException) {
+            throw RootStartException(STARTER, e)
+        }
         settled()
         return SUCCESS
     }
 
-    /** The starter is through: waits for its server, and does what follows a start. */
+    /** The server is there: does what follows a start. */
     private suspend fun settled() {
-        Starter.waitForBinder()
         // Asked before the binder, the server is not there yet and the pids read nothing.
         AdbStarter.recordStartedPids(record)
 
@@ -226,6 +230,7 @@ class AdbStartRun(
         host.checkCancelled()
         val started = connectAndStart(hunt, target, usb)
         hunt.close()
+        Starter.waitForBinder()
         settled()
         checkServerStayed(started, usb)
         return SUCCESS

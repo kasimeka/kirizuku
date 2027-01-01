@@ -241,7 +241,7 @@ fn start_server(out: &Output, apk: &CStr, process: &AppProcess) -> Result<(Serve
     drop(report);
     // The child's end closes when its exec succeeds or it exits, which ends this read.
     let mut buf = [0; REPORTS_MAX];
-    let execs = execs(reports.read_all(&mut buf));
+    let execs = execs(reports.read_all(&mut buf), process.powers());
     if let Some(failure @ Failure { call: Call::Drop(_), .. }) = execs.failure {
         out.say(Say::CannotDrop { call: failure.call.name(), errno: failure.errno.0 });
         return Err(failure);

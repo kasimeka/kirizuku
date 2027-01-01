@@ -8,7 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RootFailureTest {
-    private fun ended(fatal: StarterFatal? = null) = RootRun.Ended(spoke = true, fatal)
+    private fun ended(fatal: StarterFatal? = null, serverEnded: Boolean = false) =
+        RootRun.Ended(spoke = true, fatal, serverEnded)
 
     @Test
     fun `a phone whose root is gone is told apart from one that never had it`() {
@@ -20,7 +21,7 @@ class RootFailureTest {
     fun `root that ends without a word of the starter refused`() =
         assertEquals(
             RootFailure.REFUSED,
-            rootFailure(RootRun.Ended(spoke = false, fatal = null), workedBefore = true),
+            rootFailure(RootRun.Ended(spoke = false, fatal = null, serverEnded = false), workedBefore = true),
         )
 
     @Test
@@ -31,6 +32,10 @@ class RootFailureTest {
             (StarterFatal.entries - StarterFatal.DROP).map { rootFailure(ended(it), workedBefore = true) }.toSet(),
         )
     }
+
+    @Test
+    fun `a server that ended at once is a failure of the starter`() =
+        assertEquals(RootFailure.STARTER, rootFailure(ended(serverEnded = true), workedBefore = true))
 
     @Test
     fun `root that warns about something first still answered`() {

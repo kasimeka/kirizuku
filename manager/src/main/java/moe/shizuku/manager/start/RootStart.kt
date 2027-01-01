@@ -43,8 +43,8 @@ internal sealed interface RootRun {
 
     data object Unanswered : RootRun
 
-    /** [spoke] is whether the starter said anything, so ran at all. */
-    data class Ended(val spoke: Boolean, val fatal: StarterFatal?) : RootRun
+    /** [spoke] is whether the starter said anything, so ran at all; [serverEnded], whether it saw its server end. */
+    data class Ended(val spoke: Boolean, val fatal: StarterFatal?, val serverEnded: Boolean) : RootRun
 }
 
 /** What went wrong, or null when a server is on its way. */
@@ -55,9 +55,9 @@ internal fun rootFailure(run: RootRun, workedBefore: Boolean): RootFailure? =
         is Ended ->
             when {
                 !run.spoke -> REFUSED
-                run.fatal == null -> null
                 run.fatal == DROP -> CANNOT_DROP
-                else -> STARTER
+                run.fatal != null || run.serverEnded -> STARTER
+                else -> null
             }
     }
 
@@ -88,7 +88,8 @@ internal object RootStarter {
             async(Dispatchers.IO) {
                 val spoke = process.inputStream.readStarter(record)
                 record.suExitCode = process.waitFor()
-                RootRun.Ended(spoke, record.starterFatal)
+                val serverEnded = record.serverWatch == EXITED || record.serverWatch == SIGNALLED
+                RootRun.Ended(spoke, record.starterFatal, serverEnded)
             }
         try {
             withTimeout(ANSWER_MS_MAX) { reading.await() }
@@ -131,7 +132,7 @@ internal fun String.saysRoot(): Boolean = lines().any { it == "root" }
 
 /**
  * Runs [command] as root and tells whether it did its work. Blocking. Only for a user whose start with Root succeeded,
- * so that no root manager asks out of nowhere; one that refuses meanwhile is not asked again.
+ * so that no root manager asks out of nowhere; one that refuses or does not answer is not asked again.
  */
 internal fun runAsRoot(command: String): Boolean {
     val process =
@@ -141,7 +142,11 @@ internal fun runAsRoot(command: String): Boolean {
             return false
         }
     try {
-        if (!process.waitFor(ROOT_COMMAND_MS_MAX, TimeUnit.MILLISECONDS)) return false
+        if (!process.waitFor(ROOT_COMMAND_MS_MAX, TimeUnit.MILLISECONDS)) {
+            // Most likely its question is on the screen, and would come up again each time.
+            ShizukuSettings.setRootWorked(false)
+            return false
+        }
         val said = process.inputStream.bufferedReader().use { it.readText() }.trim()
         if (!said.saysRoot()) ShizukuSettings.setRootWorked(false)
         return said.saysOk()
