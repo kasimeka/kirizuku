@@ -261,6 +261,8 @@ mod tests {
             (Say::LogIs(b"/s/starter.log"), "info: starter log is /s/starter.log\n"),
             (Say::NoLogPlace(b"/s/files"), "warn: no writable place for the starter's log in /s/files\n"),
             (Say::WrongUid(10_123), "fatal: run Shizuku as root or from the adb shell user (uid=10123).\n"),
+            (Say::AlreadyLocked, "info: another starter is already running, exiting\n"),
+            (Say::LockFailed(13), "warn: could not acquire starter lock (errno=13), continuing\n"),
             (Say::Begin, "info: starter begin\n"),
             (Say::Checking, "info: checking for existing server processes...\n"),
             (Say::Found(42), "info: found active server process 42\n"),
@@ -277,6 +279,7 @@ mod tests {
             (Say::Starting, "info: starting server...\n"),
             (Say::NoPipe, "fatal: can't create pipe\n"),
             (Say::NoFork, "fatal: can't fork\n"),
+            (Say::CannotDrop { call: "setresuid", errno: 1 }, "fatal: can't drop root's powers (setresuid: 1)\n"),
             (
                 Say::CannotExec { path: b"/system/bin/app_process", errno: 2, message: b"No such file or directory" },
                 "warn: can't exec /system/bin/app_process (2: No such file or directory)\n",
