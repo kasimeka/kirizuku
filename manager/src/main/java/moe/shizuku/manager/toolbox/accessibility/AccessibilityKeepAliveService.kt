@@ -13,7 +13,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,8 +31,11 @@ import moe.shizuku.manager.stop.BackgroundPart
 import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.createChannelCompat
+import moe.shizuku.manager.utils.endIfAsked
+import moe.shizuku.manager.utils.endService
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
+import moe.shizuku.manager.utils.startInFront
 import moe.shizuku.manager.utils.tryStartForegroundSpecialUse
 
 /**
@@ -60,19 +62,18 @@ class AccessibilityKeepAliveService : Service() {
 
         /** Starts the daemon when there is something to keep on, and stops it when there is not. */
         fun refresh(context: Context) {
-            val intent = Intent(context, AccessibilityKeepAliveService::class.java)
             if (!BackgroundPart.ACCESSIBILITY_LOCK.mayRunNow() || AccessibilityKeepAlive.wanted(context).isEmpty()) {
-                val _ = runCatching { context.stopService(intent) }
+                context.endService(AccessibilityKeepAliveService::class.java)
                 return
             }
-            runCatching { ContextCompat.startForegroundService(context, intent) }
+            runCatching { context.startInFront(AccessibilityKeepAliveService::class.java) }
                 .onFailure {
                     Log.event(AccessibilityListEvent(KEEP_ALIVE_START_FAILED, ErrorClass.of(it)))
                 }
         }
 
         fun stop(context: Context) {
-            val _ = runCatching { context.stopService(Intent(context, AccessibilityKeepAliveService::class.java)) }
+            context.endService(AccessibilityKeepAliveService::class.java)
         }
     }
 
@@ -119,6 +120,7 @@ class AccessibilityKeepAliveService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (endIfAsked(startId)) return START_NOT_STICKY
         schedule(0L)
         return START_STICKY
     }

@@ -11,7 +11,6 @@ import android.os.IBinder
 import android.os.SystemClock
 import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import java.util.Date
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.seconds
@@ -49,9 +48,12 @@ import moe.shizuku.manager.users.labelOf
 import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.createChannelCompat
+import moe.shizuku.manager.utils.endIfAsked
+import moe.shizuku.manager.utils.endService
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
 import moe.shizuku.manager.utils.retryForever
+import moe.shizuku.manager.utils.startInFront
 import moe.shizuku.manager.utils.tryStartForegroundSpecialUse
 
 /** Tells extensions which app came to the front. Only what an extension asked for starts any of its code. */
@@ -67,13 +69,12 @@ class ForegroundService : Service() {
         private const val SCHEME = "extension"
 
         internal fun refresh(context: Context) {
-            val intent = Intent(context, ForegroundService::class.java)
             val mayRun = context.isUserUnlockedCompat() && BackgroundPart.APP_WATCH.mayRunNow()
             if (!mayRun || ForegroundListeners.active(context).isEmpty()) {
-                val _ = runCatching { context.stopService(intent) }
+                context.endService(ForegroundService::class.java)
                 return
             }
-            runCatching { ContextCompat.startForegroundService(context, intent) }.onFailure { context.noteFailure(it) }
+            runCatching { context.startInFront(ForegroundService::class.java) }.onFailure { context.noteFailure(it) }
         }
 
         internal fun Context.noteFailure(error: Throwable) =
@@ -151,6 +152,7 @@ class ForegroundService : Service() {
     /** Every change to the extensions that listen comes through here, and the notification names them. */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val _ = tryStartForegroundSpecialUse(NOTIFICATION_ID, notification()) { noteFailure(it) }
+        if (endIfAsked(startId)) return START_NOT_STICKY
         intent?.asksForGrace()
         wanted.value = ForegroundListeners.active(this)
         return START_STICKY

@@ -38,10 +38,13 @@ import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.ShizukuShell
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.createChannelCompat
+import moe.shizuku.manager.utils.endIfAsked
+import moe.shizuku.manager.utils.endService
 import moe.shizuku.manager.utils.newShellProcess
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
 import moe.shizuku.manager.utils.retryForever
+import moe.shizuku.manager.utils.startInFront
 import moe.shizuku.manager.utils.tryStartForegroundSpecialUse
 
 /**
@@ -56,13 +59,12 @@ class ShortcutService : Service() {
         private val RETRY_PAUSE_MIN = 2.seconds
 
         internal fun refresh(context: Context) {
-            val intent = Intent(context, ShortcutService::class.java)
             val mayRun = context.isUserUnlockedCompat() && BackgroundPart.SHORTCUTS.mayRunNow()
             if (!mayRun || Shortcuts.active(context).isEmpty()) {
-                val _ = runCatching { context.stopService(intent) }
+                context.endService(ShortcutService::class.java)
                 return
             }
-            runCatching { ContextCompat.startForegroundService(context, intent) }.onFailure { context.noteFailure(it) }
+            runCatching { context.startInFront(ShortcutService::class.java) }.onFailure { context.noteFailure(it) }
         }
 
         internal fun Context.noteFailure(error: Throwable) =
@@ -121,6 +123,7 @@ class ShortcutService : Service() {
     /** Every change to the extensions that listen comes through here, and the notification names them. */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val _ = tryStartForegroundSpecialUse(NOTIFICATION_ID, notification()) { noteFailure(it) }
+        if (endIfAsked(startId)) return START_NOT_STICKY
         wanted.value = Shortcuts.active(this).values.flatten().toSet()
         return START_STICKY
     }

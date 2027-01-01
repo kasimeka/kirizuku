@@ -12,7 +12,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,8 +38,11 @@ import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.createChannelCompat
+import moe.shizuku.manager.utils.endIfAsked
+import moe.shizuku.manager.utils.endService
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
+import moe.shizuku.manager.utils.startInFront
 import moe.shizuku.manager.utils.tryStartForegroundSpecialUse
 
 /** Tells extensions that a setting changed, as Android announces it. */
@@ -50,13 +52,12 @@ class SettingsWatchService : Service() {
         private val NOTIFICATION_ID = NotificationId.SETTINGS_WATCH.value
 
         internal fun refresh(context: Context) {
-            val intent = Intent(context, SettingsWatchService::class.java)
             val mayRun = context.isUserUnlockedCompat() && BackgroundPart.SETTINGS_WATCH.mayRunNow()
             if (!mayRun || SettingWatchers.active(context).isEmpty()) {
-                val _ = runCatching { context.stopService(intent) }
+                context.endService(SettingsWatchService::class.java)
                 return
             }
-            runCatching { ContextCompat.startForegroundService(context, intent) }.onFailure { context.noteFailure(it) }
+            runCatching { context.startInFront(SettingsWatchService::class.java) }.onFailure { context.noteFailure(it) }
         }
 
         internal fun Context.noteFailure(error: Throwable) =
@@ -85,6 +86,7 @@ class SettingsWatchService : Service() {
     /** Every change to the extensions that listen comes through here, and the notification names them. */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val _ = tryStartForegroundSpecialUse(NOTIFICATION_ID, notification()) { noteFailure(it) }
+        if (endIfAsked(startId)) return START_NOT_STICKY
         wanted.value = SettingWatchers.active(this)
         return START_STICKY
     }

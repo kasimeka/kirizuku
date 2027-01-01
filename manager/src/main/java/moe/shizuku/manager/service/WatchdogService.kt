@@ -64,11 +64,14 @@ import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.SettingsPage
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.createChannelCompat
+import moe.shizuku.manager.utils.endIfAsked
+import moe.shizuku.manager.utils.endService
 import moe.shizuku.manager.utils.guardedScope
 import moe.shizuku.manager.utils.logged
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
 import moe.shizuku.manager.utils.pendingService
+import moe.shizuku.manager.utils.startInFront
 import moe.shizuku.manager.utils.tryStartForegroundSpecialUse
 import moe.shizuku.manager.worker.AdbStartWorker
 
@@ -498,6 +501,7 @@ class WatchdogService : Service() {
         ) {
             return START_NOT_STICKY
         }
+        if (endIfAsked(startId)) return START_NOT_STICKY
         checkServerAndRestartIfDead(SERVICE_COMMAND)
         return START_STICKY
     }
@@ -695,7 +699,7 @@ class WatchdogService : Service() {
         fun start(context: Context): Boolean {
             if (!BackgroundPart.WATCHDOG.mayRunNow()) return false
             return try {
-                val started = context.startForegroundService(Intent(context, WatchdogService::class.java))
+                val started = context.startInFront(WatchdogService::class.java)
                 // Null: the service is not direct-boot aware, so before the first unlock it is "not found".
                 if (started == null) {
                     val what =
@@ -716,7 +720,7 @@ class WatchdogService : Service() {
 
         @JvmStatic
         fun stop(context: Context) {
-            context.stopService(Intent(context, WatchdogService::class.java))
+            context.endService(WatchdogService::class.java)
         }
 
         /** What they say of a server, and the start they offer, is over once it was stopped. */

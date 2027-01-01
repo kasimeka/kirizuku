@@ -60,10 +60,10 @@ fun Service.tryStartForegroundSpecialUse(
         true
     } catch (e: IllegalStateException) {
         onRefused(e)
-        stopSelf()
+        giveUp()
         false
     } catch (e: SecurityException) {
         onRefused(e)
-        stopSelf()
+        giveUp()
         false
     }

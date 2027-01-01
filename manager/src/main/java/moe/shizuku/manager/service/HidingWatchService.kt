@@ -15,7 +15,6 @@ import android.os.SystemClock
 import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import java.util.Date
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -72,9 +71,12 @@ import moe.shizuku.manager.users.labelOf
 import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.createChannelCompat
+import moe.shizuku.manager.utils.endIfAsked
+import moe.shizuku.manager.utils.endService
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
 import moe.shizuku.manager.utils.pendingBroadcast
+import moe.shizuku.manager.utils.startInFront
 import moe.shizuku.manager.utils.tryStartForegroundSpecialUse
 
 /**
@@ -102,7 +104,6 @@ class HidingWatchService : Service() {
 
         /** Starts or stops (restoring everything) the watch after a list changes. Runs shell commands: not on main. */
         fun refresh(context: Context) {
-            val intent = Intent(context, HidingWatchService::class.java)
             if (!isArmed()) {
                 Hiding.restoreAll(LISTS_CHANGED)
                 // The extensions' own storage is closed before the first unlock.
@@ -110,13 +111,13 @@ class HidingWatchService : Service() {
                     holds().forEach { it.restore() }
                     RotationLock.restore()
                 }
-                val _ = runCatching { context.stopService(intent) }
+                context.endService(HidingWatchService::class.java)
                 // Its offer to go on would do nothing.
                 context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
                 return
             }
 
-            runCatching { ContextCompat.startForegroundService(context, intent) }
+            runCatching { context.startInFront(HidingWatchService::class.java) }
                 .onFailure {
                     Log.event(HidingEvent(WATCH_START_FAILED, error = ErrorClass.of(it)))
                 }
@@ -233,7 +234,8 @@ class HidingWatchService : Service() {
     }
 
     /** Sticky: the watch is the only thing that knows the settings are hidden. */
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int =
+        if (endIfAsked(startId)) START_NOT_STICKY else START_STICKY
 
     override fun onDestroy() {
         running.set(false)

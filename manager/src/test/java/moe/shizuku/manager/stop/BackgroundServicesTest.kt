@@ -19,11 +19,13 @@ class BackgroundServicesTest {
             "AdbStartWorker.enqueue",
             // The end of a hide, by a watch that asked when it was started.
             "HidingWatchService.armAlarm",
+            // Whoever calls it asked.
+            "StartedServices.startInFront",
         )
 
     private val begins =
         Regex(
-            """startForegroundService\(|\bstartService\(|enqueueUnique\w*\(|\.set(Exact)?(AndAllowWhileIdle)?\(AlarmManager"""
+            """startForegroundService\(|\.startInFront\(|\bstartService\(|enqueueUnique\w*\(|\.set(Exact)?(AndAllowWhileIdle)?\(AlarmManager"""
         )
 
     @Test

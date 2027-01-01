@@ -10,7 +10,6 @@ import android.content.IntentFilter
 import android.media.AudioManager
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,8 +31,11 @@ import moe.shizuku.manager.stop.BackgroundPart
 import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.createChannelCompat
+import moe.shizuku.manager.utils.endIfAsked
+import moe.shizuku.manager.utils.endService
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
+import moe.shizuku.manager.utils.startInFront
 import moe.shizuku.manager.utils.tryStartForegroundSpecialUse
 
 /**
@@ -51,16 +53,15 @@ class RingerLockService : Service() {
 
         /** Starts the watch when the feature is on, or stops it and clears the held mode. */
         fun refresh(context: Context) {
-            val intent = Intent(context, RingerLockService::class.java)
             val isOn = ExtensionHost.isExtensionEnabled(context, "ringerlock") && RingerLock.hasWorkToDo()
             if (!isOn || !BackgroundPart.SOUND_LOCK.mayRunNow()) {
                 ShizukuSettings.setRingerLockMode(null)
-                val _ = runCatching { context.stopService(intent) }
+                context.endService(RingerLockService::class.java)
                 return
             }
             if (!context.isUserUnlockedCompat()) return
 
-            runCatching { ContextCompat.startForegroundService(context, intent) }
+            runCatching { context.startInFront(RingerLockService::class.java) }
                 .onFailure { Log.event(RingerLockEvent(START_FAILED, error = ErrorClass.of(it))) }
         }
 
@@ -126,6 +127,7 @@ class RingerLockService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (endIfAsked(startId)) return START_NOT_STICKY
         events.trySend(Unit)
         return START_STICKY
     }
