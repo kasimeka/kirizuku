@@ -55,10 +55,12 @@ import moe.shizuku.manager.starter.Starter
 import moe.shizuku.manager.stop.BackgroundPart
 import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.utils.EnvironmentUtils
+import moe.shizuku.manager.utils.LEAVING_GRACE_MS
 import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.STARTING_GRACE_MS
 import moe.shizuku.manager.utils.ServerInput
 import moe.shizuku.manager.utils.ShizukuStateMachine
+import moe.shizuku.manager.utils.awaitLeft
 import moe.shizuku.manager.utils.awaitServer
 import moe.shizuku.manager.utils.guardedScope
 import moe.shizuku.manager.utils.notificationManager
@@ -171,6 +173,7 @@ class AdbStartRun(
         StartStatusReporter.starting()
         var hunt: WirelessPortHunt? = null
         return try {
+            val _ = withTimeoutOrNull(LEAVING_GRACE_MS) { ShizukuStateMachine.asFlow().awaitLeft() }
             when (val transport = Transport.of(requestedMethod)) {
                 null -> attemptAsRoot()
                 else -> attempt(transport) { hunt = it }

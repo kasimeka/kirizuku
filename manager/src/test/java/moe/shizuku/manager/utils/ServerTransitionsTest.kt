@@ -1,5 +1,8 @@
 package moe.shizuku.manager.utils
 
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.runBlocking
 import moe.shizuku.manager.stop.StopMark
 import moe.shizuku.manager.utils.ShizukuStateMachine.State
 import org.junit.Assert.assertEquals
@@ -29,6 +32,19 @@ class ServerTransitionsTest {
     fun `a server that stops answering has crashed, whoever notices it`() {
         assertEquals(State.CRASHED, State.RUNNING.after(ServerInput.BinderDied))
         assertEquals(State.CRASHED, State.RUNNING.after(gone))
+    }
+
+    @Test
+    fun `a start waits for the server that was told to go`() = runBlocking {
+        suspend fun goesOnAt(vararg states: State): State {
+            var seen = State.STARTING
+            flowOf(*states).onEach { seen = it }.awaitLeft()
+            return seen
+        }
+        for (leaving in listOf(State.EXITING, State.SENT_AWAY, State.PORT_CLOSING)) {
+            assertEquals("from $leaving", State.STOPPED, goesOnAt(leaving, State.STOPPED))
+        }
+        assertEquals("nothing leaves", State.CRASHED, goesOnAt(State.CRASHED, State.RUNNING))
     }
 
     @Test

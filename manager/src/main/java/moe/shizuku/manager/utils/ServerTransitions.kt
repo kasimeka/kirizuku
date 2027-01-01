@@ -211,6 +211,13 @@ internal suspend fun Flow<State>.awaitServer(ranBefore: Boolean) {
     val _ = dropWhile { ranBefore && it == RUNNING }.first { it == RUNNING }
 }
 
+/** A server that was told to go turns the debugging switches off as it does, which would hit a start beside it. */
+internal suspend fun Flow<State>.awaitLeft() {
+    val _ = first { it !in LEAVING }
+}
+
+private val LEAVING = setOf(State.EXITING, State.SENT_AWAY, State.PORT_CLOSING)
+
 /** Whatever fails, every listener hears [state]. [redraw] comes first, as a listener may end this process. */
 internal fun tellEveryone(
     state: ShizukuStateMachine.State,
