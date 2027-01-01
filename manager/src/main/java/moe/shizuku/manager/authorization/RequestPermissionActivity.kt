@@ -29,6 +29,9 @@ import moe.shizuku.manager.log.ClientEvent
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.start.liveServerKind
+import moe.shizuku.manager.users.InstalledPackages
+import moe.shizuku.manager.users.UserId
+import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.labelOrPackage
 import moe.shizuku.manager.utils.promptLabelHtml
@@ -147,18 +150,30 @@ class RequestPermissionActivity : AppActivity() {
                     if (Shizuku.binder != null) refuse(request)
                     finish()
                 }
-                checkSelfPermission() -> showConfirmation(request, askedLevel())
+                checkSelfPermission() -> {
+                    val app = installedApp(request)
+                    if (app == null) {
+                        refuse(request)
+                        finish()
+                    } else {
+                        showConfirmation(request, app, askedLevel())
+                    }
+                }
                 else -> refuse(request)
             }
         }
     }
 
+    private suspend fun installedApp(request: PermissionRequest): ApplicationInfo? =
+        withContext(Dispatchers.IO) {
+            request.app { InstalledPackages.one(this@RequestPermissionActivity, it, flags = 0)?.applicationInfo }
+        }
+
     private fun refuse(request: PermissionRequest) {
         val _ = setResult(request, allowed = false, onetime = true)
     }
 
-    private fun showConfirmation(request: PermissionRequest, level: PowerLevel) {
-        val app = request.app
+    private fun showConfirmation(request: PermissionRequest, app: ApplicationInfo, level: PowerLevel) {
         val label = promptLabelHtml(app.labelOrPackage(packageManager), app.packageName)
 
         val binding =
@@ -249,7 +264,14 @@ class RequestPermissionActivity : AppActivity() {
 }
 
 /** What the server's prompt intent carries, checked once. */
-internal class PermissionRequest(val uid: Int, val prompt: PromptReply, val app: ApplicationInfo)
+internal class PermissionRequest(val uid: Int, val prompt: PromptReply, private val packageName: String) {
+    /**
+     * The app that the question names: the package as it is [installed]. Null when it is not one of [uid]'s, as the
+     * shell's processes can send the intent too, and would name another app than the one that gets the permission.
+     */
+    fun app(installed: (UserPackage) -> ApplicationInfo?): ApplicationInfo? =
+        installed(UserPackage(UserId.ofUid(uid), packageName))?.takeIf { it.uid == uid }
+}
 
 // Internal: a private one would need a synthetic accessor for the activity.
 internal fun Intent.permissionRequest(): PermissionRequest? {
@@ -257,5 +279,5 @@ internal fun Intent.permissionRequest(): PermissionRequest? {
     val pid = getIntExtra("pid", -1)
     val app = IntentCompat.getParcelableExtra(this, "applicationInfo", ApplicationInfo::class.java)
     return if (uid < 0 || pid < 0 || app == null) null
-    else PermissionRequest(uid, PromptReply(pid, getIntExtra("requestCode", -1)), app)
+    else PermissionRequest(uid, PromptReply(pid, getIntExtra("requestCode", -1)), app.packageName)
 }
