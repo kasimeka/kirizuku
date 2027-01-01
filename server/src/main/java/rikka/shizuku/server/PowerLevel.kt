@@ -35,6 +35,13 @@ data class LevelDecisions(val adb: Decision, val root: Decision?) {
     operator fun get(level: PowerLevel): Decision? = if (level == PowerLevel.ADB) adb else root
 
     /**
+     * As a server that runs as root starts with them. What may not use ADB may not use root, which a server over ADB
+     * could not write down. Root for a time stands by itself.
+     */
+    fun atStart(): LevelDecisions =
+        if (root is Decision.Allowed && adb !is Decision.Allowed) copy(root = Decision.Undecided) else this
+
+    /**
      * With [decision] made for good at [level]. Root can do all that ADB can: allowing root allows ADB, which for a
      * time is not enough, and what may not use ADB may not use root.
      */

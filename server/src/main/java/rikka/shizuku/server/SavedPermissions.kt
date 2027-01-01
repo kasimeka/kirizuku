@@ -11,6 +11,14 @@ internal class SavedPermissions(managerPackage: String?, ownLevel: PowerLevel, a
     private val root =
         if (ownLevel == PowerLevel.ROOT) ShizukuConfigManager(managerPackage, PowerLevel.ROOT, apps) else null
 
+    init {
+        // Before anybody is served.
+        root?.decided()?.keys?.forEach { uid ->
+            val recorded = decisions(uid)
+            if (recorded.atStart() != recorded) root.update(uid, emptyList(), PermissionFlags.MASK_PERMISSION, 0)
+        }
+    }
+
     /** Those that the server goes by. */
     val own: ShizukuConfigManager = root ?: adb
 

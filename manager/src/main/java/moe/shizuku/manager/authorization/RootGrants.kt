@@ -66,6 +66,14 @@ internal fun Map<Int, RootChoice>.untold(packagesNow: Map<Int, Set<String>>): Ma
 internal fun Map<Int, RootChoice>.allowed(packagesNow: Map<Int, Set<String>>): Set<Int> =
     filter { (uid, choice) -> choice.isAllowed && choice.fits(packagesNow[uid].orEmpty()) }.keys
 
+/** What is kept once a server that runs as root was told what it took, and has [allowed] these for good. */
+internal fun Map<Int, RootChoice>.settled(
+    allowed: Set<Int>,
+    packagesNow: Map<Int, Set<String>>,
+): Map<Int, RootChoice> =
+    allowed.associateWith { RootChoice(isAllowed = true, packagesNow[it].orEmpty(), isTold = true) } +
+        untold(packagesNow).filterNot { (uid, choice) -> choice.isAllowed && uid in allowed }
+
 internal fun List<PackageInfo>.packagesByUid(): Map<Int, Set<String>> =
     groupBy { it.applicationInfo?.uid ?: -1 }.mapValues { (_, apps) -> apps.map { it.packageName }.toSet() }
 
@@ -89,17 +97,25 @@ internal object RootGrants {
     @Synchronized
     fun sync() {
         if (AuthorizationManager.grantedAt(PowerLevel.ROOT) == null) return
+        // First and by itself, as listing the apps takes a while and can fail.
+        tell(read().filterValues { !it.isTold && !it.isAllowed })
         val packages =
             runCatching { AuthorizationManager.getPackages(emptyList()) }.getOrNull()?.packagesByUid() ?: return
-        read().untold(packages).forEach { (uid, choice) ->
-            val _ = AuthorizationManager.setGrantedAt(PowerLevel.ROOT, uid, choice.isAllowed)
-        }
+        tell(read().untold(packages))
         // Null when the server went meanwhile: what it was not told is then kept for the next one.
         val allowed = AuthorizationManager.grantedAt(PowerLevel.ROOT) ?: return
+        val settled = read().settled(allowed, packages)
         prefs.edit {
             clear()
-            allowed.forEach { put(it, RootChoice(isAllowed = true, packages[it].orEmpty(), isTold = true)) }
+            settled.forEach { (uid, choice) -> put(uid, choice) }
         }
+    }
+
+    private fun tell(choices: Map<Int, RootChoice>) {
+        val taken = choices.filter { (uid, choice) ->
+            AuthorizationManager.setGrantedAt(PowerLevel.ROOT, uid, choice.isAllowed)
+        }
+        prefs.edit { taken.forEach { (uid, choice) -> put(uid, choice.copy(isTold = true)) } }
     }
 
     /** Blocking. Those of [apps] that may use Shizuku as root. */
