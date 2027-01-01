@@ -1,9 +1,12 @@
 package moe.shizuku.manager.start
 
+import kotlinx.coroutines.runBlocking
 import moe.shizuku.manager.manage.Signal
 import moe.shizuku.manager.manage.hidingStopsShizuku
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -80,6 +83,29 @@ class SettingWriteTest {
         assertTrue(hidingStopsShizuku(Signal.WIRELESS_DEBUGGING) { environment(usb = false) })
         assertFalse(hidingStopsShizuku(Signal.WIRELESS_DEBUGGING) { environment(usb = true) })
         assertFalse(hidingStopsShizuku(Signal.PRIVATE_DNS) { environment(usb = false) })
+    }
+
+    @Test
+    fun `a switch on a screen is written off the thread that asks`() {
+        val asking = Thread.currentThread()
+        var writing: Thread? = null
+        fun change(wanted: Boolean, isTaken: Boolean): Pair<Boolean, Boolean?> = runBlocking {
+            var remembered: Boolean? = null
+            val applied =
+                switchAndRemember(
+                    wanted,
+                    write = {
+                        writing = Thread.currentThread()
+                        isTaken
+                    },
+                    remember = { remembered = it },
+                )
+            applied to remembered
+        }
+        assertEquals(true to true, change(wanted = true, isTaken = true))
+        assertEquals(false to true, change(wanted = false, isTaken = false))
+        assertNotNull(writing)
+        assertNotSame(asking, writing)
     }
 
     @Test

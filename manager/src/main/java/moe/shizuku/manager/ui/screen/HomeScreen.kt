@@ -123,6 +123,7 @@ import moe.shizuku.manager.start.StartFailureKind
 import moe.shizuku.manager.start.StartStatus
 import moe.shizuku.manager.start.StartStatusReporter
 import moe.shizuku.manager.start.canWriteSecureSettings
+import moe.shizuku.manager.start.changeAdbWithoutDeveloperOptions
 import moe.shizuku.manager.start.isDeveloperOptionsEnabled
 import moe.shizuku.manager.start.isPermissionPermanentlyDenied
 import moe.shizuku.manager.start.isUnderWay
@@ -136,7 +137,6 @@ import moe.shizuku.manager.start.needsLocalHotspotPermissionFor
 import moe.shizuku.manager.start.needsLocalNetworkPermissionFor
 import moe.shizuku.manager.start.openAdbPortAndStart
 import moe.shizuku.manager.start.openAppSettings
-import moe.shizuku.manager.start.restoreDeveloperOptions
 import moe.shizuku.manager.start.startMethodLabelRes
 import moe.shizuku.manager.start.stillInTheWay
 import moe.shizuku.manager.starter.Starter
@@ -321,9 +321,10 @@ private class HomeState(private val context: Context, private val scope: Corouti
     }
 
     fun turnDeveloperOptionsBackOn() {
-        ShizukuSettings.setAdbWithoutDeveloperOptions(context, false)
-        restoreDeveloperOptions(context)
-        refreshLater()
+        scope.launch {
+            changeAdbWithoutDeveloperOptions(context, enable = false)
+            refreshLater()
+        }
     }
 
     suspend fun checkForUpdate() {

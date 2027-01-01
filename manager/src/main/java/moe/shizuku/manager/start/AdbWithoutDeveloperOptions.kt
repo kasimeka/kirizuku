@@ -3,6 +3,10 @@ package moe.shizuku.manager.start
 import android.content.Context
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.SettingsWrite
@@ -65,6 +69,33 @@ fun applyAdbWithoutDeveloperOptions(context: Context): Boolean {
  * assume the write landed.
  */
 fun restoreDeveloperOptions(context: Context): Boolean = context.writeGlobalSetting(DEVELOPMENT_SETTINGS_ENABLED, 1)
+
+/** Turns the setting on or off, and tells the user when Android refuses. */
+internal suspend fun changeAdbWithoutDeveloperOptions(context: Context, enable: Boolean) {
+    val applied =
+        switchAndRemember(
+            enable,
+            write = { if (it) applyAdbWithoutDeveloperOptions(context) else restoreDeveloperOptions(context) },
+            remember = { ShizukuSettings.setAdbWithoutDeveloperOptions(context, it) },
+        )
+    if (!applied) {
+        val refusal =
+            if (context.hasWriteSecureSettings()) R.string.settings_adb_without_developer_options_refused
+            else R.string.settings_adb_without_developer_options_failed
+        Toast.makeText(context, context.getString(refusal), Toast.LENGTH_LONG).show()
+    }
+}
+
+/**
+ * Off the main thread, where a write may go through the server or root. A refused [write] leaves the setting as the
+ * device is; both are done in one go, as the screen that asked may close meanwhile.
+ */
+internal suspend fun switchAndRemember(
+    wanted: Boolean,
+    write: (Boolean) -> Boolean,
+    remember: (Boolean) -> Unit,
+): Boolean =
+    withContext(Dispatchers.IO) { write(wanted).also { applied -> remember(if (applied) wanted else !wanted) } }
 
 /**
  * Whether Developer options is currently available at all.

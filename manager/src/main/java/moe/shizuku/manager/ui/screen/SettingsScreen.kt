@@ -113,12 +113,10 @@ import moe.shizuku.manager.settings.BugReportDialogActivity
 import moe.shizuku.manager.settings.message
 import moe.shizuku.manager.start.AdbEnvironment
 import moe.shizuku.manager.start.AdbPortPersistence
-import moe.shizuku.manager.start.applyAdbWithoutDeveloperOptions
 import moe.shizuku.manager.start.canWriteSecureSettings
+import moe.shizuku.manager.start.changeAdbWithoutDeveloperOptions
 import moe.shizuku.manager.start.chooseStartMethod
-import moe.shizuku.manager.start.hasWriteSecureSettings
 import moe.shizuku.manager.start.liveAdbEnvironment
-import moe.shizuku.manager.start.restoreDeveloperOptions
 import moe.shizuku.manager.start.startMethodLabelRes
 import moe.shizuku.manager.start.tcpModeRuleFor
 import moe.shizuku.manager.start.turnOffTcpMode
@@ -378,19 +376,9 @@ private class SettingsState(private val context: Context, val scope: CoroutineSc
 
     /** A refused write (no WRITE_SECURE_SETTINGS, perhaps lost to a reinstall) leaves the setting as the device is. */
     fun changeAdbWithoutDeveloperOptions(enable: Boolean) {
-        val applied = if (enable) applyAdbWithoutDeveloperOptions(context) else restoreDeveloperOptions(context)
-        ShizukuSettings.setAdbWithoutDeveloperOptions(context, if (applied) enable else !enable)
-        adbWithoutDeveloperOptions = ShizukuSettings.getAdbWithoutDeveloperOptions()
-        if (!applied) {
-            Toast.makeText(
-                    context,
-                    context.getString(
-                        if (context.hasWriteSecureSettings()) R.string.settings_adb_without_developer_options_refused
-                        else R.string.settings_adb_without_developer_options_failed
-                    ),
-                    Toast.LENGTH_LONG,
-                )
-                .show()
+        scope.launch {
+            changeAdbWithoutDeveloperOptions(context, enable)
+            adbWithoutDeveloperOptions = ShizukuSettings.getAdbWithoutDeveloperOptions()
         }
     }
 
