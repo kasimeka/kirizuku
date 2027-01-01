@@ -40,9 +40,7 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
 
     @Suppress("UNUSED_PARAMETER") constructor(context: Context) : this()
 
-    /** Does [work] on [paths], which must start no thread and no process, as whom they allow. */
-    private fun <T> reaching(vararg paths: String, work: () -> T): T =
-        if (paths.any(::leadsThroughShellFolder)) shell.act(work) else work()
+    private fun <T> reaching(vararg paths: String, work: () -> T): T = shell.reaching(*paths, work = work)
 
     override fun open(path: String, mode: Int): ParcelFileDescriptor =
         reaching(path) { ParcelFileDescriptor.open(File(path), mode) }
@@ -249,17 +247,15 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
      * matters, because a tree that could not be finished has to say so rather than report success over the part that
      * went.
      */
-    override fun delete(path: String, recursive: Boolean): Boolean = reaching(path) { deleteAt(path, recursive) }
+    override fun delete(path: String, recursive: Boolean): Boolean {
+        val entry = File(path).absoluteFile
+        return if (recursive) deleteTree(entry) else reaching(path) { entry.delete() }
+    }
 
-    private fun deleteAt(path: String, recursive: Boolean): Boolean {
-        val file = File(path)
-        // Asked of the entry itself: what a link points to is not part of the tree, and a broken link is still there.
-        val mode = runCatching { Os.lstat(path).st_mode }.getOrNull() ?: return false
-        val childrenGone =
-            !OsConstants.S_ISDIR(mode) ||
-                !recursive ||
-                file.listFiles()?.all { child -> reaching(child.path) { deleteAt(child.path, true) } } ?: true
-        return childrenGone && file.delete()
+    private fun deleteTree(entry: File): Boolean {
+        // Nothing holds the root folder.
+        val parent = entry.parent ?: return false
+        return DeviceFolder.at(parent, shell)?.use { it.deleteTree(entry.name) } ?: false
     }
 
     /**

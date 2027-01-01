@@ -8,6 +8,10 @@ internal interface ShellIdentity {
     fun <T> act(work: () -> T): T
 }
 
+/** Does [work] on [paths], which must start no thread and no process, as whom they allow. */
+internal fun <T> ShellIdentity.reaching(vararg paths: String, work: () -> T): T =
+    if (paths.any(::leadsThroughShellFolder)) act(work) else work()
+
 internal object RealShell : ShellIdentity {
     override fun <T> act(work: () -> T): T = ShellUser.act(work)
 }
