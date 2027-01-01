@@ -1703,6 +1703,7 @@
                 "values": [
                     "ignored_running",
                     "stays_stopped",
+                    "root_not_given",
                     "joined_in_flight",
                     "deferred_until_unlock",
                     "started",

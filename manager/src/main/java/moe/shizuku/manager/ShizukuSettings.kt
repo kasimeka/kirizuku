@@ -69,6 +69,7 @@ object ShizukuSettings {
                     Keys.KEY_ROOT_WORKED,
                     Keys.KEY_LAST_SERVER,
                     Keys.KEY_STARTED_WITH_ROOT,
+                    Keys.KEY_ROOT_NOT_GIVEN,
                     Keys.KEY_SERVER_RAN_SINCE_BOOT,
                     // The mode that the lock is holding, not whether it is on.
                     Keys.KEY_RINGER_LOCK_MODE,
@@ -126,6 +127,7 @@ object ShizukuSettings {
         const val KEY_ROOT_WORKED = "root_worked"
         const val KEY_LAST_SERVER = "last_server"
         const val KEY_STARTED_WITH_ROOT = "started_with_root"
+        const val KEY_ROOT_NOT_GIVEN = "root_not_given"
         const val KEY_WAIT_FOR_WIFI = "wait_for_wifi"
 
         /** Replaced by the Loopback start method; read once, to carry it over. */
@@ -283,6 +285,11 @@ object ShizukuSettings {
 
     fun setStartedWithRoot(withRoot: Boolean) = put(Keys.KEY_STARTED_WITH_ROOT, withRoot)
 
+    /** Since the phone started. */
+    fun isRootNotGiven(): Boolean = bool(Keys.KEY_ROOT_NOT_GIVEN, false)
+
+    fun setRootNotGiven(notGiven: Boolean) = put(Keys.KEY_ROOT_NOT_GIVEN, notGiven)
+
     fun getAutoDisableUsbDebugging(): Boolean = bool(Keys.KEY_AUTO_DISABLE_USB_DEBUGGING, true)
 
     /** A start with root needs no debugging, so it leaves the switch as it is unless the user chose otherwise. */
@@ -404,6 +411,7 @@ object ShizukuSettings {
     fun noteServerRan(kind: ServerKind) {
         put(Keys.KEY_SERVER_RAN_SINCE_BOOT, true)
         put(Keys.KEY_SERVER_EVER_RAN, true)
+        setRootNotGiven(false)
         if (kind != ServerKind.NOT_RUNNING) put(Keys.KEY_LAST_SERVER, kind.name)
     }
 
@@ -431,6 +439,7 @@ object ShizukuSettings {
             putBoolean(Keys.KEY_SERVER_RAN_SINCE_BOOT, false)
             remove(Keys.KEY_LAST_SERVER)
             remove(Keys.KEY_STARTED_WITH_ROOT)
+            remove(Keys.KEY_ROOT_NOT_GIVEN)
         }
     }
 

@@ -39,6 +39,10 @@ internal fun endsStop(isUsers: Boolean, isMadeAgain: Boolean): Boolean = isUsers
 internal fun isServed(isRunning: Boolean, isUsers: Boolean, isMainUser: Boolean): Boolean =
     isRunning || (!isUsers && !isMainUser)
 
+/** A root that was refused is not asked for again by itself: any app can ask for a start, as often as it likes. */
+internal fun mayAskForRoot(isUsers: Boolean, followsUnlock: Boolean, wasRefused: Boolean): Boolean =
+    isUsers || followsUnlock || !wasRefused
+
 /**
  * The order of the checks matters: a running server answers a plain request first, and only then is a start in flight
  * asked about.

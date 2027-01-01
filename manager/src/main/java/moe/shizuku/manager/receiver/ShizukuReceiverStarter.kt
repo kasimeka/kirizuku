@@ -126,6 +126,13 @@ object ShizukuReceiverStarter {
             record.decision = STAYS_STOPPED
             return
         }
+        if (
+            request.startMethod == ROOT &&
+                !mayAskForRoot(isUsers, request.trigger.followsUnlock, WatchdogGuard.isRootNotGiven())
+        ) {
+            record.decision = ROOT_NOT_GIVEN
+            return
+        }
         ShizukuSettings.noteStartWantedSinceBoot()
 
         // The binder, not this process's belief; and before anything is marked, so a joining request changes nothing.

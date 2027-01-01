@@ -1,5 +1,6 @@
 package moe.shizuku.manager.receiver
 
+import moe.shizuku.manager.log.StartTrigger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -12,6 +13,24 @@ class StartRequestDecisionTest {
         assertTrue(endsStop(isUsers = true, isMadeAgain = false))
         assertFalse("the user may have stopped since", endsStop(isUsers = true, isMadeAgain = true))
         assertFalse(endsStop(isUsers = false, isMadeAgain = false))
+    }
+
+    @Test
+    fun `a refused root is asked for again by the user and once after the unlock, and by nothing else`() {
+        fun asking(wasRefused: Boolean) =
+            StartTrigger.entries.filter { mayAskForRoot(it.isUsers, it.followsUnlock, wasRefused) }
+        assertEquals(StartTrigger.entries, asking(wasRefused = false))
+        assertEquals(
+            listOf(
+                StartTrigger.LOCKED_START_FAILED,
+                StartTrigger.LOCKED_START_STALLED,
+                StartTrigger.MANUAL_START,
+                StartTrigger.PAIRING_ACCESSIBILITY,
+                StartTrigger.USER_UNLOCKED,
+            ),
+            asking(wasRefused = true),
+        )
+        assertTrue("a tap", mayAskForRoot(isUsers = true, followsUnlock = false, wasRefused = true))
     }
 
     @Test

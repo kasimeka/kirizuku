@@ -16,6 +16,8 @@ enum class StartTrigger(
     val isUsers: Boolean = false,
     /** For a server that went, and so with what it ran as: one of root's must not have debugging switched on for it. */
     val bringsBack: Boolean = false,
+    /** Comes once, for what could not be done before the unlock: a root that was refused there is asked for again. */
+    val followsUnlock: Boolean = false,
 ) {
     UNSPECIFIED,
     APPS_SCREEN,
@@ -26,8 +28,8 @@ enum class StartTrigger(
     HOME_START,
     HOME_METHOD,
     LOCKED_BOOT,
-    LOCKED_START_FAILED,
-    LOCKED_START_STALLED,
+    LOCKED_START_FAILED(followsUnlock = true),
+    LOCKED_START_STALLED(followsUnlock = true),
     MANUAL_START(isUsers = true),
     NOTIFICATION_RETRY,
     /** Only in logs of older versions. */
@@ -41,7 +43,7 @@ enum class StartTrigger(
     SETUP_WIRELESS,
     START_ACTIONS,
     SWITCH,
-    USER_UNLOCKED,
+    USER_UNLOCKED(followsUnlock = true),
     WADB_INTENT,
     WATCHDOG_DIRECT(bringsBack = true),
     WATCHDOG_FALLBACK(bringsBack = true),
@@ -52,6 +54,7 @@ enum class StartTrigger(
 enum class RequestDecision {
     IGNORED_RUNNING,
     STAYS_STOPPED,
+    ROOT_NOT_GIVEN,
     JOINED_IN_FLIGHT,
     DEFERRED_UNTIL_UNLOCK,
     STARTED,

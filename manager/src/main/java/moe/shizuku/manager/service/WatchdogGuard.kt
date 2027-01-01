@@ -3,6 +3,7 @@ package moe.shizuku.manager.service
 import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.utils.ShizukuStateMachine
 
 /**
@@ -78,19 +79,14 @@ object WatchdogGuard {
     /**
      * A start with Root failed, and nobody asked for another start since. The watchdog would put the root manager's
      * question on the screen again, or switch debugging on for the default method, and take the reason off Home.
+     * Stored, as any app's request for the binder can start this process anew.
      */
-    private val rootNotGiven = AtomicBoolean(false)
-
-    fun rootFailed() {
-        rootNotGiven.set(true)
-    }
+    fun rootFailed() = ShizukuSettings.setRootNotGiven(true)
 
     /** Somebody asked for a start, or a server is there. */
-    fun startWanted() {
-        rootNotGiven.set(false)
-    }
+    fun startWanted() = ShizukuSettings.setRootNotGiven(false)
 
-    fun isRootNotGiven(): Boolean = rootNotGiven.get()
+    fun isRootNotGiven(): Boolean = ShizukuSettings.isRootNotGiven()
 
     /** Whether the device has been on its way down since this process started. */
     fun isShuttingDown(): Boolean = shuttingDown.get()
