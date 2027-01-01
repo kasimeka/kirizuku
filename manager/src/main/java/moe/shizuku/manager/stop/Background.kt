@@ -36,10 +36,14 @@ internal object Background {
 
     fun serverRuns(context: Context) = settleIf(comeback.onServerRuns(), context)
 
-    /** Somebody stopped Shizuku in the kirizuku of another user: here too, nothing starts it again. */
+    /**
+     * Somebody stopped Shizuku in the kirizuku of another user: here too, nothing starts it again. Blocking: the server
+     * goes once this returns, and what hiding changed may need it to go back.
+     */
     fun stoppedElsewhere(context: Context) {
         val _ = ShizukuSettings.changeStopMark { it.stoppedElsewhere() }
         ShizukuStateMachine.tell(StoppedElsewhere)
+        val _ = HidingWatchService.endAndRestore(context)
         settleIf(isDue = true, context)
     }
 
