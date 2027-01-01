@@ -1,6 +1,7 @@
 package moe.shizuku.manager.ext.api
 
 import kotlinx.coroutines.runBlocking
+import moe.shizuku.manager.authorization.AskedServer
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import moe.shizuku.manager.ext.review.ExtensionReviews
 import moe.shizuku.manager.ext.review.Review
@@ -43,9 +44,17 @@ internal fun ApiArgs.apps(): Set<UserPackage> =
         .mapTo(LinkedHashSet()) { it.app() }
 
 /** Shows the user all of it and waits, for what they leave ticked. */
-internal fun <K> ApiCall.reviewed(review: Review<K>): Set<K> =
-    when (val answer = runBlocking { ExtensionReviews.ask(context.extensionId, review) }) {
-        is Reviewed.Allowed -> answer.keys
+internal fun <K> ApiCall.reviewed(review: Review<K>): Set<K> {
+    // Before the question: a server that comes during it may run as root, which nobody was asked about.
+    val server = AskedServer.now()
+    val answer = runBlocking { ExtensionReviews.ask(context.extensionId, review) }
+    return answer.allowed(server.isStillThere())
+}
+
+internal fun <K> Reviewed<K>.allowed(isSameServer: Boolean): Set<K> =
+    when (this) {
+        is Reviewed.Allowed ->
+            if (isSameServer) keys else refuse(ApiErrorCode.UNAVAILABLE, "Shizuku restarted while the user was asked")
         Reviewed.Refused -> refuse(ApiErrorCode.DENIED, "the user refused")
         Reviewed.NotShown -> refuse(ApiErrorCode.DENIED, "the extension's screen has to be open to ask the user")
         Reviewed.Busy -> refuse(ApiErrorCode.BUSY, "the user is looking at other changes")

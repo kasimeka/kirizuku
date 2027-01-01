@@ -109,6 +109,7 @@
     <string name="apps_process_stop">Stop process</string>
     <string name="apps_process_stop_title">Stop process?</string>
     <string name="apps_process_stop_message" tools:ignore="PluralsCandidate">Stop PID %1$d for %2$s? The app may start it again.</string>
+    <string name="apps_server_changed">Shizuku restarted meanwhile, so nothing was changed.</string>
     <string name="apps_process_stop_failed">Could not stop the process.</string>
     <plurals name="apps_processes_count">
         <item quantity="one">%1$d process</item>
@@ -397,6 +398,7 @@
     <string name="grant">Grant</string>
     <string name="app_management_action_revoke">Revoke</string>
     <string name="grant_permission">Grant permission</string>
+    <string name="grant_permission_root">Grant permission as root</string>
     <string name="revoke_permission">Revoke permission</string>
     <plurals name="app_management_batch_message">
         <item quantity="one">Apply to %1$d selected app?</item>

@@ -138,6 +138,7 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="apps_process_stop">停止进程</string>
     <string name="apps_process_stop_title">停止进程？</string>
     <string name="apps_process_stop_message" tools:ignore="PluralsCandidate">停止 %2$s 的 PID %1$d？该应用可能会再次启动它。</string>
+    <string name="apps_server_changed">Shizuku 在此期间重新启动了，未作任何更改。</string>
     <string name="apps_process_stop_failed">无法停止该进程。</string>
     <plurals name="apps_processes_count">
         <item quantity="other">%1$d 个进程</item>
@@ -402,6 +403,7 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="grant">授予</string>
     <string name="app_management_action_revoke">撤销</string>
     <string name="grant_permission">授予权限</string>
+    <string name="grant_permission_root">以 root 身份授予权限</string>
     <string name="revoke_permission">撤销权限</string>
     <plurals name="app_management_batch_message">
         <item quantity="other">应用到所选的 %1$d 个应用？</item>

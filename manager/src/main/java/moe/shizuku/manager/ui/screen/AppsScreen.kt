@@ -62,6 +62,7 @@ import kotlinx.coroutines.withContext
 import moe.shizuku.manager.Helps
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.authorization.AskedServer
 import moe.shizuku.manager.authorization.AuthorizationManager
 import moe.shizuku.manager.authorization.ClientProcessInfo
 import moe.shizuku.manager.authorization.GrantAuthenticator
@@ -145,7 +146,7 @@ private class AppsState(
     val selection = SelectionState<Int>()
     var version by mutableIntStateOf(0)
     var searchOpen by mutableStateOf(false)
-    var pendingBatch by mutableStateOf<Boolean?>(null)
+    var pendingBatch by mutableStateOf<PendingBatch?>(null)
     var permissionLimited by mutableStateOf(false)
     var loading by mutableStateOf(true)
     var running by mutableStateOf(ShizukuStateMachine.isRunning())
@@ -159,7 +160,7 @@ private class AppsState(
     var clientProcessesByUid by mutableStateOf<Map<Int, List<ClientProcessInfo>>>(emptyMap())
     var expandedProcessUid by mutableStateOf<Int?>(null)
     var pendingStopProcess by mutableStateOf<ClientProcessInfo?>(null)
-    var pendingGrant by mutableStateOf<PackageInfo?>(null)
+    var pendingGrant by mutableStateOf<PendingGrant?>(null)
     var temporaryExpiries by mutableStateOf<Map<Int, Long>>(emptyMap())
     var clockMs by mutableLongStateOf(System.currentTimeMillis())
 
@@ -299,15 +300,27 @@ private class AppsState(
             }
             return
         }
-        pendingGrant = pi
+        scope.launch { pendingGrant = PendingGrant(pi, withContext(Dispatchers.IO) { AskedServer.now() }) }
     }
 
-    fun grantWithLifetime(pi: PackageInfo, lifetime: GrantLifetime) {
+    fun askBatch(grant: Boolean) {
+        scope.launch { pendingBatch = PendingBatch(grant, withContext(Dispatchers.IO) { AskedServer.now() }) }
+    }
+
+    /** Whether an answer may still be carried out; says so when not. */
+    private suspend fun isStillThere(asked: AskedServer): Boolean {
+        if (asked.isStillThere()) return true
+        version++
+        val _ = snackbarHostState.showSnackbar(context.getString(R.string.apps_server_changed))
+        return false
+    }
+
+    fun grantWithLifetime(asked: PendingGrant, lifetime: GrantLifetime) {
         pendingGrant = null
         val host = context as? ComponentActivity ?: return
-        val uid = pi.applicationInfo!!.uid
+        val uid = asked.app.applicationInfo!!.uid
         scope.launch {
-            if (!GrantAuthenticator.authenticate(host)) return@launch
+            if (!GrantAuthenticator.authenticate(host) || !isStillThere(asked.server)) return@launch
             val result =
                 withContext(Dispatchers.IO) {
                     runCatching {
@@ -327,10 +340,12 @@ private class AppsState(
     }
 
     /** Offers Undo, since a batch is a lot of permission to change by accident; a refused batch gets none. */
-    fun applyBatch(grant: Boolean, apps: List<PackageInfo>) {
+    fun applyBatch(batch: PendingBatch, apps: List<PackageInfo>) {
+        val (grant, server) = batch
         scope.launch {
             val host = context as? ComponentActivity ?: return@launch
             if (grant && !GrantAuthenticator.authenticate(host)) return@launch
+            if (!isStillThere(server)) return@launch
             val uids = apps.map { it.applicationInfo!!.uid }
             val other = otherLevel
             val otherBefore = otherAllowedUids
@@ -360,6 +375,7 @@ private class AppsState(
             if (result != SnackbarResult.ActionPerformed) return@launch
             // Undoing a revoke is a new grant, so it is authenticated too.
             if (before.values.any { it != HeldAccess.None } && !GrantAuthenticator.authenticate(host)) return@launch
+            if (!isStillThere(server)) return@launch
             withContext(Dispatchers.IO) {
                 undoBatch(before, { uid -> if (other != null) setOther(other, uid, uid in otherBefore) }) {
                     val _ = setAccess(it)
@@ -375,6 +391,12 @@ private class AppsState(
             .map { (uid, access) -> runCatching { access.giveTo(uid) } }
             .any { it.exceptionOrNull() is SecurityException }
 }
+
+/** Whether to allow [app], asked of [server]. */
+internal data class PendingGrant(val app: PackageInfo, val server: AskedServer)
+
+/** Whether to allow all that are ticked, or to take the permission away. */
+internal data class PendingBatch(val grant: Boolean, val server: AskedServer)
 
 /** Null when the server's user policy is unavailable (keep all listed packages rather than hiding everything). */
 internal fun servedUserIds(accessState: AccessState?): Set<Int>? {
@@ -624,9 +646,9 @@ private fun AppsSelectionBar(state: AppsState, shown: List<Int>) {
     SelectionTopBar(state.selection, shown) {
         SelectionActions(
             count,
-            SelectionAction(stringResource(R.string.grant), enabled = count > 0) { state.pendingBatch = true },
+            SelectionAction(stringResource(R.string.grant), enabled = count > 0) { state.askBatch(grant = true) },
             SelectionAction(stringResource(R.string.app_management_action_revoke), enabled = count > 0) {
-                state.pendingBatch = false
+                state.askBatch(grant = false)
             },
         )
     }
@@ -754,22 +776,22 @@ private fun AppsDialogs(state: AppsState, shown: List<PackageInfo>) {
         PermissionLimitedDialog(onDismiss = { state.permissionLimited = false })
     }
 
-    state.pendingBatch?.let { grant ->
+    state.pendingBatch?.let { batch ->
         val targets = state.selection.targets(shown.mapNotNull { it.applicationInfo?.uid }).toSet()
         BatchDialog(
-            grant = grant,
+            batch = batch,
             message = pluralStringResource(R.plurals.app_management_batch_message, targets.size, targets.size),
             onDismiss = { state.pendingBatch = null },
             onConfirm = {
                 val target = shown.filter { it.applicationInfo?.uid in targets }
                 state.pendingBatch = null
                 state.selection.clear()
-                state.applyBatch(grant, target)
+                state.applyBatch(batch, target)
             },
         )
     }
 
-    state.pendingGrant?.let { pi -> GrantDurationDialog(state, pi) }
+    state.pendingGrant?.let { asked -> GrantDurationDialog(state, asked) }
 
     state.pendingStopProcess?.let { process -> StopProcessDialog(state, process) }
 }
@@ -798,9 +820,15 @@ private fun PermissionLimitedDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun BatchDialog(grant: Boolean, message: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+private fun BatchDialog(batch: PendingBatch, message: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val title =
+        when {
+            !batch.grant -> R.string.revoke_permission
+            batch.server.level == PowerLevel.ROOT -> R.string.grant_permission_root
+            else -> R.string.grant_permission
+        }
     ConfirmDialog(
-        title = stringResource(if (grant) R.string.grant_permission else R.string.revoke_permission),
+        title = stringResource(title),
         message = message,
         onDismiss = onDismiss,
         onConfirm = onConfirm,
@@ -840,7 +868,7 @@ private fun temporaryRemainingLabel(state: AppsState, uid: Int, permanentGranted
 }
 
 @Composable
-private fun GrantDurationDialog(state: AppsState, pi: PackageInfo) {
+private fun GrantDurationDialog(state: AppsState, asked: PendingGrant) {
     val context = LocalContext.current
     DisposableEffect(context) {
         val activityWindow = context.findActivity()?.window
@@ -857,21 +885,22 @@ private fun GrantDurationDialog(state: AppsState, pi: PackageInfo) {
             }
             Text(
                 stringResource(
-                    if (state.runsAsRoot) R.string.grant_duration_title_root else R.string.grant_duration_title
+                    if (asked.server.level == PowerLevel.ROOT) R.string.grant_duration_title_root
+                    else R.string.grant_duration_title
                 )
             )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton(
-                    onClick = { state.grantWithLifetime(pi, GrantLifetime.Permanent) },
+                    onClick = { state.grantWithLifetime(asked, GrantLifetime.Permanent) },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(stringResource(R.string.grant_duration_always))
                 }
                 TemporaryGrantPreset.entries.forEach { preset ->
                     PillButtonQuiet(
-                        onClick = { state.grantWithLifetime(pi, preset.lifetime) },
+                        onClick = { state.grantWithLifetime(asked, preset.lifetime) },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(stringResource(preset.labelRes()))
@@ -880,7 +909,7 @@ private fun GrantDurationDialog(state: AppsState, pi: PackageInfo) {
                 PillButtonQuiet(
                     onClick = {
                         state.pendingGrant = null
-                        showGrantUntilPicker(context) { lifetime -> state.grantWithLifetime(pi, lifetime) }
+                        showGrantUntilPicker(context) { lifetime -> state.grantWithLifetime(asked, lifetime) }
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
