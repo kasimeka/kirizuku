@@ -641,9 +641,15 @@
             </intent-filter>
         </receiver>
 
-        <receiver android:name=".receiver.NotifAttemptReceiver" />
-        <receiver android:name=".receiver.NotifCancelReceiver" />
-        <receiver android:name=".receiver.NotifRestoreReceiver" />
+        <receiver
+            android:name=".receiver.NotifAttemptReceiver"
+            android:directBootAware="true" />
+        <receiver
+            android:name=".receiver.NotifCancelReceiver"
+            android:directBootAware="true" />
+        <receiver
+            android:name=".receiver.NotifRestoreReceiver"
+            android:directBootAware="true" />
         <receiver android:name=".receiver.HidingRestoreReceiver" />
 
         <provider

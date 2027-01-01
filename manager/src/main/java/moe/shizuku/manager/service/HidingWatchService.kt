@@ -105,8 +105,11 @@ class HidingWatchService : Service() {
             val intent = Intent(context, HidingWatchService::class.java)
             if (!isArmed()) {
                 Hiding.restoreAll(LISTS_CHANGED)
-                holds().forEach { it.restore() }
-                RotationLock.restore()
+                // The extensions' own storage is closed before the first unlock.
+                if (context.isUserUnlockedCompat()) {
+                    holds().forEach { it.restore() }
+                    RotationLock.restore()
+                }
                 val _ = runCatching { context.stopService(intent) }
                 return
             }
