@@ -16,6 +16,7 @@ import moe.shizuku.manager.receiver.WatchdogAlarmReceiver
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.service.WatchdogService
 import moe.shizuku.manager.start.AdbStartRun
+import moe.shizuku.manager.start.callOffStarts
 import moe.shizuku.manager.toolbox.accessibility.AccessibilityKeepAlive
 import moe.shizuku.manager.toolbox.accessibility.AccessibilityKeepAliveService
 import moe.shizuku.manager.toolbox.ringerlock.RingerLock
@@ -49,6 +50,7 @@ internal object Background {
     fun stoppedElsewhere(context: Context) {
         val _ = ShizukuSettings.changeStopMark { it.stoppedElsewhere() }
         ShizukuStateMachine.tell(StoppedElsewhere)
+        callOffStarts(context, STOPPED_BY_USER)
         val _ = HidingWatchService.endAndRestore(context)
         settleIf(isDue = true, context)
     }

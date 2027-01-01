@@ -135,7 +135,18 @@ internal fun State.after(input: ServerInput, ageMs: Long): State =
                 CRASHED -> this
             }
         ServerInput.ExitSent -> if (this == STOPPING) EXITING else this
-        ServerInput.StoppedElsewhere -> if (this == RUNNING || this == STOPPING) SENT_AWAY else this
+        ServerInput.StoppedElsewhere ->
+            when (this) {
+                RUNNING,
+                STOPPING -> SENT_AWAY
+                STARTING -> CALLED_OFF
+                CALLED_OFF,
+                EXITING,
+                SENT_AWAY,
+                PORT_CLOSING,
+                STOPPED,
+                CRASHED -> this
+            }
         ServerInput.PortClosing -> if (this == RUNNING) PORT_CLOSING else this
         is ServerInput.PortClosed ->
             if (this == PORT_CLOSING) (if (input.isAlive) RUNNING else STOPPED) else polled(input.isAlive, ageMs)

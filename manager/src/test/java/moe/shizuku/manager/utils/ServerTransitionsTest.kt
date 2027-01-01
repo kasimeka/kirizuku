@@ -49,6 +49,12 @@ class ServerTransitionsTest {
         )
 
     @Test
+    fun `a restart that another user's stop called off brings no server back`() {
+        val calledOff = State.STARTING.after(ServerInput.StoppedElsewhere)
+        assertEquals(State.STOPPING, calledOff.after(ServerInput.BinderArrived))
+    }
+
+    @Test
     fun `a server that is about to exit still answers`() =
         listOf(State.STOPPING, State.EXITING, State.PORT_CLOSING).forEach {
             assertEquals("from $it", it, it.after(alive))
