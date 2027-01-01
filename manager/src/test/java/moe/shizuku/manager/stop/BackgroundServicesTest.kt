@@ -82,6 +82,22 @@ class BackgroundServicesTest {
     }
 
     @Test
+    fun `Harakiri ends each service that Android would start again`() {
+        val returns = Regex("""\b(START_STICKY|START_REDELIVER_INTENT)$""", RegexOption.MULTILINE)
+        val comingBack =
+            File("src/main/java")
+                .walk()
+                .filter { it.extension == "kt" && returns in it.readText() }
+                .mapTo(mutableSetOf()) { it.nameWithoutExtension }
+        val ending =
+            sourceOf("Background", "settle") +
+                sourceOf("Shortcuts", "refresh") +
+                sourceOf("Stopping", "endWithoutServer")
+        assertTrue("$comingBack", "HidingWatchService" in comingBack)
+        assertEquals(emptySet<String>(), comingBack.filterNotTo(mutableSetOf()) { Regex("\\b$it\\b") in ending })
+    }
+
+    @Test
     fun `only a start of the user ends a stop`() {
         val decide = sourceOf("ShizukuReceiverStarter", "decide")
         assertTrue(decide, "if (isUsers) Background.startWanted(" in decide)

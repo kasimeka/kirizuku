@@ -2,6 +2,7 @@ package moe.shizuku.manager.stop
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
 import android.os.Process
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -10,6 +11,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.adb.AdbPairingService
 import moe.shizuku.manager.authorization.serverTransact
 import moe.shizuku.manager.manage.Hiding
 import moe.shizuku.manager.manage.Signal
@@ -171,6 +173,8 @@ internal suspend fun endWithoutServer(context: Context) {
         }
     if (ShizukuSettings.getStopMark() != StopMark.HARAKIRI) return
     context.getSystemService(ActivityManager::class.java)?.appTasks?.forEach { it.finishAndRemoveTask() }
+    // The other services ended with the mark; Android delivers a pairing under way again to a process that was killed.
+    context.stopService(Intent(context, AdbPairingService::class.java))
     context.notificationManager.cancelAll()
     // For the services and the tasks to be gone, or Android starts the process again for them.
     delay(SETTLED_AFTER)
