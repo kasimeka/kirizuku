@@ -1,0 +1,154 @@
+package moe.shizuku.manager.stop
+
+import moe.shizuku.manager.manage.Signal
+import moe.shizuku.manager.utils.ServerInput
+import moe.shizuku.manager.utils.ServerMoment
+import moe.shizuku.manager.utils.ShizukuStateMachine.State
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/**
+ * A stop from its first step to its last over a phone made of values, whose server goes through the same states as the
+ * real one. [meanwhile] is what happens on the phone while hiding is put back, which takes seconds.
+ */
+class StopStepsTest {
+    private val vpn = setOf(Signal.VPN)
+
+    private inner class Phone(
+        state: State,
+        var mark: StopMark = StopMark.NONE,
+        val unrestored: Set<Signal> = emptySet(),
+        val betweenLooks: Phone.() -> Unit = {},
+        val meanwhile: Phone.() -> Unit = {},
+    ) : StopSteps {
+        private var moment = ServerMoment(state, sinceMs = 0, byUser = false)
+        val done = mutableListOf<String>()
+        var pauses = 0
+        var settledWith: StopMark? = null
+        val comeback = Comeback(endStop = { changeMark { StopMark.NONE } != StopMark.NONE })
+        val state
+            get() = moment.state
+
+        fun tell(input: ServerInput) {
+            val old = moment.state
+            moment = moment.after(input, nowMs = 1)
+            if (moment.state == State.RUNNING && old != State.RUNNING) comeback.onServerRuns()
+        }
+
+        override fun changeMark(next: (StopMark) -> StopMark): StopMark = mark.also { mark = next(it) }
+
+        override fun isServerUnheardOf(): Boolean = state == State.STOPPED
+
+        override fun pauseBetweenLooks() {
+            pauses++
+            betweenLooks()
+        }
+
+        override fun putHidingBack(): Set<Signal> {
+            done += "hiding"
+            meanwhile()
+            return unrestored
+        }
+
+        override fun isServerThere(): Boolean = state in setOf(State.RUNNING, State.STOPPING, State.EXITING)
+
+        override fun callOffStarts() {
+            done += "starts"
+        }
+
+        override fun settle() {
+            done += "parts"
+            settledWith = mark
+        }
+
+        override fun askServerToGo() {
+            done += "server"
+            tell(ServerInput.StopAsked(byUser = true))
+        }
+
+        override fun endKirizuku() {
+            done += "kirizuku"
+        }
+    }
+
+    private fun Phone.stop(mark: StopMark) = stop(mark, comeback, this)
+
+    @Test
+    fun `a stop ends the starts and the parts before the server, and harakiri ends kirizuku last`() {
+        val phone = Phone(State.RUNNING)
+        assertEquals(StopOutcome.Stopping, phone.stop(StopMark.STOP))
+        assertEquals(listOf("hiding", "starts", "parts", "server"), phone.done)
+        assertEquals(State.STOPPING to StopMark.STOP, phone.state to phone.mark)
+
+        val ended = Phone(State.STOPPED)
+        assertEquals(StopOutcome.Stopping, ended.stop(StopMark.HARAKIRI))
+        assertEquals(listOf("hiding", "starts", "parts", "server", "kirizuku"), ended.done)
+    }
+
+    @Test
+    fun `a server that arrives during the stop goes too, and the stop holds`() {
+        listOf(StopMark.STOP, StopMark.HARAKIRI).forEach { mark ->
+            val phone = Phone(State.STARTING) { tell(ServerInput.BinderArrived) }
+            assertEquals(StopOutcome.Stopping, phone.stop(mark))
+            assertEquals(State.STOPPING to mark, phone.state to phone.mark)
+            assertEquals(mark, phone.settledWith)
+        }
+    }
+
+    @Test
+    fun `a stop waits for the server of a process that has just started, but not for ever`() {
+        val phone = Phone(State.STOPPED, betweenLooks = { tell(ServerInput.BinderArrived) })
+        assertEquals(StopOutcome.Stopping, phone.stop(StopMark.STOP))
+        assertEquals(Triple(State.STOPPING, StopMark.STOP, 1), Triple(phone.state, phone.mark, phone.pauses))
+
+        val without = Phone(State.STOPPED)
+        assertEquals(StopOutcome.Stopping, without.stop(StopMark.STOP))
+        assertEquals(Triple(State.STOPPED, StopMark.STOP, 2), Triple(without.state, without.mark, without.pauses))
+    }
+
+    @Test
+    fun `a start by itself during the stop is called off, and its server sent away`() {
+        val phone = Phone(State.STOPPED) { tell(ServerInput.StartBegan(byUser = false)) }
+        assertEquals(StopOutcome.Stopping, phone.stop(StopMark.HARAKIRI))
+        phone.tell(ServerInput.BinderArrived)
+        assertEquals(State.STOPPING to StopMark.HARAKIRI, phone.state to phone.mark)
+    }
+
+    @Test
+    fun `a server that comes long after a stop ends it`() {
+        val phone = Phone(State.STOPPED)
+        assertEquals(StopOutcome.Stopping, phone.stop(StopMark.STOP))
+        phone.tell(ServerInput.BinderArrived)
+        assertEquals(State.RUNNING to StopMark.NONE, phone.state to phone.mark)
+    }
+
+    @Test
+    fun `a start of the user during the stop ends it`() {
+        val phone = Phone(State.RUNNING) { comeback.onStartWanted() }
+        assertEquals(StopOutcome.Stopping, phone.stop(StopMark.HARAKIRI))
+        assertEquals(State.RUNNING to StopMark.NONE, phone.state to phone.mark)
+        assertEquals(listOf("hiding", "parts"), phone.done)
+    }
+
+    @Test
+    fun `where hiding is stuck nothing is stopped`() {
+        val phone = Phone(State.RUNNING, unrestored = vpn)
+        assertEquals(StopOutcome.HidingStuck(vpn), phone.stop(StopMark.STOP))
+        assertEquals(State.RUNNING to StopMark.NONE, phone.state to phone.mark)
+        assertEquals(StopMark.NONE, phone.settledWith)
+    }
+
+    @Test
+    fun `a server that arrives during a stop that hiding prevents brings the parts back`() {
+        val phone = Phone(State.STOPPED, mark = StopMark.STOP, unrestored = vpn) { tell(ServerInput.BinderArrived) }
+        assertEquals(StopOutcome.HidingStuck(vpn), phone.stop(StopMark.STOP))
+        assertEquals(StopMark.NONE, phone.settledWith)
+    }
+
+    @Test
+    fun `without a server what hiding left does not prevent a stop`() {
+        val phone = Phone(State.STOPPED, unrestored = vpn)
+        assertEquals(StopOutcome.Stopping, phone.stop(StopMark.STOP))
+        assertEquals(StopMark.STOP, phone.mark)
+    }
+}

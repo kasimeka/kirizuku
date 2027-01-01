@@ -30,7 +30,6 @@ import moe.shizuku.manager.start.letServerExit
 import moe.shizuku.manager.start.liveServerKind
 import moe.shizuku.manager.start.writeGlobalSetting
 import moe.shizuku.manager.stop.Background
-import moe.shizuku.manager.stop.StopMark
 import moe.shizuku.manager.stop.switchesOffAfterStop
 import moe.shizuku.manager.widget.redrawWidgets
 import rikka.shizuku.Shizuku
@@ -109,9 +108,6 @@ object ShizukuStateMachine {
         val new = old.after(input, SystemClock.elapsedRealtime())
         moment = new
         // With the change, not its news: a stop asked for in between would be forgotten.
-        if (input is ServerInput.StopAsked) {
-            val _ = ShizukuSettings.changeStopMark { maxOf(it, StopMark.STOP) }
-        }
         if (new.state == RUNNING && old.state != RUNNING) Background.serverRuns(appContext)
         if (old.state != new.state) transitionListeners.forEach { it(old, new) }
         return old.state to new.state

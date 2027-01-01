@@ -29,7 +29,7 @@ internal fun BackgroundPart.mayRunNow(): Boolean = mayRun(ShizukuSettings.getSto
 internal object Background {
     private val scope = guardedScope(Dispatchers.IO)
 
-    private val comeback = Comeback(endStop = { ShizukuSettings.changeStopMark { NONE } != NONE })
+    val comeback = Comeback(endStop = { ShizukuSettings.changeStopMark { NONE } != NONE })
 
     fun startWanted(context: Context) = settleIf(comeback.onStartWanted(), context)
 
@@ -42,6 +42,7 @@ internal object Background {
     }
 
     /** Starts each part that is on and may run, and ends the others. Runs shell commands: not on main. */
+    @Synchronized
     fun settle(context: Context) {
         // The unlock starts them.
         if (!context.isUserUnlockedCompat()) return

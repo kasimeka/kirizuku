@@ -33,28 +33,103 @@ internal sealed interface StopOutcome {
 internal fun stopOutcome(unrestored: Set<Signal>, hasShell: Boolean): StopOutcome =
     if (unrestored.isEmpty() || !hasShell) StopOutcome.Stopping else StopOutcome.HidingStuck(unrestored)
 
+/** What a stop does to Android and the server. */
+internal interface StopSteps {
+    /** Returns what the mark was. */
+    fun changeMark(next: (StopMark) -> StopMark): StopMark
+
+    /** Neither running nor starting, nor known to have died. */
+    fun isServerUnheardOf(): Boolean
+
+    fun pauseBetweenLooks()
+
+    /** Returns what would not go back. */
+    fun putHidingBack(): Set<Signal>
+
+    fun isServerThere(): Boolean
+
+    fun callOffStarts()
+
+    /** Ends the parts that the mark does not let run, and starts the others. */
+    fun settle()
+
+    fun askServerToGo()
+
+    /** Once no server is left that does it. */
+    fun endKirizuku()
+}
+
 /**
- * The one way to stop, however it was asked for. The mark comes first, as every part and every start asks it.
+ * The mark comes first, as every part and every start asks it. It holds whatever server arrives meanwhile, until a
+ * start of the user, which ends the stop where it is.
+ */
+internal fun stop(mark: StopMark, comeback: Comeback, steps: StopSteps): StopOutcome {
+    require(mark != StopMark.NONE) { "nothing to stop" }
+    return comeback.duringStop { hasServerCome ->
+        val before = steps.changeMark { maxOf(it, mark) }
+        steps.awaitServer()
+        val outcome = stopOutcome(steps.putHidingBack(), hasShell = steps.isServerThere())
+        val isStartWanted = steps.changeMark { it } == StopMark.NONE
+        when {
+            outcome is HidingStuck -> {
+                val left = if (hasServerCome()) StopMark.NONE else before
+                val _ = steps.changeMark { it.takenBack(set = maxOf(before, mark), left) }
+                steps.settle()
+            }
+            isStartWanted -> steps.settle()
+            else -> {
+                steps.callOffStarts()
+                steps.settle()
+                steps.askServerToGo()
+                if (mark == StopMark.HARAKIRI) steps.endKirizuku()
+            }
+        }
+        outcome
+    }
+}
+
+/** A server hands itself over a moment after this process starts, which may be for this stop. */
+private fun StopSteps.awaitServer() {
+    repeat(SERVER_LOOKS - 1) {
+        if (!isServerUnheardOf()) return
+        pauseBetweenLooks()
+    }
+    // The last look also tells the state machine.
+    val _ = isServerUnheardOf()
+}
+
+private const val SERVER_LOOKS = 3
+private const val SERVER_LOOK_PAUSE_MS = 500L
+
+/**
+ * The one way to stop, however it was asked for.
  *
  * Runs shell commands: not on main. Returns before the server is gone, which waits for the extensions that clean up.
  */
-internal fun stopShizuku(context: Context, mark: StopMark, byUser: Boolean): StopOutcome {
-    require(mark != StopMark.NONE) { "nothing to stop" }
-    val app = context.applicationContext
-    val before = ShizukuSettings.changeStopMark { maxOf(it, mark) }
-    val outcome = stopOutcome(HidingWatchService.endAndRestore(app), hasShell = Hiding.shellAvailable())
-    if (outcome is HidingStuck) {
-        val _ = ShizukuSettings.changeStopMark { it.takenBack(set = maxOf(before, mark), before) }
-        Background.settle(app)
-        return outcome
+internal fun stopShizuku(context: Context, mark: StopMark, byUser: Boolean): StopOutcome =
+    stop(mark, Background.comeback, AndroidStopSteps(context.applicationContext, byUser))
+
+private class AndroidStopSteps(private val context: Context, private val byUser: Boolean) : StopSteps {
+    override fun changeMark(next: (StopMark) -> StopMark): StopMark = ShizukuSettings.changeStopMark(next)
+
+    override fun isServerUnheardOf(): Boolean =
+        ShizukuStateMachine.get() == STOPPED && ShizukuStateMachine.update() == STOPPED
+
+    override fun pauseBetweenLooks() = Thread.sleep(SERVER_LOOK_PAUSE_MS)
+
+    override fun putHidingBack(): Set<Signal> = HidingWatchService.endAndRestore(context)
+
+    override fun isServerThere(): Boolean = Hiding.shellAvailable()
+
+    override fun callOffStarts() = callOffStarts(context, STOPPED_BY_USER)
+
+    override fun settle() = Background.settle(context)
+
+    override fun askServerToGo() = askToStop(byUser)
+
+    override fun endKirizuku() {
+        val _ = scope.launch { endWithoutServer(context) }
     }
-    callOffStarts(app, STOPPED_BY_USER)
-    Background.settle(app)
-    askToStop(byUser)
-    if (mark == StopMark.HARAKIRI) {
-        val _ = scope.launch { endWithoutServer(app) }
-    }
-    return StopOutcome.Stopping
 }
 
 /** Tells the server to go, and after Harakiri to end this app with it: only the shell may force-stop one. */
@@ -89,7 +164,7 @@ internal fun switchesOffAfterStop(): SwitchesOff =
 /**
  * With a server this process ends before the wait does. One that a called-off start still brings is sent away first.
  */
-private suspend fun endWithoutServer(context: Context) {
+internal suspend fun endWithoutServer(context: Context) {
     val _ =
         withTimeoutOrNull(SERVER_GONE_MAX) {
             ShizukuStateMachine.asFlow().first { it == STOPPED || it == CRASHED }
