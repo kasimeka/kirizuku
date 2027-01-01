@@ -2,6 +2,7 @@ package moe.shizuku.manager
 
 import android.os.Binder
 import android.os.Bundle
+import android.os.IBinder
 import android.os.Process
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.android.asCoroutineDispatcher
@@ -22,8 +23,15 @@ import rikka.shizuku.ShizukuManager
 import rikka.shizuku.ShizukuProvider
 import rikka.shizuku.protocol.BinderDelivery
 import rikka.shizuku.protocol.UserServiceHandover
+import rikka.shizuku.protocol.deliveredBinder
 import rikka.shizuku.protocol.deliveryBundle
 import rikka.shizuku.server.ktx.workerHandler
+
+/**
+ * Whether a call brings a server of the shell's. Any process of the shell's may call, so one without a server is none.
+ */
+internal fun isShellServerArriving(method: String, callingUid: Int, delivered: () -> IBinder?): Boolean =
+    method == BinderDelivery.METHOD_SEND_BINDER && callingUid == Process.SHELL_UID && delivered()?.pingBinder() == true
 
 class ShizukuManagerProvider : ShizukuProvider() {
 
@@ -40,7 +48,7 @@ class ShizukuManagerProvider : ShizukuProvider() {
                 sendUserService(extras)
             }
             else -> {
-                if (method == BinderDelivery.METHOD_SEND_BINDER && Binder.getCallingUid() == Process.SHELL_UID) {
+                if (isShellServerArriving(method, Binder.getCallingUid()) { extras.deliveredBinder() }) {
                     makeRoomForShellServer()
                 }
                 super.call(method, arg, extras)
