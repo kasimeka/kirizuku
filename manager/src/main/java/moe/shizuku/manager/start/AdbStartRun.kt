@@ -869,7 +869,7 @@ class AdbStartRun(
         val notification =
             NotificationCompat.Builder(context, ShizukuReceiverStarter.CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_system_icon)
-                .setContentTitle(context.getString(R.string.wadb_error_title))
+                .setContentTitle(context.getString(R.string.start_failed))
                 .setContentText(msgNotif)
                 .setContentIntent(context.pendingActivity(0, intent))
                 .setAutoCancel(true)

@@ -703,7 +703,6 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="wadb_notification_waiting_for_unlock">解锁设备以继续</string>
     <string name="wadb_notification_forcing_wireless">正在保持无线调试开启</string>
     <string name="wadb_notification_watching_until_unlock">正在运行。如果在你解锁前停止，会再次启动</string>
-    <string name="wadb_error_title">重启后无法启动</string>
     <string name="wadb_error_notify_dev">点击向开发者报告此问题。</string>
     <string name="force_stop">强行停止</string>
     <string name="watchdog_running">看门狗已激活</string>
