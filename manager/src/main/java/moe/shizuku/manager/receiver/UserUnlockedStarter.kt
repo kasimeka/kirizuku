@@ -24,6 +24,7 @@ import moe.shizuku.manager.service.WatchdogService
 import moe.shizuku.manager.stop.BackgroundPart
 import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.utils.ShizukuStateMachine
+import moe.shizuku.manager.worker.UpdateCheckWorker
 
 /**
  * Begins the boot start the moment the user unlocks, instead of when the system gets round to BOOT_COMPLETED.
@@ -99,6 +100,9 @@ object UserUnlockedStarter {
         // The watchdog put a restart off until now ("Restart deferred until the user is unlocked").
         // Starting it again re-runs its probe, which joins the start above if there is one.
         if (ShizukuSettings.getWatchdog()) WatchdogService.start(context)
+        // A start before the unlock may have ended a stop, which ended these.
+        WatchdogAlarmReceiver.schedule(context)
+        UpdateCheckWorker.schedule(context)
 
         // First, as the hiding watch asks the extensions whether there is something to watch for.
         if (BuildConfig.TOOLBOX_ENABLED) ExtensionHost.initBuiltIns(context)

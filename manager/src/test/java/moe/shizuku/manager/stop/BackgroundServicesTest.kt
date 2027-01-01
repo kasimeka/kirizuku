@@ -116,6 +116,13 @@ class BackgroundServicesTest {
     }
 
     @Test
+    fun `the unlock brings back what a start before it could not`() {
+        val unlocked = sourceOf("UserUnlockedStarter", "onUnlocked")
+        val parts = listOf("WatchdogService.start(", "WatchdogAlarmReceiver.schedule(", "UpdateCheckWorker.schedule(")
+        assertEquals(emptyList<String>(), parts.filterNot { it in unlocked })
+    }
+
+    @Test
     fun `Harakiri leaves the screen before it waits for a server that may still come`() {
         val end = sourceOf("Stopping", "endWithoutServer")
         assertTrue(end, end.indexOf("finishAndRemoveTask()") in 0..<end.indexOf("withTimeoutOrNull("))
