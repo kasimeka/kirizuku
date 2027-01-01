@@ -5,6 +5,7 @@ import moe.shizuku.manager.log.AppEvent
 import moe.shizuku.manager.log.AppWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.start.liveServerKind
+import moe.shizuku.manager.utils.ShizukuShell
 import moe.shizuku.manager.utils.runShellCommand
 
 private enum class RebootMode(val command: String, val needsRoot: Boolean = false) {
@@ -25,13 +26,23 @@ internal fun powerApi(): ApiNamespace =
         on("shutdown") { run("svc power shutdown") }
         on("screen_off") { run("input keyevent 223") }
         // Android starts it again by itself.
-        on("restart_system_ui") { run("kill $(pidof com.android.systemui)", needsRoot = true) }
+        on("restart_system_ui") {
+            requireForPower(needsRoot = true)
+            if (!ShizukuShell.ok("kill $(pidof com.android.systemui)")) {
+                refuse(ApiErrorCode.FAILED, "the system UI was not stopped")
+            }
+            LuaValue.Nil
+        }
     }
 
 private fun run(command: String, needsRoot: Boolean = false): LuaValue {
+    requireForPower(needsRoot)
+    runShellCommand(command)
+    return LuaValue.Nil
+}
+
+private fun requireForPower(needsRoot: Boolean) {
     requireShizuku()
     if (needsRoot && liveServerKind() != ROOT) refuse(ApiErrorCode.UNAVAILABLE, "Shizuku does not run as root")
     Log.event(AppEvent(AppWhat.POWER_ACTION))
-    runShellCommand(command)
-    return LuaValue.Nil
 }
