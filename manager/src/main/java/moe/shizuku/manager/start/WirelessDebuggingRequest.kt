@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
@@ -65,13 +66,13 @@ object WirelessDebuggingRequest {
     private const val DISPLACEMENT_POLL_MS = 250L
 
     /** @param start whose it is: a cancelled start can still be on its way out when the next one has its own. */
-    private class HeldHotspot(
+    private data class HeldHotspot(
         val reservation: WifiManager.LocalOnlyHotspotReservation,
         val start: Start,
         val tookWifiDown: Boolean,
     )
 
-    @Volatile private var held: HeldHotspot? = null
+    private val held = AtomicReference<HeldHotspot?>(null)
 
     enum class HotspotFailure {
         NONE,
@@ -115,9 +116,7 @@ object WirelessDebuggingRequest {
                 return@withContext
             }
             if (hotspotUp && wifiEnabledBefore == true) {
-                synchronized(this@WirelessDebuggingRequest) {
-                    held = held?.let { HeldHotspot(it.reservation, it.start, tookWifiDown = true) }
-                }
+                val _ = held.updateAndGet { it?.copy(tookWifiDown = true) }
             }
             // The platform claims the radio does both; if the client drops anyway, the build is remembered.
             val displaced = AtomicBoolean(false)
@@ -221,7 +220,7 @@ object WirelessDebuggingRequest {
 
     /** Lets go of the hotspot of [start], if it holds one, and puts back a Wi-Fi client that it took down. */
     fun release(context: Context, start: Start) {
-        val hotspot = synchronized(this) { held?.takeIf { it.start === start }?.also { held = null } } ?: return
+        val hotspot = held.getAndUpdate { it?.takeIf { it.start !== start } }?.takeIf { it.start === start } ?: return
         close(hotspot.reservation)
         if (hotspot.tookWifiDown) ClientWifi.restoreAfterHotspot(context)
     }
@@ -257,11 +256,7 @@ object WirelessDebuggingRequest {
     }
 
     /** Another start's, which is on its way out and may let go of it at the same moment. */
-    private fun takesOver(start: Start): Boolean =
-        synchronized(this) {
-            held = held?.let { HeldHotspot(it.reservation, start, it.tookWifiDown) }
-            held != null
-        }
+    private fun takesOver(start: Start): Boolean = held.updateAndGet { it?.copy(start = start) } != null
 
     private suspend fun requestHotspot(wifi: WifiManager, start: Start, attempts: Int): Boolean {
         lastRefusal = null
@@ -280,7 +275,7 @@ object WirelessDebuggingRequest {
     private fun settle(result: HotspotAttempt, start: Start): Boolean {
         val reservation = result.reservation
         if (reservation != null) {
-            synchronized(this) { held = HeldHotspot(reservation, start, tookWifiDown = false) }
+            held.set(HeldHotspot(reservation, start, tookWifiDown = false))
         }
         start.hotspot = if (reservation == null) REFUSED else UP
         return reservation != null

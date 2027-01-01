@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +32,7 @@ import moe.shizuku.manager.start.WirelessDebuggingRequest
 import moe.shizuku.manager.start.logged
 import moe.shizuku.manager.start.writeGlobal
 import moe.shizuku.manager.start.writeGlobalSetting
+import moe.shizuku.manager.utils.DebugSwitchState
 import moe.shizuku.manager.utils.EnvironmentUtils
 
 /** Who turns wireless debugging on while a hunt runs. */
@@ -40,6 +42,31 @@ sealed interface WirelessEnabling {
 
     /** Loopback: the hotspot and the writes stand in for the toggle, through the framework's reverts. */
     data class Requested(val onHotspotRefused: HotspotRefusal) : WirelessEnabling
+}
+
+/** The hotspot only holds a switch on that Android let this app turn on, and can take away the Wi-Fi the user needs. */
+internal fun WirelessEnabling.afterRequest(answer: SettingWrite): WirelessEnabling =
+    if (answer == REFUSED) WirelessEnabling.Toggle else this
+
+/** What a change of the switch means to a hunt. */
+internal enum class SwitchNews {
+    SEARCH,
+
+    /** Android asks whether wireless debugging is allowed on this network, and holds the switch off meanwhile. */
+    NETWORK_QUESTION,
+    NOTHING;
+
+    companion object {
+        /** [isAsking]: a question is open, whose own limit ends it. [isUsers]: nobody here turns the switch on. */
+        fun of(switch: DebugSwitchState, isAsking: Boolean, isUsers: Boolean): SwitchNews =
+            when (switch) {
+                // For Loopback this is the framework reverting, which it fights; it must not end the attempt.
+                OFF -> if (isAsking && isUsers) NOTHING else NETWORK_QUESTION
+                ON -> SEARCH
+                // Android 17 hides the setting: not an authorization failure.
+                UNKNOWN -> if (isUsers) SEARCH else NOTHING
+            }
+    }
 }
 
 enum class HotspotRefusal {
@@ -91,6 +118,9 @@ class WirelessPortHunt(
     private var observer: ContentObserver? = null
     private var unlockReceiver: BroadcastReceiver? = null
     @Volatile private var awaitingAuth = false
+
+    /** Changes of the switch that the scan has not heard of. */
+    private val switched = Channel<Unit>(Channel.CONFLATED)
 
     /**
      * The clock runs only while discovery does (not while authorization waits on a lock screen). Throws the hunt's
@@ -149,11 +179,11 @@ class WirelessPortHunt(
         }
 
         // Discovery waits for the hotspot attempt: NsdManager never queries an interface that appeared later.
-        when (enabling) {
+        when (val way = enabling.afterRequest(answer)) {
             is WirelessEnabling.Requested -> {
                 onForcing()
                 val onFailFast: ((String) -> Unit)? =
-                    when (enabling.onHotspotRefused) {
+                    when (way.onHotspotRefused) {
                         HotspotRefusal.FAIL -> { reason ->
                             fail(IllegalStateException("the local-only hotspot was refused: $reason"))
                         }
@@ -179,17 +209,19 @@ class WirelessPortHunt(
     }
 
     private fun onWirelessDebuggingChanged() {
-        when (EnvironmentUtils.wirelessDebuggingState()) {
-            // 0 is the framework reverting, which is what Loopback fights; it must not end the attempt.
-            OFF ->
-                if (awaitingAuth && enabling is WirelessEnabling.Toggle) {
-                    fail(SecurityException("Network is not authorized for wireless debugging"))
-                } else {
-                    handleAuth()
-                }
-            ON -> startDiscovery()
-            // Android 17 QPR3 redacts the setting: not an authorization failure.
-            UNKNOWN -> if (enabling is WirelessEnabling.Toggle) startDiscovery()
+        val isUsers = enabling is WirelessEnabling.Toggle
+        // Loopback changes it over and over itself.
+        if (isUsers) {
+            val _ = switched.trySend(Unit)
+        }
+        when (SwitchNews.of(EnvironmentUtils.wirelessDebuggingState(), awaitingAuth, isUsers)) {
+            SEARCH -> {
+                // Off after this is a new question.
+                if (isUsers) awaitingAuth = false
+                startDiscovery()
+            }
+            NETWORK_QUESTION -> handleAuth()
+            NOTHING -> Unit
         }
     }
 
@@ -209,7 +241,11 @@ class WirelessPortHunt(
     private suspend fun scanWhileNothingIsAnnounced() {
         var pauseMs = SCAN_PAUSE_MS_MIN
         while (true) {
-            delay(pauseMs)
+            val isSwitched = withTimeoutOrNull(pauseMs) { switched.receive() } != null
+            if (isSwitched) {
+                pauseMs = SCAN_PAUSE_MS_MIN
+                continue
+            }
             pauseMs = (pauseMs * 2).coerceAtMost(SCAN_PAUSE_MS_MAX)
             val mayBeOn = EnvironmentUtils.wirelessDebuggingState().mayBeOn
             val known = state.value.found?.port?.takeIf { it !in excluded }
