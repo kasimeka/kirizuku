@@ -78,7 +78,7 @@ class ShellTerminal(private val context: Context) {
 
     fun stop() = session.stop()
 
-    fun submit(raw: String): Submitted {
+    fun submit(raw: String, mayBeRoot: Boolean): Submitted {
         val withoutAdb = ShellSuggestions.withoutAdbPrefix(raw)
         val command = unquoted((withoutAdb ?: raw).trim())
         return when {
@@ -89,17 +89,17 @@ class ShellTerminal(private val context: Context) {
             }
             else -> {
                 if (withoutAdb != null) note(R.string.shell_adb_prefix_dropped)
-                start(command)
+                start(command, mayBeRoot)
                 Submitted.STARTED
             }
         }
     }
 
-    private fun start(command: String) {
+    private fun start(command: String, mayBeRoot: Boolean) {
         transcript.add(ShellLine("${session.cwd} $ $command", ShellLine.Kind.COMMAND))
         val hint = ShellHostCommands.hintFor(command)
         when {
-            session.isPlainCd(command) -> inBackground { changeFolder(command) }
+            session.isPlainCd(command) -> inBackground { changeFolder(command, mayBeRoot) }
             command.startsWith("export ") && session.export(command) ->
                 transcript.add(ShellLine("exported ${command.removePrefix("export ").trim()}", ShellLine.Kind.INFO))
             command == "exit" -> note(R.string.shell_exit_note)
@@ -109,15 +109,15 @@ class ShellTerminal(private val context: Context) {
             }
             else ->
                 inBackground {
-                    val code = session.run(command, transcript::add)
+                    val code = session.run(command, mayBeRoot, transcript::add)
                     if (code != 0) transcript.add(ShellLine("exit $code", ShellLine.Kind.EXIT))
                 }
         }
     }
 
-    private fun changeFolder(command: String) {
+    private fun changeFolder(command: String, mayBeRoot: Boolean) {
         val target = command.removePrefix("cd").trim().ifBlank { Environment.getExternalStorageDirectory().path }
-        if (!session.cd(target)) {
+        if (!session.cd(target, mayBeRoot)) {
             transcript.add(ShellLine("cd: no such directory: $target", ShellLine.Kind.ERROR))
         }
     }

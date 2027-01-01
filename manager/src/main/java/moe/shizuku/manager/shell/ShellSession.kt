@@ -50,7 +50,10 @@ class ShellSession(
         val _ = runCatching { running?.destroy() }
     }
 
-    private fun script(command: String, exports: Map<String, String>): String = buildString {
+    private fun script(command: String, exports: Map<String, String>, mayBeRoot: Boolean): String = buildString {
+        // Asked in the process itself, and first: whatever server it came from, it knows who it is.
+        if (!mayBeRoot)
+            append("if [ \"$(id -u)\" = 0 ]; then echo ").append(quote(ROOT_NOT_ALLOWED)).append(" >&2; exit 1; fi\n")
         exports.forEach { (name, value) ->
             append("export ").append(name).append('=').append(quote(value)).append('\n')
         }
@@ -63,19 +66,28 @@ class ShellSession(
         append(command)
     }
 
-    /** Blocking. The exit code, or -1 when it could not run or was stopped. */
-    fun run(command: String, sink: (ShellLine) -> Unit): Int = run(command, exports.get(), sink)
+    /**
+     * Blocking. The exit code, or -1 when it could not run or was stopped. Without [mayBeRoot] it does nothing on a
+     * server that runs as root, which may come after the command was allowed.
+     */
+    fun run(command: String, mayBeRoot: Boolean = true, sink: (ShellLine) -> Unit): Int =
+        run(command, exports.get(), mayBeRoot, sink)
 
     // Shizuku.newProcess rethrows remote failures as RuntimeException, and any failure belongs
     // in the transcript rather than in a crash.
     @Suppress("TooGenericExceptionCaught")
-    private fun run(command: String, exports: Map<String, String>, sink: (ShellLine) -> Unit): Int {
+    private fun run(
+        command: String,
+        exports: Map<String, String>,
+        mayBeRoot: Boolean,
+        sink: (ShellLine) -> Unit,
+    ): Int {
         if (!hasServer()) {
             sink(ShellLine("Shizuku is not running.", ERROR))
             return -1
         }
         return try {
-            val process = newProcess(listOf("sh", "-c", script(command, exports)))
+            val process = newProcess(listOf("sh", "-c", script(command, exports, mayBeRoot)))
 
             running = process
             // Separately, or a full pipe on one blocks the process.
@@ -102,17 +114,19 @@ class ShellSession(
     @SuppressLint("SdCardPath")
     fun openInPreferredDirectory(): String {
         // Nobody was asked for this. An export can run a command of its own, such as TMOUT='a[$(id)]' in Android's sh.
-        if (hasServer() && !cd("/sdcard", exports = emptyMap())) cd(DEFAULT_CWD, exports = emptyMap())
+        if (hasServer() && !cd("/sdcard", exports = emptyMap(), mayBeRoot = true)) {
+            cd(DEFAULT_CWD, exports = emptyMap(), mayBeRoot = true)
+        }
         return cwd
     }
 
     /** Resolved by the shell, so `..`, `~` and symlinks are its business. */
-    fun cd(target: String): Boolean = cd(target, exports.get())
+    fun cd(target: String, mayBeRoot: Boolean): Boolean = cd(target, exports.get(), mayBeRoot)
 
-    private fun cd(target: String, exports: Map<String, String>): Boolean {
+    private fun cd(target: String, exports: Map<String, String>, mayBeRoot: Boolean): Boolean {
         val printed = StringBuilder()
         val code =
-            run("cd $target && pwd", exports) { line ->
+            run("cd $target && pwd", exports, mayBeRoot) { line ->
                 if (line.kind == OUTPUT) printed.append(line.text).append('\n')
             }
         val resolved = printed.toString().trim()
@@ -155,6 +169,8 @@ class ShellSession(
 
     companion object {
         private const val DEFAULT_CWD = "/data/local/tmp"
+
+        private const val ROOT_NOT_ALLOWED = "Shizuku runs as root since this was allowed."
 
         private val EXPORT = Regex("""^\s*export\s+([A-Za-z_][A-Za-z0-9_]*)=(.*)$""")
 

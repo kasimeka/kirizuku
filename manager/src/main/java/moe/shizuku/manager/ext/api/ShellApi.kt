@@ -1,6 +1,7 @@
 package moe.shizuku.manager.ext.api
 
 import android.content.Context
+import moe.shizuku.manager.ext.cap.PermissionLevel
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.toolbox.shell.ShellCommands
 import moe.shizuku.manager.toolbox.shell.ShellSuggestions
@@ -23,7 +24,7 @@ internal fun shellApi(app: Context): ApiNamespace =
         on("run") {
             val command = args.text("command", COMMAND_LENGTH_MAX)
             val terminal = ShellTerminal.of(app, owner)
-            when (terminal.submit(command)) {
+            when (terminal.submit(command, mayBeRoot = context.level == PermissionLevel.ROOT)) {
                 ShellTerminal.Submitted.NOTHING_TO_RUN -> refuse(ApiErrorCode.INVALID, "'command' must hold a command")
                 ShellTerminal.Submitted.STARTED -> record("cleared" to false.lua())
                 ShellTerminal.Submitted.CLEARED -> record("cleared" to true.lua())
