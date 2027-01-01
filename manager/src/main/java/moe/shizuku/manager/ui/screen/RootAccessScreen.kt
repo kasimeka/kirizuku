@@ -30,6 +30,7 @@ import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.authorization.AuthorizationManager
 import moe.shizuku.manager.authorization.GrantAuthenticator
 import moe.shizuku.manager.authorization.RootGrants
+import moe.shizuku.manager.authorization.confirmed
 import moe.shizuku.manager.authorization.packagesByUid
 import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.cap.ExtensionGrant
@@ -51,7 +52,8 @@ import moe.shizuku.manager.ui.component.ScrollingList
 import moe.shizuku.manager.ui.component.SectionHeader
 import moe.shizuku.manager.ui.component.SegmentedColumn
 import moe.shizuku.manager.ui.component.SegmentedListItem
-import moe.shizuku.manager.ui.component.appLabel
+import moe.shizuku.manager.users.InstalledPackages
+import moe.shizuku.manager.utils.labelOrPackage
 import rikka.shizuku.server.PowerLevel
 
 /** Something that may use Shizuku over ADB, and may be allowed to use it as root. */
@@ -83,15 +85,20 @@ private fun appsAllowedOverAdb(context: Context): List<PackageInfo> {
 /** Blocking. Everything that may use Shizuku over ADB, and which of it may use it as root. */
 private fun readCandidates(context: Context): Map<RootCandidate, Boolean> {
     val pm = context.packageManager
-    val infos = appsAllowedOverAdb(context)
+    val infos =
+        confirmed(appsAllowedOverAdb(context), RootGrants.hasRootServer()) {
+            InstalledPackages.local(context, it, flags = 0)
+        }
     val rootUids = RootGrants.allowed(infos)
     val packages = infos.packagesByUid()
     val apps =
         infos
             .distinctBy { it.applicationInfo?.uid }
             .mapNotNull { info ->
-                val uid = info.applicationInfo?.uid ?: return@mapNotNull null
-                RootCandidate.App(appLabel(pm, info), uid, info, packages[uid].orEmpty()) to (uid in rootUids)
+                val app = info.applicationInfo ?: return@mapNotNull null
+                // Not from the labels kept for the lists, which may be of what the server said.
+                val name = app.labelOrPackage(pm).toString()
+                RootCandidate.App(name, app.uid, info, packages[app.uid].orEmpty()) to (app.uid in rootUids)
             }
     val permissions = ExtensionHost.permissions(context)
     val extensions =
@@ -248,6 +255,7 @@ private fun WhoMayUseRoot(chosen: Map<RootCandidate, Boolean>, onChange: (RootCa
                             }
                         },
                         headlineContent = { Text(candidate.name) },
+                        supportingContent = (candidate as? RootCandidate.App)?.let { { Text(it.info.packageName) } },
                         centerSlots = true,
                         switchState = allowed,
                         onSwitchChange = { onChange(candidate, it) },

@@ -14,6 +14,7 @@ import moe.shizuku.manager.storage.open
 import moe.shizuku.manager.users.InstalledPackages
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
+import moe.shizuku.manager.users.userPackage
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.UserHandleCompat
 import rikka.shizuku.Shizuku
@@ -143,6 +144,24 @@ internal fun Map<Int, RootChoice>.settled(
 internal fun Map<Int, RootChoice>.taken(tell: (Int, Boolean) -> Boolean, isRoots: () -> Boolean): Map<Int, RootChoice> =
     filter { (uid, choice) ->
         tell(uid, choice.isAllowed) && isRoots()
+    }
+
+/**
+ * Those of [listed] that root can be given to, as Android itself describes them, which [own] asks. A process of the
+ * shell's can stand in for a server that does not run as root, and list its app under another one's name. Android tells
+ * of no other user's apps: they ask once root runs.
+ */
+internal fun confirmed(
+    listed: List<PackageInfo>,
+    isRootServer: Boolean,
+    own: (UserPackage) -> PackageInfo?,
+): List<PackageInfo> =
+    if (isRootServer) {
+        listed
+    } else {
+        listed.mapNotNull { app ->
+            app.userPackage()?.let(own)?.takeIf { it.applicationInfo?.uid == app.applicationInfo?.uid }
+        }
     }
 
 internal fun List<PackageInfo>.packagesByUid(): Map<Int, Set<String>> =

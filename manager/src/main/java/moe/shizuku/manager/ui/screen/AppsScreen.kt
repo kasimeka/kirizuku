@@ -69,9 +69,11 @@ import moe.shizuku.manager.authorization.GrantAuthenticator
 import moe.shizuku.manager.authorization.GrantLifetime
 import moe.shizuku.manager.authorization.HeldAccess
 import moe.shizuku.manager.authorization.RemainingTime
+import moe.shizuku.manager.authorization.RootGrants
 import moe.shizuku.manager.authorization.TemporaryGrantPreset
 import moe.shizuku.manager.authorization.TemporaryGrants
 import moe.shizuku.manager.authorization.changedBy
+import moe.shizuku.manager.authorization.confirmed
 import moe.shizuku.manager.authorization.disableOverlayProtection
 import moe.shizuku.manager.authorization.enableOverlayProtection
 import moe.shizuku.manager.authorization.findActivity
@@ -123,10 +125,13 @@ import moe.shizuku.manager.ui.selection.SelectionCard
 import moe.shizuku.manager.ui.selection.SelectionState
 import moe.shizuku.manager.ui.selection.SelectionTopBar
 import moe.shizuku.manager.ui.selection.selectionClicks
+import moe.shizuku.manager.users.InstalledPackages
+import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.users.ui.PackageChangesEffect
 import moe.shizuku.manager.users.ui.ownUserDefault
 import moe.shizuku.manager.users.ui.rememberUserField
 import moe.shizuku.manager.users.ui.rowKey
+import moe.shizuku.manager.users.userPackage
 import moe.shizuku.manager.users.userPackageOrOwn
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.UserHandleCompat
@@ -170,6 +175,7 @@ private class AppsState(
     /** The level that the server does not run at, shown where root is in use; the switches are for the other one. */
     var otherLevel by mutableStateOf<PowerLevel?>(null)
     var otherAllowedUids by mutableStateOf(emptySet<Int>())
+    private var mayGetRoot by mutableStateOf(emptySet<UserPackage>())
 
     val runsAsRoot: Boolean
         get() = otherLevel == PowerLevel.ADB
@@ -190,7 +196,9 @@ private class AppsState(
                     .getOrDefault(emptyList())
                     .let { filterByServedUsers(it, servedUsers) }
             }
-        all = loaded
+        val known = withContext(Dispatchers.IO) { confirmedByAndroid(loaded) }
+        mayGetRoot = known.keys
+        all = loaded.map { known[it.userPackage()] ?: it }
         val loadedUids = loaded.mapNotNull { it.applicationInfo?.uid }.toSet()
         selection.retain(loadedUids)
         clientProcessesByUid =
@@ -206,6 +214,19 @@ private class AppsState(
         loading = false
         refreshing = false
     }
+
+    /** Blocking. */
+    private fun confirmedByAndroid(listed: List<PackageInfo>): Map<UserPackage, PackageInfo> =
+        confirmed(listed, RootGrants.hasRootServer()) {
+                InstalledPackages.local(context, it, PackageManager.GET_META_DATA or PackageManager.GET_PERMISSIONS)
+            }
+            .mapNotNull { info -> info.userPackage()?.let { it to info } }
+            .toMap()
+
+    /** Root can be taken from any app, and be given only to one that is surely the app its row names. */
+    fun isOtherLevelShown(pi: PackageInfo): Boolean =
+        otherLevel == PowerLevel.ADB ||
+            (otherLevel != null && (pi.applicationInfo?.uid in otherAllowedUids || pi.userPackage() in mayGetRoot))
 
     /** A server round trip per app, so once per loaded list and version, off the main thread. */
     suspend fun deriveGranted(enabled: Boolean) {
@@ -708,7 +729,7 @@ private fun AppRow(state: AppsState, pi: PackageInfo, oneTime: Boolean) {
             val otherLevel = state.otherLevel
             val otherAllowed = uid in state.otherAllowedUids
             val isDecided = granted || otherAllowed
-            if (otherLevel != null && isDecided && !selectionMode) {
+            if (otherLevel != null && isDecided && !selectionMode && state.isOtherLevelShown(pi)) {
                 OtherLevelRow(otherLevel, otherAllowed) { state.changeOther(uid, it) }
             }
             if (expanded && processes.isNotEmpty()) {

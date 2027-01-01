@@ -1,5 +1,7 @@
 package moe.shizuku.manager.authorization
 
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import android.os.IBinder
 import android.os.Process
 import java.lang.reflect.Proxy
@@ -18,6 +20,32 @@ class RootGrantsTest {
     fun `choices about root go to the app that takes over and into no file`() {
         val carriedBy = Destination.entries.filter { STORED_ROOT_GRANTS.keeping("10123") in it.carries }
         assertEquals(listOf(Destination.SAME_SIGNER), carriedBy)
+    }
+
+    private fun app(name: String, uid: Int, label: String) =
+        PackageInfo().apply {
+            packageName = name
+            applicationInfo =
+                ApplicationInfo().also {
+                    it.uid = uid
+                    it.nonLocalizedLabel = label
+                }
+        }
+
+    @Test
+    fun `root is offered to an app as Android names it, and not as a server that the shell can replace does`() {
+        val evil = app("evil.app", 10_001, label = "Evil")
+        val good = app("good.app", 10_002, label = "Good")
+        val onPhone = listOf(evil, good).associateBy { it.packageName }
+        val said =
+            listOf(
+                app("evil.app", 10_001, label = "Good"),
+                app("good.app", 10_001, label = "Good"),
+                app("good.app", 10_002, label = "Good"),
+                app("gone.app", 10_003, label = "Gone"),
+            )
+        assertEquals(listOf(evil, good), confirmed(said, isRootServer = false) { onPhone[it.packageName] })
+        assertEquals("only root can stand in for root's", said, confirmed(said, isRootServer = true) { null })
     }
 
     @Test
