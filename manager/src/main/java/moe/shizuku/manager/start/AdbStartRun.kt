@@ -12,6 +12,7 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -431,19 +432,18 @@ class AdbStartRun(
         StartTransport.isSwitchForUser(hunt.begin(), EnvironmentUtils.wirelessDebuggingState())
 
     /** Shows that the switch is for the user to turn on, for as long as [search] finds nothing. */
-    private suspend fun <T> askingTheUser(search: suspend () -> T): T = coroutineScope {
-        val asking = launch {
-            // Where Android hides the switch it may be on already, and the search then ends before this does.
-            if (EnvironmentUtils.wirelessDebuggingState() == UNKNOWN) delay(SWITCH_UNKNOWN_MS)
-            StartStatusReporter.waitingForWirelessDebugging()
-            notify(TURN_ON_WIRELESS_DEBUGGING)
-            promoteForHotspot()
-        }
-        search().also {
-            asking.cancel()
-            StartStatusReporter.starting()
-        }
-    }
+    private suspend fun <T> askingTheUser(search: suspend () -> T): T =
+        searchWhileAsking(
+            ask = {
+                // Where Android hides the switch it may be on already, and the search then ends before this does.
+                if (EnvironmentUtils.wirelessDebuggingState() == UNKNOWN) delay(SWITCH_UNKNOWN_MS)
+                StartStatusReporter.waitingForWirelessDebugging()
+                notify(TURN_ON_WIRELESS_DEBUGGING)
+                promoteForHotspot()
+            },
+            search,
+            onFound = { StartStatusReporter.starting() },
+        )
 
     /** TCP mode exists for a reboot with no Wi-Fi, so the kept TCP port is used when nothing was advertised. */
     private fun tcpPortAfterNoDiscovery(tcpPort: Port?, timeout: TimeoutException): StartTransport.PortCandidate =
@@ -948,5 +948,18 @@ class AdbStartRun(
             )
 
         val NOTIFICATION_ID = NotificationId.START_WORK.value
+    }
+}
+
+/** [onFound] comes after [ask] has ended, which could still say that the start waits. */
+internal suspend fun <T> searchWhileAsking(
+    ask: suspend () -> Unit,
+    search: suspend () -> T,
+    onFound: () -> Unit,
+): T = coroutineScope {
+    val asking = launch { ask() }
+    search().also {
+        asking.cancelAndJoin()
+        onFound()
     }
 }

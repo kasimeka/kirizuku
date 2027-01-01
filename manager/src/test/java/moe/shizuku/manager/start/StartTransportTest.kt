@@ -1,5 +1,8 @@
 package moe.shizuku.manager.start
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
 import moe.shizuku.manager.ShizukuSettings.StartMethod
 import moe.shizuku.manager.adb.AdbEndpoint
 import moe.shizuku.manager.adb.Port
@@ -197,6 +200,31 @@ class StartTransportTest {
         assertFalse(StartTransport.isSwitchForUser(SettingWrite.UNCHECKED, DebugSwitchState.UNKNOWN))
         assertFalse(StartTransport.isSwitchForUser(SettingWrite.REFUSED, DebugSwitchState.ON))
         assertTrue(StartTransport.isSwitchForUser(SettingWrite.REFUSED, DebugSwitchState.UNKNOWN))
+    }
+
+    @Test
+    fun `the user is not asked any more once the start goes on`() {
+        val said = mutableListOf<String>()
+        val isAsking = CompletableDeferred<Unit>()
+        val port = runBlocking {
+            searchWhileAsking(
+                ask = {
+                    try {
+                        isAsking.complete(Unit)
+                        awaitCancellation()
+                    } finally {
+                        said += "waiting"
+                    }
+                },
+                search = {
+                    isAsking.await()
+                    40001
+                },
+                onFound = { said += "starting" },
+            )
+        }
+        assertEquals(40001, port)
+        assertEquals(listOf("waiting", "starting"), said)
     }
 
     @Test
