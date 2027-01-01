@@ -897,7 +897,7 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="health_check_status_optional">可选</string>
     <string name="health_check_status_unknown">无法确认</string>
     <string name="health_check_summary_counts">%1$d 项正常 · %2$d 项需处理 · %3$d 项无法确认</string>
-    <string name="health_check_write_secure_granted">已授予。kirizuku 可以修改它需要的调试开关。</string>
+    <string name="health_check_write_secure_granted">已授予。在 Android 允许的情况下，kirizuku 可以修改调试开关。</string>
     <string name="health_check_write_secure_missing">未授予。Loopback 和自动恢复可能无法重新开启无线调试。\n【重要】OPPO / 一加 / realme 请在开发者选项中开启“禁用权限监控”（ColorOS 17 上为“Disable system optimization”，可能仅在系统语言为英语时显示）；小米 / 红米 / POCO 请开启“USB 调试（安全设置）”。然后重启服务。</string>
     <string name="health_check_battery_unrestricted">kirizuku 已关闭电池优化。</string>
     <string name="health_check_battery_optimized">电池优化可能停止看门狗或延迟恢复。</string>

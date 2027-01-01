@@ -921,7 +921,7 @@
     <string name="health_check_status_optional">Optional</string>
     <string name="health_check_status_unknown">Can’t confirm</string>
     <string name="health_check_summary_counts">OK: %1$d · Needs attention: %2$d · Can’t confirm: %3$d</string>
-    <string name="health_check_write_secure_granted">Granted. kirizuku can change the debugging switches it needs.</string>
+    <string name="health_check_write_secure_granted">Granted. kirizuku can change the debugging switches where Android allows it.</string>
     <string name="health_check_write_secure_missing">Not granted. Loopback and automatic recovery may not be able to turn wireless debugging back on.\n[Important] On OPPO, OnePlus, and realme, enable “Disable permission monitoring” in Developer options (on ColorOS 17 “Disable system optimization”, which may only show while the phone is in English); on Xiaomi, Redmi, and POCO, enable “USB debugging (Security settings)”. Then restart the service.</string>
     <string name="health_check_battery_unrestricted">Battery optimization is off for kirizuku.</string>
     <string name="health_check_battery_optimized">Battery optimization may stop the watchdog or delay recovery.</string>
