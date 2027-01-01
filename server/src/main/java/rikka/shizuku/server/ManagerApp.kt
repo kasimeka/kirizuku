@@ -11,10 +11,10 @@ import kirizuku.log.ShellUser
 import kotlin.system.exitProcess
 import rikka.shizuku.server.util.Android17Compat
 
-/** The manager app as the server finds it on disk: what both [ShizukuService] and [ManagerApkWatch] read of it. */
 /** The manager that the server started for, whose [signer] any later one must have too. */
 internal data class StartedManager(val packageName: String, val info: ApplicationInfo, val signer: SignerSha256)
 
+/** The manager app as the server finds it on disk: what both [ShizukuService] and [ManagerApkWatch] read of it. */
 internal object ManagerApp {
 
     fun applicationInfo(manager: String): ApplicationInfo? = Android17Compat.getApplicationInfo(manager, 0, 0)

@@ -77,7 +77,7 @@ const DEBUGGABLE: [&CStr; 4] =
 
 const NICE_NAME: &CStr = c"--nice-name=shizuku_server";
 
-/// Tells the server that root started it (`ServerConstants.STARTED_BY`), which its uid does not say after a drop.
+/// Tells the server that root started it (`ServerPower.STARTED_BY`), which its uid does not say after a drop.
 const STARTED_BY_ROOT: &CStr = c"-Dkirizuku.started.by=root";
 
 /// The shell user's domain is entered only by running a shell, which then becomes the program it is given.

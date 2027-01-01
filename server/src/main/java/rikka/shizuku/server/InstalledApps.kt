@@ -13,7 +13,7 @@ private constructor(val byUser: Map<Int, List<PackageInfo>>, private val unlocke
     val listing: Listing
         get() = Listing(byUser.size, byUser.values.sumOf { it.size }, whileLocked = unlocked[0] == false)
 
-    /** Before a user's first unlock only direct-boot aware apps are listed. */
+    /** AOSP lists the same apps before a user's first unlock; no record is removed on a list from then all the same. */
     fun wasUnlocked(userId: Int): Boolean = unlocked[userId] == true
 
     companion object {

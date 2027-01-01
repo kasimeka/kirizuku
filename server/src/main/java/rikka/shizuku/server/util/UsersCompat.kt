@@ -64,8 +64,8 @@ object UsersCompat {
     }
 
     /**
-     * Null when unknown. Before the unlock the package manager lists only direct-boot aware apps. Writes no record:
-     * every record asks this.
+     * Null when unknown. Before the unlock Android starts only direct-boot aware apps. Writes no record: every record
+     * asks this.
      */
     fun isUserUnlocked(userId: Int): Boolean? {
         val um = userManager.get() ?: return null

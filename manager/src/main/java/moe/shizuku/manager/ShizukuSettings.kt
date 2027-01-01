@@ -257,10 +257,10 @@ object ShizukuSettings {
 
     fun setRootDrop(enable: Boolean) = put(Keys.KEY_ROOT_DROP, enable)
 
-    /** Whether root ever started a server here, to tell a phone that lost root from one without it. */
     /** Whether the page about root was gone through, or a start with root shows that it needs none. */
     fun usesRoot(): Boolean = getStartMethod() == StartMethod.ROOT || getRootWorked()
 
+    /** Whether root ever started a server here, to tell a phone that lost root from one without it. */
     fun getRootWorked(): Boolean = bool(Keys.KEY_ROOT_WORKED, false)
 
     fun setRootWorked(worked: Boolean) = put(Keys.KEY_ROOT_WORKED, worked)

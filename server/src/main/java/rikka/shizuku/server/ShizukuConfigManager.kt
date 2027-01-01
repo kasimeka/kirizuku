@@ -50,8 +50,8 @@ internal class ShizukuConfigManager(managerPackage: String?, val level: PowerLev
 
         val installed = apps.byUser
 
-        // Before a user's first unlock only direct-boot aware apps are listed, so removing records (grants) then
-        // would revoke every other app. Those users are cleaned up by the next start.
+        // A list from before a user's first unlock is not trusted to be whole: an app missing from it would lose its
+        // grant. Those users are cleaned up by the next start.
         val believable = LinkedHashMap<Int, Boolean>()
         for (entry in entries.values.toList()) {
             val entryUser = Uids.userId(entry.uid)

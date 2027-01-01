@@ -217,7 +217,7 @@ private constructor(
     }
 
     /**
-     * Before the unlock only direct-boot aware apps are listed, and [BinderSender] will not resend to a uid it has
+     * Before the unlock Android starts only direct-boot aware apps, and [BinderSender] will not resend to a uid it has
      * seen, so apps already running at the unlock get the binder again here. Polled: no context, so no unlock
      * broadcast.
      */
