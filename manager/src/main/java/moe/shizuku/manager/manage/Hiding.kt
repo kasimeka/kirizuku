@@ -179,7 +179,8 @@ object Hiding {
 
     private fun markHidden(key: SettingKey, hidden: Boolean) {
         val keys = if (hidden) hiddenKeys() + key.id else hiddenKeys() - key.id
-        ShizukuSettings.getPreferences().edit { putStringSet(PREF_HIDDEN_KEYS, keys) }
+        // On disk at once: on Android 17 nothing else tells that the switch is off because it is hidden.
+        ShizukuSettings.getPreferences().edit(commit = true) { putStringSet(PREF_HIDDEN_KEYS, keys) }
     }
 
     /** 0 when nothing is hidden. */
