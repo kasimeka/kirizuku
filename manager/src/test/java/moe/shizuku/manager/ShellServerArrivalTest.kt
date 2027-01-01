@@ -34,6 +34,18 @@ class ShellServerArrivalTest {
     }
 
     @Test
+    fun `the shell sends no user service to a server that runs as root`() {
+        val uids = listOf(Process.ROOT_UID, Process.SHELL_UID, OWN_UID, OWN_UID + 1)
+        fun senders(hasRootServer: Boolean) = uids.filter { maySendUserService(it, OWN_UID, hasRootServer) }
+        assertEquals(listOf(Process.ROOT_UID, Process.SHELL_UID, OWN_UID), senders(hasRootServer = false))
+        assertEquals(listOf(Process.ROOT_UID, OWN_UID), senders(hasRootServer = true))
+    }
+
+    private companion object {
+        const val OWN_UID = 10_123
+    }
+
+    @Test
     fun `nobody else and no other call brings one`() {
         check(false, binder(alive = true), uid = Process.ROOT_UID)
         check(false, binder(alive = true), method = BinderDelivery.METHOD_GET_BINDER)

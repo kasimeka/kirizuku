@@ -37,6 +37,18 @@ internal fun isShellServerArriving(method: String, callingUid: Int, delivered: (
         callingUid == Process.SHELL_UID &&
         delivered()?.let { it.pingBinder() && it.interfaceDescriptor == Protocol.DESCRIPTOR } == true
 
+/**
+ * Whether [uid] may be the process of a user service. The shell's may not for a server that runs as root: they can read
+ * the token on the command line of root's own, and one that came first would stand in its place.
+ */
+internal fun maySendUserService(uid: Int, ownUid: Int, hasRootServer: Boolean): Boolean =
+    when (uid) {
+        Process.ROOT_UID,
+        ownUid -> true
+        Process.SHELL_UID -> !hasRootServer
+        else -> false
+    }
+
 class ShizukuManagerProvider : ShizukuProvider() {
 
     companion object {
@@ -48,8 +60,10 @@ class ShizukuManagerProvider : ShizukuProvider() {
         when {
             extras == null -> null
             method == METHOD_SEND_USER_SERVICE -> {
-                requireUserServiceCaller()
-                sendUserService(extras)
+                val sender = Binder.getCallingUid()
+                // Before its bundle is unparcelled or a provider thread waits up to [BINDER_WAIT_MS] for it.
+                requireUserServiceSender(sender, hasRootServer = false)
+                sendUserService(sender, extras)
             }
             else -> {
                 if (isShellServerArriving(method, Binder.getCallingUid()) { extras.deliveredBinder() }) {
@@ -74,32 +88,28 @@ class ShizukuManagerProvider : ShizukuProvider() {
         val _ = endRootServer()
     }
 
-    /**
-     * Only the server's user-service process (the shell's, or root's) and this app send one: any other app is refused
-     * before its bundle is unparcelled or a provider thread waits up to [BINDER_WAIT_MS] for it. Whole uids, not app
-     * ids: the starter only ever calls user 0's provider, as the server's own uid.
-     */
-    private fun requireUserServiceCaller() {
-        val calling = Binder.getCallingUid()
-        if (calling != Process.ROOT_UID && calling != Process.SHELL_UID && calling != Process.myUid()) {
-            throw SecurityException("uid $calling may not send a user service to this app")
+    /** Whole uids, not app ids: the starter only ever calls user 0's provider, as the server's own uid. */
+    private fun requireUserServiceSender(uid: Int, hasRootServer: Boolean) {
+        if (!maySendUserService(uid, Process.myUid(), hasRootServer)) {
+            throw SecurityException("uid $uid may not send a user service to this app")
         }
     }
 
     // Another app's bundle is unparcelled here: a malformed one must not take the provider down.
     @Suppress("TooGenericExceptionCaught")
-    private fun sendUserService(extras: Bundle): Bundle? =
+    private fun sendUserService(sender: Int, extras: Bundle): Bundle? =
         try {
-            UserServiceHandover.parse(extras)?.let { handover -> runBlocking { attachWhenRunning(handover) } }
+            UserServiceHandover.parse(extras)?.let { handover -> runBlocking { attachWhenRunning(sender, handover) } }
         } catch (e: Exception) {
             Log.event(ClientEvent(USER_SERVICE_SEND_FAILED, error = ErrorClass.of(e)))
             null
         }
 
-    private suspend fun attachWhenRunning(handover: UserServiceHandover): Bundle? =
+    private suspend fun attachWhenRunning(sender: Int, handover: UserServiceHandover): Bundle? =
         try {
             withTimeout(BINDER_WAIT_MS) {
                 ShizukuStateMachine.asFlow().first { it == RUNNING }
+                requireUserServiceSender(sender, RootGrants.hasRootServer())
                 withContext(workerHandler.asCoroutineDispatcher()) { attach(handover) }
             }
         } catch (e: TimeoutCancellationException) {
