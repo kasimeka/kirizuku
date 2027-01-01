@@ -10,7 +10,8 @@ class LockedBootNextTest {
         manuallyStopped: Boolean = false,
         userUnlocked: Boolean = false,
         breakerOpened: Boolean = false,
-    ) = decideLockedBootNext(watchdog, manuallyStopped, userUnlocked, breakerOpened)
+        rootNotGiven: Boolean = false,
+    ) = decideLockedBootNext(watchdog, manuallyStopped, userUnlocked, breakerOpened, rootNotGiven)
 
     @Test
     fun `without the watchdog a start before the unlock is one attempt`() {
@@ -29,5 +30,11 @@ class LockedBootNextTest {
         assertEquals(LockedBootNext.START_AGAIN, decide())
         assertEquals(LockedBootNext.GIVE_UP, decide(breakerOpened = true))
         assertEquals(LockedBootNext.HAND_OVER, decide(userUnlocked = true, breakerOpened = true))
+    }
+
+    @Test
+    fun `root that was refused is not asked for again before the unlock`() {
+        assertEquals(LockedBootNext.STOP, decide(rootNotGiven = true))
+        assertEquals(LockedBootNext.HAND_OVER, decide(rootNotGiven = true, userUnlocked = true))
     }
 }

@@ -563,12 +563,12 @@ class AdbStartRun(
     private fun failed(e: Exception): Outcome {
         record.error = ErrorClass.of(e)
         record.failure = failureOf(e)
+        if (e is RootStartException) WatchdogGuard.rootFailed()
         if (lockedStart) {
             record.outcome = FAILED_WILL_RETRY
             ShizukuStateMachine.markStartFailed()
             return RETRY
         }
-        if (e is RootStartException) WatchdogGuard.rootFailed()
         val (message, kind) = failureMessage(e)
         StartStatusReporter.failed(message, kind)
         when {

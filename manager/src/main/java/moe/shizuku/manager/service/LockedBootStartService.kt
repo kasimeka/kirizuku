@@ -170,6 +170,7 @@ class LockedBootStartService : Service() {
                 manuallyStopped = ShizukuSettings.getManuallyStopped(),
                 userUnlocked = applicationContext.isUserUnlockedCompat(),
                 breakerOpened = !running && breaker.record(SystemClock.elapsedRealtime()),
+                rootNotGiven = WatchdogGuard.isRootNotGiven(),
             )
             .also { record.steps.add(it.logged()) }
     }
