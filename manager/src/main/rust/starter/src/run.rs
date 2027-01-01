@@ -20,6 +20,14 @@ pub enum Call {
 }
 
 impl Call {
+    /// What the starter exits with when this call kept it from a server to watch.
+    pub const fn exit(self) -> ExitCode {
+        match self {
+            Self::Drop(_) => ExitCode::Drop,
+            Self::Readlink | Self::Access | Self::Pipe | Self::Fork | Self::Setenv | Self::Execvp => ExitCode::Fork,
+        }
+    }
+
     pub const fn name(self) -> &'static str {
         match self {
             Self::Readlink => "readlink",
@@ -299,6 +307,14 @@ mod tests {
         assert_eq!(fields["error"], "setresuid: EPERM");
         assert_eq!(fields["exit_code"], "drop");
         assert_eq!(fields["dropped"], true);
+    }
+
+    #[test]
+    fn only_a_power_that_could_not_be_given_up_is_a_failed_drop() {
+        assert_eq!(Call::Drop(DropStep::Uid).exit(), ExitCode::Drop);
+        for call in [Call::Pipe, Call::Fork] {
+            assert_eq!(call.exit(), ExitCode::Fork, "{call:?}");
+        }
     }
 
     #[test]
