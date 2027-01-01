@@ -276,9 +276,7 @@ class AdbStartRun(
     private suspend fun openTcpPortOverWireless(): Boolean {
         val hunt = WirelessPortHunt(applicationContext, record, WirelessEnabling.Toggle)
         return try {
-            // Without Wi-Fi the switch would not help.
-            val byHand = EnvironmentUtils.isWifiConnected() && isSwitchForUser(hunt)
-            val search = StartTransport.wirelessSearch(requestedMethod, byHand, beforeUnlock = lockedStart)
+            val search = wirelessSearch(userTurn(hunt))
             val open = suspend {
                 AdbStarter.openTcpPort(
                     applicationContext,
@@ -422,22 +420,38 @@ class AdbStartRun(
         hunt: WirelessPortHunt,
     ): StartTransport.PortCandidate {
         val loopback = method == LOOPBACK
-        val byHand = isSwitchForUser(hunt)
-        val search = StartTransport.wirelessSearch(requestedMethod, byHand, beforeUnlock = lockedStart)
+        val turn = userTurn(hunt)
+        val search = wirelessSearch(turn)
         return try {
             val found =
                 if (search.asksUser)
                     askingTheUser { firstAnswering(hunt, search.limitMs, tcpPort?.takeIf { loopback }) }
                 else firstAnswering(hunt, search.limitMs, tcpPort?.takeIf { loopback })
             found
-                ?: throw if (byHand) WirelessDebuggingOffException() else TimeoutException("No wireless port was found")
+                ?: throw when (turn) {
+                    NONE -> TimeoutException("No wireless port was found")
+                    CONNECT_WIFI -> WifiMissingException()
+                    TURN_ON_SWITCH -> WirelessDebuggingOffException()
+                }
         } catch (e: TimeoutException) {
             tcpPortAfterNoDiscovery(tcpPort, e)
         }
     }
 
-    private suspend fun isSwitchForUser(hunt: WirelessPortHunt): Boolean =
-        StartTransport.isSwitchForUser(hunt.begin(), EnvironmentUtils.wirelessDebuggingState())
+    private suspend fun userTurn(hunt: WirelessPortHunt): StartTransport.UserTurn =
+        StartTransport.userTurn(
+            hunt.begin(),
+            EnvironmentUtils.wirelessDebuggingState(),
+            // A TV has wired networking.
+            hasNetwork = EnvironmentUtils.isWifiConnected() || EnvironmentUtils.isTelevision(),
+        )
+
+    private fun wirelessSearch(turn: StartTransport.UserTurn): StartTransport.WirelessSearch =
+        StartTransport.wirelessSearch(
+            requestedMethod,
+            isSwitchForUser = turn == TURN_ON_SWITCH,
+            beforeUnlock = lockedStart,
+        )
 
     /** Shows that the switch is for the user to turn on, for as long as [search] finds nothing. */
     private suspend fun <T> askingTheUser(search: suspend () -> T): T =
@@ -611,7 +625,7 @@ class AdbStartRun(
         StartStatusReporter.failed(message, kind)
         when {
             // The card on Home says it to somebody who asked just now.
-            e is RootStartException || e is WirelessDebuggingOffException ->
+            e is RootStartException || e is WirelessDebuggingOffException || e is WifiMissingException ->
                 if (!byUser) showErrorNotification(message, MainActivity::class.java)
             SILENT_FAILURES.none { it.isInstance(e) } ->
                 showErrorNotification(
@@ -665,6 +679,8 @@ class AdbStartRun(
             is RootServerStaysException -> generic(R.string.start_failed_root_server_stays)
             is WirelessDebuggingOffException ->
                 applicationContext.getString(R.string.start_failed_wireless_debugging_off) to StartFailureKind.SETTINGS
+            is WifiMissingException ->
+                applicationContext.getString(R.string.start_failed_wifi_required) to StartFailureKind.WIFI
             is TimeoutException -> timeoutMessage()
             is AdbdLostException -> generic(R.string.start_failed_adbd_lost)
             is SecurityException -> generic(R.string.start_failed_no_auth)

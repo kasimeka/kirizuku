@@ -187,23 +187,36 @@ class StartTransportTest {
 
     @Test
     fun `every start over ADB waits for the user where Android refuses the switch`() {
-        val refused = StartTransport.isSwitchForUser(SettingWrite.REFUSED, DebugSwitchState.OFF)
-        assertTrue(refused)
         listOf(StartMethod.USB, StartMethod.WIRELESS, StartMethod.LOOPBACK).forEach { method ->
-            val search = StartTransport.wirelessSearch(method, refused, beforeUnlock = false)
+            val search = StartTransport.wirelessSearch(method, isSwitchForUser = true, beforeUnlock = false)
             assertTrue("$method asks", search.asksUser)
             assertTrue("$method leaves time for it", search.limitMs >= 60_000)
 
-            assertFalse("$method", StartTransport.wirelessSearch(method, refused, beforeUnlock = true).asksUser)
+            assertFalse("$method", StartTransport.wirelessSearch(method, true, beforeUnlock = true).asksUser)
             assertFalse("$method", StartTransport.wirelessSearch(method, false, beforeUnlock = false).asksUser)
         }
     }
 
+    private fun checkTurn(
+        expected: StartTransport.UserTurn,
+        written: SettingWrite = REFUSED,
+        switch: DebugSwitchState = UNKNOWN,
+        hasNetwork: Boolean = true,
+    ) = assertEquals(expected, StartTransport.userTurn(written, switch, hasNetwork))
+
     @Test
-    fun `the user is not asked for a switch that Android took or that is on`() {
-        assertFalse(StartTransport.isSwitchForUser(SettingWrite.UNCHECKED, DebugSwitchState.UNKNOWN))
-        assertFalse(StartTransport.isSwitchForUser(SettingWrite.REFUSED, DebugSwitchState.ON))
-        assertTrue(StartTransport.isSwitchForUser(SettingWrite.REFUSED, DebugSwitchState.UNKNOWN))
+    fun `the user is asked for the switch only where Android refused it and it is not known to be on`() {
+        checkTurn(StartTransport.UserTurn.TURN_ON_SWITCH)
+        checkTurn(StartTransport.UserTurn.TURN_ON_SWITCH, switch = OFF)
+        checkTurn(StartTransport.UserTurn.NONE, written = UNCHECKED)
+        checkTurn(StartTransport.UserTurn.NONE, switch = ON)
+    }
+
+    @Test
+    fun `without a network the user is asked for Wi-Fi, as the switch does not stay on`() {
+        checkTurn(StartTransport.UserTurn.CONNECT_WIFI, hasNetwork = false)
+        checkTurn(StartTransport.UserTurn.NONE, written = UNCHECKED, hasNetwork = false)
+        checkTurn(StartTransport.UserTurn.NONE, switch = ON, hasNetwork = false)
     }
 
     @Test

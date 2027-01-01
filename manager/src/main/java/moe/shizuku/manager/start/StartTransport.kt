@@ -26,9 +26,21 @@ object StartTransport {
 
     fun tcpPortFallback(tcpPort: Int): Port? = Port.of(tcpPort)
 
-    /** Whether turning wireless debugging on is left to the user. */
-    internal fun isSwitchForUser(written: SettingWrite?, switch: DebugSwitchState): Boolean =
-        written == REFUSED && switch != ON
+    /** What only the user can do before a wireless port is there. */
+    internal enum class UserTurn {
+        NONE,
+
+        /** Android turns wireless debugging off again without it, so this comes before the switch. */
+        CONNECT_WIFI,
+        TURN_ON_SWITCH,
+    }
+
+    internal fun userTurn(written: SettingWrite?, switch: DebugSwitchState, hasNetwork: Boolean): UserTurn =
+        when {
+            written != REFUSED || switch == ON -> NONE
+            hasNetwork -> TURN_ON_SWITCH
+            else -> CONNECT_WIFI
+        }
 
     /** [asksUser] is whether the user is asked to turn wireless debugging on for as long as nothing is found. */
     data class WirelessSearch(val limitMs: Long, val asksUser: Boolean)
