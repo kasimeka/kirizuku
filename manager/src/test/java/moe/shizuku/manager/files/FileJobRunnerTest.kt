@@ -78,6 +78,21 @@ class FileJobRunnerTest {
     }
 
     @Test
+    fun `a job that waited does not go on with another server`() {
+        var server = Any()
+        val runner = FileJobRunner(TempFileStore(), serverNow = { server })
+        file("into/a.txt", "old")
+        val sources = listOf(file("from/a.txt", "new"), file("from/secret.txt", "secret")).map { it.path }
+        val id = requireNotNull(runner.start(OWNER, FileJobRunner.Request.Copy(sources, path("into"))))
+        val _ = runner.awaitState(id) { it is FileJobRunner.JobState.Conflict }
+        server = Any()
+        val skip = ConflictPlan.Decision(ConflictPlan.Action.SKIP, ConflictPlan.Scope.THIS_ITEM)
+        assertTrue(runner.resolveConflict(OWNER, id, skip))
+        assertTrue(runner.awaitEnd(id) is FileJobRunner.JobState.Failed)
+        assertEquals(listOf("a.txt"), File(path("into")).list().orEmpty().toList())
+    }
+
+    @Test
     fun `nobody but its owner sees, answers or cancels a job`() {
         val id = startCopyWithConflict()
         val replace = ConflictPlan.Decision(ConflictPlan.Action.REPLACE, ConflictPlan.Scope.THIS_ITEM)

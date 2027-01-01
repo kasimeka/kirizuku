@@ -12,12 +12,17 @@ import kotlin.concurrent.thread
 import moe.shizuku.manager.ext.api.Changes
 import moe.shizuku.manager.ext.api.Followed
 import moe.shizuku.manager.utils.OwnedJobs
+import rikka.shizuku.Shizuku
 
 /**
  * Cancellable background file jobs with an explicit [JobState] sum type and conflict pause/resume. A job is known only
  * to the [start] caller's `owner`.
  */
-class FileJobRunner(private val files: FileStore) {
+/**
+ * A job goes on with the server it began under, [serverNow], and with no other: what was allowed over ADB was not
+ * allowed as root, and a job that waits for an answer can outlive its server.
+ */
+class FileJobRunner(private val store: FileStore, private val serverNow: () -> Any? = { null }) {
     enum class Op(val wire: String) {
         COPY("copy"),
         MOVE("move"),
@@ -94,7 +99,7 @@ class FileJobRunner(private val files: FileStore) {
         @Volatile var decision: ConflictPlan.Decision? = null,
     )
 
-    private class Job(val request: Request) {
+    private class Job(val request: Request, val server: Any?) {
         val cancelled = AtomicBoolean(false)
 
         val changes = Changes()
@@ -125,11 +130,15 @@ class FileJobRunner(private val files: FileStore) {
                 }
     }
 
+    /** Asked for at each use, and refused once another server runs. */
+    private val Job.files: FileStore
+        get() = if (serverNow() === server) store else throw IOException("Shizuku was stopped or started meanwhile")
+
     private val jobs = OwnedJobs<Job>(JOBS_MAX) { it.isOver }
 
     /** The id of the job, or null when [JOBS_MAX] run already. */
     fun start(owner: String, request: Request): Int? {
-        val job = Job(request)
+        val job = Job(request, serverNow())
         val id = jobs.add(owner, job) ?: return null
         thread(name = "kiri-file-job-$id", isDaemon = true) { run(job) }
         return id
@@ -137,7 +146,7 @@ class FileJobRunner(private val files: FileStore) {
 
     /** Does it on this thread, with one answer for everything in the way. */
     fun perform(request: Request, onConflict: ConflictPlan.Action): JobState {
-        val job = Job(request)
+        val job = Job(request, serverNow())
         job.decisionForAll = ConflictPlan.Decision(onConflict, ConflictPlan.Scope.APPLY_ALL)
         run(job)
         return job.state
@@ -172,7 +181,7 @@ class FileJobRunner(private val files: FileStore) {
                 when (val request = job.request) {
                     is Request.Delete ->
                         job.eachOf(request.sources) { source ->
-                            files.delete(source, recursive = true)
+                            job.files.delete(source, recursive = true)
                             true
                         }
                     is Request.Copy -> job.eachOf(request.sources) { job.transfer(it, request.into, move = false) }
@@ -300,7 +309,7 @@ class FileJobRunner(private val files: FileStore) {
     /**
      * Renames [from] to [dest], in the place of what is there. False, or an exception, when both stayed as they were.
      */
-    private fun swapIn(from: String, dest: String): Boolean {
+    private fun Job.swapIn(from: String, dest: String): Boolean {
         val old = files.statRich(dest)
         val hasFolder = listOf(old, files.statRich(from)).any { it?.kind == ModeBits.EntryKind.DIRECTORY }
         // A file replaces a file in one step.
@@ -449,7 +458,7 @@ class FileJobRunner(private val files: FileStore) {
         }
     }
 
-    private fun freeName(folder: String, name: String): String =
+    private fun Job.freeName(folder: String, name: String): String =
         FsPath.join(folder, ConflictPlan.keepBothName(name) { files.statRich(FsPath.join(folder, it)) != null })
 
     private fun canonical(path: String): String = runCatching { File(path).canonicalPath }.getOrDefault(path)
@@ -476,6 +485,6 @@ class FileJobRunner(private val files: FileStore) {
         const val JOBS_MAX = 16
 
         /** The jobs on the phone's own files. */
-        val onDevice by lazy { FileJobRunner(FilesBackend) }
+        val onDevice by lazy { FileJobRunner(FilesBackend, serverNow = { Shizuku.binder }) }
     }
 }

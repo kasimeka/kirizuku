@@ -25,6 +25,7 @@ import moe.shizuku.manager.toolbox.install.mayInstallFrom
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.Users
 import moe.shizuku.manager.utils.OwnedJobs
+import rikka.shizuku.Shizuku
 
 private const val PACKAGES_MAX = 256
 private const val JOBS_MAX = 8
@@ -63,8 +64,10 @@ private class InstallJob(private val chosen: List<ChosenPackage>, private val op
 
     fun run() {
         val results = ArrayList<PackageResult>()
+        // What the user allowed was for this server.
+        val server = Shizuku.binder
         for (chosenPackage in chosen) {
-            if (cancelled) break
+            if (cancelled || Shizuku.binder !== server) break
             val output = StringBuilder()
             val outcome = runBlocking {
                 ShellPackageInstall.install(chosenPackage.path, options) { output.append(it) }
