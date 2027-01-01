@@ -162,6 +162,8 @@ class AdbStartRun(
 
     @Suppress("TooGenericExceptionCaught") // Every failure is reported to the user and answered by the host.
     private suspend fun startServer(): Outcome {
+        // Said again for one that Android put off.
+        StartStatusReporter.starting()
         var hunt: WirelessPortHunt? = null
         return try {
             when (val transport = Transport.of(requestedMethod)) {
@@ -172,7 +174,7 @@ class AdbStartRun(
             val state = host.stoppedState()
             notify(state)
             // Any other start that comes next has said so by now.
-            if (state == AWAITING_WIFI) clearStartingStatus()
+            if (state != STOPPED) clearStartingStatus()
             throw e
         } catch (_: ServerCameException) {
             servedAlready()
@@ -313,7 +315,9 @@ class AdbStartRun(
                 )
             }
             val opened = if (search.asksUser) askingTheUser(open) else open()
-            if (search.asksUser && record.tcpPortOpen == NO_WIRELESS_PORT) throw WirelessDebuggingOffException()
+            // A search that failed for another reason says so itself.
+            val isSwitchOff = record.tcpPortOpen == NO_WIRELESS_PORT && record.searchError == null
+            if (search.asksUser && isSwitchOff) throw WirelessDebuggingOffException()
             opened
         } finally {
             hunt.close()
