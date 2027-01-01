@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.utils.DebugSwitchState
 
 /** What the user can do about a failed start, if anything. */
 enum class StartFailureKind {
@@ -83,12 +84,12 @@ fun startMethodLabelRes(method: ShizukuSettings.StartMethod): Int =
  */
 fun StartFailureKind.stillInTheWay(
     wifiConnected: Boolean,
-    wirelessDebuggingOn: Boolean,
+    wirelessDebugging: DebugSwitchState,
     adbPort: Int,
 ): Boolean =
     when (this) {
         WIFI -> !wifiConnected
-        SETTINGS -> !wirelessDebuggingOn
+        SETTINGS -> wirelessDebugging != ON
         PORT -> adbPort <= 0
         PAIRING,
         ROOT,

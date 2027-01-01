@@ -1,5 +1,6 @@
 package moe.shizuku.manager.start
 
+import moe.shizuku.manager.utils.DebugSwitchState
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,18 +15,18 @@ import org.junit.Test
 class StartStatusTest {
 
     private val connected = true
-    private val wirelessOn = true
+    private val wirelessOn = DebugSwitchState.ON
     private val port = 5555
 
     @Test
     fun `a failure about the network is over once there is a network`() {
         assertTrue(
-            StartFailureKind.WIFI.stillInTheWay(wifiConnected = false, wirelessDebuggingOn = wirelessOn, adbPort = port)
+            StartFailureKind.WIFI.stillInTheWay(wifiConnected = false, wirelessDebugging = wirelessOn, adbPort = port)
         )
         assertFalse(
             StartFailureKind.WIFI.stillInTheWay(
                 wifiConnected = connected,
-                wirelessDebuggingOn = wirelessOn,
+                wirelessDebugging = wirelessOn,
                 adbPort = port,
             )
         )
@@ -33,17 +34,20 @@ class StartStatusTest {
 
     @Test
     fun `a failure about wireless debugging is over once it is on`() {
-        assertTrue(
-            StartFailureKind.SETTINGS.stillInTheWay(
-                wifiConnected = connected,
-                wirelessDebuggingOn = false,
-                adbPort = port,
+        listOf(DebugSwitchState.OFF, DebugSwitchState.UNKNOWN).forEach { notKnownToBeOn ->
+            assertTrue(
+                "$notKnownToBeOn",
+                StartFailureKind.SETTINGS.stillInTheWay(
+                    wifiConnected = connected,
+                    wirelessDebugging = notKnownToBeOn,
+                    adbPort = port,
+                ),
             )
-        )
+        }
         assertFalse(
             StartFailureKind.SETTINGS.stillInTheWay(
                 wifiConnected = connected,
-                wirelessDebuggingOn = wirelessOn,
+                wirelessDebugging = wirelessOn,
                 adbPort = port,
             )
         )
@@ -54,21 +58,21 @@ class StartStatusTest {
         assertTrue(
             StartFailureKind.PORT.stillInTheWay(
                 wifiConnected = connected,
-                wirelessDebuggingOn = wirelessOn,
+                wirelessDebugging = wirelessOn,
                 adbPort = -1,
             )
         )
         assertTrue(
             StartFailureKind.PORT.stillInTheWay(
                 wifiConnected = connected,
-                wirelessDebuggingOn = wirelessOn,
+                wirelessDebugging = wirelessOn,
                 adbPort = 0,
             )
         )
         assertFalse(
             StartFailureKind.PORT.stillInTheWay(
                 wifiConnected = connected,
-                wirelessDebuggingOn = wirelessOn,
+                wirelessDebugging = wirelessOn,
                 adbPort = port,
             )
         )

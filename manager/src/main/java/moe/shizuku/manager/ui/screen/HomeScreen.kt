@@ -386,7 +386,7 @@ internal fun clearSettledStartStatus(running: Boolean) {
         status is Failed &&
             !status.kind.stillInTheWay(
                 wifiConnected = EnvironmentUtils.isWifiConnected(),
-                wirelessDebuggingOn = EnvironmentUtils.isWirelessDebuggingEnabled(),
+                wirelessDebugging = EnvironmentUtils.wirelessDebuggingState(),
                 adbPort = EnvironmentUtils.getAdbTcpPort(),
             )
     ) {
