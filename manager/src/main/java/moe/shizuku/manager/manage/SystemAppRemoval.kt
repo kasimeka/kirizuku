@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.IntentSender
+import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.content.pm.VersionedPackage
@@ -17,6 +18,7 @@ import androidx.core.content.ContextCompat
 import java.util.UUID
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
+import moe.shizuku.manager.users.InstalledPackages
 import moe.shizuku.manager.users.UserPackage
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import rikka.shizuku.ShizukuBinderWrapper
@@ -42,6 +44,10 @@ internal fun removeThroughInstaller(
 /** [refusal] is the reason where there is none of its own. */
 internal fun AppChange.orBecause(refusal: String?): AppChange =
     if (this is AppChange.Refused && reason == null) AppChange.Refused(refusal) else this
+
+/** Where the answer does not come, the app's absence is one. */
+internal fun unanswered(found: Result<PackageInfo?>): AppChange =
+    if (found.isSuccess && found.getOrNull() == null) AppChange.Done else AppChange.Refused(reason = null)
 
 /** `PackageManager.DELETE_KEEP_DATA` and `DELETE_SYSTEM_APP`, which the SDK hides. */
 private const val KEEP_DATA = 1
@@ -86,7 +92,8 @@ private fun askInstaller(context: Context, app: UserPackage, keepsData: Boolean)
                     answer,
                     app.user.value,
                 )
-        answers.poll(ANSWER_MS_MAX, TimeUnit.MILLISECONDS) ?: AppChange.Refused(reason = null)
+        answers.poll(ANSWER_MS_MAX, TimeUnit.MILLISECONDS)
+            ?: unanswered(InstalledPackages.query(context, app, flags = 0))
     } catch (e: Exception) {
         AppChange.Refused((e.cause ?: e).message)
     } finally {
