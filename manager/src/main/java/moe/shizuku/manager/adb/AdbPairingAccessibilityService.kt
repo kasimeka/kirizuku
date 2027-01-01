@@ -212,11 +212,18 @@ class AdbPairingAccessibilityService : AccessibilityService() {
     }
 
     private fun stepOnWirelessDebuggingPage(root: AccessibilityNodeInfo) {
-        if (!EnvironmentUtils.isWirelessDebuggingEnabled()) {
-            findNode(root, ::isOffSwitch)?.let { clickRow(it, WIRELESS_SWITCH_TARGET) }
-            return
+        val offSwitch = findNode(root, ::isOffSwitch)
+        val step =
+            wirelessPageStep(
+                EnvironmentUtils.wirelessDebuggingState(),
+                isPageShown = findTextAnywhere(root, USE_WIRELESS_TEXTS) != null,
+                hasOffSwitch = offSwitch != null,
+            )
+        when (step) {
+            TURN_ON -> offSwitch?.let { clickRow(it, WIRELESS_SWITCH_TARGET) }
+            SCROLL -> scrollForward(root)
+            WAIT -> Unit
         }
-        scrollForward(root)
     }
 
     private fun onWirelessDebuggingPage(root: AccessibilityNodeInfo): Boolean =
