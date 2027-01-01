@@ -30,6 +30,19 @@ fun ServerKind.comesBackWith(default: ShizukuSettings.StartMethod): ShizukuSetti
         NOT_RUNNING -> default
     }
 
+/**
+ * What is believed of a server that says it is this. Any process of the shell's can hand one over that claims root, and
+ * end it for kirizuku to come back with root.
+ */
+internal fun ServerKind.believed(isFromRoot: Boolean, startedWithRoot: Boolean): ServerKind =
+    when (this) {
+        ROOT -> if (isFromRoot) this else ADB
+        // Its own uid is the shell's, so only the start tells.
+        ROOT_DROPPED -> if (startedWithRoot) this else ADB
+        ADB,
+        NOT_RUNNING -> this
+    }
+
 /** The method of a start that names none. */
 internal fun StartTrigger.method(
     last: ServerKind,

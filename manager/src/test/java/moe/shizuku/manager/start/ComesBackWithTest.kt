@@ -21,6 +21,17 @@ class ComesBackWithTest {
     }
 
     @Test
+    fun `root comes back only for a server that root started, whatever one says of itself`() {
+        assertEquals(
+            listOf(ServerKind.NOT_RUNNING, ServerKind.ADB, ServerKind.ADB, ServerKind.ADB),
+            ServerKind.entries.map { it.believed(isFromRoot = false, startedWithRoot = false) },
+        )
+        assertEquals(ServerKind.ROOT, ServerKind.ROOT.believed(isFromRoot = true, startedWithRoot = false))
+        assertEquals(ServerKind.ADB, ServerKind.ROOT.believed(isFromRoot = false, startedWithRoot = true))
+        assertEquals(ServerKind.ROOT_DROPPED, ServerKind.ROOT_DROPPED.believed(false, startedWithRoot = true))
+    }
+
+    @Test
     fun `whoever brings a server back does it with what the server was, and nobody else asks for root`() {
         assertEquals(
             setOf(

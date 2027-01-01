@@ -196,6 +196,8 @@ class AdbStartRun(
         notify(RUNNING)
         ShizukuStateMachine.tell(ServerInput.StartBegan(byUser))
         host.checkCancelled()
+        // Before the server can be there.
+        ShizukuSettings.setStartedWithRoot(true)
         RootStarter.start(record)
         try {
             Starter.waitForBinder()
@@ -221,6 +223,7 @@ class AdbStartRun(
 
     private suspend fun attempt(method: Transport, onHunt: (WirelessPortHunt) -> Unit): Outcome {
         notify(RUNNING)
+        ShizukuSettings.setStartedWithRoot(false)
         val usb = method == USB
         val tcpModeWasOn = ShizukuSettings.getTcpMode()
         turnOnTcpModeForStart(applicationContext, requestedMethod)

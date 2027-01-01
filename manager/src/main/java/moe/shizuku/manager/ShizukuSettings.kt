@@ -68,6 +68,7 @@ object ShizukuSettings {
                     Keys.KEY_PERSIST_ADB_PORT_REFUSED_BUILD,
                     Keys.KEY_ROOT_WORKED,
                     Keys.KEY_LAST_SERVER,
+                    Keys.KEY_STARTED_WITH_ROOT,
                     Keys.KEY_SERVER_RAN_SINCE_BOOT,
                     // The mode that the lock is holding, not whether it is on.
                     Keys.KEY_RINGER_LOCK_MODE,
@@ -124,6 +125,7 @@ object ShizukuSettings {
         const val KEY_ROOT_DROP = "root_drop"
         const val KEY_ROOT_WORKED = "root_worked"
         const val KEY_LAST_SERVER = "last_server"
+        const val KEY_STARTED_WITH_ROOT = "started_with_root"
         const val KEY_WAIT_FOR_WIFI = "wait_for_wifi"
 
         /** Replaced by the Loopback start method; read once, to carry it over. */
@@ -276,6 +278,11 @@ object ShizukuSettings {
 
     fun setRootWorked(worked: Boolean) = put(Keys.KEY_ROOT_WORKED, worked)
 
+    /** Whether the last start of this app's went through root: what a server says of itself proves nothing. */
+    fun getStartedWithRoot(): Boolean = bool(Keys.KEY_STARTED_WITH_ROOT, false)
+
+    fun setStartedWithRoot(withRoot: Boolean) = put(Keys.KEY_STARTED_WITH_ROOT, withRoot)
+
     fun getAutoDisableUsbDebugging(): Boolean = bool(Keys.KEY_AUTO_DISABLE_USB_DEBUGGING, true)
 
     /** A start with root needs no debugging, so it leaves the switch as it is unless the user chose otherwise. */
@@ -423,6 +430,7 @@ object ShizukuSettings {
             putInt(Keys.KEY_BOOT_COUNT, bootCount)
             putBoolean(Keys.KEY_SERVER_RAN_SINCE_BOOT, false)
             remove(Keys.KEY_LAST_SERVER)
+            remove(Keys.KEY_STARTED_WITH_ROOT)
         }
     }
 

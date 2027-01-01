@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.authorization.RootGrants
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.ServerState
@@ -22,6 +23,7 @@ import moe.shizuku.manager.manage.HidingGrants
 import moe.shizuku.manager.manage.HidingLists
 import moe.shizuku.manager.manage.LabsReapply
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
+import moe.shizuku.manager.start.believed
 import moe.shizuku.manager.start.grantLocalHotspotPermissionIfNeeded
 import moe.shizuku.manager.start.grantWriteSecureSettingsIfNeeded
 import moe.shizuku.manager.start.letServerExit
@@ -129,7 +131,9 @@ object ShizukuStateMachine {
     private fun announce(oldState: State, newState: State) {
         Log.event(ServerStateChange(oldState.logged(), newState.logged()))
         if (newState == RUNNING) {
-            ShizukuSettings.noteServerRan(liveServerKind())
+            ShizukuSettings.noteServerRan(
+                liveServerKind().believed(RootGrants.hasRootServer(), ShizukuSettings.getStartedWithRoot())
+            )
             grantWriteSecureSettingsIfNeeded()
             // Android 17 asks for a different permission, leaving this one ungranted on a fresh install.
             grantLocalHotspotPermissionIfNeeded()
