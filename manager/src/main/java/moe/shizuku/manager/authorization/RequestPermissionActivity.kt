@@ -233,13 +233,18 @@ class RequestPermissionActivity : AppActivity() {
         }
     }
 
+    private suspend fun sayNotTaken() =
+        withContext(Dispatchers.Main) {
+            Toast.makeText(this@RequestPermissionActivity, R.string.apps_server_changed, Toast.LENGTH_LONG).show()
+        }
+
     private fun grantStored(request: PermissionRequest, lifetime: GrantLifetime) {
         lifecycleScope.launch {
             if (GrantAuthenticator.authenticate(this@RequestPermissionActivity)) {
                 withContext(Dispatchers.IO) {
                     when (lifetime) {
                         GrantLifetime.Permanent -> {
-                            val _ = setResult(request, allowed = true, onetime = false)
+                            if (!setResult(request, allowed = true, onetime = false)) sayNotTaken()
                             RootGrants.sync()
                         }
                         is GrantLifetime.Timed -> {
@@ -259,7 +264,9 @@ class RequestPermissionActivity : AppActivity() {
     private fun grantOneTime(request: PermissionRequest) {
         lifecycleScope.launch {
             if (GrantAuthenticator.authenticate(this@RequestPermissionActivity)) {
-                withContext(Dispatchers.IO) { setResult(request, allowed = true, onetime = true) }
+                withContext(Dispatchers.IO) {
+                    if (!setResult(request, allowed = true, onetime = true)) sayNotTaken()
+                }
                 dialog.dismiss()
             }
         }
