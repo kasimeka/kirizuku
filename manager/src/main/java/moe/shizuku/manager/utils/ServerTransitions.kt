@@ -1,5 +1,8 @@
 package moe.shizuku.manager.utils
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.first
 import moe.shizuku.manager.utils.ShizukuStateMachine.State
 
 /** What the state machine is told. Whoever tells it says what happened, never which state to be in. */
@@ -139,6 +142,11 @@ private fun State.polled(isAlive: Boolean, ageMs: Long): State =
         STOPPED,
         CRASHED -> if (isAlive) RUNNING else STOPPED
     }
+
+/** With [ranBefore], the server that ran at first has to go before another counts as come. */
+internal suspend fun Flow<State>.awaitServer(ranBefore: Boolean) {
+    val _ = dropWhile { ranBefore && it == RUNNING }.first { it == RUNNING }
+}
 
 /** Whatever fails, every listener hears [state]. [redraw] comes first, as a listener may end this process. */
 internal fun tellEveryone(

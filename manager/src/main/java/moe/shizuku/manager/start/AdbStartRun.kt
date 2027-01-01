@@ -56,6 +56,7 @@ import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.STARTING_GRACE_MS
 import moe.shizuku.manager.utils.ServerInput
 import moe.shizuku.manager.utils.ShizukuStateMachine
+import moe.shizuku.manager.utils.awaitServer
 import moe.shizuku.manager.utils.guardedScope
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.utils.pendingActivity
@@ -104,6 +105,9 @@ class AdbStartRun(
     }
 
     private val applicationContext: Context = context.applicationContext
+
+    /** The server this start is to take the place of, if any, is no reason to end it. */
+    private val serverRanBefore = ShizukuStateMachine.get() == RUNNING
 
     private fun notify(state: WorkerState) = host.notify(state)
 
@@ -156,6 +160,8 @@ class AdbStartRun(
         } catch (e: CancellationException) {
             notify(host.stoppedState())
             throw e
+        } catch (_: ServerCameException) {
+            servedAlready()
         } catch (e: Exception) {
             failed(e)
         } finally {
@@ -443,6 +449,7 @@ class AdbStartRun(
                 notify(TURN_ON_WIRELESS_DEBUGGING)
                 promoteForHotspot()
             },
+            untilServerComes = { ShizukuStateMachine.asFlow().awaitServer(serverRanBefore) },
             search,
             onFound = { StartStatusReporter.starting() },
         )
@@ -578,14 +585,27 @@ class AdbStartRun(
         }
     }
 
+    /** A server came another way while this start was on its way. */
+    private fun servedAlready(): Outcome {
+        record.outcome = ALREADY_RUNNING
+        StartStatusReporter.succeeded()
+        clearProgress()
+        reconcileAndApplyTogglesLater()
+        return SUCCESS
+    }
+
     private fun failed(e: Exception): Outcome {
         record.error = ErrorClass.of(e)
         record.failure = failureOf(e)
         if (e is RootStartException) WatchdogGuard.rootFailed()
+        val running = ShizukuStateMachine.markStartFailed() == RUNNING
         if (lockedStart) {
             record.outcome = FAILED_WILL_RETRY
-            ShizukuStateMachine.markStartFailed()
             return RETRY
+        }
+        if (running && !serverRanBefore) {
+            record.error = null
+            return servedAlready()
         }
         val (message, kind) = failureMessage(e)
         StartStatusReporter.failed(message, kind)
@@ -600,11 +620,11 @@ class AdbStartRun(
                 )
         }
 
-        val running = ShizukuStateMachine.markStartFailed() == RUNNING
         if (running) {
-            // Not a failure after all: the server is up.
+            // The server that was to be replaced is still up.
             record.outcome = ALREADY_RUNNING
             record.error = null
+            clearProgress()
             reconcileAndApplyTogglesLater()
             return SUCCESS
         }
@@ -945,15 +965,26 @@ class AdbStartRun(
     }
 }
 
+/** A server came while the start waited for the user, so there is nothing left to start. */
+internal class ServerCameException : Exception("a server came while the start waited")
+
 /** [onFound] comes after [ask] has ended, which could still say that the start waits. */
 internal suspend fun <T> searchWhileAsking(
     ask: suspend () -> Unit,
+    untilServerComes: suspend () -> Unit,
     search: suspend () -> T,
     onFound: () -> Unit,
 ): T = coroutineScope {
     val asking = launch { ask() }
-    search().also {
-        asking.cancelAndJoin()
-        onFound()
-    }
+    val server = async { untilServerComes() }
+    val searching = async { search() }
+    val found =
+        select<T> {
+            server.onAwait { throw ServerCameException() }
+            searching.onAwait { it }
+        }
+    server.cancel()
+    asking.cancelAndJoin()
+    onFound()
+    found
 }

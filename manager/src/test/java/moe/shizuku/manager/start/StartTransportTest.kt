@@ -2,11 +2,15 @@ package moe.shizuku.manager.start
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import moe.shizuku.manager.ShizukuSettings.StartMethod
 import moe.shizuku.manager.adb.AdbEndpoint
 import moe.shizuku.manager.adb.Port
 import moe.shizuku.manager.utils.DebugSwitchState
+import moe.shizuku.manager.utils.ShizukuStateMachine.State
+import moe.shizuku.manager.utils.awaitServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -216,6 +220,7 @@ class StartTransportTest {
                         said += "waiting"
                     }
                 },
+                untilServerComes = { awaitCancellation() },
                 search = {
                     isAsking.await()
                     40001
@@ -225,6 +230,51 @@ class StartTransportTest {
         }
         assertEquals(40001, port)
         assertEquals(listOf("waiting", "starting"), said)
+    }
+
+    @Test
+    fun `a server that comes while the user is asked ends the start`() {
+        val asked = CompletableDeferred<Unit>()
+        var isSearching = true
+        var isFound = false
+        val came = runBlocking {
+            withTimeout(5_000) {
+                runCatching {
+                    searchWhileAsking<Int>(
+                        ask = {
+                            asked.complete(Unit)
+                            awaitCancellation()
+                        },
+                        untilServerComes = { asked.await() },
+                        search = {
+                            try {
+                                awaitCancellation()
+                            } finally {
+                                isSearching = false
+                            }
+                        },
+                        onFound = { isFound = true },
+                    )
+                }
+            }
+        }
+        assertTrue("$came", came.exceptionOrNull() is ServerCameException)
+        assertFalse("the search goes on", isSearching)
+        assertFalse("the start goes on", isFound)
+    }
+
+    @Test
+    fun `a server to be replaced does not count as one that came`() {
+        assertTrue(isServerAwaited(ranBefore = false, State.STOPPED, State.RUNNING))
+        assertTrue(isServerAwaited(ranBefore = false, State.RUNNING))
+        assertFalse(isServerAwaited(ranBefore = false, State.STOPPED, State.STARTING))
+        assertFalse(isServerAwaited(ranBefore = true, State.RUNNING))
+        assertTrue(isServerAwaited(ranBefore = true, State.RUNNING, State.CRASHED, State.RUNNING))
+    }
+
+    /** Whether one came by the end of [states]. */
+    private fun isServerAwaited(ranBefore: Boolean, vararg states: State): Boolean = runBlocking {
+        runCatching { states.asFlow().awaitServer(ranBefore) }.isSuccess
     }
 
     @Test
