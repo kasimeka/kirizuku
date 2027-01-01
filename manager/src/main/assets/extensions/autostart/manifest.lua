@@ -1,7 +1,7 @@
 return {
   id = "autostart",
   name = "Block autostart",
-  version = "1.4.0",
+  version = "1.5.0",
   repo = "kasimeka/kirizuku-extensions",
   description = "Deny RUN_ANY_IN_BACKGROUND for selected apps",
   translations = {

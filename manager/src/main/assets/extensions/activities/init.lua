@@ -1,5 +1,7 @@
 local ui = kiri.ui
+local shared_ui = require("lib.ui")
 local t = require("strings")
+local users = require("lib.users")
 
 local function make_intent_draft()
   return {
@@ -97,6 +99,7 @@ local function load_initial()
     local st = kiri.state()
     st.loading = false
     st.apps = apps
+    st.user = users.among(apps, st.user)
     st.saved = saved
     st.all_flags = flags
     kiri.commit(st)
@@ -176,9 +179,13 @@ local function render_apps_tab(state)
       end
       items[#items + 1] = ui.section_header { text = t("apps") }
     end
+    local chosen = not state.picking and state.user or nil
+    local chips = state.picking and {} or users.chips(state.apps, chosen)
+    if #chips > 0 then items[#items + 1] = shared_ui.filter_bar(chips) end
     local shown = {}
     for i, app in ipairs(state.apps or {}) do
       local include = (not state.picking or app.own_user)
+        and users.shows(app, chosen)
         and (filter_text(app.label, q) or filter_text(app.package_name, q))
       if include then shown[#shown + 1] = i end
     end
@@ -441,6 +448,8 @@ return {
           state.search = ""
           state.error = nil
         end
+      elseif users.is_chip(id) then
+        state.user = users.tapped(id, state.user)
       elseif id:sub(1, 4) == "app:" then
         local idx = tonumber(id:sub(5))
         if idx and state.apps[idx] then load_activities(state.apps[idx]) end

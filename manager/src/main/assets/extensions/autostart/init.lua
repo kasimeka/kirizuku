@@ -2,6 +2,7 @@ local ui = kiri.ui
 local apps_lib = require("lib.apps")
 local shared_ui = require("lib.ui")
 local t = require("strings")
+local users = require("lib.users")
 
 local OP = "RUN_ANY_IN_BACKGROUND"
 
@@ -31,6 +32,7 @@ local function refresh_all()
     s.running = status.running == true
     s.gate_on = gate_on
     s.apps = apps
+    s.user = users.among(apps, s.user)
     s.blocked = denied
     s.loaded_blocked = copy_set(denied)
     s.pinned = pinned
@@ -72,7 +74,9 @@ local function filtered_apps(state)
     local matches_query = q == ""
       or string.find(string.lower(app.label or ""), q, 1, true) ~= nil
       or string.find(string.lower(app.package_name), q, 1, true) ~= nil
-    if matches_sys and matches_filter and matches_query then out[#out + 1] = app end
+    if users.shows(app, state.user) and matches_sys and matches_filter and matches_query then
+      out[#out + 1] = app
+    end
   end
   sort_apps(out, state)
   return out
@@ -207,6 +211,8 @@ return {
         state.filter = "blocked"
       elseif id == "filter:allowed" then
         state.filter = "allowed"
+      elseif users.is_chip(id) then
+        state.user = users.tapped(id, state.user)
       elseif id == "selection_close" then
         state.selected = {}
       elseif id == "selection_all" then
@@ -261,6 +267,8 @@ return {
         selected = state.filter == "allowed",
       },
     }
+    local user_chips = users.chips(state.apps, state.user)
+    if #user_chips > 0 then items[#items + 1] = shared_ui.filter_bar(user_chips) end
 
     local count = 0
     if state.loading then

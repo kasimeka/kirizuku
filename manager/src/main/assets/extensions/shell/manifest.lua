@@ -1,7 +1,7 @@
 return {
   id = "shell",
   name = "Shell",
-  version = "1.6.1",
+  version = "1.6.2",
   repo = "kasimeka/kirizuku-extensions",
   description = "Interactive Shizuku shell with history, bookmarks, library, and autocomplete",
   translations = {

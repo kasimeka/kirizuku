@@ -9,10 +9,13 @@ local function list_packages(query)
   local q = (query or ""):match("^%s*(.-)%s*$"):lower()
   local installed = kiri.value(kiri.collect(kiri.apps.installed), {})
   local filtered = {}
+  local seen = {}
   for _, app in ipairs(installed) do
     local label = app.label or app.package_name or ""
     local pkg = app.package_name or ""
-    if q == "" or (label .. " " .. pkg):lower():find(q, 1, true) ~= nil then
+    -- A command names the package alone, so the copies of a work profile are the same choice.
+    if not seen[pkg] and (q == "" or (label .. " " .. pkg):lower():find(q, 1, true) ~= nil) then
+      seen[pkg] = true
       filtered[#filtered + 1] = { package_name = pkg, label = label }
     end
   end
