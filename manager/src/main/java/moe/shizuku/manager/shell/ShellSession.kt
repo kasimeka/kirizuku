@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import java.io.BufferedReader
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.ShellEvent
@@ -31,12 +32,16 @@ data class ShellLine(val text: String, val kind: Kind) {
  * One process per command, without a tty (an app cannot open `/dev/ptmx`; kish is for that). The working directory and
  * exports are carried on this side so `cd` and `export` behave like a session.
  */
-class ShellSession {
+class ShellSession(
+    private val hasServer: () -> Boolean = ShizukuStateMachine::isRunning,
+    private val newProcess: (List<String>) -> Process = { Shizuku.newProcess(it) },
+) {
 
     var cwd: String = DEFAULT_CWD
         private set
 
-    private val exports = linkedMapOf<String, String>()
+    /** Replaced whole, as a command on its own thread may read it meanwhile. */
+    private val exports = AtomicReference(emptyMap<String, String>())
 
     @Volatile private var running: Process? = null
 
@@ -44,7 +49,7 @@ class ShellSession {
         val _ = runCatching { running?.destroy() }
     }
 
-    private fun script(command: String): String = buildString {
+    private fun script(command: String, exports: Map<String, String>): String = buildString {
         exports.forEach { (name, value) ->
             append("export ").append(name).append('=').append(quote(value)).append('\n')
         }
@@ -58,16 +63,18 @@ class ShellSession {
     }
 
     /** Blocking. The exit code, or -1 when it could not run or was stopped. */
+    fun run(command: String, sink: (ShellLine) -> Unit): Int = run(command, exports.get(), sink)
+
     // Shizuku.newProcess rethrows remote failures as RuntimeException, and any failure belongs
     // in the transcript rather than in a crash.
     @Suppress("TooGenericExceptionCaught")
-    fun run(command: String, sink: (ShellLine) -> Unit): Int {
-        if (!ShizukuStateMachine.isRunning()) {
+    private fun run(command: String, exports: Map<String, String>, sink: (ShellLine) -> Unit): Int {
+        if (!hasServer()) {
             sink(ShellLine("Shizuku is not running.", ERROR))
             return -1
         }
         return try {
-            val process = Shizuku.newProcess(listOf("sh", "-c", script(command)))
+            val process = newProcess(listOf("sh", "-c", script(command, exports)))
 
             running = process
             // Separately, or a full pipe on one blocks the process.
@@ -93,15 +100,18 @@ class ShellSession {
     // The path is resolved by the shell, as the shell user, not by this app.
     @SuppressLint("SdCardPath")
     fun openInPreferredDirectory(): String {
-        if (ShizukuStateMachine.isRunning() && !cd("/sdcard")) cd(DEFAULT_CWD)
+        // Nobody was asked for this. An export can run a command of its own, such as TMOUT='a[$(id)]' in Android's sh.
+        if (hasServer() && !cd("/sdcard", exports = emptyMap())) cd(DEFAULT_CWD, exports = emptyMap())
         return cwd
     }
 
     /** Resolved by the shell, so `..`, `~` and symlinks are its business. */
-    fun cd(target: String): Boolean {
+    fun cd(target: String): Boolean = cd(target, exports.get())
+
+    private fun cd(target: String, exports: Map<String, String>): Boolean {
         val printed = StringBuilder()
         val code =
-            run("cd $target && pwd") { line ->
+            run("cd $target && pwd", exports) { line ->
                 if (line.kind == OUTPUT) printed.append(line.text).append('\n')
             }
         val resolved = printed.toString().trim()
@@ -118,7 +128,8 @@ class ShellSession {
 
     fun export(assignment: String): Boolean {
         val match = EXPORT.matchEntire(assignment) ?: return false
-        exports[match.groupValues[1]] = match.groupValues[2].trim().removeSurrounding("\"").removeSurrounding("'")
+        val value = match.groupValues[2].trim().removeSurrounding("\"").removeSurrounding("'")
+        val _ = exports.updateAndGet { it + (match.groupValues[1] to value) }
         return true
     }
 
