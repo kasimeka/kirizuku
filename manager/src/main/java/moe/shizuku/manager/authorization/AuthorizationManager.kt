@@ -171,7 +171,7 @@ object AuthorizationManager {
             PowerLevel.ROOT -> RootGrants.set(uid, packages, allowed)
             PowerLevel.ADB -> {
                 val _ = setGrantedAt(PowerLevel.ADB, uid, allowed)
-                RootGrants.sync()
+                if (RootGrants.hasRootServer() || allowed) RootGrants.sync() else RootGrants.adbRevoked(uid)
             }
         }
     }

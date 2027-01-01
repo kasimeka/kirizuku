@@ -167,10 +167,13 @@ internal object RootGrants {
         return read().allowed(apps.packagesByUid())
     }
 
-    /** Blocking. Root can do all that ADB can, so allowing root allows ADB with it. */
+    /**
+     * Blocking. Root can do all that ADB can, so allowing root allows ADB with it. Nothing is allowed while the app's
+     * signer cannot be read: nobody could tell later that it is still the same app.
+     */
     @Synchronized
     fun set(uid: Int, packages: Set<String>, allowed: Boolean) {
-        val signer = if (allowed) signerOf(uid, packages) else null
+        val signer = if (allowed) signerOf(uid, packages) ?: return else null
         prefs.edit { put(uid, RootChoice(allowed, packages, isTold = false, signer)) }
         if (allowed) {
             val _ = AuthorizationManager.setGrantedAt(PowerLevel.ADB, uid, true)
