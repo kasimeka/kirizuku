@@ -95,7 +95,8 @@ internal data class RootChoice(
         fun parse(stored: String): RootChoice? {
             val fields = stored.split(FIELD_MARK)
             if (fields.size != FIELDS) return null
-            val (allowed, told, packages, signedBy, adb) = fields
+            val (allowed, told, packages) = fields
+            val (signedBy, adb) = fields.takeLast(2)
             val signer = SignerSha256.parseOrNull(signedBy)
             if (allowed !in setOf(ALLOWED, DENIED) || told !in setOf(TOLD, UNTOLD)) return null
             if (adb !in setOf(WITH_ADB, "")) return null

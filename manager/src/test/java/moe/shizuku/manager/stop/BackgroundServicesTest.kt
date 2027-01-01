@@ -20,7 +20,7 @@ class BackgroundServicesTest {
             // The end of a hide, by a watch that asked when it was started.
             "HidingWatchService.armAlarm",
             // Whoever calls it asked.
-            "StartedServices.startInFront",
+            "PendingStarts.startInFront",
         )
 
     private val begins =

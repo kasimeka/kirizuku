@@ -726,10 +726,10 @@ private fun AppRow(state: AppsState, pi: PackageInfo, oneTime: Boolean) {
                 },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )
-            val otherLevel = state.otherLevel
+            val otherLevel = state.otherLevel.takeIf { !selectionMode && state.isOtherLevelShown(pi) }
             val otherAllowed = uid in state.otherAllowedUids
             val isDecided = granted || otherAllowed
-            if (otherLevel != null && isDecided && !selectionMode && state.isOtherLevelShown(pi)) {
+            if (otherLevel != null && isDecided) {
                 OtherLevelRow(otherLevel, otherAllowed) { state.changeOther(uid, it) }
             }
             if (expanded && processes.isNotEmpty()) {

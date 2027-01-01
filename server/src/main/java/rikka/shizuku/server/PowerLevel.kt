@@ -83,7 +83,7 @@ data class LevelDecisions(val adb: Decision, val root: Decision?) {
  * Whether this allows for good the app that [other] does: one whose signing key changed since is void at the next
  * start.
  */
-private fun Decision.isForTheSame(other: Decision.Allowed): Boolean =
+internal fun Decision.isForTheSame(other: Decision.Allowed): Boolean =
     this is Decision.Allowed && (signer == null || signer == other.signer)
 
 /**
