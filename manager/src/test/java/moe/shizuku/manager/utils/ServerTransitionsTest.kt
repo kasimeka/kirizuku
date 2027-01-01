@@ -1,5 +1,6 @@
 package moe.shizuku.manager.utils
 
+import moe.shizuku.manager.stop.StopMark
 import moe.shizuku.manager.utils.ShizukuStateMachine.State
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -52,6 +53,15 @@ class ServerTransitionsTest {
     fun `a restart that another user's stop called off brings no server back`() {
         val calledOff = State.STARTING.after(ServerInput.StoppedElsewhere)
         assertEquals(State.STOPPING, calledOff.after(ServerInput.BinderArrived))
+    }
+
+    /** The server ends kirizuku with Harakiri, which then cannot say any more that Shizuku stopped. */
+    @Test
+    fun `automation apps hear of a stop once, and with harakiri before kirizuku ends`() {
+        val stop = listOf(State.STOPPING, State.EXITING, State.STOPPED)
+        assertEquals(listOf(null, null, AnnouncedStatus.STOPPED), stop.map { it.announced(StopMark.STOP) })
+        assertEquals(AnnouncedStatus.STOPPED, State.EXITING.announced(StopMark.HARAKIRI))
+        assertEquals(AnnouncedStatus.RUNNING, State.RUNNING.announced(StopMark.NONE))
     }
 
     @Test

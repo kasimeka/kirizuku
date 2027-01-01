@@ -3,6 +3,7 @@ package moe.shizuku.manager.utils
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
+import moe.shizuku.manager.stop.StopMark
 import moe.shizuku.manager.utils.ShizukuStateMachine.State
 
 /** What the state machine is told. Whoever tells it says what happened, never which state to be in. */
@@ -90,6 +91,26 @@ internal fun stopsHere(from: State, to: State): Boolean =
             STOPPED,
             CRASHED -> false
         }
+
+/** What automation apps are told of a change; null for nothing. */
+internal enum class AnnouncedStatus(val wire: Int) {
+    STOPPED(0),
+    RUNNING(1),
+}
+
+/** The server ends this process before it exits after Harakiri, so that is said as it is sent away. */
+internal fun State.announced(mark: StopMark): AnnouncedStatus? =
+    when (this) {
+        RUNNING -> AnnouncedStatus.RUNNING
+        STOPPED,
+        CRASHED -> AnnouncedStatus.STOPPED
+        EXITING -> if (mark == StopMark.HARAKIRI) AnnouncedStatus.STOPPED else null
+        STARTING,
+        CALLED_OFF,
+        STOPPING,
+        SENT_AWAY,
+        PORT_CLOSING -> null
+    }
 
 private val ASKED_FOR = setOf(State.STARTING, State.CALLED_OFF, State.STOPPING, State.EXITING)
 

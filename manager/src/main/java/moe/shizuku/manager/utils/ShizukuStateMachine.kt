@@ -155,12 +155,7 @@ object ShizukuStateMachine {
 
         // The recorded transport is kept: a transient STOPPED mid-start would report a running server as Unknown.
         // The broadcast goes first and listeners are guarded, so none can cancel it (#80).
-        when (newState) {
-            RUNNING,
-            STOPPED,
-            CRASHED -> sendShizukuChangedBroadcast(newState)
-            else -> Unit
-        }
+        newState.announced(ShizukuSettings.getStopMark())?.let(::sendShizukuChangedBroadcast)
         tellEveryone(
             newState,
             redraw = {
@@ -172,15 +167,14 @@ object ShizukuStateMachine {
     }
 
     // For automation apps (MacroDroid, Tasker).
-    private fun sendShizukuChangedBroadcast(newState: State) {
-        val status = if (newState == RUNNING) 1 else 0
+    private fun sendShizukuChangedBroadcast(status: AnnouncedStatus) {
         val intent =
             Intent("${appContext.packageName}.SHIZUKU_CHANGED").apply {
-                putExtra("status", status)
+                putExtra("status", status.wire)
                 addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND)
             }
         runCatching { appContext.sendBroadcast(intent) }
-            .onSuccess { Log.event(StateMachineEvent(STATUS_BROADCAST_SENT, status = status)) }
+            .onSuccess { Log.event(StateMachineEvent(STATUS_BROADCAST_SENT, status = status.wire)) }
             .onFailure { noteFailure(STATUS_BROADCAST_FAILED, it) }
     }
 
