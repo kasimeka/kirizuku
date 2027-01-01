@@ -402,7 +402,7 @@ private fun AppHeader(app: AppDetail, copy: UserPackage) {
     SegmentedColumn {
         item {
             SegmentedListItem(
-                leadingContent = { AppIcon(app.packageName) },
+                leadingContent = { AppIcon(copy) },
                 headlineContent = { Text(app.label) },
                 supportingContent = { Text(line, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 trailingContent = {

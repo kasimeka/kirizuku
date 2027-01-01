@@ -200,6 +200,7 @@ import moe.shizuku.manager.ui.selection.SelectionTopBar
 import moe.shizuku.manager.ui.theme.LocalAmoledTheme
 import moe.shizuku.manager.ui.theme.LocalWatch
 import moe.shizuku.manager.users.UserId
+import moe.shizuku.manager.users.UserPackage
 
 private const val PROGRESS_HEIGHT_DP = 6
 
@@ -1751,7 +1752,7 @@ private fun RenderAppRow(
                         if (pinnable && pinId != null) {
                             PinAppButton(pinned = row.pinned, onClick = { onClick(pinId) })
                         }
-                        AppIcon(row.packageName)
+                        AppIcon(UserPackage(UserId(row.userId), row.packageName))
                     }
                 },
                 headlineContent = {

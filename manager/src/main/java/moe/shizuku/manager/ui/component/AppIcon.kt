@@ -1,6 +1,7 @@
 package moe.shizuku.manager.ui.component
 
 import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -23,6 +24,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import moe.shizuku.manager.users.InstalledPackages
+import moe.shizuku.manager.users.UserId
+import moe.shizuku.manager.users.UserPackage
+import moe.shizuku.manager.users.userPackageOrOwn
 
 private val IconSize = 40.dp
 private const val ICON_SIZE_PX = 96
@@ -39,22 +44,34 @@ private sealed interface LoadedIcon {
 @Composable
 fun AppIcon(pi: PackageInfo) {
     val packageManager = LocalContext.current.packageManager
-    AppIcon(pi.packageName) { pi.applicationInfo?.loadIcon(packageManager) }
+    AppIcon(pi.userPackageOrOwn()) { pi.applicationInfo?.loadIcon(packageManager) }
+}
+
+@Composable fun AppIcon(packageName: String) = AppIcon(UserPackage.own(packageName))
+
+@Composable
+fun AppIcon(app: UserPackage) {
+    val context = LocalContext.current
+    AppIcon(app) {
+        // Its own package manager first, which costs no call through Shizuku but may not see the app.
+        val info = InstalledPackages.local(context, app, 0) ?: InstalledPackages.one(context, app, 0)
+        info?.applicationInfo?.loadIcon(context.packageManager)
+    }
 }
 
 @Composable
-fun AppIcon(packageName: String) {
+private fun AppIcon(app: UserPackage, load: () -> Drawable?) {
     val packageManager = LocalContext.current.packageManager
-    AppIcon(packageName) { packageManager.getApplicationIcon(packageName) }
-}
-
-@Composable
-private fun AppIcon(packageName: String, load: () -> Drawable?) {
     val icon by
-        produceState<LoadedIcon>(LoadedIcon.Loading, packageName) {
+        produceState<LoadedIcon>(LoadedIcon.Loading, app) {
             value =
                 withContext(Dispatchers.IO) {
-                    runCatching { load()?.toBitmap(ICON_SIZE_PX, ICON_SIZE_PX)?.asImageBitmap() }
+                    runCatching {
+                            load()
+                                ?.let { packageManager.markedFor(app.user, it) }
+                                ?.toBitmap(ICON_SIZE_PX, ICON_SIZE_PX)
+                                ?.asImageBitmap()
+                        }
                         .getOrNull()
                         ?.let(LoadedIcon::Ready) ?: LoadedIcon.Missing
                 }
@@ -66,6 +83,13 @@ private fun AppIcon(packageName: String, load: () -> Drawable?) {
             Image(bitmap = shown.bitmap, contentDescription = null, modifier = Modifier.size(IconSize))
     }
 }
+
+/**
+ * With the mark that Android gives a profile's apps, such as a work profile's briefcase. Another person's user has
+ * none, and Android refuses to tell for some.
+ */
+private fun PackageManager.markedFor(user: UserId, icon: Drawable): Drawable =
+    if (user.isSelf()) icon else runCatching { getUserBadgedIcon(icon, user.handle()) }.getOrDefault(icon)
 
 @Composable
 private fun MissingAppIcon() {
