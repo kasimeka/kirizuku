@@ -442,13 +442,7 @@ object Hiding {
         }
 
         val saved = originals(signal)
-        signal.keys
-            // A redacted zero is not what the switch was; restoring it would leave the switch off.
-            .filter { key -> !isRedacted(key) && !saved.containsKey(key.id) }
-            .forEach { key ->
-                val current = readKey(key)
-                if (trustworthy(key, current)) saved[key.id] = current
-            }
+        signal.keys.filterNot { saved.containsKey(it.id) }.forEach { recordOriginal(it, saved) }
         writeOriginals(signal, saved)
 
         val written =
@@ -458,6 +452,16 @@ object Hiding {
                 wrote
             }
         return written.all { it }
+    }
+
+    private fun recordOriginal(key: SettingKey, saved: MutableMap<String, String?>) {
+        if (isRedacted(key)) {
+            // Off too, as the mark tells what is hidden here. Without an answer nothing is recorded.
+            if (key.id !in hiddenKeys()) askServerFor(key)?.let { saved[key.id] = it }
+            return
+        }
+        val current = readKey(key)
+        if (trustworthy(key, current)) saved[key.id] = current
     }
 
     /** A key that will not go back keeps its recorded value, so the restore is tried again. */
@@ -471,37 +475,40 @@ object Hiding {
     }
 
     private fun restoreKey(key: SettingKey, saved: MutableMap<String, String?>): Boolean {
-        if (!saved.containsKey(key.id)) return bringRedactedBack(key)
+        if (isRedacted(key)) return bringRedactedBack(key, saved)
+        if (!saved.containsKey(key.id)) return true
 
         val value = saved.remove(key.id)
-        val wanted = if (isRedacted(key)) value else valueAfterHiding(key, value, readKey(key))
-        val restored = writeBack(key, wanted)
+        val restored = writeBack(key, valueAfterHiding(key, value, readKey(key)))
         if (!restored) saved[key.id] = value
         return restored
     }
 
-    /** Redacted keys are never recorded, so the marker is the only sign they were hidden. */
-    private fun bringRedactedBack(key: SettingKey): Boolean {
-        if (!isRedacted(key) || key.id !in hiddenKeys()) return true
+    /** Where nobody could tell what a key was, its mark is the only sign that it was hidden. */
+    private fun bringRedactedBack(key: SettingKey, saved: MutableMap<String, String?>): Boolean {
+        if (key.id !in hiddenKeys() && !saved.containsKey(key.id)) return true
 
-        val visible = key.visible
-        val written = visible != null && writeKey(key, visible)
-        if (written) markHidden(key, false)
-        return written
+        val wanted = redactedAfterHiding(key, saved[key.id], askServerFor(key))
+        // Nothing to write where it was off before.
+        val isBack = wanted == null || wanted == key.hidden || writeKey(key, wanted)
+        if (isBack) {
+            val _ = saved.remove(key.id)
+            markHidden(key, false)
+        }
+        return isBack
     }
 
-    /** False only when a write would not take. A redacted key gets [SettingKey.visible], never a stored zero. */
+    private fun askServerFor(key: SettingKey): String? =
+        readAsServer(key.name)?.let { if (it == NEVER_SET) key.hidden else it }
+
+    /** False only when a write would not take. */
     private fun writeBack(key: SettingKey, value: String?): Boolean {
-        if (isRedacted(key) && key.visible == null) return true
-        if (!isRedacted(key) && !trustworthy(key, value)) {
+        if (!trustworthy(key, value)) {
             Signal.entries.firstOrNull { key in it.keys }?.let(::noteSkippedRestore)
             return true
         }
 
-        val restoreTo = if (isRedacted(key)) key.visible else value
-        val written = writeKey(key, restoreTo)
-        if (written) markHidden(key, false)
-        return written
+        return writeKey(key, value)
     }
 
     /** Puts back everything hidden, ends every hold, and ends the interval hidden for with [end]. */
@@ -615,6 +622,10 @@ internal fun valueAfterHiding(key: SettingKey, original: String?, current: Strin
             (original.orEmpty().split(':') + current.split(':')).filter { it.isNotEmpty() }.distinct().joinToString(":")
         else -> current
     }
+
+/** As [valueAfterHiding] for a key that Android hides from this app; null for an answer that nobody could give. */
+internal fun redactedAfterHiding(key: SettingKey, recorded: String?, current: String?): String? =
+    valueAfterHiding(key, recorded ?: key.visible, current)
 
 /** Whether [read] is the [written] value the platform kept. */
 internal fun sameSettingValue(readBack: ReadBack, read: String?, written: String?): Boolean =

@@ -56,6 +56,15 @@ class SettingValueTest {
     }
 
     @Test
+    fun `a switch that Android hides from the app goes back to what it was, off too`() {
+        val switch = SettingKey(SettingTable.GLOBAL, "adb_enabled", hidden = "0", visible = "1")
+        assertEquals("0", redactedAfterHiding(switch, recorded = "0", current = "0"))
+        assertEquals("1", redactedAfterHiding(switch, recorded = "1", current = "0"))
+        assertEquals("turned on meanwhile", "1", redactedAfterHiding(switch, recorded = "0", current = "1"))
+        assertEquals("nobody could say", "1", redactedAfterHiding(switch, recorded = null, current = null))
+    }
+
+    @Test
     fun `what somebody chose while it was hidden stays`() =
         assertEquals("opportunistic", valueAfterHiding(exact, original = "hostname", current = "opportunistic"))
 

@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.database.ContentObserver
 import android.net.Uri
-import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.annotation.StringRes
@@ -34,7 +33,6 @@ import moe.shizuku.manager.stop.stopShizuku
 import moe.shizuku.manager.utils.DebugSwitchState
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.ShizukuStateMachine
-import moe.shizuku.manager.utils.runShellCommand
 import rikka.shizuku.Shizuku
 
 /**
@@ -132,15 +130,12 @@ enum class CoreSwitch(
         }
     }
 
-    private fun readFromShell(key: String): Boolean? {
-        if (Looper.myLooper() == Looper.getMainLooper()) return null
-        val value = runCatching { runShellCommand("settings get global $key") }.getOrNull()?.trim()
-        return when (value) {
+    private fun readFromShell(key: String): Boolean? =
+        when (readAsServer(key)) {
             "1" -> true
             "0" -> false
             else -> null
         }
-    }
 
     companion object {
         fun platformSettingChanges(context: Context): Flow<Unit> =
