@@ -85,7 +85,7 @@ enum class HotspotRefusal {
 class WirelessPortHunt(
     context: Context,
     private val start: Start,
-    private val enabling: WirelessEnabling,
+    enabling: WirelessEnabling,
     private val promoteForHotspot: suspend () -> Unit = {},
     private val onForcing: () -> Unit = {},
     private val onWaitingForUnlock: () -> Unit = {},
@@ -109,6 +109,9 @@ class WirelessPortHunt(
 
     /** How Android took the request to turn wireless debugging on; null before it was asked. */
     private var asked: SettingWrite? = null
+
+    /** The user's from when Android refuses the request. */
+    @Volatile private var enabling: WirelessEnabling = enabling
 
     /** What the caller tried already, which may still listen without being adbd's. */
     @Volatile private var excluded = emptySet<Int>()
@@ -172,6 +175,8 @@ class WirelessPortHunt(
 
         // Without it _adb-tls-connect is never advertised. Best effort.
         val answer = appContext.writeGlobal("adb_wifi_enabled", "1")
+        val way = enabling.afterRequest(answer)
+        enabling = way
         cr.registerContentObserver(Settings.Global.getUriFor("adb_wifi_enabled"), false, watcher)
         if (closed) {
             val _ = runCatching { cr.unregisterContentObserver(watcher) }
@@ -179,7 +184,7 @@ class WirelessPortHunt(
         }
 
         // Discovery waits for the hotspot attempt: NsdManager never queries an interface that appeared later.
-        when (val way = enabling.afterRequest(answer)) {
+        when (way) {
             is WirelessEnabling.Requested -> {
                 onForcing()
                 val onFailFast: ((String) -> Unit)? =
