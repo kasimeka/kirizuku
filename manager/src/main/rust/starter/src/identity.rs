@@ -1,5 +1,7 @@
 //! Who runs the starter, and who the server it starts is to be.
 
+use core::ffi::CStr;
+
 use log::Errno;
 
 pub const ROOT_UID: u32 = 0;
@@ -43,6 +45,23 @@ impl Powers {
             (Caller::Shell, true) => Self::ShellFromRoot,
             (Caller::Root, false) => Self::Root,
             (Caller::Root, true) => Self::DroppedToShell,
+        }
+    }
+
+    /// What the server needs in place of what its starter has: an app's shell keeps its temporary files, here-documents
+    /// among them, in the app's own cache. Those of root's go where only root may write, or a process of the shell's
+    /// could put other commands in their place.
+    pub const fn environment(self) -> &'static [(&'static CStr, &'static CStr)] {
+        match self {
+            Self::Shell | Self::ShellFromRoot => &[],
+            Self::Root => &[(c"TMPDIR", c"/data/local")],
+            Self::DroppedToShell => &[
+                (c"TMPDIR", c"/data/local/tmp"),
+                (c"HOME", c"/"),
+                (c"LOGNAME", c"shell"),
+                (c"SHELL", c"/bin/sh"),
+                (c"USER", c"shell"),
+            ],
         }
     }
 }
@@ -134,6 +153,15 @@ mod tests {
         });
         assert_eq!(result, Err((DropStep::Groups, Errno(1))));
         assert_eq!(taken, [DropStep::Context, DropStep::BoundingSet, DropStep::Groups]);
+    }
+
+    #[test]
+    fn roots_temporary_files_are_out_of_the_shells_reach() {
+        let folder =
+            |powers: Powers| powers.environment().iter().find(|(name, _)| *name == c"TMPDIR").map(|&(_, at)| at);
+        assert_eq!(folder(Powers::Root), Some(c"/data/local"));
+        assert_eq!(folder(Powers::DroppedToShell), Some(c"/data/local/tmp"));
+        assert_eq!(folder(Powers::Shell), None);
     }
 
     #[test]

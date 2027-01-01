@@ -51,21 +51,6 @@ const fn build(api_level: Option<u32>) -> Build {
     if cfg!(feature = "jdwp") { Build::Debug { api_level } } else { Build::Release }
 }
 
-/// An app's shell keeps its temporary files, here-documents among them, in the app's own cache.
-const TEMPORARY_FILES: (&CStr, &CStr) = (c"TMPDIR", c"/data/local/tmp");
-
-/// What a shell of adbd's has in its environment and one of root's may not.
-const SHELL_ENVIRONMENT: [(&CStr, &CStr); 5] =
-    [TEMPORARY_FILES, (c"HOME", c"/"), (c"LOGNAME", c"shell"), (c"SHELL", c"/bin/sh"), (c"USER", c"shell")];
-
-const fn environment(powers: Powers) -> &'static [(&'static CStr, &'static CStr)] {
-    match powers {
-        Powers::Shell | Powers::ShellFromRoot => &[],
-        Powers::Root => &[TEMPORARY_FILES],
-        Powers::DroppedToShell => &SHELL_ENVIRONMENT,
-    }
-}
-
 pub fn run<'a>(args: impl Iterator<Item = &'a CStr> + Clone) -> ! {
     let logger = Logger::new(Process::Starter, app_version(), SPOOL);
     let unit = Logger::begin();
@@ -262,7 +247,7 @@ fn start_server(out: &Output, apk: &CStr, process: &AppProcess) -> Result<(Serve
 fn child(out: &Output, apk: &CStr, process: &AppProcess, report: &Fd) -> ! {
     IN_CHILD.store(true, Ordering::Relaxed);
     sys::detach();
-    for (name, value) in environment(process.powers()).iter().copied().chain([(c"CLASSPATH", apk)]) {
+    for (name, value) in process.powers().environment().iter().copied().chain([(c"CLASSPATH", apk)]) {
         if let Err(errno) = sys::setenv(name, value) {
             let _ = report.write_all(&Report::Environment(errno).encode());
             sys::exit_child(ExitCode::SetClasspath.code());
