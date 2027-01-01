@@ -17,6 +17,7 @@ import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.users.UserState
 import moe.shizuku.manager.users.Users
+import moe.shizuku.manager.users.ui.userName
 import moe.shizuku.manager.users.userPackageOrOwn
 
 private const val EXTRAS_MAX = 64
@@ -92,9 +93,10 @@ private class AppRow(val app: UserPackage, val label: String, val fields: LuaVal
 
 private fun listApps(context: Context): List<AppRow> {
     val self = UserId.self()
+    val installed = UserApps.installed(context, PackageManager.GET_ACTIVITIES).filter { !it.activities.isNullOrEmpty() }
+    // Reading the apps is what reads the users.
     val users = Users.known.value
-    return UserApps.installed(context, PackageManager.GET_ACTIVITIES)
-        .filter { !it.activities.isNullOrEmpty() }
+    return installed
         .map { info ->
             val app = info.userPackageOrOwn()
             val own = app.user == self
@@ -105,7 +107,7 @@ private fun listApps(context: Context): List<AppRow> {
                 label,
                 app.lua(
                     "own_user" to own.lua(),
-                    "user_name" to (user?.name ?: app.user.value.toString()).lua(),
+                    "user_name" to userName(context.resources, app.user, user?.name).lua(),
                     "user_state" to
                         when (user?.state) {
                             null,

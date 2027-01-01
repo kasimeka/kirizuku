@@ -902,6 +902,7 @@ function ui.drawer(props) end
 
 ---@class KiriInstalledApp : KiriApp
 ---@field own_user boolean
+---@field user_name string? Missing in kirizuku before 3.1.1.
 ---@field label string
 ---@field system boolean
 ---@field disabled boolean

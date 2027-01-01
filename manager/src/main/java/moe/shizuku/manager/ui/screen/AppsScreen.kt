@@ -127,6 +127,7 @@ import moe.shizuku.manager.ui.selection.SelectionTopBar
 import moe.shizuku.manager.ui.selection.selectionClicks
 import moe.shizuku.manager.users.InstalledPackages
 import moe.shizuku.manager.users.UserPackage
+import moe.shizuku.manager.users.Users
 import moe.shizuku.manager.users.ui.PackageChangesEffect
 import moe.shizuku.manager.users.ui.ownUserDefault
 import moe.shizuku.manager.users.ui.rememberUserField
@@ -192,6 +193,8 @@ private class AppsState(
         val expiries = withContext(Dispatchers.IO) { TemporaryGrants.expiries().orEmpty() }
         val loaded =
             withContext(Dispatchers.IO) {
+                // For the names on the rows and the User filter, both of which draw from Users.known.
+                val _ = Users.allOrNull()
                 runCatching { AuthorizationManager.getPackages(exclude = listOf(context.packageName)) }
                     .getOrDefault(emptyList())
                     .let { filterByServedUsers(it, servedUsers) }

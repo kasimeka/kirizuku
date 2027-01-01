@@ -8,6 +8,7 @@ import moe.shizuku.manager.users.InstalledPackages
 import moe.shizuku.manager.users.UserApps
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.Users
+import moe.shizuku.manager.users.ui.userName
 import moe.shizuku.manager.users.userPackageOrOwn
 
 internal fun appsApi(app: Context): ApiNamespace =
@@ -16,9 +17,11 @@ internal fun appsApi(app: Context): ApiNamespace =
             val request = args.page(LIST_ROWS_MAX)
             val installed = UserApps.installed(app, 0).sortedBy { it.packageName }
             val launcherless = InstalledPackages.launcherless(app, installed)
+            val users = Users.known.value
             installed.pageOf(request) { info ->
                 val copy = info.userPackageOrOwn()
                 copy.lua(
+                    "user_name" to userName(app.resources, copy.user, users[copy.user]?.name).lua(),
                     "own_user" to (copy.user == UserId.self()).lua(),
                     "label" to appLabel(app.packageManager, info).lua(),
                     "system" to info.has(ApplicationInfo.FLAG_SYSTEM).lua(),
@@ -36,7 +39,7 @@ internal fun appsApi(app: Context): ApiNamespace =
             copies.pageOf(request) { copy ->
                 val info = copy.info
                 copy.app.lua(
-                    "user_name" to (users[copy.app.user]?.name ?: copy.app.user.value.toString()).lua(),
+                    "user_name" to userName(app.resources, copy.app.user, users[copy.app.user]?.name).lua(),
                     "own_user" to (copy.app.user == UserId.self()).lua(),
                     "label" to appLabel(app.packageManager, info).lua(),
                     "system" to info.has(ApplicationInfo.FLAG_SYSTEM).lua(),
