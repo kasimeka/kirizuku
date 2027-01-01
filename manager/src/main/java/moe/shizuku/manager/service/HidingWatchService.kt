@@ -111,6 +111,8 @@ class HidingWatchService : Service() {
                     RotationLock.restore()
                 }
                 val _ = runCatching { context.stopService(intent) }
+                // Its offer to go on would do nothing.
+                context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
                 return
             }
 
