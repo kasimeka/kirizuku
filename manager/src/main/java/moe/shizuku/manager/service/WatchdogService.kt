@@ -52,6 +52,7 @@ import moe.shizuku.manager.receiver.StartNowDecision
 import moe.shizuku.manager.receiver.WatchdogAlarmReceiver
 import moe.shizuku.manager.receiver.decideStartNow
 import moe.shizuku.manager.start.AdbStartRun
+import moe.shizuku.manager.start.StartTransport
 import moe.shizuku.manager.start.applyPostStartToggles
 import moe.shizuku.manager.start.comesBackWith
 import moe.shizuku.manager.start.runningAsLabel
@@ -194,6 +195,7 @@ class WatchdogService : Service() {
                 CALLED_OFF,
                 STOPPING,
                 EXITING,
+                SENT_AWAY,
                 PORT_CLOSING -> {
                     delay(IN_FLIGHT_GRACE_MS)
                     if (!BackgroundPart.START.mayRunNow()) return@launch
@@ -435,9 +437,8 @@ class WatchdogService : Service() {
     }
 
     private suspend fun awaitStartEnd() {
-        val limit = if (ShizukuSettings.startsOverLoopback()) LOOPBACK_IN_FLIGHT_GRACE_MS else IN_FLIGHT_GRACE_MS
         var waited = 0L
-        while (waited < limit && AdbStartRun.startInProgress()) {
+        while (waited < StartTransport.START_MS_MAX && AdbStartRun.startInProgress()) {
             delay(START_END_POLL_MS)
             waited += START_END_POLL_MS
         }
@@ -620,8 +621,6 @@ class WatchdogService : Service() {
         private const val BINDER_GRACE_MS = 3000L
         private const val IN_FLIGHT_GRACE_MS = 90_000L
 
-        /** Loopback searches for its port for up to 130 s. */
-        private const val LOOPBACK_IN_FLIGHT_GRACE_MS = 140_000L
         private const val START_END_POLL_MS = 1_000L
 
         /** The server takes 6-12 s to answer after the starter reports it started. */
@@ -631,17 +630,15 @@ class WatchdogService : Service() {
         /** Two restarts within this are the same outage. */
         private const val RESTART_COOLDOWN_MS = 15_000L
 
-        /** Well past the longest legitimate restart (~2.5 min start plus checks): a claim nobody released. */
-        private const val STALE_RESTART_MS = 10 * 60_000L
+        /** Well past the longest restart with its checks: a claim nobody released. */
+        private const val STALE_RESTART_MS = 2 * StartTransport.START_MS_MAX
         private const val RECOVERY_POLL_MS = 30_000L
 
         /** Failed starts inside [BREAKER_WINDOW_MS] that mean the start itself is broken; as in ReShizukuX. */
         internal const val BREAKER_MAX_ATTEMPTS = 5
 
-        /**
-         * Must fit five of the slowest attempts: forced Loopback is ~3.5 min each (hotspot, 130 s search, poll). #302
-         */
-        internal const val BREAKER_WINDOW_MS = 20 * 60_000L
+        /** Fits that many of the slowest starts, with the poll between them; else it would never give up. #302 */
+        internal const val BREAKER_WINDOW_MS = BREAKER_MAX_ATTEMPTS * (StartTransport.START_MS_MAX + RECOVERY_POLL_MS)
 
         private val NOTIFICATION_ID_WATCHDOG = NotificationId.WATCHDOG.value
         private val NOTIFICATION_ID_CRASH = NotificationId.CRASHED.value

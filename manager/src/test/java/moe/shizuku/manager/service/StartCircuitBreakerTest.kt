@@ -1,5 +1,7 @@
 package moe.shizuku.manager.service
 
+import moe.shizuku.manager.start.StartTransport
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,18 +13,23 @@ import org.junit.Test
  * because the cost of getting it wrong is invisible: too eager and a phone that has not got its Wi-Fi back yet is cut
  * off, too patient and the loop the breaker exists to stop simply runs a little longer.
  *
- * The intervals below are the real ones the service passes in - five attempts inside the window it uses - and the poll
- * that feeds them is thirty seconds, so the timing used here is the timing that happens rather than a convenient round
- * number. The window is twenty minutes because the slowest real attempt, a forced no-network start, is about three
- * minutes with the poll after it; at the two minutes the service used before, five of those could never fit and the
- * breaker never opened (issue #302).
+ * The limits are the service's own, and the poll that feeds the breaker is thirty seconds.
  */
 class StartCircuitBreakerTest {
 
-    private fun breaker() = StartCircuitBreaker(maxAttempts = 5, windowMs = WINDOW_MS)
+    private fun breaker() = StartCircuitBreaker(WatchdogService.BREAKER_MAX_ATTEMPTS, WINDOW_MS)
 
     private companion object {
-        const val WINDOW_MS = 20 * 60_000L
+        const val WINDOW_MS = WatchdogService.BREAKER_WINDOW_MS
+    }
+
+    /** Else a phone that refuses every start is asked again and again for ever (#302). */
+    @Test
+    fun `starts that each wait for the user as long as they may still open it`() {
+        val breaker = breaker()
+        val asking = StartTransport.wirelessSearch(LOOPBACK, TURN_ON_SWITCH, beforeUnlock = false)
+        val opened = (0 until 5).map { breaker.record(it * (asking.limitMs + 30_000)) }
+        assertEquals(listOf(false, false, false, false, true), opened)
     }
 
     @Test

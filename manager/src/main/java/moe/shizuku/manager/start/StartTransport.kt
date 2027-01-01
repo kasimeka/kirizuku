@@ -146,4 +146,7 @@ object StartTransport {
 
     /** For the user to turn wireless debugging on. WorkManager ends a worker after ten minutes. */
     private const val SWITCH_BY_HAND_MS_MAX = 5 * 60_000L
+
+    /** The longest that one start takes: its longest search, and a minute for all that comes before and after. */
+    const val START_MS_MAX = SWITCH_BY_HAND_MS_MAX + 60_000L
 }
