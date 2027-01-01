@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
+import java.util.concurrent.atomic.AtomicReference
 import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
@@ -31,12 +32,11 @@ class WatchdogAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         // Doze batches alarms and a restart can redeliver one.
         val now = SystemClock.elapsedRealtime()
-        synchronized(FIRED_LOCK) {
-            if (lastFiredAt != 0L && now - lastFiredAt < DEBOUNCE_MS) {
-                Log.event(WatchdogServiceEvent(ALARM_REPEATED))
-                return
-            }
-            lastFiredAt = now
+        // Of two at once the second sees the first's time, and counts as the repeat.
+        val before = lastFiredAt.getAndUpdate { if (isRepeated(it, now)) it else now }
+        if (isRepeated(before, now)) {
+            Log.event(WatchdogServiceEvent(ALARM_REPEATED))
+            return
         }
 
         val app = context.applicationContext
@@ -88,9 +88,9 @@ class WatchdogAlarmReceiver : BroadcastReceiver() {
 
         private const val REQUEST_CODE = 9001
 
-        private val FIRED_LOCK = Any()
+        private val lastFiredAt = AtomicReference<Long?>(null)
 
-        @Volatile private var lastFiredAt = 0L
+        internal fun isRepeated(before: Long?, now: Long): Boolean = before != null && now - before < DEBOUNCE_MS
 
         internal fun pendingIntent(context: Context): PendingIntent =
             context.pendingBroadcast(REQUEST_CODE, Intent(context, WatchdogAlarmReceiver::class.java))

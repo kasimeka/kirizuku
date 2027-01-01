@@ -211,6 +211,10 @@ class RequestPermissionActivity : AppActivity() {
         dialog.window?.enableOverlayProtection()
         dialog.show()
         shownAtMs = SystemClock.elapsedRealtime()
+        // Comes with the first frame, which a slow phone draws late.
+        dialog.window?.decorView?.viewTreeObserver?.addOnWindowFocusChangeListener { hasFocus ->
+            if (hasFocus) shownAtMs = SystemClock.elapsedRealtime()
+        }
     }
 
     override fun onResume() {
