@@ -424,7 +424,7 @@ private fun LoopbackPage(onPickRoot: () -> Unit) {
     var running by remember { mutableStateOf(ShizukuStateMachine.isRunning()) }
     var usingLoopback by remember { mutableStateOf(ShizukuSettings.startsOverLoopback()) }
     var usingRoot by remember { mutableStateOf(ShizukuSettings.getStartMethod() == ShizukuSettings.StartMethod.ROOT) }
-    var wirelessOn by remember { mutableStateOf(EnvironmentUtils.isWirelessDebuggingEnabled()) }
+    var wirelessOn by remember { mutableStateOf(EnvironmentUtils.wirelessDebuggingState().mayBeOn) }
     var canWriteSecure by remember { mutableStateOf(context.canWriteSecureSettings()) }
     val miui = remember { runCatching { DeviceCompatibility.isMiui() }.getOrDefault(false) }
     val startStatus by StartStatusReporter.status.collectAsState()
@@ -442,7 +442,7 @@ private fun LoopbackPage(onPickRoot: () -> Unit) {
         running = ShizukuStateMachine.isRunning()
         usingLoopback = ShizukuSettings.startsOverLoopback()
         usingRoot = ShizukuSettings.getStartMethod() == ShizukuSettings.StartMethod.ROOT
-        wirelessOn = EnvironmentUtils.isWirelessDebuggingEnabled()
+        wirelessOn = EnvironmentUtils.wirelessDebuggingState().mayBeOn
         canWriteSecure = context.canWriteSecureSettings()
     }
 

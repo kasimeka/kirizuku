@@ -45,8 +45,8 @@ fun liveServerKind(): ServerKind {
  * moment Wi-Fi is switched off, while the connection still reads as up and the radio already reads disabling.
  */
 fun Context.liveAdbEnvironment(
-    usbDebugging: Boolean = EnvironmentUtils.isAdbEnabled(),
-    wirelessDebugging: Boolean = EnvironmentUtils.isWirelessDebuggingEnabled(),
+    usbDebugging: Boolean = EnvironmentUtils.usbDebuggingState().mayBeOn,
+    wirelessDebugging: Boolean = EnvironmentUtils.wirelessDebuggingState().mayBeOn,
 ): AdbEnvironment =
     AdbEnvironment(
         usbDebugging = usbDebugging,

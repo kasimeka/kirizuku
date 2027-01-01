@@ -211,7 +211,7 @@ class WirelessPortHunt(
         while (true) {
             delay(pauseMs)
             pauseMs = (pauseMs * 2).coerceAtMost(SCAN_PAUSE_MS_MAX)
-            val mayBeOn = EnvironmentUtils.wirelessDebuggingState() != OFF
+            val mayBeOn = EnvironmentUtils.wirelessDebuggingState().mayBeOn
             val known = state.value.found?.port?.takeIf { it !in excluded }
             if (!mayBeOn || (known != null && AdbStarter.isPortListening(known))) continue
             findWirelessPort(exclude = excluded)?.let { found(it, SCAN, ANSWERED) }

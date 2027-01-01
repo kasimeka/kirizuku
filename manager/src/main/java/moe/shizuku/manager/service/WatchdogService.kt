@@ -374,7 +374,7 @@ class WatchdogService : Service() {
             val tcpPort = Port.of(EnvironmentUtils.getAdbTcpPort())
             val usbMethod = restartMethod() == ShizukuSettings.StartMethod.USB
             // Only for USB: a wireless setup restarted over the TCP port would report itself as USB debugging.
-            if (usbMethod && tcpPort != null && EnvironmentUtils.isAdbEnabled()) {
+            if (usbMethod && tcpPort != null && EnvironmentUtils.usbDebuggingState().mayBeOn) {
                 pendingRestart = false
                 restart.route = DIRECT
                 val start = Start(USB, WATCHDOG_DIRECT)

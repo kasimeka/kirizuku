@@ -40,9 +40,9 @@ fun applyAdbWithoutDeveloperOptions(context: Context): Boolean {
         )
 
     // Only switches that are on are kept on: writing one on that was off restarts adbd, and a server started a moment
-    // ago dies with it. Android 17 hides both, and there they read as on, so they are written as they always were.
-    val usbOn = EnvironmentUtils.isAdbEnabled()
-    val wirelessOn = EnvironmentUtils.isWirelessDebuggingEnabled()
+    // ago dies with it. Android 17 hides both, and there they count as on, so they are written as they always were.
+    val usbOn = EnvironmentUtils.usbDebuggingState().mayBeOn
+    val wirelessOn = EnvironmentUtils.wirelessDebuggingState().mayBeOn
 
     // The flag first: turning it off from here does not clear the ADB settings, but if some
     // system build does clear them, the writes below still land after it.

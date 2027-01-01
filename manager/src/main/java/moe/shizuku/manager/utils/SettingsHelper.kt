@@ -36,7 +36,7 @@ object SettingsHelper {
         }
 
         // Read through the helper: the raw setting is redacted on Android 17.
-        if (EnvironmentUtils.isAdbEnabled()) {
+        if (EnvironmentUtils.usbDebuggingState().mayBeOn) {
             SettingsPage.Developer.WirelessDebugging.launch(context)
         } else SettingsPage.Developer.HighlightWirelessDebugging.launch(context)
     }

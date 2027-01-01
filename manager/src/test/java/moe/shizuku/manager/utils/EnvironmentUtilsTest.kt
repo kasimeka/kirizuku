@@ -43,6 +43,12 @@ class EnvironmentUtilsTest {
     }
 
     @Test
+    fun `a switch that nobody can read is neither on nor off`() {
+        assertEquals(listOf(true, false, null), DebugSwitchState.entries.map { it.isOnIfKnown })
+        assertEquals(listOf(true, false, true), DebugSwitchState.entries.map { it.mayBeOn })
+    }
+
+    @Test
     fun `all three debug settings are treated as unreadable on android 17`() {
         assertTrue(
             EnvironmentUtils.isDebugSwitchReadRedacted(

@@ -263,7 +263,7 @@ class AdbStartRun(
         val tcpPort = EnvironmentUtils.getAdbTcpPort()
         // A USB start exists to use the TCP port, so TCP mode off does not close it there.
         val portUnwanted = !ShizukuSettings.getTcpMode() && !usb
-        if (tcpPort > 0 && portUnwanted && !EnvironmentUtils.isWirelessDebuggingEnabled()) {
+        if (tcpPort > 0 && portUnwanted && EnvironmentUtils.wirelessDebuggingState() == OFF) {
             if (AdbStarter.stopTcp(tcpPort) == CLOSED) record.switched.add(TCP_PORT_CLOSED)
         }
         if (!usb || tcpPort > 0) return tcpPort
@@ -831,7 +831,7 @@ class AdbStartRun(
      * again. With Wi-Fi now, the 0->1 bounce makes it check.
      */
     private suspend fun bounceIfRefusedWithoutWifi() {
-        if (EnvironmentUtils.isWirelessDebuggingEnabled() && ClientWifi.isConnected(applicationContext)) {
+        if (EnvironmentUtils.wirelessDebuggingState().mayBeOn && ClientWifi.isConnected(applicationContext)) {
             bounceWirelessDebugging()
         }
     }

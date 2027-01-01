@@ -35,6 +35,8 @@ import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.authorization.AuthorizationManager
+import moe.shizuku.manager.manage.CoreSwitch
+import moe.shizuku.manager.manage.LabSwitch
 import moe.shizuku.manager.start.hasPermission
 import moe.shizuku.manager.start.hasWriteSecureSettings
 import moe.shizuku.manager.start.labelRes
@@ -124,7 +126,7 @@ private fun deviceLines(context: Context, input: DiagnosticsInput): List<Diagnos
     val adbPort = EnvironmentUtils.getAdbTcpPort()
     return listOf(
         R.string.diagnostics_write_secure to yesNo(context.hasWriteSecureSettings()),
-        R.string.wireless_debugging to context.onOff(EnvironmentUtils.isWirelessDebuggingEnabled()),
+        R.string.wireless_debugging to context.getString(LabSwitch.Look.of(CoreSwitch.WIRELESS_DEBUGGING.isOn()).label),
         R.string.tcp_port to if (adbPort > 0) adbPort.toString() else context.getString(R.string.diagnostics_closed),
         R.string.diagnostics_wifi to
             context.getString(

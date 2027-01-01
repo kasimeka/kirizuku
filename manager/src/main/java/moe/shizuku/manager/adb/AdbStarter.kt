@@ -69,7 +69,7 @@ object AdbStarter {
 
             // Only with USB debugging already on, or restarts get tied to a toggle that is off; and only for a USB
             // start, or a wireless one gets reported as USB debugging.
-            val usbDebugging = EnvironmentUtils.isAdbEnabled()
+            val usbDebugging = EnvironmentUtils.usbDebuggingState().mayBeOn
             val switchTo =
                 Port.of(ShizukuSettings.getTcpPort())?.takeIf { openTcpPort && usbDebugging && it != endpoint.port }
 

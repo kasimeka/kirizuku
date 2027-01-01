@@ -26,6 +26,7 @@ import moe.shizuku.manager.start.writeGlobalSetting
 import moe.shizuku.manager.stop.StopActivity
 import moe.shizuku.manager.stop.StopMark
 import moe.shizuku.manager.stop.stopShizuku
+import moe.shizuku.manager.utils.DebugSwitchState
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.runShellCommand
@@ -71,9 +72,9 @@ enum class CoreSwitch(
 
             WATCHDOG -> ShizukuSettings.getWatchdog()
 
-            DEVELOPER_OPTIONS -> readPlatformSwitch(EnvironmentUtils.isDeveloperOptionsSwitchOn())
-            USB_DEBUGGING -> readPlatformSwitch(EnvironmentUtils.isAdbEnabled())
-            WIRELESS_DEBUGGING -> readPlatformSwitch(EnvironmentUtils.isWirelessDebuggingEnabled())
+            DEVELOPER_OPTIONS -> readPlatformSwitch(EnvironmentUtils.developerOptionsState())
+            USB_DEBUGGING -> readPlatformSwitch(EnvironmentUtils.usbDebuggingState())
+            WIRELESS_DEBUGGING -> readPlatformSwitch(EnvironmentUtils.wirelessDebuggingState())
         }
 
     override fun offQuestion(context: Context): Intent? = if (this == SERVICE) StopActivity.intent(context) else null
@@ -117,12 +118,12 @@ enum class CoreSwitch(
     }
 
     /** On Android 17 [read] is a redacted 0: ask the shell, then this process's last write, else unknown. */
-    private fun readPlatformSwitch(read: Boolean): Boolean? {
+    private fun readPlatformSwitch(read: DebugSwitchState): Boolean? {
         val key = settingKey
         return if (key != null && EnvironmentUtils.isDebugSwitchReadRedacted(key)) {
             readFromShell(key) ?: redactedWrite
         } else {
-            read
+            read.isOnIfKnown
         }
     }
 

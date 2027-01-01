@@ -24,7 +24,20 @@ private const val SDK_REDACTING_DEBUG_SWITCHES = 37
 enum class DebugSwitchState {
     ON,
     OFF,
-    UNKNOWN,
+    UNKNOWN;
+
+    /** Also where nobody can tell. For what does no harm with the switch off; anything else asks for [ON]. */
+    val mayBeOn: Boolean
+        get() = this != OFF
+
+    /** Null where nobody can tell. */
+    val isOnIfKnown: Boolean?
+        get() =
+            when (this) {
+                ON -> true
+                OFF -> false
+                UNKNOWN -> null
+            }
 }
 
 // The one place every slice asks about the platform it runs on; splitting it would only scatter its callers.
@@ -68,16 +81,12 @@ object EnvironmentUtils {
 
     fun getBootCount(): Int = Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, -1)
 
-    /** The platform switch, unlike `isDeveloperOptionsEnabled`. Reads on where Android 17 redacts it. */
-    fun isDeveloperOptionsSwitchOn(): Boolean = debugSwitchState(DEVELOPMENT_SETTINGS_ENABLED) != OFF
+    /** The platform switch, unlike `isDeveloperOptionsEnabled`. */
+    fun developerOptionsState(): DebugSwitchState = debugSwitchState(DEVELOPMENT_SETTINGS_ENABLED)
 
-    /** Assumed on where Android 17 redacts it. */
-    fun isAdbEnabled(): Boolean = debugSwitchState(Settings.Global.ADB_ENABLED) != OFF
+    fun usbDebuggingState(): DebugSwitchState = debugSwitchState(Settings.Global.ADB_ENABLED)
 
     fun wirelessDebuggingState(): DebugSwitchState = debugSwitchState(ADB_WIFI_ENABLED)
-
-    /** Unknown counts as on. */
-    fun isWirelessDebuggingEnabled(): Boolean = wirelessDebuggingState() != OFF
 
     internal fun platformDebugSwitchState(
         key: String,
