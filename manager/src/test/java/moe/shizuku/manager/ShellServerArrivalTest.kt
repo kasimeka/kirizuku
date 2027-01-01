@@ -6,12 +6,16 @@ import java.lang.reflect.Proxy
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import rikka.shizuku.protocol.BinderDelivery
+import rikka.shizuku.protocol.Protocol
 
 class ShellServerArrivalTest {
-    private fun binder(alive: Boolean): IBinder =
+    private fun binder(alive: Boolean, descriptor: String = Protocol.DESCRIPTOR): IBinder =
         Proxy.newProxyInstance(javaClass.classLoader, arrayOf(IBinder::class.java)) { _, method, _ ->
-            check(method.name == "pingBinder") { "${method.name} was not expected" }
-            alive
+            when (method.name) {
+                "pingBinder" -> alive
+                "getInterfaceDescriptor" -> descriptor
+                else -> error("${method.name} was not expected")
+            }
         } as IBinder
 
     private fun check(
@@ -25,6 +29,7 @@ class ShellServerArrivalTest {
     fun `a server of the shell's arrives with a binder that answers`() {
         check(true, binder(alive = true))
         check(false, binder(alive = false))
+        check(false, binder(alive = true, descriptor = ""))
         check(false, delivered = null)
     }
 

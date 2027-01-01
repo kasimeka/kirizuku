@@ -23,6 +23,7 @@ import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuManager
 import rikka.shizuku.ShizukuProvider
 import rikka.shizuku.protocol.BinderDelivery
+import rikka.shizuku.protocol.Protocol
 import rikka.shizuku.protocol.UserServiceHandover
 import rikka.shizuku.protocol.deliveredBinder
 import rikka.shizuku.protocol.deliveryBundle
@@ -32,7 +33,9 @@ import rikka.shizuku.server.ktx.workerHandler
  * Whether a call brings a server of the shell's. Any process of the shell's may call, so one without a server is none.
  */
 internal fun isShellServerArriving(method: String, callingUid: Int, delivered: () -> IBinder?): Boolean =
-    method == BinderDelivery.METHOD_SEND_BINDER && callingUid == Process.SHELL_UID && delivered()?.pingBinder() == true
+    method == BinderDelivery.METHOD_SEND_BINDER &&
+        callingUid == Process.SHELL_UID &&
+        delivered()?.let { it.pingBinder() && it.interfaceDescriptor == Protocol.DESCRIPTOR } == true
 
 class ShizukuManagerProvider : ShizukuProvider() {
 
