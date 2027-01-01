@@ -3,6 +3,9 @@ package moe.shizuku.manager.receiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ext.store.ExtensionHost
@@ -15,12 +18,23 @@ import moe.shizuku.manager.start.reapplyAdbWithoutDeveloperOptionsIfEnabled
 import moe.shizuku.manager.stop.BackgroundPart
 import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.utils.EnvironmentUtils
+import moe.shizuku.manager.utils.guardedScope
 
 class BootCompleteReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        when (intent.action) {
-            Intent.ACTION_LOCKED_BOOT_COMPLETED -> onLockedBoot(context)
-            Intent.ACTION_BOOT_COMPLETED -> onBootCompleted(context)
+        val onBoot =
+            when (intent.action) {
+                Intent.ACTION_LOCKED_BOOT_COMPLETED -> ::onLockedBoot
+                Intent.ACTION_BOOT_COMPLETED -> ::onBootCompleted
+                else -> return
+            }
+        val pending = goAsync()
+        bootScope.launch {
+            try {
+                putBackThenStart({ reapplyAdbWithoutDeveloperOptionsIfEnabled(context) }) { onBoot(context) }
+            } finally {
+                pending.finish()
+            }
         }
     }
 
@@ -39,10 +53,6 @@ class BootCompleteReceiver : BroadcastReceiver() {
      */
     private fun onLockedBoot(context: Context) {
         Log.event(BootEvent(LOCKED_BOOT_COMPLETED))
-
-        // Settings.Global writes go to the system, not to this app's storage, so they do not
-        // depend on the unlock, and the toggles they put back are what a start needs first.
-        reapplyAdbWithoutDeveloperOptionsIfEnabled(context)
 
         val startOnBoot = ShizukuSettings.startsOnBoot()
         when (
@@ -76,10 +86,6 @@ class BootCompleteReceiver : BroadcastReceiver() {
     private fun onBootCompleted(context: Context) {
         Log.event(BootEvent(BOOT_COMPLETED))
 
-        // A reboot clears the ADB toggles, so the setting that keeps them on has to be put
-        // back before anything tries to use them.
-        reapplyAdbWithoutDeveloperOptionsIfEnabled(context)
-
         // The receiver is enabled by either start on boot or ADB without Developer options,
         // so its presence says nothing about this setting; ask the setting itself.
         if (ShizukuSettings.startsOnBoot()) {
@@ -99,4 +105,15 @@ class BootCompleteReceiver : BroadcastReceiver() {
         // call checks the setting itself, so it is safe to make either way.
         WatchdogAlarmReceiver.schedule(context)
     }
+}
+
+private val bootScope = guardedScope(Dispatchers.Main.immediate)
+
+/**
+ * A reboot clears the ADB toggles, which a start needs first. [putBack] is off the main thread, where a write may go
+ * through the server or root, and needs no unlock: it writes to the system, not to this app's storage.
+ */
+internal suspend fun putBackThenStart(putBack: () -> Unit, start: () -> Unit) {
+    withContext(Dispatchers.IO) { putBack() }
+    start()
 }

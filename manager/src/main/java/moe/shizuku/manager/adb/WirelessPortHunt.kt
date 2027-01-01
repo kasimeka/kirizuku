@@ -260,6 +260,13 @@ class WirelessPortHunt(
             val km = appContext.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
             if (km.isKeyguardLocked) {
                 onWaitingForUnlock()
+                val askAgain = {
+                    val _ = scope.launch {
+                        appContext.writeGlobalSetting("adb_wifi_enabled", 1)
+                        // A refused write changes nothing, which tells nobody either.
+                        if (enabling is WirelessEnabling.Toggle) giveUpOnAuthorization()
+                    }
+                }
                 val receiver =
                     object : BroadcastReceiver() {
                         override fun onReceive(context: Context, intent: Intent) {
@@ -268,7 +275,7 @@ class WirelessPortHunt(
                                 val _ = runCatching { appContext.unregisterReceiver(this) }
                                 unlockReceiver = null
                             }
-                            appContext.writeGlobalSetting("adb_wifi_enabled", 1)
+                            askAgain()
                         }
                     }
                 unlockReceiver = receiver
