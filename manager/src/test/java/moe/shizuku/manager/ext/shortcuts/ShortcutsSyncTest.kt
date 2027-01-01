@@ -4,6 +4,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import moe.shizuku.manager.FakePreferences
+import moe.shizuku.manager.ext.manifest.ExtensionId
+import moe.shizuku.manager.stop.StopMark
 import moe.shizuku.manager.utils.Shell
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -103,6 +105,16 @@ class ShortcutsSyncTest {
                 looks.trySend(Unit)
             }
         assertEquals(1, phone.putsWhileWatched(looks))
+    }
+
+    @Test
+    fun `after a stop no buttons are taken, as nobody is left to put the delay back`() {
+        val id = checkNotNull(ExtensionId.parse("shots"))
+        val active = mapOf(id to setOf(ShortcutEvent.POWER_VOLUME_DOWN))
+        assertEquals(
+            listOf(StopMark.NONE),
+            StopMark.entries.filter { takenEvents(active, it).isNotEmpty() },
+        )
     }
 
     @Test

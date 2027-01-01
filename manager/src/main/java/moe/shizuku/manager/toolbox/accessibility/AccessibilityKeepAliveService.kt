@@ -71,10 +71,6 @@ class AccessibilityKeepAliveService : Service() {
                     Log.event(AccessibilityListEvent(KEEP_ALIVE_START_FAILED, ErrorClass.of(it)))
                 }
         }
-
-        fun stop(context: Context) {
-            context.endService(AccessibilityKeepAliveService::class.java)
-        }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

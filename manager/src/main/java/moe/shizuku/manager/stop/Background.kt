@@ -9,6 +9,7 @@ import moe.shizuku.manager.ext.foreground.ForegroundListeners
 import moe.shizuku.manager.ext.foreground.ForegroundService
 import moe.shizuku.manager.ext.settings.SettingWatchers
 import moe.shizuku.manager.ext.settings.SettingsWatchService
+import moe.shizuku.manager.ext.shortcuts.ShortcutService
 import moe.shizuku.manager.ext.shortcuts.Shortcuts
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.manage.HidingLists
@@ -78,7 +79,9 @@ internal object Background {
         }
         if (!BackgroundPart.WATCHDOG.mayRunNow()) WatchdogService.withdrawNotices(context)
         HidingWatchService.refresh(context)
-        Shortcuts.refresh(context)
+        ShortcutService.refresh(context)
+        // Here and not later: once the server is gone the phone's own delay cannot be put back.
+        val _ = Shortcuts.syncSystemActions(context)
         ForegroundService.refresh(context)
         SettingsWatchService.refresh(context)
         AccessibilityKeepAliveService.refresh(context)

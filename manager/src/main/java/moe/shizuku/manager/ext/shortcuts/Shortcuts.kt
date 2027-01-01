@@ -4,8 +4,11 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import kotlin.concurrent.thread
+import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.store.ExtensionHost
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.StopMark
 import moe.shizuku.manager.storage.Area
 import moe.shizuku.manager.storage.Keeping
 import moe.shizuku.manager.storage.KeyRule
@@ -71,11 +74,15 @@ internal object Shortcuts {
     @Synchronized
     fun syncSystemActions(context: Context): List<SystemAction.Change> {
         if (!ShizukuStateMachine.isRunning()) return emptyList()
-        val taken = active(context).values.flatten().toSet()
+        val taken = takenEvents(active(context), ShizukuSettings.getStopMark())
         val before = STORED_SYSTEM_ACTIONS.open(context)
         return SystemAction.entries.mapNotNull { sync(it, it.event in taken, before, ShizukuShell) }
     }
 }
+
+/** None after a stop, which leaves nobody who would put the phone's own delay back. */
+internal fun takenEvents(active: Map<ExtensionId, Set<ShortcutEvent>>, mark: StopMark): Set<ShortcutEvent> =
+    if (BackgroundPart.SHORTCUTS.mayRun(mark)) active.values.flatten().toSet() else emptySet()
 
 internal fun eventsOf(wires: Set<*>?): Set<ShortcutEvent> =
     wires.orEmpty().mapNotNull { ShortcutEvent.parse(it as? String) }.toSet()
