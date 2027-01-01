@@ -31,7 +31,7 @@ class RedrawWidgetsTest {
         assertEquals(declared.sorted(), WIDGETS.map { it::class.java.simpleName }.sorted())
     }
 
-    @Test
+    @Test(timeout = 10_000)
     fun `what was read last is drawn last`() {
         val switch = Any()
         val shown = Collections.synchronizedList(mutableListOf<Boolean?>())

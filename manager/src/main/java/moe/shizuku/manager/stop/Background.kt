@@ -44,6 +44,7 @@ internal object Background {
     /** Starts each part that is on and may run, and ends the others. Runs shell commands: not on main. */
     @Synchronized
     fun settle(context: Context) {
+        if (!BackgroundPart.WATCHDOG.mayRunNow()) WatchdogAlarmReceiver.cancel(context)
         // The unlock starts them.
         if (!context.isUserUnlockedCompat()) return
         if (ShizukuSettings.getWatchdog() && BackgroundPart.WATCHDOG.mayRunNow()) {

@@ -43,10 +43,16 @@ class AdbPairingAccessibilityService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
 
-    private var pairing = false
+    private enum class Phase {
+        WAITING,
+        PAIRING,
 
-    /** The dialog can stay open after a pair, but must not be read again. */
-    private var paired = false
+        /** The dialog can stay open after a pair, but must not be read again. */
+        PAIRED,
+    }
+
+    /** Changed by the pairing's own thread too. */
+    @Volatile private var phase = Phase.WAITING
 
     /** So dialog refreshes don't retry the code that failed. */
     private var lastAttempt: String? = null
@@ -69,12 +75,12 @@ class AdbPairingAccessibilityService : AccessibilityService() {
         get() = EnvironmentUtils.isWatch()
 
     private val dialogHandled
-        get() = pairing || paired
+        get() = phase != Phase.WAITING
 
     override fun onServiceConnected() {
         super.onServiceConnected()
 
-        paired = false
+        if (phase == Phase.PAIRED) phase = Phase.WAITING
         driveDone = false
         wirelessOpened = false
         driveAttempts = 0
@@ -114,7 +120,7 @@ class AdbPairingAccessibilityService : AccessibilityService() {
         leaveWhenAbandoned()
     }
 
-    private val leave = Runnable { if (!pairing) disableSelf() }
+    private val leave = Runnable { if (phase != Phase.PAIRING) disableSelf() }
 
     /** From the last thing the user or the service did here. */
     private fun leaveWhenAbandoned() {
@@ -386,7 +392,7 @@ class AdbPairingAccessibilityService : AccessibilityService() {
     // The pairing outlives this service by design: it ends by disabling the service itself.
     @OptIn(DelicateCoroutinesApi::class)
     private fun pair(dialog: PairingDialog) {
-        pairing = true
+        phase = Phase.PAIRING
 
         GlobalScope.launch(Dispatchers.IO) {
             val record = Pairing(ACCESSIBILITY)
@@ -460,14 +466,13 @@ class AdbPairingAccessibilityService : AccessibilityService() {
             replaceInFlight = true,
         )
 
-        paired = true
-        pairing = false
+        phase = Phase.PAIRED
         // The app switches the service back on when a new pairing is asked for.
         disableSelf()
     }
 
     private fun finish(message: String) {
-        pairing = false
+        phase = Phase.WAITING
         if (!isTelevision) leaveWhenAbandoned()
         StartStatusReporter.failed(message, PAIRING)
         toast(message)
@@ -499,7 +504,7 @@ class AdbPairingAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         // Tells a service switched off (this line) from one whose process died (a crash entry instead).
-        Log.event(PairingEvent(if (paired) ACCESSIBILITY_UNBOUND_PAIRED else ACCESSIBILITY_UNBOUND))
+        Log.event(PairingEvent(if (phase == Phase.PAIRED) ACCESSIBILITY_UNBOUND_PAIRED else ACCESSIBILITY_UNBOUND))
         if (instance === this) instance = null
         handler.removeCallbacksAndMessages(null)
         return super.onUnbind(intent)
