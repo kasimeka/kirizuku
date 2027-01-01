@@ -236,26 +236,25 @@ private class HomeState(
     var transport by mutableStateOf("")
 
     /**
-     * The same call the tiles use, read back so the button shows what the platform ended up with. With Shizuku stopped
-     * the redacted read has no answer, so a tap flips what the button shows rather than doing nothing.
+     * The same call the tiles use, read back so the button shows what the platform ended up with. What was tapped
+     * counts, and not what the switch is by now: it may have changed since, or while the question was open.
      */
-    private fun toggleSwitch(switch: DebugSwitch) {
-        val shown = switches.getValue(switch)
+    private fun setSwitch(switch: DebugSwitch, isOn: Boolean) {
         scope.launch {
             val now =
                 withContext(Dispatchers.IO) {
-                    val current = switch.lab.isOn() ?: shown
-                    switch.lab.apply(context, !current)
+                    val _ = switch.lab.apply(context, isOn)
                     switch.lab.isOn()
                 }
-            switches[switch] = now ?: shown
+            switches[switch] = now ?: !isOn
             switch.lab.announce(context, now)
         }
     }
 
     fun offerSwitch(switch: DebugSwitch) {
+        val isShownOn = switches.getValue(switch)
         val losses =
-            if (switches.getValue(switch)) {
+            if (isShownOn) {
                 context
                     .liveAdbEnvironment(
                         switches.getValue(USB_DEBUGGING),
@@ -268,13 +267,13 @@ private class HomeState(
         if (losses.isNotEmpty()) {
             pendingStopToggle = switch to losses
         } else {
-            toggleSwitch(switch)
+            setSwitch(switch, !isShownOn)
         }
     }
 
     fun confirmStopToggle(switch: DebugSwitch) {
         pendingStopToggle = null
-        toggleSwitch(switch)
+        setSwitch(switch, isOn = false)
     }
 
     /** An unreadable switch keeps the state its button already shows. */
