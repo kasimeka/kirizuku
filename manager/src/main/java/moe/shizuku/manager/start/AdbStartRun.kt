@@ -840,8 +840,7 @@ class AdbStartRun(
      * SettingsProvider does not notify on writing the same value, so 1 over 1 never restarts adbd's wireless server.
      */
     private suspend fun bounceWirelessDebugging() {
-        // By this app alone: a server that turned it off would end with it, and nobody be left to turn it on again.
-        if (!applicationContext.putSetting(GLOBAL, "adb_wifi_enabled", "0")) return
+        if (!WirelessDebuggingRequest.turnOff(applicationContext).took) return
         record.switched.add(WIRELESS_DEBUGGING_BOUNCED)
         try {
             delay(BOUNCE_MS)

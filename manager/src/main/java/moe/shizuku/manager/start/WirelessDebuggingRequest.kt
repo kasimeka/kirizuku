@@ -183,7 +183,7 @@ object WirelessDebuggingRequest {
             val now = ClientWifi.isConnected(context)
             if (now && !connected) {
                 start.wifiWaitAsks = (start.wifiWaitAsks ?: 0) + 1
-                turnOff(context, start)
+                if (!turnOff(context).took) start.wirelessWriteFailed = true
                 try {
                     delay(BOUNCE_MS)
                 } finally {
@@ -231,10 +231,8 @@ object WirelessDebuggingRequest {
     }
 
     /** By this app or root: a server that turned it off could end with it, and nobody be left to turn it on again. */
-    private fun turnOff(context: Context, start: Start) {
-        val written = context.writeSetting(GLOBAL, KEY_WIFI_ENABLED, "0", isKept = null, endsServer = { true })
-        if (!written.took) start.wirelessWriteFailed = true
-    }
+    internal fun turnOff(context: Context): SettingWrite =
+        context.writeSetting(GLOBAL, KEY_WIFI_ENABLED, "0", isKept = null, endsServer = { true })
 
     private fun turnOn(context: Context, start: Start) {
         // Not read back: Android turns it off again within moments, which the writes are there to outlast.
