@@ -471,6 +471,15 @@ class StartTransportTest {
     }
 
     @Test
+    fun `a start over the TCP port turns wireless debugging off only where USB debugging keeps adbd up`() {
+        fun isNeeded(isUsbOn: Boolean?, viaTcp: Boolean = true, overLoopback: Boolean = false) =
+            StartTransport.needsWirelessOn(viaTcp, overLoopback) { isUsbOn }
+        assertEquals(listOf(false, true, true), listOf(true, false, null).map { isNeeded(it) })
+        assertEquals(true, isNeeded(isUsbOn = true, viaTcp = false))
+        assertEquals(true, isNeeded(isUsbOn = true, overLoopback = true))
+    }
+
+    @Test
     fun `nothing recorded is nothing remembered`() {
         assertEquals(
             StartTransport.RememberedPort.None,

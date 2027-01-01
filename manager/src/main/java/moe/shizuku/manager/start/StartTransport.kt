@@ -92,6 +92,13 @@ object StartTransport {
             ROOT -> false
         }
 
+    /**
+     * Whether wireless debugging has to stay on for the server that was just started: Loopback searches by it, and
+     * adbd, which the server dies with, runs while one of the two switches is on, over whichever port it came.
+     */
+    internal fun needsWirelessOn(viaTcp: Boolean, overLoopback: Boolean, isUsbDebuggingOn: () -> Boolean?): Boolean =
+        !viaTcp || overLoopback || !keepsAdbdUp(isUsbDebuggingOn())
+
     enum class PortSource(val label: String) {
         TCP_PORT_PROPERTY("TCP port property"),
         TLS_PROPERTY("service.adb.tls.port"),

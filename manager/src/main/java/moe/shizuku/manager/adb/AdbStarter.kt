@@ -21,6 +21,7 @@ import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.Start
 import moe.shizuku.manager.log.TcpPortClose
 import moe.shizuku.manager.log.TcpPortCloseOutcome
+import moe.shizuku.manager.manage.CoreSwitch
 import moe.shizuku.manager.start.MAX_FRESH_PORT_SEARCHES
 import moe.shizuku.manager.start.RootServerStaysException
 import moe.shizuku.manager.start.StartTransport
@@ -120,8 +121,11 @@ object AdbStarter {
         val viaTcp = !active.isWirelessDebugging
         val activePort = active.port.value
         ShizukuSettings.setLastAdbTransport(if (viaTcp) TCP else TLS)
-        // Over the TCP port wireless debugging no longer carries the server; Loopback still needs the toggle.
-        if (viaTcp && ShizukuSettings.getAutoDisableWirelessDebugging() && !ShizukuSettings.startsOverLoopback()) {
+        val isNeeded =
+            StartTransport.needsWirelessOn(viaTcp, ShizukuSettings.startsOverLoopback()) {
+                CoreSwitch.USB_DEBUGGING.isOn()
+            }
+        if (ShizukuSettings.getAutoDisableWirelessDebugging() && !isNeeded) {
             val disabled = context.writeGlobalSetting("adb_wifi_enabled", 0)
             start.switched.add(if (disabled) WIRELESS_DEBUGGING_OFF_AFTER else WIRELESS_DEBUGGING_OFF_AFTER_FAILED)
         }
