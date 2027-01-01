@@ -90,6 +90,8 @@ pub struct Progress<'a> {
     pub uid: Option<u32>,
     /// Whether the server was to run without root's powers.
     pub dropped: Option<bool>,
+    /// Whether `KernelSU`, where there is one, keeps a dropped server from becoming root again.
+    pub ksu_no_escape: Option<bool>,
     pub package: Option<&'a [u8]>,
     pub stdout_log: Option<&'a [u8]>,
     pub apk_path: Option<&'a [u8]>,
@@ -148,6 +150,7 @@ impl Event for StarterRun<'_> {
         let progress = self.progress;
         out.number("uid", progress.uid.map(u64::from));
         out.flag("dropped", progress.dropped);
+        out.flag("ksu_no_escape", progress.ksu_no_escape);
         if let Some(old) = progress.old_servers {
             out.number("old_servers_found", u64::from(old.found));
             out.number("old_servers_killed", u64::from(old.killed));
@@ -230,6 +233,7 @@ mod tests {
         Progress {
             uid: Some(2000),
             dropped: Some(false),
+            ksu_no_escape: Some(false),
             package: Some(b"moe.shizuku.privileged.api"),
             stdout_log: Some(b"/storage/emulated/0/Android/data/moe.shizuku.privileged.api/files/starter.log"),
             apk_path: Some(b"/data/app/~~t/moe.shizuku.privileged.api-h/base.apk"),

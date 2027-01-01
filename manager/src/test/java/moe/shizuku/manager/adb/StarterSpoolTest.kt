@@ -68,6 +68,7 @@ class StarterSpoolTest {
                 StarterRun(
                     uid = 2000,
                     dropped = false,
+                    ksuNoEscape = false,
                     oldServersFound = 2,
                     oldServersKilled = 1,
                     oldServersUnkillable = 1,

@@ -85,6 +85,26 @@ fn write_file(path: &CStr, bytes: &[u8]) -> Result<(), Errno> {
     if fd < 0 { Err(errno()) } else { Fd(fd).write_all(bytes) }
 }
 
+/// Has KernelSU refuse this process, and all that it starts, a way back to root: its `su` goes by the app that started
+/// the server, whatever user that became. None when the kernel has no KernelSU to ask, else whether it agreed, which one
+/// older than its version 3 does not. `run-as` keeps working.
+pub fn give_up_kernelsu() -> Option<bool> {
+    /// `KSU_INSTALL_MAGIC1` and `2` of KernelSU's `uapi/supercall.h`. Any other kernel refuses a reboot it does not
+    /// know the first number of.
+    const MAGIC: [libc::c_ulong; 2] = [0xDEAD_BEEF, 0xCAFE_BABE];
+    /// `KSU_IOCTL_DISABLE_ESCAPE_TO_ROOT`, which is `_IO('K', 21)`.
+    const DISABLE_ESCAPE_TO_ROOT: c_int = 0x4B15;
+    let mut driver: c_int = -1;
+    // SAFETY: KernelSU writes one descriptor to `driver`, and no other kernel writes anything.
+    unsafe { libc::syscall(libc::SYS_reboot, MAGIC[0], MAGIC[1], 0 as libc::c_ulong, &raw mut driver) };
+    if driver < 0 {
+        return None;
+    }
+    let driver = Fd(driver);
+    // SAFETY: `driver.0` is an open descriptor, and the request takes no memory.
+    Some(unsafe { libc::ioctl(driver.0, DISABLE_ESCAPE_TO_ROOT, 0) } == 0)
+}
+
 /// Takes one step from root to the shell user.
 pub fn take_drop_step(step: DropStep) -> Result<(), Errno> {
     match step {

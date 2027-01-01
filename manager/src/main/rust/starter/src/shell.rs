@@ -143,6 +143,10 @@ pub fn run<'a>(args: impl Iterator<Item = &'a CStr> + Clone) -> ! {
         // Only once a new one can be started in their place.
         progress.old_servers = Some(kill_old_servers(&out));
         out.say(Say::Starting);
+        if powers == Powers::DroppedToShell {
+            // Here and not in the child, as only the starter writes a record.
+            progress.ksu_no_escape = sys::give_up_kernelsu();
+        }
         let process = AppProcess::new(&apk_path, Abi::CURRENT, build(logger.environment().api_level), powers);
         match start_server(&out, apk, &process) {
             Ok((server, exec_failure)) => {

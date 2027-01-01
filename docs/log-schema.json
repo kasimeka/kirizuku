@@ -1748,6 +1748,10 @@
                 "type": "boolean",
                 "required": false
             },
+            "ksu_no_escape": {
+                "type": "boolean",
+                "required": false
+            },
             "old_servers_found": {
                 "type": "integer",
                 "required": false

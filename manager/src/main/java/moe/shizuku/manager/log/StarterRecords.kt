@@ -33,6 +33,8 @@ data class StarterRun(
     val uid: Int? = null,
     /** Whether root started the server without root's powers. */
     val dropped: Boolean? = null,
+    /** Whether KernelSU, where there is one, keeps that server from becoming root again. */
+    val ksuNoEscape: Boolean? = null,
     val oldServersFound: Int? = null,
     val oldServersKilled: Int? = null,
     val oldServersUnkillable: Int? = null,
