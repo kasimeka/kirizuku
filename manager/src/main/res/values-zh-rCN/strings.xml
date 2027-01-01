@@ -66,7 +66,7 @@
 ^2
 
 任一方法都可以。之后开关即可使用。"</string>
-    <string name="dialog_adb_pairing_accessibility_permission_tv">"Android 会阻止从应用商店外安装的应用使用此开关，而在电视上，应用信息中没有“允许受限设置”选项来解除阻止。需要用一台通过 ADB 连接到此电视的电脑操作一次：要么授予上方权限，让 Shizuku 自行开启该服务，要么用以下命令解除开关阻止：
+    <string name="dialog_adb_pairing_accessibility_permission_tv">"Android 会阻止从应用商店外安装的应用使用此开关，而在电视上，应用信息中没有“允许受限设置”选项来解除阻止。需要用一台通过 ADB 连接到此电视的电脑操作一次：用以下命令解除开关阻止：
 
 ^1"</string>
     <string name="dialog_adb_pairing_accessibility_enable_watch">"自动配对从系统对话框中读取配对码，因此 Shizuku 的无障碍服务必须开启。在下一个界面启用它。

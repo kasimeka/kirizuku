@@ -37,6 +37,7 @@ class ShellSession(
     private val newProcess: (List<String>) -> Process = { Shizuku.newProcess(it) },
 ) {
 
+    @Volatile
     var cwd: String = DEFAULT_CWD
         private set
 

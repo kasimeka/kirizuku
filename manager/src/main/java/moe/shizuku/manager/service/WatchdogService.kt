@@ -728,7 +728,13 @@ class WatchdogService : Service() {
         /** What they say of a server, and the start they offer, is over once it was stopped. */
         internal fun withdrawNotices(context: Context) {
             val nm = context.notificationManager
-            listOf(NOTIFICATION_ID_CRASH, NOTIFICATION_ID_GAVE_UP, NOTIFICATION_ID_NOT_RUNNING).forEach(nm::cancel)
+            listOf(
+                    NOTIFICATION_ID_CRASH,
+                    NOTIFICATION_ID_RECOVERY,
+                    NOTIFICATION_ID_GAVE_UP,
+                    NOTIFICATION_ID_NOT_RUNNING,
+                )
+                .forEach(nm::cancel)
         }
 
         fun isRunning(): Boolean = isRunning.get()

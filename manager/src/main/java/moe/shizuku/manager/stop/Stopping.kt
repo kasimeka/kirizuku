@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.adb.AdbPairingAccessibilityService
 import moe.shizuku.manager.adb.AdbPairingService
 import moe.shizuku.manager.authorization.UnknownToServerException
 import moe.shizuku.manager.authorization.serverTransact
@@ -206,6 +207,7 @@ internal suspend fun endWithoutServer(context: Context) {
     context.getSystemService(ActivityManager::class.java)?.appTasks?.forEach { it.finishAndRemoveTask() }
     // The other services ended with the mark; Android delivers a pairing under way again to a process that was killed.
     context.stopService(Intent(context, AdbPairingService::class.java))
+    AdbPairingAccessibilityService.turnOff()
     context.notificationManager.cancelAll()
     // For the services and the tasks to be gone, or Android starts the process again for them.
     delay(SETTLED_AFTER)

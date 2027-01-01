@@ -511,6 +511,11 @@ class AdbPairingAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        /** Android binds a service that is on again after this app's process was ended. */
+        internal fun turnOff() {
+            instance?.disableSelf()
+        }
+
         private const val TV_TIMEOUT_MS = 3 * 60_000L
 
         /** Long enough to find the page by hand; left on, it would tap in Settings days later. */

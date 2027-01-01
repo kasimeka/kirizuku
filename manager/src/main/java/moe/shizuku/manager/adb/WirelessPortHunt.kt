@@ -379,8 +379,6 @@ class WirelessPortHunt(
     private companion object {
         const val TLS_PROPERTY_POLL_MS = 1_000L
 
-        /** An announcement comes well within this. */
-
         /** For the user to answer whether wireless debugging is allowed on this network. */
         const val AUTHORIZATION_MS_MAX = 60_000L
     }

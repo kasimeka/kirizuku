@@ -1,6 +1,7 @@
 package moe.shizuku.manager.stop
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
@@ -52,7 +53,8 @@ internal fun StopQuestion(mark: StopMark, run: StopRun = viewModel(), onDone: (s
                     ConsequencesText(mark, shown)
                 }
             }
-        UnderWay -> Unit
+        // The answer may still be that nothing was stopped.
+        UnderWay -> BackHandler {}
         is Through ->
             when (val outcome = progress.outcome) {
                 Stopping -> LaunchedEffect(Unit) { onDone(true) }
