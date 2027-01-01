@@ -54,10 +54,6 @@ sealed interface StartStatus {
 val StartStatus.isUnderWay: Boolean
     get() = this is Starting || this is WaitingForWirelessDebugging
 
-/**
- * A start usually runs in the background (AdbStartWorker), so failures used to be invisible in the app. Both the
- * starter and the worker report here and the home screen shows the reason (and a fix action where one exists).
- */
 /** The message shown when a USB start finds no TCP port. */
 fun Context.usbStartNoPortMessage(): String = getString(R.string.start_failed_usb_no_port, ShizukuSettings.getTcpPort())
 
@@ -96,6 +92,10 @@ fun StartFailureKind.stillInTheWay(
         GENERIC -> true
     }
 
+/**
+ * A start usually runs in the background (AdbStartWorker), so failures used to be invisible in the app. Both the
+ * starter and the worker report here and the home screen shows the reason (and a fix action where one exists).
+ */
 object StartStatusReporter {
     private val _status = MutableStateFlow<StartStatus>(Idle)
     val status: StateFlow<StartStatus> = _status.asStateFlow()
