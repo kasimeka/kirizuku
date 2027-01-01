@@ -45,12 +45,12 @@ data class LevelDecisions(val adb: Decision, val root: Decision?) {
     /**
      * What a server that runs as root starts with of [root]. What may not use ADB may not use root, which a server over
      * ADB could not write down. Root for a time stands by itself. Without [isAdbKnown] nobody took anything away.
-     * Without [isWhoLostRootKnown] it may have been this app: root for a time, which is soon over anyway, then ends.
+     * Without [isWhoLostRootKnown] it may have been this app, which then has to ask again.
      */
     fun rootAtStart(isAdbKnown: Boolean, isWhoLostRootKnown: Boolean): RootAtStart =
         when {
             root?.isGrant() != true -> STANDS
-            !isWhoLostRootKnown -> if (root is Decision.Timed) TAKEN_AWAY else HELD_BACK
+            !isWhoLostRootKnown -> TAKEN_AWAY
             root is Decision.Timed || adb is Decision.Allowed -> STANDS
             isAdbKnown -> TAKEN_AWAY
             else -> HELD_BACK

@@ -72,8 +72,7 @@ class PowerLevelTest {
     fun nobodyHasRootWhenItIsNotKnownWhoLostIt() {
         fun atStart(root: Decision) =
             LevelDecisions(allowed, root).rootAtStart(isAdbKnown = true, isWhoLostRootKnown = false)
-        assertEquals(RootAtStart.HELD_BACK, atStart(allowed))
-        assertEquals("it is soon over anyway", RootAtStart.TAKEN_AWAY, atStart(timed))
+        for (root in listOf(allowed, timed)) assertEquals(RootAtStart.TAKEN_AWAY, atStart(root))
         assertEquals("a no goes on holding", RootAtStart.STANDS, atStart(Denied))
     }
 

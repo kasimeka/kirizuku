@@ -13,24 +13,23 @@ internal class SavedPermissions(managerPackage: String?, ownLevel: PowerLevel, a
 
     init {
         // Before anybody is served.
-        val isWhoLostRootKnown = root?.let(::takeRevoked) ?: true
-        root?.uids()?.forEach { uid ->
-            when (decisions(uid).rootAtStart(adb.isKnown, isWhoLostRootKnown)) {
-                STANDS -> Unit
-                HELD_BACK -> root.holdBack(uid)
-                TAKEN_AWAY -> root.update(uid, emptyList(), PermissionFlags.MASK_PERMISSION, 0)
-            }
-        }
+        root?.let(::takeAwayAtStart)
     }
 
-    /** Whether it is known who lost root. */
-    private fun takeRevoked(root: ShizukuConfigManager): Boolean {
+    private fun takeAwayAtStart(root: ShizukuConfigManager) {
+        fun takeAway(uid: Int) = root.update(uid, emptyList(), PermissionFlags.MASK_PERMISSION, 0)
         val lost = RevokedRoot.read()
-        lost.orEmpty().forEach { root.update(it, emptyList(), PermissionFlags.MASK_PERMISSION, 0) }
+        lost.orEmpty().forEach(::takeAway)
+        for (uid in root.uids()) {
+            when (decisions(uid).rootAtStart(adb.isKnown, isWhoLostRootKnown = lost != null)) {
+                STANDS -> Unit
+                HELD_BACK -> root.holdBack(uid)
+                TAKEN_AWAY -> takeAway(uid)
+            }
+        }
         root.flush()
         // A file that could not be read or written may still allow them, for the next start.
-        if (lost != null && root.isKnown && root.isSaved) RevokedRoot.forget()
-        return lost != null
+        if (root.isKnown && root.isSaved) RevokedRoot.forget()
     }
 
     /** Those that the server goes by. */

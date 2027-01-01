@@ -15,7 +15,10 @@ object RevokedRoot {
     /** The command for a root shell that leaves [uids], in place of those that the manager of [userId] left before. */
     fun leave(uids: Set<Int>, userId: Int): String {
         val path = File(FOLDER, "$NAME$userId").path
-        return if (uids.isEmpty()) "rm -f $path" else "echo ${uids.joinToString(" ")} > $path"
+        if (uids.isEmpty()) return "rm -f $path"
+        // Whole or not at all, as it takes its name only once written. What cannot be written is left empty: unknown.
+        val unfinished = File(FOLDER, ".$NAME$userId").path
+        return "echo ${uids.joinToString(" ")} > $unfinished && mv -f $unfinished $path || : > $path"
     }
 
     /** Null for an empty file: nobody is left by removing it, and a full disk cuts a list off. */

@@ -19,7 +19,9 @@ class RootFailureTest {
     @Test
     fun `who lost root is left for the server before it starts`() {
         assertEquals(
-            "{ echo 10123 1010145 > /data/adb/kirizuku.revoked.0; } 2>/dev/null; starter --drop",
+            "{ echo 10123 1010145 > /data/adb/.kirizuku.revoked.0 && " +
+                "mv -f /data/adb/.kirizuku.revoked.0 /data/adb/kirizuku.revoked.0 || " +
+                ": > /data/adb/kirizuku.revoked.0; } 2>/dev/null; starter --drop",
             rootStart("starter", drop = true, lostRoot = setOf(10_123, 1_010_145), userId = 0),
         )
         assertEquals(
