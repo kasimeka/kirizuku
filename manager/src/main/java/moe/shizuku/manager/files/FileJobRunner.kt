@@ -17,8 +17,7 @@ import rikka.shizuku.Shizuku
 /**
  * Cancellable background file jobs with an explicit [JobState] sum type and conflict pause/resume. A job is known only
  * to the [start] caller's `owner`.
- */
-/**
+ *
  * A job goes on with the server it began under, [serverNow], and with no other: what was allowed over ADB was not
  * allowed as root, and a job that waits for an answer can outlive its server.
  */

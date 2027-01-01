@@ -85,8 +85,7 @@ class RequestPermissionActivity : AppActivity() {
     }
 
     private fun checkSelfPermission(): Boolean {
-        // A server that is not the adb shell (one left running by an older build) is not limited
-        // the way adb is: it can grant runtime permissions itself, whatever this check answers.
+        // A server that runs as root can grant runtime permissions itself, whatever this check answers.
         val notAdbShell =
             runCatching { Shizuku.requireServer().uid }.getOrDefault(Process.SHELL_UID) != Process.SHELL_UID
         val permission = ShizukuPermission.checkRemote("android.permission.GRANT_RUNTIME_PERMISSIONS") == Allowed
