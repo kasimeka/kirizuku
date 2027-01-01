@@ -2,6 +2,7 @@ package moe.shizuku.manager.files
 
 import java.io.File
 import java.io.InputStream
+import java.lang.reflect.Proxy
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -62,6 +63,25 @@ class FileJobRunnerTest {
     @Test
     fun `a conflict waits and replacing puts the new file in place`() =
         checkResolved(ConflictPlan.Action.REPLACE, mapOf("a.txt" to "new"))
+
+    @Test
+    fun `names that another user's storage refuses are left out, and the rest arrives`() {
+        val work = "/storage/emulated/10"
+        val temporary = TempFileStore()
+        val store =
+            Proxy.newProxyInstance(javaClass.classLoader, arrayOf(FileStore::class.java)) { _, method, args ->
+                val there = args.orEmpty().map { if (it is String) it.replace(work, path("work")) else it }
+                method.invoke(temporary, *there.toTypedArray())
+            } as FileStore
+        val sources = listOf(file("from/.nomedia", "x"), file("from/a.jpg", "a"), file("from/dir/b", "b").parentFile)
+        val _ = file("from/dir/.hidden", "x")
+        val _ = File(path("work")).mkdirs()
+        val jobs = FileJobRunner(store)
+        val id = requireNotNull(jobs.start(OWNER, FileJobRunner.Request.Copy(sources.mapNotNull { it?.path }, work)))
+        assertTrue(jobs.awaitEnd(id) is FileJobRunner.JobState.Done)
+        val arrived = File(path("work")).walk().filter { it.isFile }.map { it.name }.toSet()
+        assertEquals(setOf("a.jpg", "b"), arrived)
+    }
 
     @Test
     fun `a link in a folder is neither followed nor lost`() {

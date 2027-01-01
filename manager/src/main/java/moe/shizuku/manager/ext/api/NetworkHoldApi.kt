@@ -1,6 +1,8 @@
 package moe.shizuku.manager.ext.api
 
 import android.content.Context
+import moe.shizuku.manager.ext.cap.Capability
+import moe.shizuku.manager.ext.store.isAllowedForGood
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.manage.NetworkHold
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
@@ -29,7 +31,7 @@ internal fun networkHoldApi(app: Context): ApiNamespace =
             )
         }
         onChecked("set", { requireOfflineStart() }) {
-            if (!NetworkHold.isAllowedForGood(app, context.extensionId)) {
+            if (!isAllowedForGood(app, context.extensionId, Capability.NETWORK_HOLD)) {
                 refuse(
                     ApiErrorCode.DENIED,
                     "a hold needs the permission for good: allow it under the extension's permissions",

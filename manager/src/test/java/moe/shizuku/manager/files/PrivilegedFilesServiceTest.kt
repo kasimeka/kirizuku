@@ -20,7 +20,41 @@ class PrivilegedFilesServiceTest {
                 override fun <T> act(work: () -> T): T = throw Refused()
             },
             ownPackage = "moe.shizuku.privileged.api",
+            documentsOf = { error("no other user") },
         )
+
+    @Test
+    fun `another user's files are that user's provider's, and no other's`() {
+        val asked = mutableListOf<Int>()
+        val service =
+            PrivilegedFilesService(
+                object : ShellIdentity {
+                    override fun <T> act(work: () -> T): T = throw Refused()
+                },
+                ownPackage = "moe.shizuku.privileged.api",
+                documentsOf = {
+                    asked += it.value
+                    error("asked")
+                },
+            )
+        val path = "/storage/emulated/11/a"
+        val calls: List<() -> Any?> =
+            listOf(
+                { service.open(path, ParcelFileDescriptor.MODE_READ_ONLY) },
+                { service.listRich(path, 1) },
+                { service.statRich(path) },
+                { service.createFile(path) },
+                { service.mkdir(path) },
+                { service.delete(path, true) },
+                { service.rename(path, "$path-2") },
+            )
+        for (call in calls) assertTrue(runCatching(call).isFailure)
+        assertEquals(calls.map { 11 }, asked)
+        assertFalse(service.rename(path, "/sdcard/a"))
+        assertFalse(service.rename("/sdcard/a", path))
+        assertTrue(runCatching { service.chmod(path, 0) }.isFailure)
+        assertEquals(calls.size, asked.size)
+    }
 
     private val operations: Map<String, (String) -> Unit> =
         mapOf(

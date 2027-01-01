@@ -27,6 +27,9 @@
 ---| "files.read"
 ---| "files.write"
 ---| "files.root"
+---| "files.profiles"
+---| "profiles.manage"
+---| "profiles.crossing"
 ---| "installer"
 ---| "mergesplits"
 ---| "wifi"
@@ -1085,8 +1088,10 @@ function ui.drawer(props) end
 
 ---@class KiriStorage
 ---@field path string
----@field label string
----@field kind "internal" | "app_data" | "app_obb" | "tmp" | "system" | "root"
+---@field label string? None for a work profile without a name.
+---@field kind "internal" | "app_data" | "app_obb" | "tmp" | "system" | "root" | "profile" `profile` is a work profile's storage, for an extension with `files.profiles`.
+---@field user_id integer? The profile's.
+---@field paused boolean? Whether the profile is paused, and its files cannot be reached.
 
 ---@class KiriFolderArgs
 ---@field path string
@@ -1301,6 +1306,36 @@ function ui.drawer(props) end
 ---@field supported boolean Whether `set` works now: Shizuku runs, and can start offline.
 ---@field is_set boolean Whether this extension has a hold.
 ---@field waiting boolean Whether the phone is offline now and waits for this extension.
+
+---@class KiriWorkProfile
+---@field user_id integer
+---@field name string?
+---@field paused boolean Whether its apps are switched off.
+---@field can_pause boolean Not on Android 11.
+---@field owner string? The package name of the app that manages it, such as Island. Without one, `delete` works.
+---@field blocks_debugging boolean Whether its owner keeps ADB out. Then only `pick_files`, `pick_photos` and `set_paused` work.
+
+---@class KiriProfileArgs
+---@field user_id integer
+
+---@class KiriProfileCreateArgs
+---@field name string Up to 50 characters.
+
+---@class KiriProfileCreated
+---@field user_id integer
+
+---@class KiriProfilePausedArgs : KiriProfileArgs
+---@field paused boolean
+
+---@class KiriProfileAppArgs : KiriProfileArgs
+---@field package_name string
+
+---@class KiriProfileCrossing : KiriProfileArgs
+---@field kind "pick_files" | "pick_photos" | "share_to_personal"
+
+---@class KiriProfileCrossingArgs : KiriProfileArgs
+---@field kind "pick_files" | "pick_photos" | "share_to_personal"
+---@field allowed boolean
 
 ---@class KiriForceDarkStatus
 ---@field enabled boolean
@@ -2191,6 +2226,7 @@ function display.reset(args) end
 --- While Shizuku runs as root, a path outside the shared storage and `/data/local/tmp` needs `files.root` beside
 --- `files.read` or `files.write`, but for `/` itself and for reading the system's partitions. `denied` is the answer
 --- without it. Over ADB, Android decides.
+--- What lies in `/storage/emulated/<id>` of another user, such as a work profile, needs `files.profiles` beside them.
 local files = {}
 
 --- Needs `files.read`.
@@ -2201,19 +2237,19 @@ function files.status() end
 ---@return KiriOk<KiriStorage[]> | KiriErr
 function files.storages() end
 
---- Needs `files.read` and maybe `files.root`, and asks the user.
+--- Needs `files.read` and maybe `files.root` and maybe `files.profiles`, and asks the user.
 ---@param args KiriFileListArgs
 ---@return KiriOk<KiriFilePage> | KiriErr
 function files.list(args) end
 
 --- The names alone, up to 16384 in one page.
---- Needs `files.read` and maybe `files.root`, and asks the user.
+--- Needs `files.read` and maybe `files.root` and maybe `files.profiles`, and asks the user.
 ---@param args KiriFolderArgs
 ---@return KiriOk<KiriPage<string>> | KiriErr
 function files.names(args) end
 
 --- Starts to look for files by name, the nearest folders first. Read what it finds with `kiri.files.found`.
---- Needs `files.read` and maybe `files.root`, and asks the user.
+--- Needs `files.read` and maybe `files.root` and maybe `files.profiles`, and asks the user.
 ---@param args KiriSearchArgs
 ---@return KiriOk<KiriSearchStarted> | KiriErr
 function files.search(args) end
@@ -2236,42 +2272,42 @@ function files.found_paths(args) end
 ---@return KiriOk<nil> | KiriErr
 function files.stop_search(args) end
 
---- Needs `files.read` and maybe `files.root`, and asks the user.
+--- Needs `files.read` and maybe `files.root` and maybe `files.profiles`, and asks the user.
 ---@param args KiriPathArgs
 ---@return KiriOk<KiriFileEntry> | KiriErr
 function files.stat(args) end
 
 --- The first 64 KiB.
---- Needs `files.read` and maybe `files.root`, and asks the user.
+--- Needs `files.read` and maybe `files.root` and maybe `files.profiles`, and asks the user.
 ---@param args KiriPreviewArgs
 ---@return KiriOk<KiriTextPreview | KiriBinaryPreview> | KiriErr
 function files.preview(args) end
 
 --- A text file of at most 256 KiB, whole.
---- Needs `files.read` and maybe `files.root`, and asks the user.
+--- Needs `files.read` and maybe `files.root` and maybe `files.profiles`, and asks the user.
 ---@param args KiriPathArgs
 ---@return KiriOk<string> | KiriErr
 function files.read_text(args) end
 
---- Needs `files.read` and maybe `files.root`, and asks the user.
+--- Needs `files.read` and maybe `files.root` and maybe `files.profiles`, and asks the user.
 ---@param args KiriArchiveEntriesArgs
 ---@return KiriOk<KiriArchivePage> | KiriErr
 function files.archive_entries(args) end
 
 --- Hands the file to another app, which may read it while its screen is open.
---- Needs `files.read` and maybe `files.root`, and asks the user.
+--- Needs `files.read` and maybe `files.root` and maybe `files.profiles`, and asks the user.
 ---@param args KiriOpenWithArgs
 ---@return KiriOk<nil> | KiriErr
 function files.open_with(args) end
 
 --- Lets the user pick an app to send the files to, which may read them.
---- Needs `files.read` and maybe `files.root`, and asks the user.
+--- Needs `files.read` and maybe `files.root` and maybe `files.profiles`, and asks the user.
 ---@param args KiriShareFilesArgs
 ---@return KiriOk<nil> | KiriErr
 function files.share(args) end
 
 --- A file of any size, to be read in pieces or sent on.
---- Needs `files.read` and maybe `files.root`, and asks the user.
+--- Needs `files.read` and maybe `files.root` and maybe `files.profiles`, and asks the user.
 ---@param args KiriPathArgs
 ---@return KiriOk<KiriOpenedStream> | KiriErr
 function files.open(args) end
@@ -2282,48 +2318,48 @@ function files.open(args) end
 function files.can_install(args) end
 
 --- Hands packages to the app's installer, where the user goes on.
---- Needs `files.read` and maybe `files.root`, and asks the user.
+--- Needs `files.read` and maybe `files.root` and maybe `files.profiles`, and asks the user.
 ---@param args KiriInstallFilesArgs
 ---@return KiriOk<nil> | KiriErr
 function files.install(args) end
 
---- Needs `files.write` and maybe `files.root`, and asks the user.
+--- Needs `files.write` and maybe `files.root` and maybe `files.profiles`, and asks the user.
 ---@param args KiriPathArgs
 ---@return KiriOk<nil> | KiriErr
 function files.mkdir(args) end
 
---- Needs `files.write` and maybe `files.root`, and asks the user.
+--- Needs `files.write` and maybe `files.root` and maybe `files.profiles`, and asks the user.
 ---@param args KiriPathArgs
 ---@return KiriOk<nil> | KiriErr
 function files.create_file(args) end
 
---- Needs `files.write` and maybe `files.root`, and asks the user.
+--- Needs `files.write` and maybe `files.root` and maybe `files.profiles`, and asks the user.
 ---@param args KiriRenameArgs
 ---@return KiriOk<nil> | KiriErr
 function files.rename(args) end
 
---- Needs `files.write` and maybe `files.root`, and asks the user.
+--- Needs `files.write` and maybe `files.root` and maybe `files.profiles`, and asks the user.
 ---@param args KiriChmodArgs
 ---@return KiriOk<nil> | KiriErr
 function files.chmod(args) end
 
---- Needs `files.write` and maybe `files.root`, and asks the user.
+--- Needs `files.write` and maybe `files.root` and maybe `files.profiles`, and asks the user.
 ---@param args KiriChownArgs
 ---@return KiriOk<nil> | KiriErr
 function files.chown(args) end
 
 --- Of any size: the bytes go from the stream to the file without passing through Lua.
---- Needs `files.write` and maybe `files.root`, and asks the user.
+--- Needs `files.write` and maybe `files.root` and maybe `files.profiles`, and asks the user.
 ---@param args KiriFilesWriteArgs
 ---@return KiriOk<KiriBytesWritten> | KiriErr
 function files.write(args) end
 
---- Needs `files.write` and maybe `files.root`, and asks the user.
+--- Needs `files.write` and maybe `files.root` and maybe `files.profiles`, and asks the user.
 ---@param args KiriWriteTextArgs
 ---@return KiriOk<nil> | KiriErr
 function files.write_text(args) end
 
---- Needs `files.write` and maybe `files.root`, and asks the user.
+--- Needs `files.write` and maybe `files.root` and maybe `files.profiles`, and asks the user.
 ---@param args KiriFileJobRequest
 ---@return KiriOk<KiriJobStarted> | KiriErr
 function files.start(args) end
@@ -2690,6 +2726,61 @@ function prefs.delete(args) end
 ---@return KiriOk<string[]> | KiriErr
 function prefs.keys() end
 
+---@class KiriProfilesNamespace
+--- Work profiles. Only kirizuku in the phone's main user can manage them; `unsupported` is the answer elsewhere.
+local profiles = {}
+
+--- Needs `profiles.manage` or `profiles.crossing`.
+---@return KiriOk<KiriWorkProfile[]> | KiriErr
+function profiles.list() end
+
+--- Opens Android's page with the accounts, where a profile that an app manages can be removed.
+--- Needs `profiles.manage`.
+---@return KiriOk<nil> | KiriErr
+function profiles.open_settings() end
+
+--- Makes a work profile that no app manages, and starts it. `list` has it as `paused` when that failed. Android allows one on most phones.
+--- Needs `profiles.manage`, and asks the user.
+---@param args KiriProfileCreateArgs
+---@return KiriOk<KiriProfileCreated> | KiriErr
+function profiles.create(args) end
+
+--- Answers false while Android asks the user for the profile's own lock first. `unsupported` on Android 11.
+--- Needs `profiles.manage`, and asks the user.
+---@param args KiriProfilePausedArgs
+---@return KiriOk<boolean> | KiriErr
+function profiles.set_paused(args) end
+
+--- Gives the profile its own copy of an app that is on the phone.
+--- Needs `profiles.manage`, and asks the user.
+---@param args KiriProfileAppArgs
+---@return KiriOk<nil> | KiriErr
+function profiles.add_app(args) end
+
+--- Removes the profile's copy of an app with its data.
+--- Needs `profiles.manage`, and asks the user.
+---@param args KiriProfileAppArgs
+---@return KiriOk<nil> | KiriErr
+function profiles.remove_app(args) end
+
+--- Deletes the profile with everything in it. `denied` when an app manages it.
+--- Needs `profiles.manage`, and asks the user.
+---@param args KiriProfileArgs
+---@return KiriOk<nil> | KiriErr
+function profiles.delete(args) end
+
+--- What this extension lets through. Shizuku does not have to run for it.
+--- Needs `profiles.crossing`.
+---@return KiriOk<KiriProfileCrossing[]> | KiriErr
+function profiles.crossings() end
+
+--- Stays while Shizuku is stopped and after a restart, until the extension takes it back, is turned off or is removed.
+--- `denied` without the permission for good.
+--- Needs `profiles.crossing`, and asks the user.
+---@param args KiriProfileCrossingArgs
+---@return KiriOk<nil> | KiriErr
+function profiles.set_crossing(args) end
+
 ---@class KiriQuickTilesNamespace
 local quick_tiles = {}
 
@@ -3054,6 +3145,7 @@ function wifi.import_backup(args) end
 ---@field pins KiriPinsNamespace
 ---@field power KiriPowerNamespace
 ---@field prefs KiriPrefsNamespace
+---@field profiles KiriProfilesNamespace
 ---@field quick_tiles KiriQuickTilesNamespace
 ---@field ringer KiriRingerNamespace
 ---@field rotation KiriRotationNamespace

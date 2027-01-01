@@ -169,6 +169,8 @@ object IconRegistry {
             "outlined.widgets" to Icons.Outlined.Widgets,
             "outlined.wifi" to Icons.Outlined.Wifi,
             "outlined.wifi_tethering" to Icons.Outlined.WifiTethering,
+            "outlined.work_outline" to
+                vendoredIcon(R.drawable.ic_mi_outlined_work_outline, "ic_mi_outlined_work_outline"),
             "rounded.notifications" to Icons.Rounded.Notifications,
             "filled.add" to Icons.Filled.Add,
             "filled.arrow_back" to Icons.AutoMirrored.Filled.ArrowBack,

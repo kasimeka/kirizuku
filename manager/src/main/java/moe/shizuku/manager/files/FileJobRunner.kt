@@ -219,6 +219,7 @@ class FileJobRunner(private val store: FileStore, private val serverNow: () -> A
     private fun Job.save(incoming: Incoming, into: String): Boolean =
         incoming.open().use { content ->
             val wanted = FsPath.join(into, incoming.name)
+            if (isRefused(wanted)) return false
             val existing = files.statRich(wanted)
             val action =
                 if (existing == null) ConflictPlan.Action.REPLACE
@@ -238,9 +239,11 @@ class FileJobRunner(private val store: FileStore, private val serverNow: () -> A
     private fun Job.transfer(source: String, into: String, move: Boolean): Boolean {
         if (cancelled.get()) return false
         val name = File(source).name
-        val sourceEntry = files.statRich(source) ?: error("$name is not there")
-        val isDirectory = sourceEntry.kind == ModeBits.EntryKind.DIRECTORY
         var dest = FsPath.join(into, name)
+        if (isRefused(dest) || isClosed(source)) return false
+        val sourceEntry = files.statRich(source) ?: error("$name is not there")
+        if (sourceEntry.kind == ModeBits.EntryKind.UNKNOWN) return false
+        val isDirectory = sourceEntry.kind == ModeBits.EntryKind.DIRECTORY
         val existing = files.statRich(dest)
 
         // Canonical, since /sdcard and /storage/emulated/0 are one folder and a file copied onto itself is emptied.
@@ -336,8 +339,14 @@ class FileJobRunner(private val store: FileStore, private val serverNow: () -> A
         return true
     }
 
-    private fun hiddenBeside(path: String): String =
-        FsPath.join(FsPath.parentOf(path) ?: "/", ".kirizuku-${UUID.randomUUID()}")
+    private fun isRefused(path: String): Boolean = UserStoragePath.ofOther(path, SHELL_USER)?.isRefused == true
+
+    private fun isClosed(path: String): Boolean = UserStoragePath.ofOther(path, SHELL_USER)?.isInClosed == true
+
+    private fun hiddenBeside(path: String): String {
+        val dot = if (UserStoragePath.ofOther(path, SHELL_USER) == null) "." else ""
+        return FsPath.join(FsPath.parentOf(path) ?: "/", "${dot}kirizuku-${UUID.randomUUID()}")
+    }
 
     private fun Job.transferFolder(source: String, dest: String, move: Boolean): Boolean {
         files.mkdir(dest)
@@ -410,6 +419,10 @@ class FileJobRunner(private val store: FileStore, private val serverNow: () -> A
 
     private fun Job.collect(source: String, name: String, into: MutableList<ArchiveCodec.Source>) {
         if (cancelled.get()) return
+        if (isClosed(source)) {
+            skipped++
+            return
+        }
         val entry = files.statRich(source) ?: error("${File(source).name} is not there")
         when (entry.kind) {
             ModeBits.EntryKind.DIRECTORY -> {
@@ -453,6 +466,7 @@ class FileJobRunner(private val store: FileStore, private val serverNow: () -> A
     ): Boolean {
         if (info.kind == ArchiveCodec.ArchiveEntryInfo.Kind.OTHER) return false
         var dest = FsPath.join(request.into, info.path.trimEnd('/'))
+        if (isRefused(dest)) return false
         val existing = files.statRich(dest)
         if (info.directory && existing?.opensAsDirectory == true) return true
         val parent = FsPath.parentOf(dest) ?: request.into

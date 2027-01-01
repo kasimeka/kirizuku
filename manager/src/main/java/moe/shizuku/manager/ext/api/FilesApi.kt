@@ -32,7 +32,11 @@ import moe.shizuku.manager.toolbox.files.kindOf
 import moe.shizuku.manager.toolbox.files.mimeOf
 import moe.shizuku.manager.toolbox.install.InstallInbox
 import moe.shizuku.manager.toolbox.install.isInstallerPackage
+import moe.shizuku.manager.users.AppUser
+import moe.shizuku.manager.users.UserState
+import moe.shizuku.manager.users.Users
 import rikka.shizuku.Shizuku
+import rikka.shizuku.server.UserKind
 
 private const val NAMES_MAX = 16_384
 private const val PREVIEW_BYTES_MAX = 64 * 1024
@@ -69,7 +73,7 @@ internal fun filesApi(
 ): ApiNamespace =
     apiNamespace("files") {
         on("status") { record("access" to handover.access().wire.lua()) }
-        on("storages") { storages() }
+        on("storages") { storages(hasProfiles = Capability.FILES_PROFILES in ownManifest().capabilities) }
         system()
         folders(files)
         search(searches)
@@ -148,7 +152,7 @@ private fun ApiNamespaceBuilder.folders(files: FileStore) {
 }
 
 private fun ApiNamespaceBuilder.search(searches: FileSearches) {
-    onNeeding("search", reading(Reach.READ_ALL)) {
+    onNeeding("search", reading(Reach.SEARCH)) {
         val text = args.text("query").trim()
         if (text.isEmpty()) refuse(ApiErrorCode.INVALID, "'query' is empty")
         val query = FileQuery(args.path("path").value, text, showHidden = args.flagOrNull("show_hidden") == true)
@@ -343,10 +347,11 @@ private fun ApiNamespaceBuilder.fileJobs(files: FileStore, jobs: FileJobRunner, 
 
 internal fun ApiArgs.jobId(): Int = int("job", 1..Int.MAX_VALUE)
 
-private fun storages(): LuaValue {
+private fun storages(hasProfiles: Boolean): LuaValue {
     // Null in a test on the JVM.
     @Suppress("SdCardPath") val internal = Environment.getExternalStorageDirectory()?.path ?: "/sdcard"
-    return listOf(
+    val own =
+        listOf(
             Triple(internal, "Internal storage", "internal"),
             Triple("$internal/Android/data", "Android/data", "app_data"),
             Triple("$internal/Android/obb", "Android/obb", "app_obb"),
@@ -354,8 +359,23 @@ private fun storages(): LuaValue {
             Triple("/system", "System", "system"),
             Triple("/", "Root (/)", "root"),
         )
-        .lua { (path, label, kind) -> record("path" to path.lua(), "label" to label.lua(), "kind" to kind.lua()) }
+    val profiles =
+        if (hasProfiles) Users.all().filter { it.kind == UserKind.WORK_PROFILE && !it.id.isSelf() } else emptyList()
+    return LuaValue.Array(
+        own.map { (path, label, kind) ->
+            record("path" to path.lua(), "label" to label.lua(), "kind" to kind.lua())
+        } + profiles.map(::storageOf)
+    )
 }
+
+private fun storageOf(profile: AppUser): LuaValue =
+    record(
+        "path" to "/storage/emulated/${profile.id.value}".lua(),
+        "label" to profile.name?.lua(),
+        "kind" to "profile".lua(),
+        "user_id" to profile.id.value.lua(),
+        "paused" to (profile.state != UserState.RUNNING).lua(),
+    )
 
 private enum class Order {
     ASCENDING,

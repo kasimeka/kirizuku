@@ -78,6 +78,12 @@ internal val CAPABILITY_TEXTS: Map<Capability, CapabilityText> =
             CapabilityText(R.string.capability_firewall_root, R.string.capability_firewall_root_summary),
         Capability.POWER_CONTROL to
             CapabilityText(R.string.capability_power_control, R.string.capability_power_control_summary),
+        Capability.FILES_PROFILES to
+            CapabilityText(R.string.capability_files_profiles, R.string.capability_files_profiles_summary),
+        Capability.PROFILES_MANAGE to
+            CapabilityText(R.string.capability_profiles_manage, R.string.capability_profiles_manage_summary),
+        Capability.PROFILES_CROSSING to
+            CapabilityText(R.string.capability_profiles_crossing, R.string.capability_profiles_crossing_summary),
         Capability.FILES_ROOT to CapabilityText(R.string.capability_files_root, R.string.capability_files_root_summary),
         Capability.SCREENSHOT_SECURE to
             CapabilityText(R.string.capability_screenshot_secure, R.string.capability_screenshot_secure_summary),

@@ -10,6 +10,7 @@ import moe.shizuku.manager.ext.cap.CallContext
 import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ext.vm.LuaValue
+import moe.shizuku.manager.files.UserStoragePath
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.toolbox.install.AppInstall
 import moe.shizuku.manager.toolbox.install.ChosenPackage
@@ -149,7 +150,7 @@ internal fun installerApi(
                     "only packages that were picked or handed over, before an install is allowed",
                 )
             }
-            inspect(app, args.installPath(app))
+            inspect(app, args.installPath(app) { handedOut.has(owner, it) })
         }
         on("start_server") {
             // A hook's start is held back by a stop, as every start that the user did not ask for.
@@ -159,7 +160,7 @@ internal fun installerApi(
         on("start") {
             val chosen =
                 args.records("packages", PACKAGES_MAX).map { entry ->
-                    val path = entry.installPath(app)
+                    val path = entry.installPath(app) { handedOut.has(owner, it) }
                     ChosenPackage(
                         id = path,
                         path = path,
@@ -213,8 +214,11 @@ private class HandedOut {
     fun has(owner: String, path: String): Boolean = (owner to path) in paths.get()
 }
 
-private fun ApiArgs.installPath(app: Context): String {
+private fun ApiArgs.installPath(app: Context, isHandedOut: (String) -> Boolean): String {
     val path = path("path").value
+    if (UserStoragePath.ofOther(path, UserId.self()) != null && !isHandedOut(path)) {
+        refuse(ApiErrorCode.DENIED, "$path is another user's, and was not handed over")
+    }
     return if (mayInstallFrom(app, path)) path else refuse(ApiErrorCode.DENIED, "$path belongs to this app")
 }
 

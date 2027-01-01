@@ -378,6 +378,7 @@ Closed sets of values are enums of their namespace, such as `kiri.files.sort.mod
 | `display` | `display` (elevated) | `status` | `set_size`, `set_density`, `set_min_refresh`, `set_max_refresh`, `reset` |
 | `files` | `files.read` (high) | `status`, `storages`, `found`, `found_paths`, `stop_search`, `can_install` | `list`, `names`, `search`, `stat`, `preview`, `read_text`, `open`, `archive_entries`, `open_with`, `install` |
 | `files` | `files.root` (high) | `system` | `set_system_writable`, and beside `files.read` or `files.write` what reaches root's files |
+| `files` | `files.profiles` (high) | – | beside `files.read` or `files.write` what reaches the files of a work profile, or of another user |
 | `files` | `files.write` (high) | `job`, `resolve`, `cancel` | `mkdir`, `create_file`, `rename`, `chmod`, `chown`, `write_text`, `write`, `start` |
 | `gallery` | `gallery` (standard) | `save` | – |
 | `firewall` | `firewall` (elevated) | `status`, `rules` | `set_blocked`, `set_mobile_only`, `set_chain`, `set_gate` |
@@ -392,6 +393,8 @@ Closed sets of values are enums of their namespace, such as `kiri.files.sort.mod
 | `power` | `power.actions` (high) | – | `reboot`, `shutdown`, `screen_off`, `restart_system_ui` |
 | `power` | `power.control` (high) | `charging`, `cpu` | `set_charge_limit`, `set_cpu`, `reset_cpu` |
 | `prefs` | `prefs` (standard) | `get`, `set`, `delete`, `keys` | – |
+| `profiles` | `profiles.manage` (high) | `list`, `open_settings` | `create`, `set_paused`, `add_app`, `remove_app`, `delete` |
+| `profiles` | `profiles.crossing` (high) | `list`, `crossings` | `set_crossing` |
 | `quick_tiles` | `quicktiles` (standard) | `list`, `set_enabled` | – |
 | `ringer` | `ringer` (elevated) | `status` | `set_enabled` |
 | `rotation` | `rotation` (elevated) | `status` | `set_enabled`, `set_mode` |
@@ -549,6 +552,8 @@ end
 
 While Shizuku runs as root, a path outside shared storage and `/data/local/tmp` needs `files.root` as well; looking at `/` itself and reading the system's partitions do not. What root makes in a folder of `/data` belongs to that folder's owner, and a file it replaces keeps its owner, mode and SELinux label. `set_system_writable` mounts the system's partitions writable for Shizuku until the phone restarts. Ask the user twice before it, and recommend a systemless module instead; `unsupported` says that the phone cannot do it.
 
+A work profile's files lie in `/storage/emulated/<its user id>`, and every function takes such paths once the manifest has `files.profiles`. `storages` then lists them with `kind = "profile"`. What is moved between the two sides is copied and then deleted. Android takes no name there that starts with a dot or has one of `"*:<>?\|`: jobs leave such files out and count them as `skipped`. `chmod` and `chown` do not work there, and nothing does while the profile is paused.
+
 #### `kiri.firewall`
 
 ```lua
@@ -653,6 +658,22 @@ kiri.power.reboot({ mode = kiri.power.reboot_mode.recovery })
 kiri.prefs.set({ key = "folder", value = "/sdcard/Documents" })
 local folder = kiri.value(kiri.prefs.get({ key = "folder", default = "/sdcard" }))
 ```
+
+#### `kiri.profiles`
+
+```lua
+for _, profile in ipairs(kiri.value(kiri.profiles.list(), {})) do
+  kiri.profiles.set_crossing({ user_id = profile.user_id, kind = "pick_files", allowed = true })
+end
+```
+
+Work profiles, with or without an app that manages them, such as Island. It works with the rules that belong to the shell, and replaces those that were made by hand. Everything works over ADB, but for `set_paused` on Android 11, as `can_pause` says.
+
+- `create` makes a profile that no app manages, and `add_app` gives it its own copy of an app on the phone.
+- `delete` and `remove_app` erase data, so ask the user first. A profile with an `owner` is only deleted in Android's settings, which `open_settings` opens near.
+- `set_crossing` lets one kind of thing through, and there are three: with `pick_files` and `pick_photos`, the “Work” tab of Android's pickers works for personal apps, and with `share_to_personal`, work apps can share to personal ones. It needs the permission for good.
+- What was let through stays while Shizuku is stopped and after a restart. It ends when the extension takes it back, is turned off or removed, or loses the permission; without Shizuku, at its next start.
+- With `blocks_debugging`, the profile's owner keeps ADB out. Then `pick_files`, `pick_photos`, `set_paused` and `list` still work. In Island, the switch is “ADB Secure”.
 
 #### `kiri.quick_tiles`
 

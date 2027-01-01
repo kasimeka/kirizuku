@@ -104,6 +104,7 @@ class DeveloperToolsExtensionsTest {
                 "files" to
                     setOf(
                         Capability.APP,
+                        Capability.FILES_PROFILES,
                         Capability.FILES_READ,
                         Capability.FILES_ROOT,
                         Capability.FILES_WRITE,

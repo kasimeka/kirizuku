@@ -18,9 +18,9 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ShizukuSettings.Keys
 import moe.shizuku.manager.ext.cap.Capability
-import moe.shizuku.manager.ext.cap.PermissionLevel
 import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.store.ExtensionHost
+import moe.shizuku.manager.ext.store.mayKeep
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.HoldEvent
 import moe.shizuku.manager.log.Log
@@ -90,7 +90,8 @@ object NetworkHold {
     /** Ends the holds of extensions that are off, gone, or no longer allowed one. */
     fun refresh(context: Context) {
         endIfStartNeedsWifi(context)
-        if (context.isUserUnlockedCompat()) change(context) { holds -> holds.only { mayHold(context, it) } }
+        if (context.isUserUnlockedCompat())
+            change(context) { holds -> holds.only { mayKeep(context, it, Capability.NETWORK_HOLD) } }
     }
 
     /** After a change to how Shizuku starts: a phone that is held could never let itself online again. */
@@ -110,15 +111,6 @@ object NetworkHold {
     fun releaseForStop(context: Context, shell: Shell = ShizukuShell) {
         (look(shell) as? RadioHold.Phone.Held)?.let { release(context, it, shell) }
     }
-
-    /** One that lasts, as a hold does. Root's for good allows ADB's too. */
-    fun isAllowedForGood(context: Context, id: ExtensionId): Boolean =
-        ExtensionHost.permissions(context).listGrants(id, PermissionLevel.ADB)[Capability.NETWORK_HOLD] == Permanent
-
-    private fun mayHold(context: Context, id: ExtensionId): Boolean =
-        ExtensionHost.isExtensionEnabled(context, id.value) &&
-            ExtensionHost.find(id, context)?.manifest?.capabilities.orEmpty().contains(Capability.NETWORK_HOLD) &&
-            isAllowedForGood(context, id)
 
     private fun change(context: Context, next: (Holds) -> Holds) {
         synchronized(records) {

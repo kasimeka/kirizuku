@@ -9,6 +9,8 @@ import kotlinx.coroutines.withContext
 import moe.shizuku.manager.files.FileOperations
 import moe.shizuku.manager.files.PrivilegedFiles
 import moe.shizuku.manager.files.SHELL_TEMPORARY
+import moe.shizuku.manager.files.SHELL_USER
+import moe.shizuku.manager.files.UserStoragePath
 import moe.shizuku.manager.files.leadsThrough
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.InstallEvent
@@ -75,11 +77,14 @@ object AppInstall {
         withContext(Dispatchers.IO) {
             val work = "$ShellWorkspace/install-${System.currentTimeMillis()}"
             try {
+                // The commands below cannot read what only that user's provider hands out.
+                val isOther = UserStoragePath.ofOther(target, SHELL_USER) != null
+                val source = if (isOther) inShellFolder(target, "$work/source") else target
                 val apks =
-                    if (isContainer(target)) {
-                        unpackInto(target, work, onOutput)
+                    if (isContainer(source)) {
+                        unpackInto(source, work, onOutput)
                     } else {
-                        listOf(target)
+                        listOf(source)
                     }
                 if (apks.isEmpty()) return@withContext Outcome.Failed("no apk in ${name(target)}")
 

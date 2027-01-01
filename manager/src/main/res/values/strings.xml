@@ -1214,6 +1214,12 @@
     <string name="network_hold_text_locked">Wi-Fi and mobile data are off until you unlock the phone, Shizuku runs and your extensions are ready.</string>
     <string name="network_hold_turn_on">Turn on anyway</string>
     <string name="network_hold_ended">Shizuku can’t start offline now, so staying offline after a restart is off</string>
+    <string name="capability_files_profiles">Files of the work profile</string>
+    <string name="capability_files_profiles_summary">Open and change the files of your work profile and of other users of this phone</string>
+    <string name="capability_profiles_manage">Manage work profiles</string>
+    <string name="capability_profiles_manage_summary">Create, pause and delete work profiles, and add or remove the apps in them. Deleting one erases everything in it.</string>
+    <string name="capability_profiles_crossing">Share with the work profile</string>
+    <string name="capability_profiles_crossing_summary">Let personal apps pick work files and photos, and work apps share to personal apps. It stays while Shizuku is stopped, until the extension takes it back or is turned off.</string>
     <string name="capability_network_hold">Stay offline after a restart</string>
     <string name="capability_network_hold_summary">Keep Wi-Fi and mobile data off after a restart until the extension is ready</string>
 </resources>

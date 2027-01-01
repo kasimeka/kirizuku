@@ -58,6 +58,10 @@ object ShizukuSettings {
                     // Stands for a file on this phone, see NetworkHold.
                     Keys.KEY_NETWORK_HOLDS,
                     Keys.KEY_NETWORK_HOLDS_READY,
+                    // Stand for rules that this phone has, see ProfileCrossings.
+                    Keys.KEY_PROFILE_CROSSINGS,
+                    Keys.KEY_PROFILE_CROSSINGS_APPLIED,
+                    Keys.KEY_PROFILE_CROSSINGS_UNSURE,
                     Keys.KEY_WIFI_FIREWALL_LIFTED,
                     Keys.KEY_HOTSPOT_DISPLACES_WIFI_BUILD,
                     Keys.KEY_HANDED_OVER_BY,
@@ -89,6 +93,9 @@ object ShizukuSettings {
         const val KEY_WATCHDOG = "watchdog"
         const val KEY_NETWORK_HOLDS = "network_holds"
         const val KEY_NETWORK_HOLDS_READY = "network_holds_ready"
+        const val KEY_PROFILE_CROSSINGS = "profile_crossings"
+        const val KEY_PROFILE_CROSSINGS_APPLIED = "profile_crossings_applied"
+        const val KEY_PROFILE_CROSSINGS_UNSURE = "profile_crossings_unsure"
         const val KEY_WIFI_FIREWALL_LIFTED = "wifi_firewall_lifted"
         const val KEY_SERVER_RAN_SINCE_BOOT = "server_ran_since_boot"
         const val KEY_SERVER_EVER_RAN = "server_ever_ran"

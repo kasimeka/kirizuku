@@ -34,6 +34,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ext.api.ApiContract
+import moe.shizuku.manager.ext.api.needsToShow
 import moe.shizuku.manager.ext.appmanager.AppManager
 import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.cap.ExtensionGrant
@@ -181,7 +182,7 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
             title = title,
             extension = extension.manifest.id,
             state = state,
-            showsFiles = Capability.FILES_READ in extension.manifest.capabilities,
+            showsFile = { path -> extension.manifest.capabilities.containsAll(needsToShow(path)) },
             isPicked = session::isPicked,
             onBack = session::dispatchBack,
             onClick = session::dispatchClick,

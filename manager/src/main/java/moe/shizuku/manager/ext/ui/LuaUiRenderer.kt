@@ -285,21 +285,26 @@ private val LocalRowStart = compositionLocalOf<Dp> { Dp.Unspecified }
 /** What the `thumbnail` of a row or the `source` of a picture names; null for what this extension may not show. */
 internal val LocalPictureSource = staticCompositionLocalOf<(String) -> PictureSource?> { { null } }
 
-internal fun pictureSource(named: String, showsFiles: Boolean, isPicked: (String) -> Boolean): PictureSource? {
-    val file = if (showsFiles) FileThumbnail.parse(named) else null
-    return if (file != null) PictureSource.OfFile(file) else PictureSource.At(named).takeIf { isPicked(named) }
+internal fun pictureSource(
+    named: String,
+    showsFile: (path: String) -> Boolean,
+    isPicked: (String) -> Boolean,
+): PictureSource? {
+    val file = FileThumbnail.parse(named)
+    return if (file != null) PictureSource.OfFile(file).takeIf { showsFile(file.path) }
+    else PictureSource.At(named).takeIf { isPicked(named) }
 }
 
 /**
- * [showsFiles] when the extension may read files, whose pictures it can then show, and [isPicked] for a uri that it was
- * given.
+ * [showsFile] for a path that the extension may read, whose picture it can then show, and [isPicked] for a uri that it
+ * was given.
  */
 @Composable
 fun LuaExtensionScreen(
     title: String,
     extension: ExtensionId,
     state: UiScreenState,
-    showsFiles: Boolean,
+    showsFile: (path: String) -> Boolean,
     isPicked: (String) -> Boolean,
     onBack: () -> Unit,
     onClick: (String) -> Unit,
@@ -336,7 +341,7 @@ fun LuaExtensionScreen(
                         onAppList(event)
                     },
                 LocalAppLists provides remember(extension) { AppLists(extension) },
-                LocalPictureSource provides { pictureSource(it, showsFiles, isPicked) },
+                LocalPictureSource provides { pictureSource(it, showsFile, isPicked) },
                 LocalListStates provides rememberSaveableStateHolder(),
             ) {
                 RenderScreen(

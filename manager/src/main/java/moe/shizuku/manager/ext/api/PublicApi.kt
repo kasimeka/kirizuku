@@ -43,6 +43,7 @@ internal fun publicApi(app: Context): List<ApiNamespace> =
             pinsApi(),
             powerApi(),
             prefsApi(app),
+            profilesApi(app),
             quickTilesApi(app),
             ringerApi(app),
             rotationApi(app),

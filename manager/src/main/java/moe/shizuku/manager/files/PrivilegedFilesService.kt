@@ -13,6 +13,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import kotlin.concurrent.thread
+import moe.shizuku.manager.users.UserId
+import moe.shizuku.manager.utils.UserHandleCompat
 
 /**
  * The other side of [IPrivilegedFiles], running in a process Shizuku started for this app.
@@ -34,11 +36,23 @@ import kotlin.concurrent.thread
  * that offer it decide what a person can reach.
  */
 @Keep
-class PrivilegedFilesService internal constructor(private val shell: ShellIdentity, ownPackage: String) :
-    IPrivilegedFiles.Stub() {
+class PrivilegedFilesService
+internal constructor(
+    private val shell: ShellIdentity,
+    ownPackage: String,
+    documentsOf: (UserId) -> UserDocuments,
+) : IPrivilegedFiles.Stub() {
 
     /** The installed package, not the build's: Stealth mode renames it. */
-    constructor(context: Context) : this(RealShell, context.packageName)
+    constructor(context: Context) : this(RealShell, context.packageName, { MediaDocuments(context, it) })
+
+    private val others = OtherUserFiles(documentsOf)
+
+    private fun ofOther(path: String): UserStoragePath? = UserStoragePath.ofOther(path, SHELL_USER)
+
+    /** Null for a path that this process reaches by itself. */
+    private fun <T : Any> withOther(path: String, work: OtherUserFiles.(UserStoragePath) -> T): T? =
+        ofOther(path)?.let { answering(path) { others.work(it) } }
 
     private val private = PrivatePaths(ownPackage)
 
@@ -79,6 +93,9 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
     }
 
     override fun open(path: String, mode: Int): ParcelFileDescriptor =
+        withOther(path) { open(it, mode) } ?: openOwn(path, mode)
+
+    private fun openOwn(path: String, mode: Int): ParcelFileDescriptor =
         reaching(path) { answering(path) { if (mode.isReading) opened(path, mode) else openedForChange(path, mode) } }
 
     private val Int.isReading
@@ -128,6 +145,16 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
      * escaping in [escape] keeps a name from forging a record of its own.
      */
     override fun list(path: String): ParcelFileDescriptor {
+        withOther(path) { list(it) }
+            ?.let { documents ->
+                val sorted =
+                    documents.sortedWith(
+                        compareByDescending<UserDocument> { it.isFolder }.thenBy { it.name.lowercase() }
+                    )
+                return streamed(path, sorted.asSequence()) {
+                    "${escape(it.name)}\t${if (it.isFolder) 'd' else 'f'}\t${if (it.isFolder) 0L else it.size}\t${it.modified}"
+                }
+            }
         // Directories first, then by name, so the screen and the service agree on the order and
         // the app is not sorting several hundred records it just paid a binder call for.
         val sorted =
@@ -149,11 +176,19 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
     }
 
     override fun listRich(path: String, maxEntries: Int): ParcelFileDescriptor {
+        val other = ofOther(path)
+        if (other != null) {
+            val documents = answering(path) { others.list(other) }
+            return streamed(path, limited(documents, maxEntries) { formatDocument(it, other.user) }) { it }
+        }
         val names = reaching(path) { namesIn(path) }
         val base = if (path.endsWith("/")) path else "$path/"
-        val marker = if (names.size > maxEntries) sequenceOf(TRUNCATED_MARKER) else emptySequence()
-        val records = names.asSequence().take(maxEntries).map { name -> formatRichEntry(name, base + name) }
-        return streamed(path, records + marker) { it }
+        return streamed(path, limited(names.asList(), maxEntries) { formatRichEntry(it, base + it) }) { it }
+    }
+
+    private fun <T> limited(entries: List<T>, max: Int, format: (T) -> String): Sequence<String> {
+        val marker = if (entries.size > max) sequenceOf(TRUNCATED_MARKER) else emptySequence()
+        return entries.asSequence().take(max).map(format) + marker
     }
 
     private fun namesIn(path: String): Array<String> =
@@ -163,13 +198,34 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
 
     override fun search(root: String, text: String, showHidden: Boolean): ParcelFileDescriptor {
         val query = FileQuery(root, text, showHidden)
+        val other = ofOther(root)
+        if (other != null) {
+            val tree = OtherUserTree(others)
+            return searched(query, tree, { false }) { path, _ ->
+                tree.document(path)?.let { formatDocument(it, other.user) }.orEmpty()
+            }
+        }
         val real = reaching(root) { answering(root) { HeldPath.following(root).shared { it.real } } }
-        return piped(root) { out ->
+        val isOffLimits = { path: String ->
+            val own = FsPath.join(real, path.removePrefix(root).trimStart('/'))
+            // The phone lets the shell into the storage of a clone user, and that one is asked for by itself.
+            private.startsAt(own) || UserStoragePath.ownerOf(own).let { it != null && it != SHELL_USER }
+        }
+        return searched(query, DeviceTree, isOffLimits) { path, name -> formatRichEntry(name, path) }
+    }
+
+    private fun searched(
+        query: FileQuery,
+        tree: FileTree,
+        isOffLimits: (String) -> Boolean,
+        format: (path: String, name: String) -> String,
+    ): ParcelFileDescriptor {
+        return piped(query.root) { out ->
             var flushedAtNanos = System.nanoTime()
             val end =
                 TreeSearch.run(
                     query,
-                    DeviceTree,
+                    tree,
                     // Only a write can tell that the reader went away.
                     isWanted = {
                         if (System.nanoTime() - flushedAtNanos >= SEARCH_FLUSH_NANOS) {
@@ -179,11 +235,11 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
                         }
                         true
                     },
-                    isOffLimits = { private.startsAt(FsPath.join(real, it.removePrefix(root).trimStart('/'))) },
+                    isOffLimits = isOffLimits,
                 ) { folder, name ->
                     out.write(b64(folder.toByteArray(Charsets.UTF_8)))
                     out.write("\t")
-                    out.write(formatRichEntry(name, FsPath.join(folder, name)))
+                    out.write(format(FsPath.join(folder, name), name))
                     out.write("\n")
                 }
             if (end == TreeSearch.End.LIMIT) out.write("$TRUNCATED_MARKER\n")
@@ -215,7 +271,12 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
         return reading
     }
 
-    override fun statRich(path: String): String? =
+    override fun statRich(path: String): String? {
+        val other = ofOther(path) ?: return statOwn(path)
+        return answering(path) { others.stat(other)?.let { formatDocument(it, other.user) } }
+    }
+
+    private fun statOwn(path: String): String? =
         try {
             requireShared(path)
             reaching(path) {
@@ -232,11 +293,13 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
         }
 
     override fun createFile(path: String): Boolean {
+        if (withOther(path) { makeFile(it) } != null) return true
         reaching(path) { answering(path) { entry(path) { makeFile(it, DEFAULT_FILE_MODE) } } }
         return true
     }
 
     override fun chmod(path: String, mode: Int): Boolean {
+        requireOwn(path)
         reaching(path) {
             answering(path) { HeldPath.forChange(path).shared { Os.chmod(it.at, mode and MODE_BITS_MASK) } }
         }
@@ -244,8 +307,26 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
     }
 
     override fun chown(path: String, uid: Int, gid: Int): Boolean {
+        requireOwn(path)
         reaching(path) { answering(path) { entry(path) { Os.lchown(it, uid, gid) } } }
         return true
+    }
+
+    private fun requireOwn(path: String) {
+        check(ofOther(path) == null) { "Android decides who owns the files of another user" }
+    }
+
+    /** The mode and the group are those that Android gives all shared storage. */
+    private fun formatDocument(document: UserDocument, user: UserId): String {
+        val (kind, mode) =
+            when {
+                document.isFolder -> KIND_DIRECTORY to SHARED_FOLDER_MODE
+                document.isUnfinished -> KIND_UNKNOWN to 0
+                else -> KIND_REGULAR to SHARED_FILE_MODE
+            }
+        val owner = user.value * UserHandleCompat.PER_USER_RANGE + MEDIA_RW
+        val name = b64(document.name.toByteArray(Charsets.UTF_8))
+        return "$name\t$kind\t$mode\t$owner\t$MEDIA_RW\t${document.size}\t${document.modified}\t\t\t"
     }
 
     private fun formatRichEntry(name: String, fullPath: String): String {
@@ -300,19 +381,24 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
         }
 
     override fun realPath(path: String): String? =
+        if (ofOther(path) != null) FsPath.normalize(path) else realOwnPath(path)
+
+    private fun realOwnPath(path: String): String? =
         try {
             reaching(path) { HeldPath.following(path).use { it.real } }
         } catch (_: ErrnoException) {
             null
         }
 
-    override fun exists(path: String): Boolean = reaching(path) { File(path).exists() }
+    override fun exists(path: String): Boolean =
+        ofOther(path)?.let { runCatching { others.stat(it) != null }.getOrDefault(false) }
+            ?: reaching(path) { File(path).exists() }
 
-    override fun mkdir(path: String): Boolean =
-        reaching(path) {
-            answering(path) { makeFolder(path) }
-            true
-        }
+    override fun mkdir(path: String): Boolean {
+        if (withOther(path) { makeFolder(it) } != null) return true
+        reaching(path) { answering(path) { makeFolder(path) } }
+        return true
+    }
 
     private fun makeFolder(path: String) {
         if (File(path).isDirectory) return
@@ -342,7 +428,9 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
         }
     }
 
-    override fun becomeLike(path: String, like: String): Boolean =
+    override fun becomeLike(path: String, like: String): Boolean = ofOther(path) == null && becomeLikeOwn(path, like)
+
+    private fun becomeLikeOwn(path: String, like: String): Boolean =
         reaching(path, like) {
             answering(path) {
                 entry(like) { model ->
@@ -367,6 +455,10 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
     }
 
     override fun rename(from: String, to: String): Boolean {
+        val (oldOther, newOther) = ofOther(from) to ofOther(to)
+        if (oldOther != null && newOther != null) return answering(from) { others.rename(oldOther, newOther) }
+        // One is in another user's storage, and the other is not.
+        if (oldOther != null || newOther != null) return false
         // Nobody gets to both: the shell not to the one, and root not to the other.
         if (leadsThroughShellFolder(from) != leadsThroughShellFolder(to)) return false
         return reaching(from, to) {
@@ -393,6 +485,10 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
      * went.
      */
     override fun delete(path: String, recursive: Boolean): Boolean {
+        withOther(path) { delete(it, recursive) }
+            ?.let {
+                return it
+            }
         val name = File(path).name
         // Nothing holds the root folder.
         val parent = FsPath.parentOf(path) ?: return false
@@ -431,6 +527,10 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
         const val OPENED_FILE_MODE = 504 // 0770
         const val NEW_FOLDER_MODE = 511 // 0777
         const val MODE_BITS_MASK = 4095 // 07777
+        const val SHARED_FILE_MODE = 33_200 // 0100660
+        const val SHARED_FOLDER_MODE = 17_912 // 042770
+        /** Android's id for the group that the shared storage belongs to. */
+        const val MEDIA_RW = 1023
         const val SELINUX_XATTR = "security.selinux"
         const val TRUNCATED_MARKER = "#TRUNCATED"
 
