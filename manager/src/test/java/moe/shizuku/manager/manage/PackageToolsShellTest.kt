@@ -5,6 +5,7 @@ import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.utils.RecordingShell
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -43,6 +44,14 @@ class PackageToolsShellTest {
         val shell = RecordingShell { "Package com.bank new suspended state: false" }
 
         assertFalse(PackageTools.setSuspended(workBank, suspended = true, shell = shell))
+    }
+
+    @Test
+    fun `the reason is what Android puts in brackets`() {
+        assertEquals("DELETE_FAILED_DEVICE_POLICY_MANAGER", refusalIn("Failure [DELETE_FAILED_DEVICE_POLICY_MANAGER]"))
+        assertEquals("not installed for 0", refusalIn("Failure [not installed for 0]"))
+        assertNull(refusalIn("Error: no such user"))
+        assertNull(refusalIn(null))
     }
 
     @Test

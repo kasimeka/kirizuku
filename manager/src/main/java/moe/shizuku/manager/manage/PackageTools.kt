@@ -458,12 +458,14 @@ object PackageTools {
     fun uninstallForUser(
         context: Context,
         app: UserPackage,
-        keepsData: Boolean = false,
+        keepsData: Boolean,
         shell: Shell = ShizukuShell,
-    ): Boolean {
+    ): AppChange {
         val keep = if (keepsData) "-k " else ""
-        shell.ok("pm uninstall $keep${app.shellArgs()}")
-        return InstalledPackages.one(context, app, 0) == null
+        val said = shell.output("pm uninstall $keep${app.shellArgs()}")
+        val left = InstalledPackages.one(context, app, 0) ?: return Done
+        val isSystemApp = (left.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_SYSTEM != 0
+        return if (isSystemApp) removeThroughInstaller(context, app, keepsData) else AppChange.Refused(refusalIn(said))
     }
 
     fun restoreSystemApp(context: Context, app: UserPackage, shell: Shell = ShizukuShell): Boolean {

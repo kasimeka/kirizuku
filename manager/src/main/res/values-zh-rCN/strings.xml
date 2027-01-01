@@ -822,6 +822,8 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="app_confirm_disable">禁用 %1$s？它将停止运行，直到你重新启用它。</string>
     <string name="app_confirm_clear_data">删除 %1$s 的全部数据？此操作无法撤销。</string>
     <string name="app_confirm_uninstall">为此用户移除 %1$s？其数据将被保留。</string>
+    <string name="app_uninstall_refused_title">未移除</string>
+    <string name="app_uninstall_refused">Android 未移除 %1$s。你可以改为禁用它：它将停止运行，直到你重新启用它。</string>
     <string name="app_battery_needs_shizuku">启动 Shizuku 以更改电池设置。</string>
     <string name="standby_bucket">待机分组</string>
     <string name="app_bucket_active">不受限制</string>

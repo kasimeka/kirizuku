@@ -2059,8 +2059,8 @@ function apps.restore(args) end
 --- `done` nor `failed`. `denied` is the answer when none is left. It needs this extension's screen to be open: from a
 --- hook, show a notification that opens it.
 ---
---- Android 17 lets only root uninstall a system app: with Shizuku started over adb it is in `failed`, and `set_frozen`
---- with `how = "disable"` comes closest.
+--- When Android refuses an app, it is in `failed`, and `set_frozen` with `how = "disable"` comes closest. When it refuses
+--- all of them, the error's `message` has Android's reason.
 --- Needs `apps.manage` or `apps.manage_kirizuku`.
 ---@param args KiriUninstallArgs
 ---@return KiriOk<KiriAppsChanged> | KiriErr

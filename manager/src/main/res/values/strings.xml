@@ -837,6 +837,8 @@
     <string name="app_confirm_disable">Disable %1$s? It stops running until you enable it again.</string>
     <string name="app_confirm_clear_data">Delete all data for %1$s? This cannot be undone.</string>
     <string name="app_confirm_uninstall">Remove %1$s for this user? Its data is kept.</string>
+    <string name="app_uninstall_refused_title">Not removed</string>
+    <string name="app_uninstall_refused">Android did not remove %1$s. You can disable it instead: it stops running until you enable it again.</string>
 
     <string name="app_battery_needs_shizuku">Start Shizuku to change battery settings.</string>
     <string name="standby_bucket">Standby bucket</string>

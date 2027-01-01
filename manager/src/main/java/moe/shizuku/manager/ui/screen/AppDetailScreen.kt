@@ -53,6 +53,7 @@ import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
 import moe.shizuku.manager.files.AppDataArchive
 import moe.shizuku.manager.files.FileOperations
+import moe.shizuku.manager.manage.AppChange
 import moe.shizuku.manager.manage.AppDetail
 import moe.shizuku.manager.manage.AppFirewall
 import moe.shizuku.manager.manage.AppOp
@@ -146,6 +147,9 @@ private class AppDetailState(
     var confirm by mutableStateOf<PendingConfirm?>(null)
     var pendingImport by mutableStateOf<Uri?>(null)
 
+    /** Set when Android did not remove the app, for the offer to disable it. */
+    var uninstallRefused by mutableStateOf<AppChange.Refused?>(null)
+
     suspend fun load() {
         loading = detail == null
         detail = withContext(Dispatchers.IO) { PackageTools.loadDetail(context, app) }
@@ -166,7 +170,8 @@ private class AppDetailState(
             acting = false
             version++
             onChanged()
-            report(ok, done)
+            // The dialog says it, and offers more.
+            if (uninstallRefused == null) report(ok, done)
         }
     }
 
@@ -201,6 +206,13 @@ private class AppDetailState(
             ) {
                 action(context)
             }
+    }
+
+    /** The page's own text promises that the data stays. */
+    fun uninstall(): Boolean {
+        val came = PackageTools.uninstallForUser(context, app, keepsData = true)
+        uninstallRefused = came as? AppChange.Refused
+        return came is Done
     }
 
     /** The archive code reads the cancel flag between chunks, so cancelling never stops mid zip entry. */
@@ -593,9 +605,7 @@ private fun SegmentedColumnScope.InstalledAppActions(app: AppDetail, state: AppD
     }
     item {
         ActionRow(R.string.app_action_uninstall, R.string.app_action_uninstall_note, enabled) {
-            state.ask(R.string.app_confirm_uninstall, R.string.app_action_uninstall) {
-                PackageTools.uninstallForUser(it, copy, keepsData = true)
-            }
+            state.ask(R.string.app_confirm_uninstall, R.string.app_action_uninstall) { state.uninstall() }
         }
     }
 }
@@ -724,6 +734,20 @@ private fun AppDetailDialogs(state: AppDetailState, label: String) {
                 state.changePermission(permission, true)
             },
             confirmLabel = stringResource(R.string.grant),
+        )
+    }
+
+    state.uninstallRefused?.let { refused ->
+        val offer = stringResource(R.string.app_uninstall_refused, label)
+        ConfirmDialog(
+            title = stringResource(R.string.app_uninstall_refused_title),
+            message = listOfNotNull(offer, refused.reason).joinToString("\n\n"),
+            onDismiss = { state.uninstallRefused = null },
+            onConfirm = {
+                state.uninstallRefused = null
+                state.runAction(R.string.app_action_disable) { PackageTools.setDisabled(it, state.app, true) }
+            },
+            confirmLabel = stringResource(R.string.app_action_disable),
         )
     }
 

@@ -9,6 +9,7 @@ import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.log.ExtensionEvent
 import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.manage.AppChange
 import moe.shizuku.manager.manage.AppStateChanges
 import moe.shizuku.manager.manage.Freeze
 import moe.shizuku.manager.manage.PackageTools
@@ -60,7 +61,7 @@ internal fun ApiNamespaceBuilder.appActions(app: Context) {
         val installed = args.apps().mapNotNull { copy -> InstalledPackages.one(app, copy, 0)?.let { copy to it } }
         if (installed.isEmpty()) refuse(ApiErrorCode.NOT_FOUND, "none of these apps is installed")
         val allowed = reviewed(uninstallReview(installed.toMap(), keepsData))
-        changeEach(app, "uninstall", allowed) { PackageTools.uninstallForUser(app, it, keepsData) }
+        changeEachOrSayWhy(app, "uninstall", allowed) { PackageTools.uninstallForUser(app, it, keepsData) }
     }
 }
 
@@ -79,9 +80,18 @@ private fun ApiCall.changeEach(
     method: String,
     apps: Set<UserPackage>,
     change: (UserPackage) -> Boolean,
+): LuaValue = changeEachOrSayWhy(app, method, apps) { if (change(it)) Done else AppChange.Refused(reason = null) }
+
+private fun ApiCall.changeEachOrSayWhy(
+    app: Context,
+    method: String,
+    apps: Set<UserPackage>,
+    change: (UserPackage) -> AppChange,
 ): LuaValue {
     requireShizuku()
-    val (done, failed) = apps.sortedBy { isOwnApp(app, it) }.partition(change)
+    val outcomes = apps.sortedBy { isOwnApp(app, it) }.associateWith(change)
+    val done = outcomes.filterValues { it is Done }.keys
+    val failed = outcomes.keys - done
     Log.event(
         ExtensionEvent(
             APPS_CHANGED,
@@ -91,7 +101,10 @@ private fun ApiCall.changeEach(
         )
     )
     AppStateChanges.happened()
-    if (done.isEmpty()) refuse(ApiErrorCode.FAILED, "Android did not do it for any of them")
+    if (done.isEmpty()) {
+        val reason = outcomes.values.firstNotNullOfOrNull { (it as? AppChange.Refused)?.reason }
+        refuse(ApiErrorCode.FAILED, listOfNotNull("Android did not do it for any of them", reason).joinToString(": "))
+    }
     return record("done" to done.lua { it.lua() }, "failed" to failed.lua { it.lua() })
 }
 
