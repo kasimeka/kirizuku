@@ -25,7 +25,7 @@ class RootFailureTest {
             rootStart("starter", drop = false, lostRoot = emptySet()),
         )
         assertEquals(setOf(10_123, 1_010_145), RevokedRoot.parse("10123 1010145\n"))
-        assertEquals(emptySet<Int>(), RevokedRoot.parse(""))
+        assertEquals("the disk was full", null, RevokedRoot.parse(""))
         assertEquals(emptySet<Int>(), RevokedRoot.read(File("/there/is/none")))
         assertEquals("unreadable is not nobody", null, RevokedRoot.read(File("/")))
     }

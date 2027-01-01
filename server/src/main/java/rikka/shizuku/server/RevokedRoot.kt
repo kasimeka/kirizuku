@@ -13,7 +13,9 @@ object RevokedRoot {
     /** The command for a root shell that leaves [uids], in place of those left before. */
     fun leave(uids: Set<Int>): String = if (uids.isEmpty()) "rm -f $PATH" else "echo ${uids.joinToString(" ")} > $PATH"
 
-    fun parse(left: String): Set<Int> = left.split(' ', '\n').mapNotNull { it.toIntOrNull() }.toSet()
+    /** Null for an empty file: nobody is left by removing it, and a full disk cuts a list off. */
+    fun parse(left: String): Set<Int>? =
+        left.split(' ', '\n').mapNotNull { it.toIntOrNull() }.toSet().takeIf { it.isNotEmpty() }
 
     /** Null when somebody was left that cannot be read. */
     fun read(file: File = File(PATH)): Set<Int>? =
