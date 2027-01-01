@@ -12,10 +12,9 @@ import moe.shizuku.manager.utils.notificationManager
 
 class NotifCancelReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        callOffStarts(context, CANCELLED_FROM_NOTIFICATION)
         // A server that runs is not this notification's to stop, but one that is being replaced is.
-        if (ShizukuStateMachine.get() == RUNNING) {
-            callOffStarts(context, CANCELLED_FROM_NOTIFICATION)
-        } else {
+        if (ShizukuStateMachine.get() != RUNNING) {
             val pending = goAsync()
             val _ =
                 thread(name = "start-cancelled") {

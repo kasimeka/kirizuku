@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.authorization.serverTransact
+import moe.shizuku.manager.manage.Hiding
 import moe.shizuku.manager.manage.Signal
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.start.askToStop
@@ -28,6 +29,10 @@ internal sealed interface StopOutcome {
     data class HidingStuck(val signals: Set<Signal>) : StopOutcome
 }
 
+/** Without a shell another try would fail the same way: what is left stays on record for the next start. */
+internal fun stopOutcome(unrestored: Set<Signal>, hasShell: Boolean): StopOutcome =
+    if (unrestored.isEmpty() || !hasShell) StopOutcome.Stopping else StopOutcome.HidingStuck(unrestored)
+
 /**
  * The one way to stop, however it was asked for. The mark comes first, as every part and every start asks it.
  *
@@ -38,11 +43,11 @@ internal fun stopShizuku(context: Context, mark: StopMark, byUser: Boolean): Sto
     val app = context.applicationContext
     val before = ShizukuSettings.getStopMark()
     ShizukuSettings.setStopMark(maxOf(before, mark))
-    val stuck = HidingWatchService.endAndRestore(app)
-    if (stuck.isNotEmpty()) {
+    val outcome = stopOutcome(HidingWatchService.endAndRestore(app), hasShell = Hiding.shellAvailable())
+    if (outcome is HidingStuck) {
         ShizukuSettings.setStopMark(before)
         HidingWatchService.refresh(app)
-        return StopOutcome.HidingStuck(stuck)
+        return outcome
     }
     callOffStarts(app, STOPPED_BY_USER)
     Background.settle(app)

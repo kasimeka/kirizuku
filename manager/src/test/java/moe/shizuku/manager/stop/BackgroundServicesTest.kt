@@ -32,6 +32,12 @@ class BackgroundServicesTest {
         assertTrue(reapply, "BackgroundPart.DEBUG_SWITCHES.mayRunNow()" in reapply)
     }
 
+    @Test
+    fun `Cancel in the notification calls the start off whatever becomes of the stop`() {
+        val cancel = sourceOf("NotifCancelReceiver", "onReceive")
+        assertTrue(cancel, cancel.indexOf("callOffStarts(") in 0..<cancel.indexOf("if ("))
+    }
+
     private fun sources() = File("src/main/java").walk().filter { it.extension == "kt" }
 
     private fun foregroundServices(): Set<String> {
