@@ -76,7 +76,8 @@ abstract class LabTileService(private val switch: LabSwitch) : TileService() {
             }
 
             val state = readState()
-            redrawWidgets(this@LabTileService, switch, state)
+            // Those of the app's own switches follow the switch itself.
+            if (switch !is CoreSwitch) redrawWidgets(this@LabTileService, switch, state)
             show(state)
             switch.announce(this@LabTileService, state)
         }

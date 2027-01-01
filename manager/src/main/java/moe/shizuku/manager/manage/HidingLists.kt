@@ -34,6 +34,9 @@ object HidingLists {
         }
     }
 
+    /** Whether [isActive] depends on what is stored under [key]. */
+    internal fun isStoredUnder(key: String): Boolean = key == PREF_PAUSED || Signal.entries.any { key == appsPref(it) }
+
     private fun appsPref(signal: Signal) = "$PREF_PREFIX_APPS${signal.name}"
 
     /** The copies this signal is hidden for; a bare package is the running user's copy. */

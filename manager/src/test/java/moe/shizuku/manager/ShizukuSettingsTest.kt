@@ -224,9 +224,10 @@ class ShizukuSettingsTest {
     }
 }
 
-/** Preferences in a map; an edit lands when it is applied or committed. */
+/** Preferences in a map; an edit lands when it is applied or committed, and tells of the keys that it changed. */
 internal class FakePreferences : SharedPreferences {
     val values = mutableMapOf<String, Any>()
+    val listeners = mutableSetOf<SharedPreferences.OnSharedPreferenceChangeListener>()
 
     override fun getAll(): Map<String, *> = values.toMap()
 
@@ -250,11 +251,15 @@ internal class FakePreferences : SharedPreferences {
 
     override fun registerOnSharedPreferenceChangeListener(
         listener: SharedPreferences.OnSharedPreferenceChangeListener?
-    ) = Unit
+    ) {
+        listeners += checkNotNull(listener)
+    }
 
     override fun unregisterOnSharedPreferenceChangeListener(
         listener: SharedPreferences.OnSharedPreferenceChangeListener?
-    ) = Unit
+    ) {
+        listeners -= checkNotNull(listener)
+    }
 
     private inner class Editor : SharedPreferences.Editor {
         private val puts = mutableMapOf<String, Any?>()
@@ -278,8 +283,10 @@ internal class FakePreferences : SharedPreferences {
         override fun clear() = apply { values.keys.forEach { puts[it] = null } }
 
         override fun commit(): Boolean {
+            val changed = puts.filter { (key, value) -> values[key] != value }.keys
             puts.forEach { (key, value) -> if (value == null) values.remove(key) else values[key] = value }
             puts.clear()
+            changed.forEach { key -> listeners.forEach { it.onSharedPreferenceChanged(this@FakePreferences, key) } }
             return true
         }
 
