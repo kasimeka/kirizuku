@@ -60,12 +60,19 @@ data class LevelDecisions(val adb: Decision, val root: Decision?) {
     fun decided(level: PowerLevel, decision: Decision): LevelDecisions =
         when {
             level == PowerLevel.ROOT && decision is Decision.Allowed ->
-                LevelDecisions(adb = adb as? Decision.Allowed ?: decision, root = decision)
+                LevelDecisions(adb = if (adb.isForTheSame(decision)) adb else decision, root = decision)
             level == PowerLevel.ROOT -> copy(root = decision)
             decision is Decision.Allowed -> copy(adb = decision)
             else -> LevelDecisions(adb = decision, root = if (root?.isGrant() == true) Decision.Undecided else root)
         }
 }
+
+/**
+ * Whether this allows for good the app that [other] does: one whose signing key changed since is void at the next
+ * start.
+ */
+private fun Decision.isForTheSame(other: Decision.Allowed): Boolean =
+    this is Decision.Allowed && (signer == null || signer == other.signer)
 
 /**
  * Whether what an app runs on a server at [own] ends when its permission is taken away at [level]. Not by what was

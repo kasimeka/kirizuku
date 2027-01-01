@@ -26,6 +26,12 @@ class PowerLevelTest {
     }
 
     @Test
+    fun allowingRootAfterAChangeOfSignerAllowsAdbToTheNewOne() {
+        val before = Decision.Allowed(SignerSha256.parseOrNull("cd".repeat(32)))
+        assertEquals(both, LevelDecisions(adb = before, root = Denied).decided(ROOT, allowed))
+    }
+
+    @Test
     fun refusingRootLeavesAdbAsItWas() {
         assertEquals(LevelDecisions(adb = allowed, root = Denied), both.decided(ROOT, Denied))
         assertEquals(LevelDecisions(adb = allowed, root = Undecided), both.decided(ROOT, Undecided))
