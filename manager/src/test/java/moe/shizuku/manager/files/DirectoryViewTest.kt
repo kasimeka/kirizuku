@@ -82,10 +82,11 @@ class DirectoryViewTest {
     @Test
     fun `pages of a long folder cost one reading of it until it is refreshed`() {
         var readings = 0
-        val pages = DirectoryPages {
-            readings++
-            PrivilegedFiles.RichListing(List(9_000) { i -> entry("file-%05d".format(i)) }, truncated = false)
-        }
+        val pages =
+            DirectoryPages(serverNow = { null }) {
+                readings++
+                PrivilegedFiles.RichListing(List(9_000) { i -> entry("file-%05d".format(i)) }, truncated = false)
+            }
         val middle = pages.page("/many", DirectoryView(), offset = 4_000, limit = 256, refresh = false)
         assertEquals(9_000, middle.total)
         assertEquals("file-04000", middle.entries.first().name.display)
@@ -101,8 +102,24 @@ class DirectoryViewTest {
     }
 
     @Test
+    fun `what one server read is not shown under another`() {
+        var server = "root"
+        val pages =
+            DirectoryPages(serverNow = { server }) {
+                PrivilegedFiles.RichListing(listOf(entry("read by $server")), truncated = false)
+            }
+        fun shown() = names(pages.page("/data/data", DirectoryView(), offset = 0, limit = 9, refresh = false).entries)
+        assertEquals(listOf("read by root"), shown())
+        server = "shell"
+        assertEquals(listOf("read by shell"), shown())
+    }
+
+    @Test
     fun `an offset past the end of a folder that shrank is an empty page and not an error`() {
-        val pages = DirectoryPages { PrivilegedFiles.RichListing(listOf(entry("only")), truncated = false) }
+        val pages =
+            DirectoryPages(serverNow = { null }) {
+                PrivilegedFiles.RichListing(listOf(entry("only")), truncated = false)
+            }
         val page = pages.page("/few", DirectoryView(), offset = 4_000, limit = 256, refresh = true)
         assertEquals(0, page.entries.size)
         assertEquals(1, page.offset)

@@ -52,8 +52,12 @@ data class DirectoryPage(
 /**
  * The folders last read, so that a page or a new order costs no second reading of a folder that may hold tens of
  * thousands of files. A page asked for without a reading of its folder reads it.
+ *
+ * [serverNow] is the server that reads, and only its own readings are shown: one that runs as root sees more.
  */
-class DirectoryPages(private val read: (String) -> PrivilegedFiles.RichListing) {
+class DirectoryPages(private val serverNow: () -> Any?, private val read: (String) -> PrivilegedFiles.RichListing) {
+    private data class Folder(val server: Any?, val path: String)
+
     private class Reading(val listing: PrivilegedFiles.RichListing) {
         private var shown: Pair<DirectoryView, List<PrivilegedFiles.RichEntry>>? = null
 
@@ -62,7 +66,7 @@ class DirectoryPages(private val read: (String) -> PrivilegedFiles.RichListing) 
             shown?.takeIf { it.first == view }?.second ?: view.rowsOf(listing.entries).also { shown = view to it }
     }
 
-    private val readings = LinkedHashMap<String, Reading>()
+    private val readings = LinkedHashMap<Folder, Reading>()
 
     fun page(path: String, view: DirectoryView, offset: Int, limit: Int, refresh: Boolean): DirectoryPage {
         val reading = reading(path, refresh)
@@ -77,13 +81,14 @@ class DirectoryPages(private val read: (String) -> PrivilegedFiles.RichListing) 
     }
 
     private fun reading(path: String, refresh: Boolean): Reading {
-        val known = if (refresh) null else synchronized(readings) { readings[path] }
+        val folder = Folder(serverNow(), path)
+        val known = if (refresh) null else synchronized(readings) { readings[folder] }
         if (known != null) return known
         // Outside the lock: a slow folder must not hold up the page of another.
         val fresh = Reading(read(path))
         synchronized(readings) {
-            readings.remove(path)
-            readings[path] = fresh
+            readings.remove(folder)
+            readings[folder] = fresh
             while (readings.size > READINGS_MAX) readings.remove(readings.keys.first())
         }
         return fresh

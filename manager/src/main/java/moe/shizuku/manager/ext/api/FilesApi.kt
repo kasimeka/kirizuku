@@ -30,6 +30,7 @@ import moe.shizuku.manager.toolbox.files.kindOf
 import moe.shizuku.manager.toolbox.files.mimeOf
 import moe.shizuku.manager.toolbox.install.InstallInbox
 import moe.shizuku.manager.toolbox.install.isInstallerPackage
+import rikka.shizuku.Shizuku
 
 private const val NAMES_MAX = 16_384
 private const val PREVIEW_BYTES_MAX = 64 * 1024
@@ -76,7 +77,7 @@ internal fun filesApi(
     }
 
 private fun ApiNamespaceBuilder.folders(files: FileStore) {
-    val pages = DirectoryPages { path -> files.listRich(path) }
+    val pages = DirectoryPages(serverNow = { Shizuku.binder }) { path -> files.listRich(path) }
     on("list") {
         val path = args.path("path").value
         val page = pages.read(path, args, LIST_ROWS_MAX, refresh = args.flagOrNull("refresh") == true)
