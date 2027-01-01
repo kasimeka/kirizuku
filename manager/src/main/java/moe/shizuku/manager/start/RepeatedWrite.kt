@@ -2,6 +2,8 @@ package moe.shizuku.manager.start
 
 import java.io.IOException
 import java.util.Locale
+import kotlin.time.Duration
+import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -59,13 +61,18 @@ internal suspend fun repeatAsRoot(repeated: String, isWanted: () -> Boolean, onW
         } catch (_: IOException) {
             return false
         }
+    val begun = TimeSource.Monotonic.markNow()
     val followed = process.follow(isWanted, onWritten)
-    if (followed.ended && !followed.saidRoot) ShizukuSettings.setRootWorked(false)
+    if (followed.lostRoot(begun.elapsedNow())) ShizukuSettings.setRootWorked(false)
     return followed.took
 }
 
 /** [ended] is whether the program ended by itself. */
 internal data class Followed(val saidRoot: Boolean, val took: Boolean, val ended: Boolean)
+
+/** Without an answer after [waited] its question is most likely on the screen, and would come up again each time. */
+internal fun Followed.lostRoot(waited: Duration): Boolean =
+    !saidRoot && (ended || waited.inWholeMilliseconds >= ROOT_COMMAND_MS_MAX)
 
 /** Reads what this prints until it ends or is not [isWanted] any more, and ends it then. */
 internal suspend fun Process.follow(isWanted: () -> Boolean, onWritten: () -> Unit): Followed = coroutineScope {

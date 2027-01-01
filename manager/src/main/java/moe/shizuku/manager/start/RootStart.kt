@@ -132,7 +132,7 @@ internal object RootStarter {
     private const val BUFFER_BYTES = 4096
 }
 
-private const val ROOT_COMMAND_MS_MAX = 10_000L
+internal const val ROOT_COMMAND_MS_MAX = 10_000L
 
 /** A line of its own, as some programs that give root warn about something first. */
 internal fun String.saysRoot(): Boolean = lines().any { it == "root" }

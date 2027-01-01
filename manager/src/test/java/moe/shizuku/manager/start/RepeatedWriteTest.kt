@@ -1,6 +1,7 @@
 package moe.shizuku.manager.start
 
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -101,6 +102,15 @@ class RepeatedWriteTest {
         val (followed, written) = follow(repeatedCommand("true", times = 1_000_000, pauseMs = 1)) { it < 3 }
         assertEquals(Followed(saidRoot = false, took = true, ended = false), followed)
         assertTrue(written >= 3)
+    }
+
+    @Test
+    fun `root that never answered is not asked again, and one that was stopped early is`() {
+        val silent = Followed(saidRoot = false, took = false, ended = false)
+        assertTrue(silent.lostRoot(waited = 10.seconds))
+        assertFalse(silent.lostRoot(waited = 1.seconds))
+        assertTrue(silent.copy(ended = true).lostRoot(waited = 1.seconds))
+        assertFalse(silent.copy(saidRoot = true).lostRoot(waited = 60.seconds))
     }
 
     /** As with root, which an app cannot end: only the other end of its output is closed. */
