@@ -549,7 +549,6 @@ private fun HomeList(
     onShowAdbCommand: () -> Unit,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val move by Mover.move.collectAsState()
     val diagnosticsTitle = stringResource(R.string.diagnostics_title)
     val startWith: (ShizukuSettings.StartMethod) -> Unit = { method ->
@@ -574,7 +573,7 @@ private fun HomeList(
             WIRELESS,
             LOOPBACK,
             ROOT -> startWith(request.method())
-            OPEN_ADB_PORT -> scope.launch { openAdbPortAndStart(context) }
+            OPEN_ADB_PORT -> openAdbPortAndStart(context)
         }
     }
 

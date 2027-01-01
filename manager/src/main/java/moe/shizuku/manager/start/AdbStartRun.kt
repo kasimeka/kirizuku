@@ -753,7 +753,6 @@ class AdbStartRun(
         record.searches++
         val fresh =
             AdbStarter.freshWirelessPort(
-                applicationContext,
                 tries.failed,
                 AdbStarter.FRESH_PORT_TIMEOUT_MS,
                 hunt,

@@ -5,17 +5,10 @@ import androidx.work.WorkManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
-import moe.shizuku.manager.adb.AdbKeyException
-import moe.shizuku.manager.adb.AdbPairingRequiredException
-import moe.shizuku.manager.adb.AdbStarter
 import moe.shizuku.manager.ext.server.ServerEvents
 import moe.shizuku.manager.ktx.ensureWorkManager
 import moe.shizuku.manager.log.CancelReason
-import moe.shizuku.manager.log.Log
-import moe.shizuku.manager.log.Start
-import moe.shizuku.manager.log.StartMethod
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.service.LockedBootStartService
 import moe.shizuku.manager.service.WatchdogService
@@ -81,47 +74,22 @@ fun clearStartingStatus() {
 }
 
 /**
- * The one-tap repair behind the "no ADB port" card: open the port and then start over it, so the user doesn't have to
- * go and run a command on a computer.
+ * The one-tap repair behind the "no ADB port" card, so the user doesn't have to go and run a command on a computer: a
+ * start with USB opens the port by itself, and asks for Wireless debugging where Android refuses it.
  *
  * The port can only be created over a live connection and the only one the app can raise by itself is the wireless one,
  * which needs Wi-Fi so when there is no network this reports back with the Wi-Fi kind, which turns the card's action
  * into "Connect" and leaves the user one tap from the actual fix.
  */
-suspend fun openAdbPortAndStart(context: Context) {
-    StartStatusReporter.starting()
-
-    val record = Start(USB, OPEN_TCP_PORT)
-    val result = runCatching {
-        Log.work(record) {
-            AdbStarter.openTcpPort(context, ShizukuSettings.getTcpPort(), record).also { opened ->
-                if (!opened) record.outcome = FAILED
-            }
-        }
-    }
-
-    if (result.getOrDefault(false)) {
-        ShizukuReceiverStarter.start(
-            context,
-            userInitiated = true,
-            startMethod = ShizukuSettings.StartMethod.USB,
-            trigger = START_ACTIONS,
-        )
+fun openAdbPortAndStart(context: Context) {
+    if (!EnvironmentUtils.isWifiConnected()) {
+        StartStatusReporter.failed(context.usbStartNoPortMessage(), WIFI)
         return
     }
-
-    val message = context.usbStartNoPortMessage()
-    when {
-        result.exceptionOrNull().let { it is AdbPairingRequiredException || it is AdbKeyException } ->
-            StartStatusReporter.failed(
-                context.getString(R.string.start_failed_pairing_required),
-                PAIRING,
-            )
-
-        // Nothing to borrow: connecting is the fix, so offer that.
-        !EnvironmentUtils.isWifiConnected() -> StartStatusReporter.failed(message, WIFI)
-
-        // Wi-Fi is there and it still didn't work offer the same fix again.
-        else -> StartStatusReporter.failed(message, PORT)
-    }
+    ShizukuReceiverStarter.start(
+        context,
+        userInitiated = true,
+        startMethod = ShizukuSettings.StartMethod.USB,
+        trigger = START_ACTIONS,
+    )
 }

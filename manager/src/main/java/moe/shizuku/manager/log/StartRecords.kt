@@ -28,6 +28,7 @@ enum class StartTrigger(
     LOCKED_START_STALLED,
     MANUAL_START(isUsers = true),
     NOTIFICATION_RETRY,
+    /** Only in logs of older versions. */
     OPEN_TCP_PORT,
     PACKAGE_REPLACED,
     PAIRING_ACCESSIBILITY(isUsers = true),

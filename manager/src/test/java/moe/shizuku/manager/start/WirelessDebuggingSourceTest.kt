@@ -1,6 +1,7 @@
 package moe.shizuku.manager.start
 
 import moe.shizuku.manager.sourceOf
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -12,5 +13,15 @@ class WirelessDebuggingSourceTest {
         assertTrue(bounce, "turnOff(" in bounce && "writeValue(context, 0" !in bounce)
         val off = sourceOf("WirelessDebuggingRequest", "turnOff")
         assertTrue(off, "endsServer = { true }" in off)
+    }
+
+    @Test
+    fun `the repair on Home is a start with USB, which asks the user for the switch`() {
+        val repair = sourceOf("StartActions", "openAdbPortAndStart")
+        assertTrue(
+            repair,
+            "ShizukuReceiverStarter.start(" in repair && "startMethod = ShizukuSettings.StartMethod.USB" in repair,
+        )
+        assertFalse(repair, "AdbStarter" in repair)
     }
 }

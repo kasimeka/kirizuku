@@ -212,8 +212,8 @@ object AdbStarter {
         context: Context,
         port: Int,
         start: Start,
+        hunt: WirelessPortHunt,
         known: AdbEndpoint? = null,
-        hunt: WirelessPortHunt? = null,
         firstSearchMs: Long = FRESH_PORT_TIMEOUT_MS,
     ): Boolean =
         withContext(Dispatchers.IO) {
@@ -224,11 +224,10 @@ object AdbStarter {
             }
 
             // A search made for this asks for the switch itself, and takes a second request for the network's refusal.
-            val isAskedFor = hunt != null && known == null
-            if (!isAskedFor) context.writeGlobalSetting("adb_wifi_enabled", 1)
+            if (known != null) context.writeGlobalSetting("adb_wifi_enabled", 1)
 
             val key = appAdbKey()
-            val rounds = WirelessPortRounds(context, hunt, start, firstSearchMs)
+            val rounds = WirelessPortRounds(hunt, start, firstSearchMs)
             var candidate = known
 
             // Each round after the first is a search the previous failure paid for.
@@ -257,8 +256,7 @@ object AdbStarter {
         }
 
     private class WirelessPortRounds(
-        private val context: Context,
-        private val hunt: WirelessPortHunt?,
+        private val hunt: WirelessPortHunt,
         private val start: Start,
         private val firstSearchMs: Long,
     ) {
@@ -277,7 +275,7 @@ object AdbStarter {
             val limitMs = if (searches == 0) firstSearchMs else FRESH_PORT_TIMEOUT_MS
             searches++
             start.searches++
-            return freshWirelessPort(context, failed, limitMs, hunt, start)?.endpoint
+            return freshWirelessPort(failed, limitMs, hunt, start)?.endpoint
         }
     }
 
@@ -341,30 +339,24 @@ object AdbStarter {
 
     /**
      * The latest announced wireless port not in [exclude] (latest, so a replaced port is not handed out), or null
-     * within [timeoutMs]. Without [hunt] a search is made and ended for this call. A failed search is null: every
-     * caller can carry on without one.
+     * within [timeoutMs]. A failed search is null: every caller can carry on without one.
      */
     // fresh() rethrows whatever ended the hunt, and every failure means the same here.
     @Suppress("TooGenericExceptionCaught")
     suspend fun freshWirelessPort(
-        context: Context,
         exclude: Set<Int>,
         timeoutMs: Long,
-        hunt: WirelessPortHunt?,
+        hunt: WirelessPortHunt,
         start: Start,
-    ): StartTransport.PortCandidate? {
-        val search = hunt ?: WirelessPortHunt(context, start, WirelessEnabling.Toggle)
-        return try {
-            search.fresh(exclude, timeoutMs)
+    ): StartTransport.PortCandidate? =
+        try {
+            hunt.fresh(exclude, timeoutMs)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             start.searchError = ErrorClass.of(e)
             null
-        } finally {
-            if (hunt == null) search.close()
         }
-    }
 
     const val FRESH_PORT_TIMEOUT_MS = 10_000L
 
