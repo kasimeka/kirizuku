@@ -123,6 +123,12 @@ class BackgroundServicesTest {
     }
 
     @Test
+    fun `nothing is hidden once a stop has put everything back`() {
+        val hide = sourceOf("Hiding", "hide")
+        assertTrue(hide, hide.indexOf("BackgroundPart.HIDING_WATCH.mayRunNow()") in 0..<hide.indexOf("hideSignal("))
+    }
+
+    @Test
     fun `the boot changes the stop mark in turn with every other change`() {
         val boot = sourceOf("ShizukuSettings", "noteBootIfNeeded")
         assertTrue(boot, "changeStopMark {" in boot)

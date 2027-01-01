@@ -21,6 +21,8 @@ import moe.shizuku.manager.start.SettingTable
 import moe.shizuku.manager.start.askedAdbEnvironment
 import moe.shizuku.manager.start.assumedAdbEnvironment
 import moe.shizuku.manager.start.writeSetting
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.storage.Keeping
 import moe.shizuku.manager.storage.KeyRule
 import moe.shizuku.manager.users.UserPackage
@@ -426,6 +428,8 @@ object Hiding {
     /** Originals are recorded before the first write and never overwritten, so a second hide cannot record the lie. */
     @Synchronized
     internal fun hide(signal: Signal, app: UserPackage): Boolean {
+        // Under the lock of the restore: a stop leaves its mark before it restores, so nothing is hidden after that.
+        if (!BackgroundPart.HIDING_WATCH.mayRunNow()) return false
         val record = intervalFor(app)
         val hidden = hideSignal(signal)
         if (hidden) record.hidden.add(signal.logged()) else record.hideFailed.add(signal.logged())
