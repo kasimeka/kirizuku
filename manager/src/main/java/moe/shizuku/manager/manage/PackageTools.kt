@@ -193,6 +193,9 @@ enum class Freeze(val id: String) {
     DISABLE("disable"),
 }
 
+/** Gone for its user. What is still on the phone keeps its record, which another user or a restore may need. */
+internal fun ApplicationInfo?.isRemoved(): Boolean = this == null || flags and ApplicationInfo.FLAG_INSTALLED == 0
+
 object PackageTools {
 
     /** Local calls where possible; ops, bucket and battery exemption need the shell and come back empty without it. */
@@ -208,7 +211,6 @@ object PackageTools {
         val info = InstalledPackages.one(context, app, flags) ?: return null
 
         val ai = info.applicationInfo
-        val uninstalled = ai == null
         val label = runCatching { ai?.loadLabel(pm)?.toString() ?: packageName }.getOrDefault(packageName)
 
         val running = ShizukuStateMachine.isRunning()
@@ -228,7 +230,7 @@ object PackageTools {
             debuggable = ai.hasFlag(ApplicationInfo.FLAG_DEBUGGABLE),
             backupAllowed = ai.hasFlag(ApplicationInfo.FLAG_ALLOW_BACKUP),
             systemApp = ai.hasFlag(ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP),
-            uninstalled = uninstalled,
+            uninstalled = ai.isRemoved(),
             suspended = ai.hasFlag(ApplicationInfo.FLAG_SUSPENDED),
             enabled = ai?.enabled == true,
             firstInstall = info.firstInstallTime,

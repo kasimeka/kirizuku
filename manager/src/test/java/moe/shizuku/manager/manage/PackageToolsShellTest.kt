@@ -1,6 +1,7 @@
 package moe.shizuku.manager.manage
 
 import android.content.ContextWrapper
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
@@ -15,6 +16,14 @@ import org.junit.Test
 class PackageToolsShellTest {
 
     private val workBank = UserPackage(UserId(13), "com.bank")
+
+    @Test
+    fun `a system app that was uninstalled for its user is removed, though Android still has its record`() {
+        fun isRemoved(vararg flags: Int) =
+            ApplicationInfo().apply { this.flags = flags.fold(0) { all, flag -> all or flag } }.isRemoved()
+        assertTrue(isRemoved(ApplicationInfo.FLAG_SYSTEM))
+        assertFalse(isRemoved(ApplicationInfo.FLAG_SYSTEM, ApplicationInfo.FLAG_INSTALLED))
+    }
 
     @Test
     fun `stopping a work copy stops it in its own user only`() {

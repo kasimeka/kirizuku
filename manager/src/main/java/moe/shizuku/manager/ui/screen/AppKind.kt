@@ -29,7 +29,7 @@ internal val KIND_FIELD = FieldId("kind")
 
 private val KIND_FORM = StoredForm.of(AppKind.entries)
 
-/** An uninstalled app has no application record, so it is neither user nor system. */
+/** Of an app that is there for its user. */
 internal fun PackageInfo.kinds(launcherless: Set<String>): Set<AppKind> {
     val info = applicationInfo
     val installed =
