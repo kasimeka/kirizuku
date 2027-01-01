@@ -1,6 +1,7 @@
 package moe.shizuku.manager.manage
 
 import android.content.ContextWrapper
+import android.content.pm.PackageInfo
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.utils.RecordingShell
@@ -53,6 +54,28 @@ class PackageToolsShellTest {
         assertEquals("not installed for 0", refusalIn("Failure [not installed for 0]"))
         assertNull(refusalIn("Error: no such user"))
         assertNull(refusalIn(null))
+    }
+
+    private fun checkUninstall(expected: AppChange, said: String?, found: Result<PackageInfo?>) =
+        assertEquals(
+            expected,
+            PackageTools.uninstallForUser(
+                ContextWrapper(null),
+                workBank,
+                keepsData = false,
+                RecordingShell { said },
+                find = { found },
+            ),
+        )
+
+    @Test
+    fun `an app counts as removed only when somebody knows that it is gone`() {
+        val nobodyAnswers = Result.failure<PackageInfo?>(IllegalStateException("no server"))
+
+        checkUninstall(AppChange.Refused(null), said = null, found = nobodyAnswers)
+        checkUninstall(AppChange.Done, said = "Success", found = nobodyAnswers)
+        checkUninstall(AppChange.Done, said = null, found = Result.success(null))
+        checkUninstall(AppChange.Refused("DENIED"), said = "Failure [DENIED]", found = Result.success(PackageInfo()))
     }
 
     /** Unit tests run as an Android before 13, where the installer cannot be asked. */

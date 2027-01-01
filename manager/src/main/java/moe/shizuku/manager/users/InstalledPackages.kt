@@ -38,6 +38,13 @@ object InstalledPackages {
         ShizukuSystemApis.getPackageInfoAsShell(app.packageName, flags.toLong(), app.user.value)
             ?: local(context, app, flags)
 
+    /** As [one], telling "not there", a success without a record, from "nobody could be asked". */
+    fun query(context: Context, app: UserPackage, flags: Int): Result<PackageInfo?> {
+        val answer = ShizukuSystemApis.queryPackageInfoAsShell(app.packageName, flags.toLong(), app.user.value)
+        if (answer.getOrNull() != null) return answer
+        return local(context, app, flags)?.let { Result.success(it) } ?: answer
+    }
+
     /** This app's own package manager, which sees only this user's copies: null for another user's. */
     fun local(context: Context, app: UserPackage, flags: Int): PackageInfo? =
         if (app.isOwn()) {

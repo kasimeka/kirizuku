@@ -21,6 +21,9 @@ private const val PROTECTION_INTERNAL = 4
 
 private const val SIGNATURE_DIGITS = 32
 
+/** What `pm uninstall` prints once it is done. */
+private const val UNINSTALLED = "Success"
+
 /** Protected enough that granting it hands the app real power over the device. */
 private val DANGEROUS_GRANTS =
     setOf(
@@ -460,12 +463,17 @@ object PackageTools {
         app: UserPackage,
         keepsData: Boolean,
         shell: Shell = ShizukuShell,
+        find: (UserPackage) -> Result<PackageInfo?> = { InstalledPackages.query(context, it, 0) },
     ): AppChange {
         val keep = if (keepsData) "-k " else ""
         val said = shell.output("pm uninstall $keep${app.shellArgs()}")
-        val left = InstalledPackages.one(context, app, 0) ?: return Done
-        val isSystemApp = (left.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_SYSTEM != 0
         val refusal = refusalIn(said)
+        val left =
+            find(app).getOrElse {
+                // The server may have gone after it did this.
+                return if (said?.trim() == UNINSTALLED) Done else AppChange.Refused(refusal)
+            } ?: return Done
+        val isSystemApp = (left.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_SYSTEM != 0
         return if (isSystemApp) removeThroughInstaller(context, app, keepsData, refusal) else AppChange.Refused(refusal)
     }
 
