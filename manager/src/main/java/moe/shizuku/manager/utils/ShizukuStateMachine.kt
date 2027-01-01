@@ -49,13 +49,6 @@ fun ShizukuStateMachine.State.logged(): ServerState =
 
 private val afterStartScope = guardedScope()
 
-private val LEAVING =
-    setOf(
-        ShizukuStateMachine.State.STOPPING,
-        ShizukuStateMachine.State.EXITING,
-        ShizukuStateMachine.State.PORT_CLOSING,
-    )
-
 object ShizukuStateMachine {
 
     enum class State {
@@ -155,7 +148,7 @@ object ShizukuStateMachine {
                 update()
             }
         }
-        if (oldState in LEAVING && newState == STOPPED) {
+        if (stopsHere(oldState, newState)) {
             // Not on main, where neither the server nor root is asked. A server that went by itself did not do it.
             val _ = afterStartScope.launch { disableDebuggingTogglesIfAsked() }
         }

@@ -73,6 +73,24 @@ internal const val LEAVING_GRACE_MS = 10_000L
 
 private val SERVERLESS = setOf(State.STOPPED, State.CRASHED)
 
+/**
+ * Whether a stop asked for in this kirizuku is over, and the debugging switches may go off: also that of a start that
+ * no server came of, which may have turned them on.
+ */
+internal fun stopsHere(from: State, to: State): Boolean =
+    to == State.STOPPED &&
+        when (from) {
+            CALLED_OFF,
+            STOPPING,
+            EXITING,
+            PORT_CLOSING -> true
+            SENT_AWAY,
+            STARTING,
+            RUNNING,
+            STOPPED,
+            CRASHED -> false
+        }
+
 private val ASKED_FOR = setOf(State.STARTING, State.CALLED_OFF, State.STOPPING, State.EXITING)
 
 internal fun State.after(input: ServerInput, ageMs: Long): State =

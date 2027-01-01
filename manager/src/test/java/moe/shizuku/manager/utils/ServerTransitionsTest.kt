@@ -85,6 +85,16 @@ class ServerTransitionsTest {
     }
 
     @Test
+    fun `the debugging switches go off after a stop here, also one that no server came before`() {
+        val turnOff = State.entries.filter { stopsHere(it, State.STOPPED) }
+        assertEquals(
+            listOf(State.CALLED_OFF, State.STOPPING, State.EXITING, State.PORT_CLOSING).toSet(),
+            turnOff.toSet(),
+        )
+        assertEquals(emptyList<State>(), State.entries.filter { it != State.STOPPED && stopsHere(State.STOPPING, it) })
+    }
+
+    @Test
     fun `a server that comes of a start called off is sent away`() {
         val calledOff = State.STARTING.after(ServerInput.StopAsked(byUser = true))
         assertEquals(State.CALLED_OFF, calledOff)
