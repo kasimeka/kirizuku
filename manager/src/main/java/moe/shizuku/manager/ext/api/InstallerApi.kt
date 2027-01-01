@@ -4,8 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.net.toUri
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
+import moe.shizuku.manager.ext.cap.CallContext
+import moe.shizuku.manager.ext.cap.Capability
+import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.toolbox.install.AppInstall
@@ -25,10 +29,12 @@ import moe.shizuku.manager.toolbox.install.mayInstallFrom
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.Users
 import moe.shizuku.manager.utils.OwnedJobs
+import moe.shizuku.manager.utils.WithoutRoot
 import rikka.shizuku.Shizuku
 
 private const val PACKAGES_MAX = 256
 private const val JOBS_MAX = 8
+private const val HANDED_OUT_MAX = 1_024
 private const val PERMISSIONS_MAX = 1_024
 private const val REFERRER_LENGTH_MAX = 2_048
 private const val DEXOPT_FILTER_LENGTH_MAX = 64
@@ -47,6 +53,9 @@ private class InstallJob(private val chosen: List<ChosenPackage>, private val op
 
     @Volatile private var cancelled = false
 
+    /** What the user allowed was for this server. */
+    private val server = Shizuku.binder
+
     private val changes = Changes()
 
     @Volatile
@@ -64,14 +73,13 @@ private class InstallJob(private val chosen: List<ChosenPackage>, private val op
 
     fun run() {
         val results = ArrayList<PackageResult>()
-        // What the user allowed was for this server.
-        val server = Shizuku.binder
         for (chosenPackage in chosen) {
             if (cancelled || Shizuku.binder !== server) break
             val output = StringBuilder()
-            val outcome = runBlocking {
-                ShellPackageInstall.install(chosenPackage.path, options) { output.append(it) }
-            }
+            val outcome =
+                runBlocking(WithoutRoot.element()) {
+                    ShellPackageInstall.install(chosenPackage.path, options) { output.append(it) }
+                }
             results +=
                 PackageResult(chosenPackage.id, chosenPackage.name, chosenPackage.path, outcome, output.toString())
             state = State.Running(results.toList())
@@ -83,7 +91,11 @@ private class InstallJob(private val chosen: List<ChosenPackage>, private val op
 internal fun installerApi(
     app: Context,
     startServer: (byUser: Boolean) -> Unit = { ShizukuReceiverStarter.start(app, userInitiated = it) },
+    isAllowed: (CallContext) -> Boolean = {
+        ExtensionHost.permissions(app).check(it.extensionId, Capability.INSTALLER, it.level)
+    },
 ): ApiNamespace {
+    val handedOut = HandedOut()
     val store by lazy { PreferencesInstallerOptionsStore() }
     val jobs = OwnedJobs<InstallJob>(JOBS_MAX) { it.state !is InstallJob.State.Running }
     return apiNamespace("installer") {
@@ -108,6 +120,7 @@ internal fun installerApi(
         }
         on("take_inbox") {
             InstallInbox.take()?.let { waiting ->
+                handedOut.add(owner, waiting.paths)
                 record(
                     "packages" to
                         waiting.paths.lua { path ->
@@ -123,13 +136,23 @@ internal fun installerApi(
                     if (uri !in context.pickedUris) refuse(ApiErrorCode.DENIED, "'uris' has one the user did not pick")
                 }
             val staged = picked.mapIndexed { index, uri -> stage(app, uri, "package-${index + 1}.apk") }
+            handedOut.add(owner, staged.mapNotNull { it.path })
             record(
                 "packages" to
                     staged.filter { it.path != null }.lua { record("path" to it.path?.lua(), "name" to it.name.lua()) },
                 "unread" to staged.filter { it.path == null }.lua { it.name.lua() },
             )
         }
-        on("inspect") { inspect(app, args.installPath(app)) }
+        on("inspect") {
+            // The server reads it, which the user was not asked about yet.
+            if (!handedOut.has(owner, args.path("path").value) && !isAllowed(context)) {
+                refuse(
+                    ApiErrorCode.DENIED,
+                    "only packages that were picked or handed over, before an install is allowed",
+                )
+            }
+            inspect(app, args.installPath(app))
+        }
         on("start_server") {
             // A hook's start is held back by a stop, as every start that the user did not ask for.
             startServer(context.hasScreen)
@@ -150,7 +173,7 @@ internal fun installerApi(
             requireShizuku()
             val job = InstallJob(chosen, options)
             val id = jobs.add(owner, job) ?: refuse(ApiErrorCode.BUSY, "$JOBS_MAX installs run already")
-            thread(name = "kiri-install-$id", isDaemon = true) { job.run() }
+            thread(name = "kiri-install-$id", isDaemon = true, block = WithoutRoot.carried(job::run))
             record("job" to id.lua())
         }
         onFollowed("job", { jobs.find(owner, args.jobId())?.followed }) {
@@ -181,6 +204,17 @@ internal fun installerApi(
     }
 }
 
+/** The last packages that the extensions were given to look at. */
+private class HandedOut {
+    private val paths = AtomicReference(emptyList<Pair<String, String>>())
+
+    fun add(owner: String, given: List<String>) {
+        val _ = paths.updateAndGet { before -> (before + given.map { owner to it }).takeLast(HANDED_OUT_MAX) }
+    }
+
+    fun has(owner: String, path: String): Boolean = (owner to path) in paths.get()
+}
+
 private fun ApiArgs.installPath(app: Context): String {
     val path = path("path").value
     return if (mayInstallFrom(app, path)) path else refuse(ApiErrorCode.DENIED, "$path belongs to this app")
@@ -203,7 +237,7 @@ private fun stage(app: Context, raw: String, fallbackName: String): Staged {
 
 private fun inspect(app: Context, path: String): LuaValue {
     val details =
-        runBlocking { PackageInspect.read(app, path) }
+        runBlocking(WithoutRoot.element()) { PackageInspect.read(app, path) }
             ?: refuse(ApiErrorCode.UNSUPPORTED, "${path.substringAfterLast('/')} is not a package Android can read")
     val installed = if (isShizukuRunning()) runBlocking { PackageInspect.installed(details.packageName) } else null
     return record(

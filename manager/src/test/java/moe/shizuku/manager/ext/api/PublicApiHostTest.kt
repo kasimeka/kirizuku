@@ -44,6 +44,25 @@ class PublicApiHostTest {
         assertEquals(listOf(true, false), starts)
     }
 
+    @Test
+    fun `a package that nobody gave an extension is not read before the user allows it`() {
+        val asked = mutableListOf<CallContext>()
+        val installer =
+            installerApi(
+                app,
+                isAllowed = {
+                    asked += it
+                    false
+                },
+            )
+        val registry = CapabilityRegistry({ _, _, _ -> LuaValue.Nil }, listOf(installer))
+        val call = CallContext(requireNotNull(ExtensionId.parse("demo")), setOf(Capability.INSTALLER))
+        val answer = registry.invokeApi(call, "installer.inspect", LuaValue.map("path" to LuaValue.of("/data/a.apk")))
+        val error = answer.asMapOrNull()?.get("error").asMapOrNull()
+        assertEquals("denied", error?.get("code").asStrOrNull())
+        assertEquals(listOf(call), asked)
+    }
+
     private fun luaValues(enum: String): List<String> =
         LuaVm(VmLimits.SCREEN_UI).use { vm ->
             val chunks =

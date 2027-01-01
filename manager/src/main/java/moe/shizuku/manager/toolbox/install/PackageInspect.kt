@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.ParcelFileDescriptor
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -183,6 +184,8 @@ object PackageInspect {
             return
         }
         PrivilegedFiles.openRead(path).use { descriptor ->
+            // Anything else, such as a device, may have no end.
+            if (descriptor.statSize < 0) throw IOException("not a file")
             ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
                 FileOutputStream(into).use { output -> input.copyTo(output, COPY_CHUNK) }
             }
