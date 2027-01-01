@@ -861,6 +861,7 @@ class AdbStartRun(
                 .setContentTitle(context.getString(R.string.wadb_error_title))
                 .setContentText(msgNotif)
                 .setContentIntent(context.pendingActivity(0, intent))
+                .setAutoCancel(true)
                 .setSilent(true)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(msgNotif))
                 .build()

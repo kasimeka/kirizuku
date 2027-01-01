@@ -15,6 +15,7 @@ import moe.shizuku.manager.manage.HidingLists
 import moe.shizuku.manager.receiver.WatchdogAlarmReceiver
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.service.WatchdogService
+import moe.shizuku.manager.start.AdbStartRun
 import moe.shizuku.manager.toolbox.accessibility.AccessibilityKeepAlive
 import moe.shizuku.manager.toolbox.accessibility.AccessibilityKeepAliveService
 import moe.shizuku.manager.toolbox.ringerlock.RingerLock
@@ -22,6 +23,7 @@ import moe.shizuku.manager.toolbox.ringerlock.RingerLockService
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.UpdateHelper
 import moe.shizuku.manager.utils.guardedScope
+import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.worker.UpdateCheckWorker
 
 internal fun BackgroundPart.mayRunNow(): Boolean = mayRun(ShizukuSettings.getStopMark())
@@ -34,7 +36,11 @@ internal object Background {
 
     fun startWanted(context: Context) = settleIf(comeback.onStartWanted(), context)
 
-    fun serverRuns(context: Context) = settleIf(comeback.onServerRuns(), context)
+    fun serverRuns(context: Context) {
+        // What it says of a start that failed is over, whoever started this one.
+        context.notificationManager.cancel(AdbStartRun.NOTIFICATION_ID)
+        settleIf(comeback.onServerRuns(), context)
+    }
 
     /**
      * Somebody stopped Shizuku in the kirizuku of another user: here too, nothing starts it again. Blocking: the server

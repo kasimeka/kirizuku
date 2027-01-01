@@ -79,7 +79,7 @@ class BackgroundServicesTest {
     @Test
     fun `the notification of a start goes with the start that is called off`() {
         val callOff = sourceOf("StartActions", "callOffStarts")
-        assertTrue(callOff, "notificationManager.cancel(ShizukuReceiverStarter.NOTIFICATION_ID)" in callOff)
+        assertTrue(callOff, "listOf(ShizukuReceiverStarter.NOTIFICATION_ID, AdbStartRun.NOTIFICATION_ID)" in callOff)
     }
 
     @Test

@@ -30,7 +30,8 @@ internal fun callOffStarts(context: Context, reason: CancelReason) {
     // And the start the foreground service began before the unlock, if it is still going.
     LockedBootStartService.cancelRun(reason) {}
     WatchdogService.callOffRestart()
-    context.notificationManager.cancel(ShizukuReceiverStarter.NOTIFICATION_ID)
+    listOf(ShizukuReceiverStarter.NOTIFICATION_ID, AdbStartRun.NOTIFICATION_ID)
+        .forEach(context.notificationManager::cancel)
     clearStartingStatus()
 }
 
