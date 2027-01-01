@@ -65,6 +65,13 @@ object StartTransport {
             else -> WirelessSearch(DISCOVERY_TIMEOUT_MS, asksUser = false)
         }
 
+    /**
+     * Whether a USB start opens its TCP port over wireless debugging first. `service.adb.tcp.port` outlives adbd: where
+     * Android did not take the USB switch either, nothing brings adbd back on a port that does not answer.
+     */
+    fun opensPortOverWireless(tcpPort: Port?, isListening: Boolean, tookUsbSwitch: Boolean): Boolean =
+        tcpPort == null || !(isListening || tookUsbSwitch)
+
     enum class PortSource(val label: String) {
         TCP_PORT_PROPERTY("TCP port property"),
         TLS_PROPERTY("service.adb.tls.port"),

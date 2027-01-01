@@ -210,8 +210,8 @@ class AdbStartRun(
         val tcpModeWasOn = ShizukuSettings.getTcpMode()
         turnOnTcpModeForStart(applicationContext, requestedMethod)
         if (!tcpModeWasOn && ShizukuSettings.getTcpMode()) record.switched.add(TCP_MODE_ON)
-        prepareDebuggingToggles(method)
-        val tcpPort = tcpPortFor(usb)
+        val tookUsbSwitch = prepareDebuggingToggles(method)
+        val tcpPort = if (usb) usbTcpPort(tookUsbSwitch) else wirelessTcpPort()
 
         if (usb && Port.of(tcpPort) == null) return usbWithoutPort()
 
@@ -239,20 +239,19 @@ class AdbStartRun(
     /**
      * Each method touches only its own toggle: forcing USB debugging on kills Shizuku on some devices in File Transfer
      * mode with the screen off. Writes swallow a missing WRITE_SECURE_SETTINGS so the start still tries to connect.
+     * Returns whether Android took USB debugging.
      */
-    private suspend fun prepareDebuggingToggles(method: Transport) {
+    private suspend fun prepareDebuggingToggles(method: Transport): Boolean {
+        // Written unconditionally: Android 17 redacts the read to 0 for third-party apps.
+        val tookUsbSwitch = method == USB && applicationContext.writeGlobalSetting(Settings.Global.ADB_ENABLED, 1)
+        if (tookUsbSwitch) record.switched.add(USB_DEBUGGING_ON)
         when (method) {
-            USB -> {
-                // Written unconditionally: Android 17 redacts the read to 0 for third-party apps.
-                if (applicationContext.writeGlobalSetting(Settings.Global.ADB_ENABLED, 1)) {
-                    record.switched.add(USB_DEBUGGING_ON)
-                }
-                keepAdbKey()
-            }
+            USB -> keepAdbKey()
             LOOPBACK -> prepareLoopback()
             // Bounced only before a search (see choosePort): bouncing first takes down a port that would answer.
             WIRELESS -> Unit
         }
+        return tookUsbSwitch
     }
 
     private suspend fun prepareLoopback() {
@@ -274,18 +273,24 @@ class AdbStartRun(
         }
     }
 
-    private suspend fun tcpPortFor(usb: Boolean): Int {
+    private suspend fun wirelessTcpPort(): Int {
         val tcpPort = EnvironmentUtils.getAdbTcpPort()
-        // A USB start exists to use the TCP port, so TCP mode off does not close it there.
-        val portUnwanted = !ShizukuSettings.getTcpMode() && !usb
-        if (tcpPort > 0 && portUnwanted && EnvironmentUtils.wirelessDebuggingState() == OFF) {
+        val isUnwanted = tcpPort > 0 && !ShizukuSettings.getTcpMode()
+        if (isUnwanted && EnvironmentUtils.wirelessDebuggingState() == OFF) {
             if (AdbStarter.stopTcp(tcpPort) == CLOSED) record.switched.add(TCP_PORT_CLOSED)
         }
-        if (!usb || tcpPort > 0) return tcpPort
+        return tcpPort
+    }
+
+    /** Opens the port first where there is none, and is 0 when that fails. A start with USB is for no other port. */
+    private suspend fun usbTcpPort(tookUsbSwitch: Boolean): Int {
+        val port = Port.of(EnvironmentUtils.getAdbTcpPort())
+        val isListening = port != null && AdbStarter.isPortListening(port.value)
+        if (port != null && !StartTransport.opensPortOverWireless(port, isListening, tookUsbSwitch)) return port.value
 
         // A reboot clears the TCP port and only `tcpip` over a live connection reopens it: borrow the wireless one.
         notify(CONNECTING)
-        return if (openTcpPortOverWireless()) EnvironmentUtils.getAdbTcpPort() else tcpPort
+        return if (openTcpPortOverWireless()) EnvironmentUtils.getAdbTcpPort() else 0
     }
 
     private suspend fun openTcpPortOverWireless(): Boolean {
@@ -334,6 +339,8 @@ class AdbStartRun(
                 return PortFound(hunt, choosePort(method, tcpPort, hunt))
             } catch (_: AdbdLostException) {
                 hunt.close()
+                // The user may have been asked for the switch, which is on.
+                StartStatusReporter.starting()
                 record.adbdLostRounds = round + 1
             }
         }

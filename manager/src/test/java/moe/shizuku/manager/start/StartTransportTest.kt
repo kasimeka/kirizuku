@@ -167,6 +167,15 @@ class StartTransportTest {
     }
 
     @Test
+    fun `a USB start borrows wireless debugging where nothing brings its port back`() {
+        val port = Port.of(5555)
+        assertTrue(StartTransport.opensPortOverWireless(port, isListening = false, tookUsbSwitch = false))
+        assertTrue(StartTransport.opensPortOverWireless(null, isListening = false, tookUsbSwitch = true))
+        assertFalse(StartTransport.opensPortOverWireless(port, isListening = true, tookUsbSwitch = false))
+        assertFalse(StartTransport.opensPortOverWireless(port, isListening = false, tookUsbSwitch = true))
+    }
+
+    @Test
     fun `the USB method keeps its port with the daemon down`() {
         // A USB start is the port or nothing: it never hands over to wireless, so a dead one is the
         // failure it reports rather than a reason to look for another transport.
