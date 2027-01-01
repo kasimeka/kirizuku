@@ -3,7 +3,7 @@ package moe.shizuku.manager.stop
 import rikka.shizuku.server.BootId
 import rikka.shizuku.server.LastStop
 
-/** How far the user stopped kirizuku, which decides what may run by itself. */
+/** How far the user stopped kirizuku, which decides what may run by itself. Of two stops the later entry holds. */
 enum class StopMark(val stored: String) {
     NONE("none"),
 
