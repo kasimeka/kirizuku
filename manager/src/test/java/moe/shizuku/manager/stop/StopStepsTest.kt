@@ -71,7 +71,7 @@ class StopStepsTest {
             tell(ServerInput.StopAsked(byUser = true))
         }
 
-        override fun endKirizuku() {
+        override fun endApp() {
             done += "kirizuku"
         }
     }

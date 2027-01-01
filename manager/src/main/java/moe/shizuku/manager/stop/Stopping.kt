@@ -63,7 +63,7 @@ internal interface StopSteps {
     fun askServerToGo()
 
     /** Once no server is left that does it. */
-    fun endKirizuku()
+    fun endApp()
 }
 
 /**
@@ -96,7 +96,7 @@ internal fun stop(mark: StopMark, comeback: Comeback, steps: StopSteps): StopOut
                     return@duringStop StopOutcome.Overtaken
                 }
                 steps.askServerToGo()
-                if (mark == StopMark.HARAKIRI) steps.endKirizuku()
+                if (mark == StopMark.HARAKIRI) steps.endApp()
             }
         }
         outcome
@@ -142,7 +142,7 @@ private class AndroidStopSteps(private val context: Context, private val byUser:
 
     override fun askServerToGo() = askToStop(byUser)
 
-    override fun endKirizuku() {
+    override fun endApp() {
         val _ = scope.launch { endWithoutServer(context) }
     }
 }
@@ -160,7 +160,7 @@ internal fun sendServerAway(last: LastWishes, exit: () -> Unit, exitAndEnd: (Las
     try {
         exitAndEnd(last)
     } catch (_: UnknownToServerException) {
-        // Kirizuku then does these itself, as far as it can, once the server is gone.
+        // Left to this app then, as far as it can, once the server is gone.
         exit()
     } catch (_: RemoteException) {
         // The server was gone before the reply.
