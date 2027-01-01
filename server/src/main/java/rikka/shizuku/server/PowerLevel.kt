@@ -33,7 +33,7 @@ enum class ServerPower(val wire: String, val level: PowerLevel) {
 enum class RootAtStart {
     STANDS,
 
-    /** Not for this server, and still there for the next one. */
+    /** Not for this server, and still there for the next one while nothing is decided over ADB. */
     HELD_BACK,
     TAKEN_AWAY,
 }

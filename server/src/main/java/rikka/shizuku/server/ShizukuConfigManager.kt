@@ -33,6 +33,9 @@ internal class ShizukuConfigManager(managerPackage: String?, val level: PowerLev
 
     private val writeRunner = Runnable { flush() }
 
+    /** Changed since the file was written. */
+    private var isDirty = false
+
     /** Per-boot kernel UUID; changes on every reboot so persisted timed leases fail closed across reboots. */
     val bootId: BootId? = readKernelBootId()
 
@@ -103,7 +106,8 @@ internal class ShizukuConfigManager(managerPackage: String?, val level: PowerLev
             }
         }
 
-        if (changed) scheduleWriteLocked()
+        // A file that could not be read stays until something is decided: it may still say more than is known here.
+        if (changed && isKnown) scheduleWriteLocked()
     }
 
     /**
@@ -306,20 +310,22 @@ internal class ShizukuConfigManager(managerPackage: String?, val level: PowerLev
             servedUserKinds = if (hasChosenUsers) accessPolicy.served.map { it.wire } else null,
         )
 
-    /** Writes what is there now. In one piece with the reading of it: an older state would overwrite a newer one. */
+    /** Writes what changed. In one piece with the reading of it: an older state would overwrite a newer one. */
     @Synchronized
     fun flush() {
         workerHandler.removeCallbacks(writeRunner)
-        file.write(snapshot())
+        if (isDirty) isDirty = !file.write(snapshot())
     }
 
     private fun scheduleWriteLocked() {
+        isDirty = true
         if (workerHandler.hasCallbacks(writeRunner)) return
         val _ = workerHandler.postDelayed(writeRunner, WRITE_DELAY_MS)
     }
 
     /** What takes something away is not left to a server that may be stopped or killed first. */
     private fun writeSoonLocked() {
+        isDirty = true
         workerHandler.removeCallbacks(writeRunner)
         val _ = workerHandler.post(writeRunner)
     }

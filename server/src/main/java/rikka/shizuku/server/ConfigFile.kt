@@ -3,9 +3,9 @@ package rikka.shizuku.server
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
-import android.util.AtomicFile
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.IOException
 import kirizuku.log.Log
 import kirizuku.log.ServerEvent
@@ -21,12 +21,13 @@ internal class ConfigFile(private val level: PowerLevel) {
             PowerLevel.ADB -> File("/data/user_de/0/com.android.shell/shizuku.json")
             PowerLevel.ROOT -> File(ROOT_FOLDER, "kirizuku.json")
         }
-    private val atomicFile = AtomicFile(file)
+    private val next = File("${file.path}.new")
 
     /** Null when there is a file that cannot be read: that says nothing about who is allowed. */
     fun load(): ShizukuConfig? = asOwner(::read)
 
-    fun write(config: ShizukuConfig) = asOwner { replace(config) }
+    /** Whether it was written. */
+    fun write(config: ShizukuConfig): Boolean = asOwner { replace(config) }
 
     private fun <T> asOwner(work: () -> T): T = if (level == PowerLevel.ROOT) work() else ShellUser.act(work)
 
@@ -79,27 +80,26 @@ internal class ConfigFile(private val level: PowerLevel) {
         }
     }
 
-    private fun replace(config: ShizukuConfig) {
-        val stream =
-            try {
-                if (level == PowerLevel.ROOT) makeRootFolder()
-                atomicFile.startWrite()
-            } catch (e: IOException) {
-                Log.event(ServerEvent.ConfigWriteFailed(e))
-                return
-            }
+    /**
+     * Through a file that is made anew each time. Every app that may use ADB can put a link or a pipe in its place, and
+     * opening a pipe would hold up whoever asks for a permission until somebody reads from it.
+     */
+    private fun replace(config: ShizukuConfig): Boolean =
         try {
-            Os.fchmod(stream.fd, CONFIG_FILE_MODE)
-            stream.write(config.toJson().toString().toByteArray())
-            atomicFile.finishWrite(stream)
-            Os.chmod(file.path, CONFIG_FILE_MODE)
+            if (level == PowerLevel.ROOT) makeRootFolder()
+            val _ = next.delete()
+            FileOutputStream(Os.open(next.path, NEW_FLAGS, CONFIG_FILE_MODE)).use {
+                it.write(config.toJson().toString().toByteArray())
+                Os.fsync(it.fd)
+            }
+            Os.rename(next.path, file.path)
+            true
         } catch (
             // Any failure of the write leaves the old file in place.
             @Suppress("TooGenericExceptionCaught") tr: Throwable) {
             Log.event(ServerEvent.ConfigWriteFailed(tr))
-            atomicFile.failWrite(stream)
+            false
         }
-    }
 
     /** What gives root makes this folder; a phone that has root in another way may lack it. */
     private fun makeRootFolder() {
@@ -113,6 +113,7 @@ internal class ConfigFile(private val level: PowerLevel) {
     private companion object {
         const val ROOT_UID = 0
         val READ_FLAGS = OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW or OsConstants.O_NONBLOCK
+        val NEW_FLAGS = OsConstants.O_WRONLY or OsConstants.O_CREAT or OsConstants.O_EXCL or OsConstants.O_NOFOLLOW
         const val ROOT_FOLDER = "/data/adb"
         const val ROOT_FOLDER_MODE = 0b111_000_000
     }
