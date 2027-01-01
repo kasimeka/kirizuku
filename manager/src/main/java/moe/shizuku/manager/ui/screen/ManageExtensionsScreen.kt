@@ -61,7 +61,6 @@ import moe.shizuku.manager.ext.cap.PermissionLevel
 import moe.shizuku.manager.ext.cap.RiskLevel
 import moe.shizuku.manager.ext.cap.shownLabel
 import moe.shizuku.manager.ext.cap.shownSummary
-import moe.shizuku.manager.ext.foreground.ForegroundService
 import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import moe.shizuku.manager.ext.store.ExtensionChannel
@@ -451,7 +450,6 @@ fun ManageExtensionsScreen(onBack: () -> Unit) {
                                             } else {
                                                 perms.revoke(extId, cap, PermissionLevel.ADB)
                                             }
-                                            if (ext.manifest.hooks.onAppChanged) ForegroundService.refresh(context)
                                             refresh++
                                         },
                                     )

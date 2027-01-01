@@ -199,7 +199,12 @@ object ExtensionHost {
             ?: synchronized(this) {
                 permissionsRef
                     ?: ExtensionPermissions(context.applicationContext) { liveServerKind().permissionLevel() }
-                        .also { permissionsRef = it }
+                        .also { created ->
+                            created.onChange {
+                                thread(name = "kiri-ext-permissions") { refreshListening(context.applicationContext) }
+                            }
+                            permissionsRef = created
+                        }
             }
 
     fun registerForegroundHold(extensionId: ExtensionId, hold: ForegroundHold) {
@@ -219,9 +224,7 @@ object ExtensionHost {
     /** After an install or an update: nothing goes on with the code or the manifest of the version before it. */
     fun installed(context: Context, id: ExtensionId) {
         openSessions.close(id)
-        Shortcuts.refresh(context)
-        ForegroundService.refresh(context)
-        SettingsWatchService.refresh(context)
+        refreshListening(context)
         ServerEvents.turnedOn(id)
     }
 
@@ -237,6 +240,11 @@ object ExtensionHost {
         val extStore = store(context)
         val hooks = synchronized(this) { lifecycleRegistry.toList() }
         hooks.forEach { (id, hook) -> if (extStore.isEnabled(id)) hook.start(context, cause) }
+        refreshListening(context)
+    }
+
+    /** What listens for extensions, each only for those that the user allows the server that runs now. */
+    private fun refreshListening(context: Context) {
         Shortcuts.refresh(context)
         ForegroundService.refresh(context)
         SettingsWatchService.refresh(context)
@@ -365,8 +373,7 @@ object ExtensionHost {
                 ExtensionApps.tidy(context, extStore.listEffective().map { it.manifest })
             }
         }
-        Shortcuts.refresh(context)
-        ForegroundService.refresh(context)
+        refreshListening(context)
         ExtensionSettings.putBack()
     }
 
