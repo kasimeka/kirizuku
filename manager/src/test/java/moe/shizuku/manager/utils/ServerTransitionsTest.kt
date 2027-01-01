@@ -58,10 +58,14 @@ class ServerTransitionsTest {
     /** The server ends kirizuku with Harakiri, which then cannot say any more that Shizuku stopped. */
     @Test
     fun `automation apps hear of a stop once, and with harakiri before kirizuku ends`() {
-        val stop = listOf(State.STOPPING, State.EXITING, State.STOPPED)
-        assertEquals(listOf(null, null, AnnouncedStatus.STOPPED), stop.map { it.announced(StopMark.STOP) })
-        assertEquals(AnnouncedStatus.STOPPED, State.EXITING.announced(StopMark.HARAKIRI))
-        assertEquals(AnnouncedStatus.RUNNING, State.RUNNING.announced(StopMark.NONE))
+        fun told(mark: StopMark) =
+            listOf(State.RUNNING, State.STOPPING, State.EXITING, State.STOPPED).zipWithNext { from, to ->
+                to.announced(from, mark)
+            }
+        assertEquals(listOf(null, null, AnnouncedStatus.STOPPED), told(StopMark.STOP))
+        assertEquals(listOf(null, AnnouncedStatus.STOPPED, null), told(StopMark.HARAKIRI))
+        assertEquals(AnnouncedStatus.RUNNING, State.RUNNING.announced(State.STARTING, StopMark.NONE))
+        assertEquals(AnnouncedStatus.STOPPED, State.CRASHED.announced(State.RUNNING, StopMark.NONE))
     }
 
     @Test

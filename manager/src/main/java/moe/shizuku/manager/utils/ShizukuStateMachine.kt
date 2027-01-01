@@ -159,7 +159,7 @@ object ShizukuStateMachine {
 
         // The recorded transport is kept: a transient STOPPED mid-start would report a running server as Unknown.
         // The broadcast goes first and listeners are guarded, so none can cancel it (#80).
-        newState.announced(ShizukuSettings.getStopMark())?.let(::sendShizukuChangedBroadcast)
+        newState.announced(oldState, ShizukuSettings.getStopMark())?.let(::sendShizukuChangedBroadcast)
         tellEveryone(
             newState,
             redraw = {

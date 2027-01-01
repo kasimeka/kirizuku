@@ -99,11 +99,11 @@ internal enum class AnnouncedStatus(val wire: Int) {
 }
 
 /** The server ends this process before it exits after Harakiri, so that is said as it is sent away. */
-internal fun State.announced(mark: StopMark): AnnouncedStatus? =
+internal fun State.announced(from: State, mark: StopMark): AnnouncedStatus? =
     when (this) {
         RUNNING -> AnnouncedStatus.RUNNING
         STOPPED,
-        CRASHED -> AnnouncedStatus.STOPPED
+        CRASHED -> if (from == EXITING && mark == StopMark.HARAKIRI) null else AnnouncedStatus.STOPPED
         EXITING -> if (mark == StopMark.HARAKIRI) AnnouncedStatus.STOPPED else null
         STARTING,
         CALLED_OFF,
