@@ -682,7 +682,7 @@ private constructor(
         if (endsManager) ActivityManagerApis.forceStopPackageNoThrow(manager, Uids.userId(caller))
         // Before the switches, as adbd may take this process with it.
         saved.flush()
-        handover.tellOthersOfStop(stoppedBy = Uids.userId(caller), UsersCompat.getUserIdsNoThrow())
+        handover.tellOthersOfStop(Uids.userId(caller), isUntilStart = endsManager, UsersCompat.getUserIdsNoThrow())
         switches.forEach { turnOff(it) }
         exit()
         return true

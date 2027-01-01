@@ -179,7 +179,7 @@ class StopStepsTest {
     fun `a stop that no longer holds turns no switch off`() {
         val both = SwitchesOff(usbDebugging = true, wirelessDebugging = true)
         val none = SwitchesOff(usbDebugging = false, wirelessDebugging = false)
-        assertEquals(listOf(none, both, both), StopMark.entries.sorted().map(both::whileStopped))
+        assertEquals(listOf(none, both, both, both), StopMark.entries.sorted().map(both::whileStopped))
     }
 
     @Test

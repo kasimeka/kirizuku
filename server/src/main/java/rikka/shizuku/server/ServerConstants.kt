@@ -26,6 +26,9 @@ object ServerConstants {
     /** Call on the manager's provider: the manager of another user had the server stopped. */
     const val METHOD_STOPPED_ELSEWHERE = "stoppedElsewhere"
 
+    /** With [METHOD_STOPPED_ELSEWHERE]: a restart of the phone does not end that stop. */
+    const val EXTRA_IS_UNTIL_START = "isUntilStart"
+
     const val BINDER_TRANSACTION_GET_APPLICATIONS = 10001
     const val BINDER_TRANSACTION_GET_CLIENT_PROCESSES = 10002
     const val BINDER_TRANSACTION_STOP_CLIENT_PROCESS = 10003

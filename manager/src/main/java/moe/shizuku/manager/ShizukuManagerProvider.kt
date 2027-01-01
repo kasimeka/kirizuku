@@ -66,7 +66,10 @@ class ShizukuManagerProvider : ShizukuProvider() {
             method == ServerConstants.METHOD_STOPPED_ELSEWHERE -> {
                 if (!isServerUid(Binder.getCallingUid())) throw SecurityException("only the server tells of a stop")
                 ShizukuApplication.awaitCreated()
-                Background.stoppedElsewhere(ShizukuApplication.appContext)
+                Background.stoppedElsewhere(
+                    ShizukuApplication.appContext,
+                    isUntilStart = extras.getBoolean(ServerConstants.EXTRA_IS_UNTIL_START),
+                )
                 Bundle()
             }
             method == METHOD_SEND_USER_SERVICE -> {

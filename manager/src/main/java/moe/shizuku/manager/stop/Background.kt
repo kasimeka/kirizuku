@@ -47,8 +47,8 @@ internal object Background {
      * Somebody stopped Shizuku in the kirizuku of another user: here too, nothing starts it again. Blocking: the server
      * goes once this returns, and what hiding changed may need it to go back.
      */
-    fun stoppedElsewhere(context: Context) {
-        val _ = ShizukuSettings.changeStopMark { it.stoppedElsewhere() }
+    fun stoppedElsewhere(context: Context, isUntilStart: Boolean) {
+        val _ = ShizukuSettings.changeStopMark { it.stoppedElsewhere(isUntilStart) }
         ShizukuStateMachine.tell(StoppedElsewhere)
         callOffStarts(context, STOPPED_BY_USER)
         val _ = HidingWatchService.endAndRestore(context)

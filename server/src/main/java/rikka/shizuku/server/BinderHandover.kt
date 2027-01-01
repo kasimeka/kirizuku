@@ -204,15 +204,16 @@ class BinderHandover(
      * Tells the manager of every other user that this stop was wanted, or its watchdog starts the server again. Waited
      * for together, and only so long: a manager that never answers must not keep the server from going.
      */
-    fun tellOthersOfStop(stoppedBy: Int, userIds: Collection<Int>) {
-        val told = userIds.filter { it != stoppedBy }.map { userId -> waits.submit { tellOfStop(userId) } }
+    fun tellOthersOfStop(stoppedBy: Int, isUntilStart: Boolean, userIds: Collection<Int>) {
+        val news = Bundle().apply { putBoolean(ServerConstants.EXTRA_IS_UNTIL_START, isUntilStart) }
+        val told = userIds.filter { it != stoppedBy }.map { userId -> waits.submit { tellOfStop(userId, news) } }
         val giveUpAtNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(STOP_NEWS_MS_MAX)
         told.forEach {
             val _ = runCatching { it.get(giveUpAtNs - System.nanoTime(), TimeUnit.NANOSECONDS) }
         }
     }
 
-    private fun tellOfStop(userId: Int) {
+    private fun tellOfStop(userId: Int, news: Bundle) {
         val name = "$manager.shizuku"
         PlatformProviders.lend(
             name,
@@ -226,7 +227,7 @@ class BinderHandover(
                     name,
                     ServerConstants.METHOD_STOPPED_ELSEWHERE,
                     null,
-                    Bundle(),
+                    news,
                 )
             }
         }
