@@ -442,18 +442,19 @@ private constructor(
         ActivityManagerApis.startActivityNoThrow(intent, null, if (isWorkProfileUser) 0 else userId)
     }
 
-    override fun onPermanentDecision(uid: Int, packages: List<String>, grant: Grant) {
+    override fun onPermanentDecision(uid: Int, packages: List<String>, grant: Grant): Boolean {
         // The app may have died while the question was open, which leaves no client to name its packages.
         val named = (packages + packagesRequestingPermission(uid)).distinct()
-        val signer = if (grant == Allowed) resolveUidSigner(uid, named) ?: return else null
+        val signer = if (grant == Allowed) resolveUidSigner(uid, named) ?: return false else null
         val app = DecidedApp(uid, named, signer)
         saved.decide(power.level, app, PermissionFlags.MASK_PERMISSION, PermissionFlags.flagsOf(grant))
         scheduleNextExpiry()
-        if (grant != Allowed) return
+        if (grant != Allowed) return true
         val userId = Uids.userId(uid)
         packagesRequestingPermission(uid).forEach {
             val _ = Android17Compat.grantRuntimePermission(it, PERMISSION, userId)
         }
+        return true
     }
 
     override fun getFlagsForUid(uid: Int, mask: Int): Int {
