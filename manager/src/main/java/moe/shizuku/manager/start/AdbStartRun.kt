@@ -9,6 +9,7 @@ import androidx.core.app.NotificationCompat
 import java.io.EOFException
 import java.io.IOException
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -133,7 +134,10 @@ class AdbStartRun(
                         clearStartingStatus()
                         Outcome.SUCCESS
                     }
-                    else -> startServer()
+                    else -> {
+                        if (requestedMethod != ROOT) switchesMayBeLeftOn.set(true)
+                        startServer()
+                    }
                 }
             } finally {
                 releaseReservation()
@@ -202,6 +206,7 @@ class AdbStartRun(
 
     /** The server is there: does what follows a start. */
     private suspend fun settled() {
+        switchesMayBeLeftOn.set(false)
         // Asked before the binder, the server is not there yet and the pids read nothing.
         AdbStarter.recordStartedPids(record)
 
@@ -642,6 +647,7 @@ class AdbStartRun(
 
     /** A server came another way while this start was on its way. */
     private fun servedAlready(): Outcome {
+        switchesMayBeLeftOn.set(false)
         record.outcome = ALREADY_RUNNING
         StartStatusReporter.succeeded()
         clearProgress()
@@ -951,6 +957,12 @@ class AdbStartRun(
          * that needs minutes. A count, not a flag: a cancelled worker overlaps its successor.
          */
         private val inFlightCount = AtomicInteger(0)
+
+        /** A start turns debugging on before its search, which brings no server when it fails or is called off. */
+        private val switchesMayBeLeftOn = AtomicBoolean(false)
+
+        /** Once for each start that came to nothing. */
+        internal fun takeSwitchesLeftOn(): Boolean = switchesMayBeLeftOn.getAndSet(false)
 
         val inFlight: Boolean
             get() = inFlightCount.get() > 0

@@ -19,6 +19,7 @@ import moe.shizuku.manager.authorization.serverTransact
 import moe.shizuku.manager.manage.Hiding
 import moe.shizuku.manager.manage.Signal
 import moe.shizuku.manager.service.HidingWatchService
+import moe.shizuku.manager.start.AdbStartRun
 import moe.shizuku.manager.start.askToStop
 import moe.shizuku.manager.start.callOffStarts
 import moe.shizuku.manager.utils.ShizukuStateMachine
@@ -61,6 +62,9 @@ internal interface StopSteps {
     /** Ends the parts that the mark does not let run, and starts the others. */
     fun settle()
 
+    /** What a start without a server turned on, which no server turns off as it goes. */
+    fun turnOffWhatAStartLeft()
+
     fun askServerToGo()
 
     /** Once no server is left that does it. */
@@ -91,6 +95,7 @@ internal fun stop(mark: StopMark, comeback: Comeback, steps: StopSteps): StopOut
             else -> {
                 steps.callOffStarts()
                 steps.settle()
+                steps.turnOffWhatAStartLeft()
                 // Ending the parts takes a while, and the user may have asked for a start in it.
                 if (steps.changeMark { it } == StopMark.NONE) {
                     steps.settle()
@@ -117,6 +122,9 @@ private fun StopSteps.awaitServer() {
 private const val SERVER_LOOKS = 3
 private const val SERVER_LOOK_PAUSE_MS = 500L
 
+private const val START_END_LOOKS = 30
+private const val START_END_PAUSE_MS = 100L
+
 /**
  * The one way to stop, however it was asked for.
  *
@@ -140,6 +148,14 @@ private class AndroidStopSteps(private val context: Context, private val byUser:
     override fun callOffStarts() = callOffStarts(context, STOPPED_BY_USER)
 
     override fun settle() = Background.settle(context)
+
+    override fun turnOffWhatAStartLeft() {
+        val state = ShizukuStateMachine.get()
+        if ((state != STOPPED && state != CRASHED) || !AdbStartRun.takeSwitchesLeftOn()) return
+        // One that is called off in the middle of a bounce writes the switch on once more as it ends.
+        repeat(START_END_LOOKS) { if (AdbStartRun.inFlight) Thread.sleep(START_END_PAUSE_MS) }
+        ShizukuStateMachine.disableDebuggingTogglesIfAsked()
+    }
 
     override fun askServerToGo() = askToStop(byUser)
 

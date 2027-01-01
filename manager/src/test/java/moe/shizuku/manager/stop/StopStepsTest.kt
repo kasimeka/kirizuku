@@ -66,6 +66,10 @@ class StopStepsTest {
             if (done.count { it == "parts" } == 1) asPartsEnd()
         }
 
+        override fun turnOffWhatAStartLeft() {
+            done += "switches"
+        }
+
         override fun askServerToGo() {
             done += "server"
             tell(ServerInput.StopAsked(byUser = true))
@@ -82,12 +86,12 @@ class StopStepsTest {
     fun `a stop ends the starts and the parts before the server, and harakiri ends kirizuku last`() {
         val phone = Phone(State.RUNNING)
         assertEquals(StopOutcome.Stopping, phone.stop(StopMark.STOP))
-        assertEquals(listOf("hiding", "starts", "parts", "server"), phone.done)
+        assertEquals(listOf("hiding", "starts", "parts", "switches", "server"), phone.done)
         assertEquals(State.STOPPING to StopMark.STOP, phone.state to phone.mark)
 
         val ended = Phone(State.STOPPED)
         assertEquals(StopOutcome.Stopping, ended.stop(StopMark.HARAKIRI))
-        assertEquals(listOf("hiding", "starts", "parts", "server", "kirizuku"), ended.done)
+        assertEquals(listOf("hiding", "starts", "parts", "switches", "server", "kirizuku"), ended.done)
     }
 
     @Test

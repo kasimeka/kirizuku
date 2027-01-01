@@ -188,7 +188,7 @@ object ShizukuStateMachine {
         Log.event(StateMachineEvent(what, error = ErrorClass.of(error)))
 
     /** From the transition, not the binder's death: [update] may notice that first. */
-    private fun disableDebuggingTogglesIfAsked() {
+    internal fun disableDebuggingTogglesIfAsked() {
         try {
             val off = switchesOffAfterStop()
             if (off.usbDebugging) {
