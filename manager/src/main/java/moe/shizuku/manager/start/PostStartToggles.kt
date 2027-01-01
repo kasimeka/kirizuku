@@ -51,11 +51,20 @@ fun planPostStartToggles(input: PostStartInput): PostStartPlan {
             DeveloperOptionsPreference.UNSET -> hidesUnlessRefused
             DeveloperOptionsPreference.DISABLED -> false
         }
+    val usbAction = StartConfigPolicy.usbAfterStart(norm, input.environment, input.userUnlocked)
+    val wirelessOff = AdbEnvironment.Event.WirelessDebugging(on = false)
+    val afterUsb =
+        if (usbAction == TURN_OFF) input.environment.after(AdbEnvironment.Event.UsbDebugging(on = false))
+        else input.environment
     return PostStartPlan(
         autoEnableDeveloperOptionsHiding = autoEnableDeveloper,
         hideDeveloperOptions = effectiveDeveloperEnabled && input.hideDeveloperOptionsAfterStart,
-        usbAction = StartConfigPolicy.usbAfterStart(norm, input.environment, input.userUnlocked),
-        disableWireless = norm.autoDisableWireless && norm.autoDisableWirelessAfterStart,
+        usbAction = usbAction,
+        // By what runs, as a start can go another way than the method in Settings.
+        disableWireless =
+            norm.autoDisableWireless &&
+                norm.autoDisableWirelessAfterStart &&
+                ShizukuStops !in afterUsb.lossesFrom(wirelessOff),
     )
 }
 

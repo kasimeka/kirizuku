@@ -84,6 +84,30 @@ class PostStartTogglesTest {
         assertFalse(plan.hideDeveloperOptions)
     }
 
+    /** Root is the method in Settings, and was refused: the server came over Wireless debugging instead. */
+    @Test
+    fun `the last switch that keeps the server up stays on, whatever the method`() {
+        fun disablesWireless(usbIsOn: Boolean, turnsUsbOff: Boolean) =
+            planPostStartToggles(
+                    baseInput(
+                        config =
+                            Config(
+                                method = TransportMethod.ROOT,
+                                tcpMode = false,
+                                autoDisableUsb = turnsUsbOff,
+                                autoDisableUsbAfterStart = turnsUsbOff,
+                                autoDisableWireless = true,
+                                autoDisableWirelessAfterStart = true,
+                            ),
+                        environment = baseInput().environment.copy(usbDebugging = usbIsOn),
+                    )
+                )
+                .disableWireless
+        assertFalse(disablesWireless(usbIsOn = false, turnsUsbOff = false))
+        assertFalse("not both", disablesWireless(usbIsOn = true, turnsUsbOff = true))
+        assertTrue(disablesWireless(usbIsOn = true, turnsUsbOff = false))
+    }
+
     @Test
     fun `wireless with TCP mode honours auto-disable wireless and blocks USB auto-disable`() {
         val plan =
