@@ -2,11 +2,11 @@ package moe.shizuku.manager.utils
 
 import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.ext.api.ApiNamespace
 import moe.shizuku.manager.ext.api.apiNamespace
 import moe.shizuku.manager.ext.api.atItsLevel
+import moe.shizuku.manager.ext.api.blocking
 import moe.shizuku.manager.ext.cap.CallContext
 import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.cap.CapabilityRegistry
@@ -32,7 +32,7 @@ class WithoutRootTest {
         val work = WithoutRoot.hold(true) { WithoutRoot.carried { seen += WithoutRoot.holds } }
         thread { work() }.join()
         WithoutRoot.hold(true) {
-            runBlocking(WithoutRoot.element()) { withContext(Dispatchers.IO) { seen += WithoutRoot.holds } }
+            blocking { withContext(Dispatchers.IO) { seen += WithoutRoot.holds } }
         }
         assertEquals(listOf(true, true), seen)
     }

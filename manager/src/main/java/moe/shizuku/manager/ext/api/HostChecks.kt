@@ -1,5 +1,6 @@
 package moe.shizuku.manager.ext.api
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
 import moe.shizuku.manager.authorization.AskedServer
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
@@ -11,6 +12,7 @@ import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.utils.ShizukuStateMachine
+import moe.shizuku.manager.utils.WithoutRoot
 
 internal const val LIST_ROWS_MAX = 1_024
 
@@ -24,6 +26,9 @@ internal fun isShizukuRunning(): Boolean {
 internal fun requireShizuku() {
     if (!isShizukuRunning()) refuse(ApiErrorCode.UNAVAILABLE, "Shizuku is not running")
 }
+
+/** Waits for [work], which the call's hold on root goes along with, whatever thread it goes on with. */
+internal fun <T> blocking(work: suspend CoroutineScope.() -> T): T = runBlocking(WithoutRoot.element(), work)
 
 /** The answer of a change that has nothing to say but whether it took. */
 internal fun changed(done: Boolean, failure: String): LuaValue =

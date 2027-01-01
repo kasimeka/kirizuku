@@ -6,7 +6,6 @@ import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlinx.coroutines.runBlocking
 import moe.shizuku.manager.ext.store.ExtensionStore
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.toolbox.wifipasswords.WifiBackup
@@ -31,8 +30,7 @@ internal fun wifiApi(app: Context): ApiNamespace =
         on("status") {
             requireShizuku()
             val state =
-                runBlocking { WifiControl.state() }
-                    ?: refuse(ApiErrorCode.FAILED, "Android did not tell its Wi-Fi state")
+                blocking { WifiControl.state() } ?: refuse(ApiErrorCode.FAILED, "Android did not tell its Wi-Fi state")
             record("enabled" to state.enabled.lua(), "connected" to state.connected?.lua())
         }
         on("networks") {
@@ -49,7 +47,7 @@ internal fun wifiApi(app: Context): ApiNamespace =
             val security = args.choice("security", Security.entries) { it.name.lowercase() }
             val password = args.textOrNull("password", PASSWORD_LENGTH_MAX).orEmpty()
             requireShizuku()
-            when (runBlocking { WifiControl.connect(ssid, security.label, password) }) {
+            when (blocking { WifiControl.connect(ssid, security.label, password) }) {
                 WifiControl.Join.CONNECTED -> LuaValue.Nil
                 WifiControl.Join.RADIO_OFF -> refuse(ApiErrorCode.UNAVAILABLE, "Wi-Fi is off")
                 WifiControl.Join.FAILED -> refuse(ApiErrorCode.FAILED, "could not join $ssid")
@@ -58,7 +56,7 @@ internal fun wifiApi(app: Context): ApiNamespace =
         on("forget") {
             val ssid = args.text("ssid", SSID_LENGTH_MAX)
             requireShizuku()
-            runBlocking {
+            blocking {
                 val saved =
                     WifiControl.saved()?.firstOrNull { it.ssid == ssid }
                         ?: refuse(ApiErrorCode.NOT_FOUND, "$ssid is not saved")
@@ -67,7 +65,7 @@ internal fun wifiApi(app: Context): ApiNamespace =
         }
         on("forget_all") {
             requireShizuku()
-            record("count" to runBlocking { WifiControl.forgetAll() }.lua())
+            record("count" to blocking { WifiControl.forgetAll() }.lua())
         }
         on("backup_name") {
             val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
@@ -95,7 +93,7 @@ internal fun wifiApi(app: Context): ApiNamespace =
                 is WifiBackup.Decoded.Networks ->
                     record(
                         "state" to "imported".lua(),
-                        "added" to runBlocking { WifiControl.importAll(decoded.networks) }.lua(),
+                        "added" to blocking { WifiControl.importAll(decoded.networks) }.lua(),
                         "total" to decoded.networks.size.lua(),
                     )
             }

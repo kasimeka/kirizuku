@@ -9,7 +9,6 @@ import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.ktx.toDynamicScheme
 import com.materialkolor.palettes.TonalPalette
 import com.materialkolor.scheme.DynamicScheme
-import kotlinx.coroutines.runBlocking
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.toolbox.monet.ApplyOutcome
@@ -90,7 +89,7 @@ private fun themeRecord(setting: OverlaySetting?, dark: Boolean): LuaValue {
 private fun applySource(source: MonetSource): LuaValue {
     requireShizuku()
     val nowSeconds = System.currentTimeMillis() / 1000L
-    return when (runBlocking { MonetSystem.apply(ShizukuShell, source, nowSeconds) }) {
+    return when (blocking { MonetSystem.apply(ShizukuShell, source, nowSeconds) }) {
         is ApplyOutcome.Applied -> record("confirmed" to true.lua())
         is ApplyOutcome.NotConfirmed -> record("confirmed" to false.lua())
         ApplyOutcome.WriteFailed -> refuse(ApiErrorCode.FAILED, "the colours could not be written")

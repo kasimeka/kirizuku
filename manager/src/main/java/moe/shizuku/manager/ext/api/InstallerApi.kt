@@ -6,7 +6,6 @@ import android.os.Build
 import androidx.core.net.toUri
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
-import kotlinx.coroutines.runBlocking
 import moe.shizuku.manager.ext.cap.CallContext
 import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.store.ExtensionHost
@@ -76,10 +75,9 @@ private class InstallJob(private val chosen: List<ChosenPackage>, private val op
         for (chosenPackage in chosen) {
             if (cancelled || Shizuku.binder !== server) break
             val output = StringBuilder()
-            val outcome =
-                runBlocking(WithoutRoot.element()) {
-                    ShellPackageInstall.install(chosenPackage.path, options) { output.append(it) }
-                }
+            val outcome = blocking {
+                ShellPackageInstall.install(chosenPackage.path, options) { output.append(it) }
+            }
             results +=
                 PackageResult(chosenPackage.id, chosenPackage.name, chosenPackage.path, outcome, output.toString())
             state = State.Running(results.toList())
@@ -227,7 +225,7 @@ private fun stage(app: Context, raw: String, fallbackName: String): Staged {
     val name = displayName(app, uri) ?: fallbackName
     val path =
         if (isShizukuRunning()) {
-            runCatching { app.contentResolver.openInputStream(uri)?.use { runBlocking { AppInstall.stage(it, name) } } }
+            runCatching { app.contentResolver.openInputStream(uri)?.use { blocking { AppInstall.stage(it, name) } } }
                 .getOrNull()
         } else {
             copyToCache(app, uri, name)
@@ -237,9 +235,9 @@ private fun stage(app: Context, raw: String, fallbackName: String): Staged {
 
 private fun inspect(app: Context, path: String): LuaValue {
     val details =
-        runBlocking(WithoutRoot.element()) { PackageInspect.read(app, path) }
+        blocking { PackageInspect.read(app, path) }
             ?: refuse(ApiErrorCode.UNSUPPORTED, "${path.substringAfterLast('/')} is not a package Android can read")
-    val installed = if (isShizukuRunning()) runBlocking { PackageInspect.installed(details.packageName) } else null
+    val installed = if (isShizukuRunning()) blocking { PackageInspect.installed(details.packageName) } else null
     return record(
         "title" to PackageInspect.title(details, "").lua(),
         "label" to details.label?.lua(),
@@ -257,7 +255,7 @@ private fun inspect(app: Context, path: String): LuaValue {
 }
 
 private fun resultRecord(app: Context, result: PackageResult): LuaValue {
-    val packageName = runCatching { runBlocking { PackageInspect.read(app, result.path) } }.getOrNull()?.packageName
+    val packageName = runCatching { blocking { PackageInspect.read(app, result.path) } }.getOrNull()?.packageName
     val outcome = result.outcome
     val verdict =
         when (outcome) {
