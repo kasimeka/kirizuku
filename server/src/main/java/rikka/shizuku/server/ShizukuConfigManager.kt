@@ -226,6 +226,8 @@ internal class ShizukuConfigManager(managerPackage: String?, val level: PowerLev
     fun decided(): Map<Int, Grant> =
         entries.keys.mapNotNull { uid -> find(uid)?.grantForGood?.let { uid to it } }.toMap()
 
+    @Synchronized fun uids(): Set<Int> = entries.keys.toSet()
+
     @Synchronized fun decisionOf(uid: Int): Decision = find(uid)?.decision ?: Decision.Undecided
 
     @Synchronized fun find(uid: Int): ShizukuConfig.PackageEntry? = entries[uid]?.takeIf { uid !in heldBack }

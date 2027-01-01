@@ -14,9 +14,8 @@ internal class SavedPermissions(managerPackage: String?, ownLevel: PowerLevel, a
     init {
         // Before anybody is served.
         val isWhoLostRootKnown = root?.let(::takeRevoked) ?: true
-        root?.decided()?.keys?.forEach { uid ->
-            val atStart: RootAtStart = if (isWhoLostRootKnown) decisions(uid).rootAtStart(adb.isKnown) else HELD_BACK
-            when (atStart) {
+        root?.uids()?.forEach { uid ->
+            when (decisions(uid).rootAtStart(adb.isKnown, isWhoLostRootKnown)) {
                 STANDS -> Unit
                 HELD_BACK -> root.holdBack(uid)
                 TAKEN_AWAY -> root.update(uid, emptyList(), PermissionFlags.MASK_PERMISSION, 0)

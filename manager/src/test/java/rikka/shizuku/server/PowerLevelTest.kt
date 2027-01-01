@@ -47,17 +47,35 @@ class PowerLevelTest {
     @Test
     fun aRootServerStartsWithoutTheRootOfAnAppThatLostAdbMeanwhile() {
         for (adb in listOf(Undecided, Denied, timed)) {
-            assertEquals(RootAtStart.TAKEN_AWAY, LevelDecisions(adb, root = allowed).rootAtStart(isAdbKnown = true))
+            assertEquals(
+                RootAtStart.TAKEN_AWAY,
+                LevelDecisions(adb, root = allowed).rootAtStart(isAdbKnown = true, isWhoLostRootKnown = true),
+            )
         }
         val kept = listOf(both, LevelDecisions(Undecided, timed), LevelDecisions(Undecided, Denied))
         for (decisions in kept + LevelDecisions(Undecided, root = null)) {
-            for (isAdbKnown in listOf(true, false)) assertEquals(RootAtStart.STANDS, decisions.rootAtStart(isAdbKnown))
+            for (isAdbKnown in listOf(true, false)) assertEquals(
+                RootAtStart.STANDS,
+                decisions.rootAtStart(isAdbKnown, isWhoLostRootKnown = true),
+            )
         }
     }
 
     @Test
     fun rootIsHeldBackAndNotForgottenWhenNobodyKnowsWhoMayUseAdb() =
-        assertEquals(RootAtStart.HELD_BACK, LevelDecisions(Undecided, allowed).rootAtStart(isAdbKnown = false))
+        assertEquals(
+            RootAtStart.HELD_BACK,
+            LevelDecisions(Undecided, allowed).rootAtStart(isAdbKnown = false, isWhoLostRootKnown = true),
+        )
+
+    @Test
+    fun nobodyHasRootWhenItIsNotKnownWhoLostIt() {
+        fun atStart(root: Decision) =
+            LevelDecisions(allowed, root).rootAtStart(isAdbKnown = true, isWhoLostRootKnown = false)
+        assertEquals(RootAtStart.HELD_BACK, atStart(allowed))
+        assertEquals("it is soon over anyway", RootAtStart.TAKEN_AWAY, atStart(timed))
+        assertEquals("a no goes on holding", RootAtStart.STANDS, atStart(Denied))
+    }
 
     /** Or a later start would find it in the file, and the app would have root that nobody gave it since. */
     @Test
