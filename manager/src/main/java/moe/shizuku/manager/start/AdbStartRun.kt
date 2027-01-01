@@ -305,23 +305,29 @@ class AdbStartRun(
         val hunt = WirelessPortHunt(applicationContext, record, WirelessEnabling.Toggle)
         return try {
             val search = wirelessSearch(userTurn(hunt))
-            val open = suspend {
-                AdbStarter.openTcpPort(
-                    applicationContext,
-                    ShizukuSettings.getTcpPort(),
-                    record,
-                    hunt = hunt,
-                    firstSearchMs = search.limitMs,
-                )
-            }
-            val opened = if (search.asksUser) askingTheUser(open) else open()
-            // A search that failed for another reason says so itself.
-            val isSwitchOff = record.tcpPortOpen == NO_WIRELESS_PORT && record.searchError == null
-            if (search.asksUser && isSwitchOff) throw WirelessDebuggingOffException()
-            opened
+            // Only the search: once there is a port, the switch is on and has to stay on.
+            val borrowed = if (search.asksUser) portFromUser(hunt, search.limitMs) else null
+            AdbStarter.openTcpPort(
+                applicationContext,
+                ShizukuSettings.getTcpPort(),
+                record,
+                hunt = hunt,
+                known = borrowed,
+            )
         } finally {
             hunt.close()
         }
+    }
+
+    /** The wireless port that is there once the user turned the switch on; null when the search itself failed. */
+    private suspend fun portFromUser(hunt: WirelessPortHunt, limitMs: Long): AdbEndpoint? {
+        record.searches++
+        val found = askingTheUser { AdbStarter.freshWirelessPort(emptySet(), limitMs, hunt, record) }
+        if (found == null && record.searchError == null) {
+            record.tcpPortOpen = NO_WIRELESS_PORT
+            throw WirelessDebuggingOffException()
+        }
+        return found?.endpoint
     }
 
     private fun usbWithoutPort(): Outcome {
@@ -497,7 +503,10 @@ class AdbStartRun(
             },
             untilServerComes = { ShizukuStateMachine.asFlow().awaitServer(serverRanBefore) },
             search,
-            onFound = { StartStatusReporter.starting() },
+            onFound = {
+                StartStatusReporter.starting()
+                notify(CONNECTING)
+            },
         )
 
     /** TCP mode exists for a reboot with no Wi-Fi, so the kept TCP port is used when nothing was advertised. */
@@ -1004,7 +1013,7 @@ internal suspend fun <T> searchWhileAsking(
     ask: suspend () -> Unit,
     untilServerComes: suspend () -> Unit,
     search: suspend () -> T,
-    onFound: () -> Unit,
+    onFound: suspend () -> Unit,
 ): T = coroutineScope {
     val asking = launch { ask() }
     val server = async { untilServerComes() }

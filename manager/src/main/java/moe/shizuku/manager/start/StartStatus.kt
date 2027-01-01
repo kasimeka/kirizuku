@@ -23,9 +23,8 @@ enum class StartFailureKind {
     PORT,
 
     /**
-     * Wireless debugging has to be switched on by hand: without WRITE_SECURE_SETTINGS the app can't do it, but a user
-     * can, in Developer options. The card offers that instead of leaving the adb command as the only way out (plenty of
-     * people have no computer).
+     * Wireless debugging has to be switched on by hand: Android refuses the app, for lack of WRITE_SECURE_SETTINGS or
+     * in spite of it. The card offers the switch, as plenty of people have no computer for the adb command.
      */
     SETTINGS,
 
