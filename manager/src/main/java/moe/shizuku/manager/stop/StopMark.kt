@@ -1,5 +1,8 @@
 package moe.shizuku.manager.stop
 
+import rikka.shizuku.server.BootId
+import rikka.shizuku.server.LastStop
+
 /** How far the user stopped kirizuku, which decides what may run by itself. */
 enum class StopMark(val stored: String) {
     NONE("none"),
@@ -27,6 +30,13 @@ internal fun StopMark.afterBoot(startsOnBoot: Boolean): StopMark =
 /** There is one server for the phone, and every user has a kirizuku of their own with its own mark. */
 internal fun StopMark.stoppedElsewhere(isUntilStart: Boolean): StopMark =
     maxOf(this, if (isUntilStart) StopMark.STOP_UNTIL_START else StopMark.STOP)
+
+/** For one that could not be told of [stop], as this user was not running: it holds as if it had been. */
+internal fun StopMark.stoppedWhileAway(stop: LastStop, bootId: BootId?, userId: Int, startsOnBoot: Boolean): StopMark {
+    if (stop.stoppedBy == userId) return this
+    val told = stoppedElsewhere(stop.isUntilStart)
+    return if (stop.bootId == bootId) told else told.afterBoot(startsOnBoot)
+}
 
 /** For a stop that did not happen after it had [set] its mark: whatever came meanwhile stays. */
 internal fun StopMark.takenBack(set: StopMark, before: StopMark): StopMark = if (this == set) before else this

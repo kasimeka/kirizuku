@@ -64,6 +64,7 @@ class ShizukuApplication : Application() {
         // and the watchdog must not read that as a crash. The app is started at boot by
         // WorkManager even when the boot receiver is disabled, so this is where it is noticed.
         ShizukuSettings.noteBootIfNeeded(context)
+        ShizukuSettings.noteStopWhileAway()
         // The starter writes its own log into this app's external directories, and they are only
         // created on first use: create both now, so the paths exist before anything tries to
         // write to them. The media directory matters most, since that is the one another

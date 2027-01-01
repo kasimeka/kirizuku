@@ -20,11 +20,15 @@ import moe.shizuku.manager.start.DeveloperOptionsPreference
 import moe.shizuku.manager.start.StartConfigPolicy.ServerKind
 import moe.shizuku.manager.stop.StopMark
 import moe.shizuku.manager.stop.afterBoot
+import moe.shizuku.manager.stop.stoppedWhileAway
 import moe.shizuku.manager.storage.Keeping
 import moe.shizuku.manager.storage.KeyRule
 import moe.shizuku.manager.toolbox.ringerlock.RingerMode
 import moe.shizuku.manager.utils.EmptySharedPreferencesImpl
 import moe.shizuku.manager.utils.EnvironmentUtils
+import moe.shizuku.manager.utils.UserHandleCompat
+import rikka.shizuku.server.LastStop
+import rikka.shizuku.server.readKernelBootId
 
 /**
  * The app's settings, in the device-protected `settings` preferences. Keys and value formats are what earlier versions
@@ -59,6 +63,7 @@ object ShizukuSettings {
                     Keys.KEY_LAST_ADB_TRANSPORT,
                     Keys.KEY_MANUALLY_STOPPED,
                     Keys.KEY_STOP_MARK,
+                    Keys.KEY_LAST_STOP_SEEN,
                     Keys.KEY_PERSIST_ADB_PORT_AUTO,
                     Keys.KEY_PERSIST_ADB_PORT_REFUSED_BUILD,
                     Keys.KEY_ROOT_WORKED,
@@ -111,6 +116,7 @@ object ShizukuSettings {
         /** Of versions before [KEY_STOP_MARK]. */
         const val KEY_MANUALLY_STOPPED = "manually_stopped"
         const val KEY_STOP_MARK = "stop_mark"
+        const val KEY_LAST_STOP_SEEN = "last_stop_seen"
         const val KEY_LAST_ADB_TRANSPORT = "last_adb_transport"
         const val KEY_LAST_ADB_PORT = "last_adb_port"
         const val KEY_LAST_ADB_PORT_BOOT = "last_adb_port_boot"
@@ -419,6 +425,18 @@ object ShizukuSettings {
             remove(Keys.KEY_LAST_SERVER)
         }
     }
+
+    /** After [noteBootIfNeeded], which ends only what was stopped before the boot. Each stop counts once. */
+    fun noteStopWhileAway() {
+        val stop = LastStop.read() ?: return
+        if (stop.toString() == preferences.getString(Keys.KEY_LAST_STOP_SEEN, null)) return
+        val _ = changeStopMark {
+            it.stoppedWhileAway(stop, readKernelBootId(), UserHandleCompat.myUserId(), startsOnBoot())
+        }
+        noteStopSeen(stop)
+    }
+
+    fun noteStopSeen(stop: LastStop?) = put(Keys.KEY_LAST_STOP_SEEN, stop?.toString().orEmpty())
 
     fun getLastAdbTransport(): AdbTransport =
         AdbTransport.fromStored(preferences.getInt(Keys.KEY_LAST_ADB_TRANSPORT, AdbTransport.UNKNOWN.stored))

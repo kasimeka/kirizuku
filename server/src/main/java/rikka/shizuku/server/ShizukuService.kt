@@ -197,6 +197,7 @@ private constructor(
     }
 
     private fun serve(managerApk: String) {
+        LastStop.clear()
         apkWatch.watch(managerApk)
         scheduleNextExpiry()
 
@@ -682,7 +683,10 @@ private constructor(
         if (endsManager) ActivityManagerApis.forceStopPackageNoThrow(manager, Uids.userId(caller))
         // Before the switches, as adbd may take this process with it.
         saved.flush()
-        handover.tellOthersOfStop(Uids.userId(caller), isUntilStart = endsManager, UsersCompat.getUserIdsNoThrow())
+        val stoppedBy = Uids.userId(caller)
+        // First, as whoever is told takes this one for seen.
+        LastStop(readKernelBootId(), ElapsedMs(SystemClock.elapsedRealtime()), stoppedBy, endsManager).leave()
+        handover.tellOthersOfStop(stoppedBy, isUntilStart = endsManager, UsersCompat.getUserIdsNoThrow())
         switches.forEach { turnOff(it) }
         exit()
         return true

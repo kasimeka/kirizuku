@@ -26,6 +26,7 @@ import moe.shizuku.manager.utils.UpdateHelper
 import moe.shizuku.manager.utils.guardedScope
 import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.worker.UpdateCheckWorker
+import rikka.shizuku.server.LastStop
 
 internal fun BackgroundPart.mayRunNow(): Boolean = mayRun(ShizukuSettings.getStopMark())
 
@@ -49,6 +50,7 @@ internal object Background {
      */
     fun stoppedElsewhere(context: Context, isUntilStart: Boolean) {
         val _ = ShizukuSettings.changeStopMark { it.stoppedElsewhere(isUntilStart) }
+        ShizukuSettings.noteStopSeen(LastStop.read())
         ShizukuStateMachine.tell(StoppedElsewhere)
         callOffStarts(context, STOPPED_BY_USER)
         val _ = HidingWatchService.endAndRestore(context)
