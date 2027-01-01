@@ -19,6 +19,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
@@ -174,16 +175,17 @@ class AdbStartRun(
                 null -> attemptAsRoot()
                 else -> attempt(transport) { hunt = it }
             }
-        } catch (e: CancellationException) {
+        } catch (_: ServerCameException) {
+            servedAlready()
+        } catch (e: Exception) {
+            val cancelled = e.asCancellation() ?: return failed(e)
+            // With another start in flight, STARTING is that start's to end.
+            if (cancelled !== e && inFlightCount.get() == 1) ShizukuStateMachine.markStartFailed()
             val state = host.stoppedState()
             notify(state)
             // Any other start that comes next has said so by now.
             if (state != STOPPED) clearStartingStatus()
-            throw e
-        } catch (_: ServerCameException) {
-            servedAlready()
-        } catch (e: Exception) {
-            failed(e)
+            throw cancelled
         } finally {
             hunt?.close()
         }
@@ -1017,6 +1019,14 @@ class AdbStartRun(
         val NOTIFICATION_ID = NotificationId.START_WORK.value
     }
 }
+
+/**
+ * Null for a failure of a start that is still wanted. A blocking call does not hear that its start was called off, and
+ * fails later in a way of its own.
+ */
+internal suspend fun Exception.asCancellation(): CancellationException? =
+    this as? CancellationException
+        ?: if (currentCoroutineContext().isActive) null else CancellationException("the start was called off", this)
 
 /** A server came while the start waited for the user, so there is nothing left to start. */
 internal class ServerCameException : Exception("a server came while the start waited")
