@@ -3,6 +3,7 @@ package moe.shizuku.manager.adb
 import moe.shizuku.manager.start.SettingWrite
 import moe.shizuku.manager.utils.DebugSwitchState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WirelessPortHuntTest {
@@ -15,6 +16,15 @@ class WirelessPortHuntTest {
         assertEquals(SwitchNews.NOTHING, news(OFF, isAsking = true))
         assertEquals(SwitchNews.SEARCH, news(ON, isAsking = true))
         assertEquals("Loopback fights it", SwitchNews.NETWORK_QUESTION, news(OFF, isAsking = true, isUsers = false))
+    }
+
+    @Test
+    fun `a port that turned out dead is looked for at once, however long the pause has grown`() {
+        val grown = generateSequence(SCAN_PAUSE_MS_MIN) { ScanPace.after(null, it).pauseMs }.take(10).last()
+        assertTrue(grown > AdbStarter.FRESH_PORT_TIMEOUT_MS)
+        val pace = ScanPace.after(ScanNews.PORT_IS_DEAD, grown)
+        assertTrue(pace.scans)
+        assertTrue("another try fits in", pace.pauseMs < AdbStarter.FRESH_PORT_TIMEOUT_MS)
     }
 
     @Test

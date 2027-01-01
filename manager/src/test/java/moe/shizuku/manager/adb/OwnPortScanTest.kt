@@ -2,7 +2,9 @@ package moe.shizuku.manager.adb
 
 import java.io.DataInputStream
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.net.Socket
 import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
 import moe.shizuku.manager.adb.AdbProtocol.A_AUTH
@@ -56,7 +58,10 @@ class OwnPortScanTest {
 
     @Test
     fun `a port where nothing listens is passed over`() {
-        val port = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }
-        assertNull(runBlocking { findWirelessPort(port..port) })
+        // Held, so that no other program can listen there meanwhile.
+        Socket().use { held ->
+            held.bind(InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
+            assertNull(runBlocking { findWirelessPort(held.localPort..held.localPort) })
+        }
     }
 }

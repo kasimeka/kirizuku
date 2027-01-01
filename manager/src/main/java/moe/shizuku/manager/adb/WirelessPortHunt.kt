@@ -69,6 +69,29 @@ internal enum class SwitchNews {
     }
 }
 
+internal enum class ScanNews {
+    SWITCHED,
+
+    /** adbd may have a new one already, and whoever waits for it does not wait long. */
+    PORT_IS_DEAD,
+}
+
+/** Whether to scan now, and how long to wait after that. */
+internal data class ScanPace(val scans: Boolean, val pauseMs: Long) {
+    companion object {
+        /** [news] is null when [pausedMs] went by without any. */
+        fun after(news: ScanNews?, pausedMs: Long): ScanPace =
+            when (news) {
+                SWITCHED -> ScanPace(scans = false, SCAN_PAUSE_MS_MIN)
+                PORT_IS_DEAD -> ScanPace(scans = true, SCAN_PAUSE_MS_MIN)
+                null -> ScanPace(scans = true, (pausedMs * 2).coerceAtMost(SCAN_PAUSE_MS_MAX))
+            }
+    }
+}
+
+internal const val SCAN_PAUSE_MS_MIN = 5_000L
+private const val SCAN_PAUSE_MS_MAX = 40_000L
+
 enum class HotspotRefusal {
     KEEP_SEARCHING,
 
@@ -122,15 +145,19 @@ class WirelessPortHunt(
     private var unlockReceiver: BroadcastReceiver? = null
     @Volatile private var awaitingAuth = false
 
-    /** Changes of the switch that the scan has not heard of. */
-    private val switched = Channel<Unit>(Channel.CONFLATED)
+    /** What the scan has not heard of. */
+    private val scanNews = Channel<ScanNews>(Channel.CONFLATED)
 
     /**
      * The clock runs only while discovery does (not while authorization waits on a lock screen). Throws the hunt's
      * failure.
      */
     suspend fun fresh(exclude: Set<Int>, timeoutMs: Long): StartTransport.PortCandidate? {
+        val isLastOneDead = !excluded.containsAll(exclude)
         excluded = exclude.toSet()
+        if (isLastOneDead) {
+            val _ = scanNews.trySend(ScanNews.PORT_IS_DEAD)
+        }
         if (begin() == null) return null
         while (true) {
             // Unbounded: the hotspot attempt or an unlock may take longer than the window; a failure ends it instead.
@@ -217,7 +244,7 @@ class WirelessPortHunt(
         val isUsers = enabling is WirelessEnabling.Toggle
         // Loopback changes it over and over itself.
         if (isUsers) {
-            val _ = switched.trySend(Unit)
+            val _ = scanNews.trySend(ScanNews.SWITCHED)
         }
         when (SwitchNews.of(EnvironmentUtils.wirelessDebuggingState(), awaitingAuth, isUsers)) {
             SEARCH -> {
@@ -246,12 +273,9 @@ class WirelessPortHunt(
     private suspend fun scanWhileNothingIsAnnounced() {
         var pauseMs = SCAN_PAUSE_MS_MIN
         while (true) {
-            val isSwitched = withTimeoutOrNull(pauseMs) { switched.receive() } != null
-            if (isSwitched) {
-                pauseMs = SCAN_PAUSE_MS_MIN
-                continue
-            }
-            pauseMs = (pauseMs * 2).coerceAtMost(SCAN_PAUSE_MS_MAX)
+            val pace = ScanPace.after(withTimeoutOrNull(pauseMs) { scanNews.receive() }, pauseMs)
+            pauseMs = pace.pauseMs
+            if (!pace.scans) continue
             val mayBeOn = EnvironmentUtils.wirelessDebuggingState().mayBeOn
             val known = state.value.found?.port?.takeIf { it !in excluded }
             if (!mayBeOn || (known != null && AdbStarter.isPortListening(known))) continue
@@ -356,8 +380,6 @@ class WirelessPortHunt(
         const val TLS_PROPERTY_POLL_MS = 1_000L
 
         /** An announcement comes well within this. */
-        const val SCAN_PAUSE_MS_MIN = 5_000L
-        const val SCAN_PAUSE_MS_MAX = 40_000L
 
         /** For the user to answer whether wireless debugging is allowed on this network. */
         const val AUTHORIZATION_MS_MAX = 60_000L
