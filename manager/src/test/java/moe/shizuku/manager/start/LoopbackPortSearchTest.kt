@@ -21,10 +21,10 @@ class LoopbackPortSearchTest {
     fun `adbd answering stops the asking, and answering a second later connects`() {
         val steps =
             run(
-                Tick(now = 0, portAnswers = false, settingOn = false),
-                Tick(now = 500, portAnswers = true, settingOn = true),
-                Tick(now = 1_000, portAnswers = true, settingOn = true),
-                Tick(now = 1_500, portAnswers = true, settingOn = true),
+                Tick(now = 0, portAnswers = false, switch = OFF),
+                Tick(now = 500, portAnswers = true, switch = ON),
+                Tick(now = 1_000, portAnswers = true, switch = ON),
+                Tick(now = 1_500, portAnswers = true, switch = ON),
             )
         assertEquals(Step(VerifyingAdbd(500), STOP_REQUESTING), steps[1])
         assertEquals(Step(VerifyingAdbd(500)), steps[2])
@@ -35,8 +35,8 @@ class LoopbackPortSearchTest {
     fun `adbd gone once the asking stopped ends the attempt`() {
         val steps =
             run(
-                Tick(now = 0, portAnswers = true, settingOn = true),
-                Tick(now = 1_000, portAnswers = false, settingOn = true),
+                Tick(now = 0, portAnswers = true, switch = ON),
+                Tick(now = 1_000, portAnswers = false, switch = ON),
             )
         assertEquals(Step(AdbdLost), steps[1])
     }
@@ -45,10 +45,10 @@ class LoopbackPortSearchTest {
     fun `the setting stuck on with adbd stopped is bounced after two seconds, then counted again`() {
         val steps =
             run(
-                Tick(now = 0, portAnswers = false, settingOn = true),
-                Tick(now = 1_500, portAnswers = false, settingOn = true),
-                Tick(now = 2_000, portAnswers = false, settingOn = true),
-                Tick(now = 2_500, portAnswers = false, settingOn = true),
+                Tick(now = 0, portAnswers = false, switch = ON),
+                Tick(now = 1_500, portAnswers = false, switch = ON),
+                Tick(now = 2_000, portAnswers = false, switch = ON),
+                Tick(now = 2_500, portAnswers = false, switch = ON),
             )
         assertEquals(Step(AwaitingAdbd(0)), steps[1])
         assertEquals(Step(AwaitingAdbd(), BOUNCE), steps[2])
@@ -56,12 +56,23 @@ class LoopbackPortSearchTest {
     }
 
     @Test
+    fun `a setting that Android hides is bounced too, only later`() {
+        val steps =
+            run(
+                Tick(now = 0, portAnswers = false, switch = UNKNOWN),
+                Tick(now = 9_500, portAnswers = false, switch = UNKNOWN),
+                Tick(now = 10_000, portAnswers = false, switch = UNKNOWN),
+            )
+        assertEquals(listOf(null, null, LoopbackPortSearch.Effect.BOUNCE), steps.map { it.effect })
+    }
+
+    @Test
     fun `the setting reading off resets the stuck clock`() {
         val steps =
             run(
-                Tick(now = 0, portAnswers = false, settingOn = true),
-                Tick(now = 1_500, portAnswers = false, settingOn = false),
-                Tick(now = 2_500, portAnswers = false, settingOn = true),
+                Tick(now = 0, portAnswers = false, switch = ON),
+                Tick(now = 1_500, portAnswers = false, switch = OFF),
+                Tick(now = 2_500, portAnswers = false, switch = ON),
             )
         assertEquals(Step(AwaitingAdbd()), steps[1])
         assertEquals(Step(AwaitingAdbd(2_500)), steps[2])
@@ -70,7 +81,7 @@ class LoopbackPortSearchTest {
     @Test
     fun `a tick after the end is a bug`() {
         assertThrows(IllegalStateException::class.java) {
-            LoopbackPortSearch.step(AdbdReady, Tick(now = 0, portAnswers = true, settingOn = true))
+            LoopbackPortSearch.step(AdbdReady, Tick(now = 0, portAnswers = true, switch = ON))
         }
     }
 }

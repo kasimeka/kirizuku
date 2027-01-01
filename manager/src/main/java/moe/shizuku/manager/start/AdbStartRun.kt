@@ -858,10 +858,6 @@ class AdbStartRun(
         nm.notify(NOTIFICATION_ID, notification)
     }
 
-    private fun wirelessSettingReadsOn(): Boolean =
-        runCatching { Settings.Global.getInt(applicationContext.contentResolver, "adb_wifi_enabled", 0) == 1 }
-            .getOrDefault(false)
-
     /**
      * The setting can read 1 while nothing serves: AdbDebuggingManager refused earlier without Wi-Fi and is never asked
      * again. With Wi-Fi now, the 0->1 bounce makes it check.
@@ -915,7 +911,7 @@ class AdbStartRun(
                 LoopbackPortSearch.Tick(
                     now = SystemClock.elapsedRealtime(),
                     portAnswers = AdbStarter.isPortListening(port.value),
-                    settingOn = wirelessSettingReadsOn(),
+                    switch = EnvironmentUtils.wirelessDebuggingState(),
                 )
             val step = LoopbackPortSearch.step(state, tick)
             when (step.effect) {

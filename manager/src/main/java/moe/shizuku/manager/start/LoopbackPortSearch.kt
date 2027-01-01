@@ -1,5 +1,7 @@
 package moe.shizuku.manager.start
 
+import moe.shizuku.manager.utils.DebugSwitchState
+
 /**
  * How a Loopback start finds adbd on the TCP port while it asks for wireless debugging with no Wi-Fi.
  *
@@ -15,7 +17,7 @@ package moe.shizuku.manager.start
 sealed interface LoopbackPortSearch {
     /**
      * Requesting wireless debugging until adbd answers on the TCP port. [onWithoutAdbdSince] is when the setting began
-     * reading 1 with nothing answering, if it does.
+     * reading 1, or hidden by Android, with nothing answering, if it does.
      */
     data class AwaitingAdbd(val onWithoutAdbdSince: Long? = null) : LoopbackPortSearch
 
@@ -35,7 +37,7 @@ sealed interface LoopbackPortSearch {
     data object AdbdLost : LoopbackPortSearch
 
     /** What the shell sees at [now] (elapsed realtime, ms). */
-    data class Tick(val now: Long, val portAnswers: Boolean, val settingOn: Boolean)
+    data class Tick(val now: Long, val portAnswers: Boolean, val switch: DebugSwitchState)
 
     enum class Effect {
         /** Write the setting 0, then 1: AdbDebuggingManager is asked again, and AdbService starts adbd again. */
@@ -53,6 +55,9 @@ sealed interface LoopbackPortSearch {
         /** How long the setting may read 1 with nothing answering before it is bounced. */
         const val STUCK_ON_WITHOUT_ADBD_MS = 2_000L
 
+        /** The same where Android hides the setting: it may still be 0, and adbd needs longer to come up then. */
+        const val MAYBE_STUCK_MS = 10_000L
+
         /** How long the port has to keep answering once kirizuku stops requesting wireless debugging. */
         const val STEADY_MS = 1_000L
 
@@ -64,11 +69,11 @@ sealed interface LoopbackPortSearch {
                 is AwaitingAdbd ->
                     when {
                         tick.portAnswers -> Step(VerifyingAdbd(tick.now), STOP_REQUESTING)
-                        !tick.settingOn -> Step(AwaitingAdbd())
+                        tick.switch == OFF -> Step(AwaitingAdbd())
                         else -> {
                             val since = state.onWithoutAdbdSince ?: tick.now
-                            if (tick.now - since >= STUCK_ON_WITHOUT_ADBD_MS) Step(AwaitingAdbd(), BOUNCE)
-                            else Step(AwaitingAdbd(since))
+                            val limitMs = if (tick.switch == ON) STUCK_ON_WITHOUT_ADBD_MS else MAYBE_STUCK_MS
+                            if (tick.now - since >= limitMs) Step(AwaitingAdbd(), BOUNCE) else Step(AwaitingAdbd(since))
                         }
                     }
                 is VerifyingAdbd ->
