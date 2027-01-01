@@ -4,7 +4,7 @@ import android.content.Context
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.manage.LabSwitch
 
-private val WIDGETS =
+internal val WIDGETS =
     listOf(
         ServiceWidgetProvider(),
         HidingWidgetProvider(),
