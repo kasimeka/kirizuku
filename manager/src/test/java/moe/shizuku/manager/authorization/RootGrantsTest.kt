@@ -27,11 +27,29 @@ class RootGrantsTest {
     @Test
     fun `what is stored is read back, and nothing else is read`() {
         val told = RootChoice(isAllowed = true, setOf("a.app", "b.app"), isTold = true)
-        for (choice in listOf(yes, no, told, signed)) assertEquals(choice, RootChoice.parse(choice.stored()))
+        for (choice in listOf(yes, no, told, signed, signed.copy(hasAdb = true))) assertEquals(
+            choice,
+            RootChoice.parse(choice.stored()),
+        )
         for (other in
-            listOf("", "allowed|told|a", "maybe|told|a|", "allowed|soon|a|", "allowed|told|a|b", "allowed|told|a||")) {
+            listOf(
+                "",
+                "allowed|told|a|",
+                "maybe|told|a||",
+                "allowed|soon|a||",
+                "allowed|told|a|b|",
+                "allowed|told|a||b",
+                "allowed|told|a|||",
+            )) {
             assertNull(other, RootChoice.parse(other))
         }
+    }
+
+    @Test
+    fun `a yes to root ends with ADB's, which another user's kirizuku may have taken away`() {
+        val withAdb = yes.copy(hasAdb = true)
+        val choices = mapOf(1 to withAdb, 2 to withAdb, 3 to yes, 4 to no)
+        assertEquals("3 was allowed while no server could be told", setOf(1), choices.overtaken(useAdb = setOf(2)))
     }
 
     @Test

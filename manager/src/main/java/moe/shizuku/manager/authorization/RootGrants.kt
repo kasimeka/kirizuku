@@ -37,6 +37,11 @@ internal data class RootChoice(
     val isTold: Boolean,
     /** Who signed the app that root was given to: another one can have its name and uid later. */
     val signer: SignerSha256? = null,
+    /**
+     * Whether ADB was allowed with root. An app that may not use it any more lost both since, maybe in the kirizuku of
+     * another user of the phone, which cannot change this record.
+     */
+    val hasAdb: Boolean = false,
 ) {
     /** Taking root away needs no app that is still there; giving it does. */
     fun fits(packagesNow: Set<String>): Boolean = !isAllowed || packages.any { it in packagesNow }
@@ -51,6 +56,7 @@ internal data class RootChoice(
                 if (isTold) TOLD else UNTOLD,
                 packages.joinToString(PACKAGE_MARK),
                 signer?.hex.orEmpty(),
+                if (hasAdb) WITH_ADB else "",
             )
             .joinToString(FIELD_MARK)
 
@@ -61,21 +67,24 @@ internal data class RootChoice(
         private const val UNTOLD = "untold"
         private const val FIELD_MARK = "|"
         private const val PACKAGE_MARK = ","
-        private const val FIELDS = 4
+        private const val WITH_ADB = "adb"
+        private const val FIELDS = 5
 
         /** Null for anything that [stored] did not write. */
         fun parse(stored: String): RootChoice? {
             val fields = stored.split(FIELD_MARK)
             if (fields.size != FIELDS) return null
-            val (allowed, told, packages) = fields
-            val signer = SignerSha256.parseOrNull(fields.last())
+            val (allowed, told, packages, signedBy, adb) = fields
+            val signer = SignerSha256.parseOrNull(signedBy)
             if (allowed !in setOf(ALLOWED, DENIED) || told !in setOf(TOLD, UNTOLD)) return null
-            if (signer == null && fields.last().isNotEmpty()) return null
+            if (adb !in setOf(WITH_ADB, "")) return null
+            if (signer == null && signedBy.isNotEmpty()) return null
             return RootChoice(
                 isAllowed = allowed == ALLOWED,
                 packages = packages.split(PACKAGE_MARK).filter { it.isNotEmpty() }.toSet(),
                 isTold = told == TOLD,
                 signer = signer,
+                hasAdb = adb == WITH_ADB,
             )
         }
     }
@@ -86,6 +95,10 @@ internal fun Map<Int, RootChoice>.untold(packagesNow: Map<Int, Set<String>>): Ma
     filter { (uid, choice) ->
         !choice.isTold && choice.fits(packagesNow[uid].orEmpty())
     }
+
+/** Those whose yes is over, as they may [useAdb] no more. */
+internal fun Map<Int, RootChoice>.overtaken(useAdb: Set<Int>): Set<Int> =
+    filter { (uid, choice) -> choice.isAllowed && choice.hasAdb && uid !in useAdb }.keys
 
 /** The uids that may use Shizuku as root, as far as they still are the apps that were meant. */
 internal fun Map<Int, RootChoice>.allowed(packagesNow: Map<Int, Set<String>>): Set<Int> =
@@ -141,11 +154,14 @@ internal object RootGrants {
     /** Blocking. Without a server that runs as root there is nothing to settle. */
     @Synchronized
     fun sync() {
-        if (!hasRootServer()) return
+        if (!hasRootServer()) return allowAdb()
         // First and by itself, as listing the apps takes a while and can fail.
         tell(read().filterValues { !it.isTold && !it.isAllowed })
         val packages =
             runCatching { AuthorizationManager.getPackages(emptyList()) }.getOrNull()?.packagesByUid() ?: return
+        val useAdb = AuthorizationManager.grantedAt(PowerLevel.ADB) ?: return
+        val overtaken = read().filterValues { !it.isTold }.overtaken(useAdb)
+        prefs.edit { overtaken.forEach { remove("$it") } }
         val given = read().untold(packages).filterValues { it.isAllowed }
         val standing = given.mapValues { (uid, choice) -> choice.standsFor(signerOf(uid, choice.packages)) }
         prefs.edit {
@@ -160,6 +176,15 @@ internal object RootGrants {
             clear()
             settled.forEach { (uid, choice) -> put(uid, choice) }
         }
+    }
+
+    /** What was allowed while no server ran, which is what a server over ADB can take of it. */
+    private fun allowAdb() {
+        read()
+            .filterValues { it.isAllowed && !it.isTold && !it.hasAdb }
+            .filter { (uid, choice) -> choice.standsFor(signerOf(uid, choice.packages)) == SavedGrant.Holds }
+            .filterKeys { AuthorizationManager.setGrantedAt(PowerLevel.ADB, it, true) }
+            .forEach { (uid, choice) -> prefs.edit { put(uid, choice.copy(hasAdb = true)) } }
     }
 
     private fun tell(choices: Map<Int, RootChoice>) {
@@ -187,9 +212,7 @@ internal object RootGrants {
     fun set(uid: Int, packages: Set<String>, allowed: Boolean) {
         val signer = if (allowed) signerOf(uid, packages) ?: return else null
         prefs.edit { put(uid, RootChoice(allowed, packages, isTold = false, signer)) }
-        if (allowed) {
-            val _ = AuthorizationManager.setGrantedAt(PowerLevel.ADB, uid, true)
-        }
+        allowAdb()
         sync()
     }
 
