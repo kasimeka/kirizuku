@@ -30,6 +30,9 @@ internal object AppManager {
 
     fun isOn(): Boolean = ExtensionHost.store().isEnabled(ID)
 
+    /** Whether what is stored under [name] changes each time App manager is turned on or off, after the fact. */
+    internal fun isStoredUnder(name: String): Boolean = name == KEY_PAUSED
+
     /** The extension to open for [asked], which an app from before the change may still name. */
     fun inPlaceOf(asked: ExtensionId): ExtensionId = if (asked in REPLACED) ID else asked
 

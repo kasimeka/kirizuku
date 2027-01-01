@@ -1,6 +1,9 @@
 package moe.shizuku.manager.manage
 
 import android.os.Build
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import moe.shizuku.manager.utils.runShellCommand
 import rikka.shizuku.Shizuku
 
@@ -9,6 +12,10 @@ import rikka.shizuku.Shizuku
  * Asked every time, never remembered.
  */
 object FirewallChain {
+    private val told = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** After each [setOn], as Android tells nobody. */
+    val changes: Flow<Unit> = told
 
     fun isAvailable(): Boolean {
         if (!Shizuku.pingBinder()) return false
@@ -42,7 +49,11 @@ object FirewallChain {
         if (!Shizuku.pingBinder()) return false
 
         runShellCommand("cmd connectivity set-chain3-enabled $on")
-        return isOn() == on ||
-            FirewallApi.setChainEnabled(on) && FirewallApi.writeApplied(wrote = true, requested = on, observed = isOn())
+        val isSet =
+            isOn() == on ||
+                FirewallApi.setChainEnabled(on) &&
+                    FirewallApi.writeApplied(wrote = true, requested = on, observed = isOn())
+        val _ = told.tryEmit(Unit)
+        return isSet
     }
 }

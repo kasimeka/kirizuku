@@ -22,14 +22,13 @@ import moe.shizuku.manager.manage.CoreSwitch
 import moe.shizuku.manager.manage.LabSwitch
 import moe.shizuku.manager.manage.SwitchIcon
 import moe.shizuku.manager.utils.pendingActivity
-import moe.shizuku.manager.widget.redrawWidgets
 
 /**
  * One whole-feature switch as a tile in the shade.
  *
  * The subclasses at the bottom of this file are nothing but which switch they are: everything a tile does - reading the
- * state when the shade is drawn, flipping it off the main thread, telling the matching widget, and opening the app when
- * the switch cannot be moved at all - is here once.
+ * state when the shade is drawn, flipping it off the main thread, and opening the app when the switch cannot be moved
+ * at all - is here once.
  *
  * The state is asked of whatever owns it rather than remembered, so a change made in the app, by the widget, by another
  * app writing the same setting, or by the platform is what the tile says the next time it is looked at. Unavailable is
@@ -76,8 +75,6 @@ abstract class LabTileService(private val switch: LabSwitch) : TileService() {
             }
 
             val state = readState()
-            // Those of the app's own switches follow the switch itself.
-            if (switch !is CoreSwitch) redrawWidgets(this@LabTileService, switch, state)
             show(state)
             switch.announce(this@LabTileService, state)
         }

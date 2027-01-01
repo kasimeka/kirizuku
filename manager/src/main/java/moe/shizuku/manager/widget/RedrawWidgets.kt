@@ -2,7 +2,6 @@ package moe.shizuku.manager.widget
 
 import android.content.Context
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
-import moe.shizuku.manager.manage.CoreSwitch
 import moe.shizuku.manager.manage.LabSwitch
 
 internal val WIDGETS =
@@ -29,7 +28,7 @@ fun redrawWidgets(context: Context, switch: LabSwitch, on: Boolean?) {
 }
 
 /** With the present state. */
-internal fun redrawWidgets(context: Context, switch: CoreSwitch) {
+internal fun redrawWidgets(context: Context, switch: LabSwitch) {
     val _ = showLatest(switch, switch::isOn) { redrawWidgets(context, switch, it) }
 }
 

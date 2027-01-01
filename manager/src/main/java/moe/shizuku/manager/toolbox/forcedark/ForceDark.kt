@@ -29,6 +29,9 @@ object ForceDark {
 
     fun isEnabled(): Boolean = prefs().getBoolean(PREF_ENABLED, false)
 
+    /** Whether [isEnabled] depends on what is stored under [name]. */
+    internal fun isStoredUnder(name: String): Boolean = name == PREF_ENABLED
+
     fun setEnabled(enabled: Boolean) {
         prefs().edit { putBoolean(PREF_ENABLED, enabled) }
     }

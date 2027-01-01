@@ -22,6 +22,9 @@ object AutoStartGate {
 
     fun isOn(): Boolean = BlockedGates.isEnabled(KEY)
 
+    /** Whether [isOn] depends on what is stored under [name]. */
+    internal fun isStoredUnder(name: String): Boolean = BlockedGates.isStoredUnder(KEY, name)
+
     /** [users] are asked for only when the gate goes off, which is when the denied copies are read. */
     fun setOn(
         on: Boolean,

@@ -14,8 +14,15 @@ import moe.shizuku.manager.FakePreferences
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.manage.CoreSwitch
 import moe.shizuku.manager.manage.HidingLists
+import moe.shizuku.manager.manage.LabSwitch
 import moe.shizuku.manager.manage.Signal
+import moe.shizuku.manager.manage.gate.BlockedGates
+import moe.shizuku.manager.manage.gate.FIREWALL_GATE
+import moe.shizuku.manager.service.AutoStartExtensionSwitch
+import moe.shizuku.manager.service.FirewallSwitch
+import moe.shizuku.manager.service.ForceDarkSwitch
 import moe.shizuku.manager.start.StartStatus
+import moe.shizuku.manager.toolbox.forcedark.ForceDark
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
 import org.junit.Assert.assertEquals
@@ -24,10 +31,30 @@ import org.junit.Test
 class FollowSwitchesTest {
     private val stored = FakePreferences().also { ShizukuSettings.initialize(it) }
 
-    private fun drawn(start: Flow<StartStatus> = emptyFlow(), platform: Flow<Unit> = emptyFlow()): List<CoreSwitch> =
-        runBlocking {
-            withTimeout(5_000) { switchChanges(start, emptyFlow(), platform, platformSettledMs = 1).toList() }
+    private fun drawn(
+        start: Flow<StartStatus> = emptyFlow(),
+        platform: Flow<Unit> = emptyFlow(),
+        isServerThere: Flow<Boolean> = emptyFlow(),
+        firewallChain: Flow<Unit> = emptyFlow(),
+    ): List<LabSwitch> = runBlocking {
+        withTimeout(5_000) {
+            switchChanges(start, emptyFlow(), platform, isServerThere, firewallChain, platformSettledMs = 1).toList()
         }
+    }
+
+    @Test
+    fun `what only the server can read is drawn when one comes and when it is gone`() {
+        val read = listOf(CoreSwitch.DEVELOPER_OPTIONS, CoreSwitch.USB_DEBUGGING, CoreSwitch.WIRELESS_DEBUGGING)
+        assertEquals(read + FirewallSwitch, drawn(isServerThere = flowOf(false, true, true)))
+        assertEquals((read + FirewallSwitch) * 2, drawn(isServerThere = flowOf(true, false)))
+        assertEquals("not heard of it yet", emptyList<LabSwitch>(), drawn(isServerThere = flowOf(false)))
+    }
+
+    private operator fun <T> List<T>.times(count: Int): List<T> = List(count) { this }.flatten()
+
+    @Test
+    fun `the firewall is drawn when its chain is turned on or off`() =
+        assertEquals(listOf<LabSwitch>(FirewallSwitch), drawn(firewallChain = flowOf(Unit)))
 
     @Test
     fun `a start is drawn once when it begins and once when it is over`() =
@@ -56,13 +83,15 @@ class FollowSwitchesTest {
     /** Each change is followed by one of the watchdog, which shows that nothing else was drawn before it. */
     @Test
     fun `whoever changes the watchdog or hiding, its widget is drawn once`() = runBlocking {
-        val drawn = Channel<CoreSwitch>(Channel.UNLIMITED)
+        val drawn = Channel<LabSwitch>(Channel.UNLIMITED)
         val following =
             launch(Dispatchers.Unconfined) {
-                switchChanges(emptyFlow(), stored.changedKeys(), emptyFlow()).collect { drawn.send(it) }
+                switchChanges(emptyFlow(), stored.changedKeys(), emptyFlow(), emptyFlow(), emptyFlow()).collect {
+                    drawn.send(it)
+                }
             }
         var watchdog = true
-        suspend fun check(expected: List<CoreSwitch>, change: () -> Unit) {
+        suspend fun check(expected: List<LabSwitch>, change: () -> Unit) {
             change()
             watchdog = !watchdog
             stored.edit { putBoolean(ShizukuSettings.Keys.KEY_WATCHDOG, watchdog) }
@@ -78,6 +107,9 @@ class FollowSwitchesTest {
             val _ = HidingLists.setOnList(Signal.USB_DEBUGGING, UserPackage(UserId(13), "com.bank"), listed = true)
         }
         check(emptyList()) { ShizukuSettings.setTcpMode(true) }
+        check(listOf(FirewallSwitch)) { BlockedGates.setEnabled(FIREWALL_GATE, false) }
+        check(listOf(ForceDarkSwitch)) { ForceDark.setEnabled(true) }
+        check(listOf(AutoStartExtensionSwitch)) { BlockedGates.setEnabled("AUTOSTART", false) }
         following.cancel()
         assertEquals(emptySet<Any>(), stored.listeners)
     }

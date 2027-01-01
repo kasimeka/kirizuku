@@ -35,6 +35,9 @@ object BlockedGates {
     /** Whether the list is being applied. On until somebody says otherwise. */
     fun isEnabled(key: String): Boolean = ShizukuSettings.getPreferences().getBoolean(ENABLED_PREFIX + key, true)
 
+    /** Whether [isEnabled] of [key] is what is stored under [name]. */
+    internal fun isStoredUnder(key: String, name: String): Boolean = name == ENABLED_PREFIX + key
+
     fun setEnabled(key: String, enabled: Boolean) {
         ShizukuSettings.getPreferences().edit { putBoolean(ENABLED_PREFIX + key, enabled) }
     }
