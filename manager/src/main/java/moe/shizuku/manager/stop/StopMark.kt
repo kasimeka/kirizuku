@@ -57,7 +57,8 @@ enum class BackgroundPart(private val needsServer: Boolean) {
     /** A start of Shizuku that nobody asked for. */
     START(needsServer = true),
     ACCESSIBILITY_LOCK(needsServer = false),
-    SOUND_LOCK(needsServer = false),
+    /** Puts the mode back through the server's shell. */
+    SOUND_LOCK(needsServer = true),
     UPDATE_CHECK(needsServer = false);
 
     fun mayRun(mark: StopMark): Boolean =
