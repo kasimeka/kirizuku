@@ -1,7 +1,9 @@
 package rikka.shizuku.server
 
+import android.os.Binder
 import kirizuku.log.BinderTrigger
 import kirizuku.log.Handover
+import kirizuku.log.Recipient
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -38,6 +40,16 @@ class BinderHandoverPolicyTest {
         assertEquals(
             ManagerHandoverAction.DONE,
             decideManagerRetry(BinderTrigger.START, Handover.FAILED, managerAlreadyAttached = true),
+        )
+    }
+
+    @Test
+    fun `a server on its way out hands its binder to nobody`() {
+        val handover = BinderHandover(Binder(), "manager", servesUser = { true }, verifyManager = { true })
+        handover.leave()
+        assertEquals(
+            Handover.NOT_TAKEN,
+            handover.toApp("app", userId = 0, Recipient.APP, BinderTrigger.APP_STARTED, attempt = 1),
         )
     }
 

@@ -676,6 +676,7 @@ private constructor(
                 data.readInt() == 1
             }
         val _ = Binder.clearCallingIdentity()
+        handover.leave()
         if (endsManager) ActivityManagerApis.forceStopPackageNoThrow(manager, Uids.userId(caller))
         // Before the switches, as adbd may take this process with it.
         saved.flush()

@@ -115,13 +115,21 @@ class BinderHandover(
     // getContentProviderExternal / removeContentProviderExternal with a null token.
     private val managerLock = Any()
 
+    @Volatile private var isLeaving = false
+
     private val waits = Executors.newCachedThreadPool { Thread(it, "BinderToClient").apply { isDaemon = true } }
+
+    /** From here on nobody is given the binder: whoever starts now would take the server for one that stays. */
+    fun leave() {
+        isLeaving = true
+    }
 
     fun toManager(userId: Int, trigger: BinderTrigger) {
         synchronized(managerLock) {
             val alreadyThere = trigger == BinderTrigger.APP_STARTED && isManagerAttached(userId)
             if (alreadyThere || !verifyManager()) return
             val first = toApp(manager, userId, MANAGER, trigger, attempt = 1)
+            if (isLeaving) return
             when (decideManagerRetry(trigger, first, isManagerAttached(userId))) {
                 ManagerHandoverAction.DONE -> Unit
                 ManagerHandoverAction.FORCE_STOP_AND_RETRY -> forceStopAndRetry(userId, trigger)
@@ -226,6 +234,7 @@ class BinderHandover(
 
     /** One hand-over, written as one record. */
     fun toApp(packageName: String, userId: Int, to: Recipient, trigger: BinderTrigger, attempt: Int): Handover {
+        if (isLeaving) return NOT_TAKEN
         try {
             DeviceIdleControllerApis.addPowerSaveTempWhitelistApp(
                 packageName,
@@ -254,6 +263,8 @@ class BinderHandover(
                     when {
                         provider == null -> NO_PROVIDER
                         !provider.asBinder().pingBinder() -> PROVIDER_DEAD
+                        // Again, as an app may take long to start.
+                        isLeaving -> NOT_TAKEN
                         else -> {
                             val reply =
                                 IContentProviderCompat.call(
