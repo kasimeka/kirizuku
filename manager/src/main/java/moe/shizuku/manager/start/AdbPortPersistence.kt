@@ -128,7 +128,7 @@ object AdbPortPersistence {
         } else {
             persistIfNeeded(
                 PortFallbackFacts(
-                    overLoopback = overLoopback,
+                    overLoopback = startedOverLoopback(method, liveServerKind()),
                     tcpMode = tcpMode,
                     fallbackDevice = needsTcpPortFallback(context),
                     declined = ShizukuSettings.getPersistAdbPortDeclined(),
@@ -200,6 +200,13 @@ internal fun writeOutcome(exitCode: Int, readBack: Int?, port: Int): AdbPortPers
 /** See [AdbPortPersistence.needsTcpPortFallback]; an unknown hotspot answer counts as no. */
 internal fun tcpPortFallback(hotspotDisplacesClient: Boolean?, selinuxNotEnforced: Boolean): Boolean =
     hotspotDisplacesClient == true || selinuxNotEnforced
+
+/**
+ * A start with Root leaves the port alone, whatever the method in Settings: root could write it where the shell may
+ * not.
+ */
+internal fun startedOverLoopback(method: ShizukuSettings.StartMethod, server: StartConfigPolicy.ServerKind): Boolean =
+    method == LOOPBACK && server == ADB
 
 internal data class PortFallbackFacts(
     val overLoopback: Boolean,

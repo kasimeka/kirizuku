@@ -1,6 +1,8 @@
 package moe.shizuku.manager.start
 
+import moe.shizuku.manager.ShizukuSettings.StartMethod
 import moe.shizuku.manager.adb.Port
+import moe.shizuku.manager.start.StartConfigPolicy.ServerKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -27,6 +29,14 @@ class AdbPortPersistenceDecisionTest {
 
     private fun persist(facts: PortFallbackFacts = headUnit, current: Int? = null) =
         shouldAutoPersistPort(facts, current)
+
+    @Test
+    fun `only a start over Loopback counts as one, and not a start with Root under that method`() {
+        val loopback = StartMethod.entries.filter { startedOverLoopback(it, ServerKind.ADB) }
+        assertEquals(listOf(StartMethod.LOOPBACK), loopback)
+        val servers = ServerKind.entries.filter { startedOverLoopback(StartMethod.LOOPBACK, it) }
+        assertEquals(listOf(ServerKind.ADB), servers)
+    }
 
     @Test
     fun `a head unit starting without wifi gets the port`() {
