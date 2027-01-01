@@ -28,6 +28,16 @@ class OwnWriteTest {
     @Test fun `news long after a write says nothing about it`() = assertEquals(null, afterNews(60_000))
 
     @Test
+    fun `a write that changes nothing has no news of its own`() {
+        val own = OwnWrite()
+        repeat(2) {
+            val _ = own.write(isOn = true, nowMs = 0) { true }
+            own.settingChanged(50)
+        }
+        assertEquals(null, own.isOn)
+    }
+
+    @Test
     fun `news that comes before the write returns is its own`() {
         val own = OwnWrite()
         val _ =

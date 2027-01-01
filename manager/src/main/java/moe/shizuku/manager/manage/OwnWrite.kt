@@ -17,8 +17,10 @@ internal class OwnWrite {
     /** [set] tells whether Android took [isOn]; one that it refused leaves what was written before. */
     fun write(isOn: Boolean, nowMs: Long, set: () -> Boolean): Boolean {
         // First, as its own news may be there before it returns.
-        val next = Written(isOn, nowMs, isHeardOf = false)
-        val before = written.getAndSet(next)
+        val before = written.get()
+        // What was so already is no change, and Android tells of none.
+        val next = Written(isOn, nowMs, isHeardOf = before?.isOn == isOn && before.isHeardOf)
+        written.set(next)
         val isTaken = set()
         if (!isTaken) {
             val _ = written.compareAndSet(next, before)
