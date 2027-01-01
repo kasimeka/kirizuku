@@ -129,6 +129,8 @@ class AdbStartRun(
                     // nothing is hidden.
                     HidingWatchService.holdsBackStart(requestedMethod) -> {
                         record.outcome = DEFERRED_FOR_HIDING
+                        applicationContext.notificationManager.cancel(ShizukuReceiverStarter.NOTIFICATION_ID)
+                        clearStartingStatus()
                         Outcome.SUCCESS
                     }
                     else -> startServer()
@@ -167,7 +169,10 @@ class AdbStartRun(
                 else -> attempt(transport) { hunt = it }
             }
         } catch (e: CancellationException) {
-            notify(host.stoppedState())
+            val state = host.stoppedState()
+            notify(state)
+            // Any other start that comes next has said so by now.
+            if (state == AWAITING_WIFI) clearStartingStatus()
             throw e
         } catch (_: ServerCameException) {
             servedAlready()

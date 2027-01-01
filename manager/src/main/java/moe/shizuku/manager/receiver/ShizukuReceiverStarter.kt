@@ -58,7 +58,21 @@ object ShizukuReceiverStarter {
         TURN_ON_WIRELESS_DEBUGGING,
         WATCHING_UNTIL_UNLOCK,
         RUNNING,
-        STOPPED,
+        STOPPED;
+
+        /** Whether a notification of this, swiped away, still says what goes on: some wait with no start running. */
+        fun stillStands(isStartRunning: Boolean): Boolean =
+            when (this) {
+                AWAITING_WIFI,
+                AWAITING_RETRY,
+                WATCHING_UNTIL_UNLOCK -> true
+                CONNECTING,
+                WAITING_FOR_UNLOCK,
+                REQUESTING_WIRELESS,
+                TURN_ON_WIRELESS_DEBUGGING,
+                RUNNING -> isStartRunning
+                STOPPED -> false
+            }
     }
 
     /**
@@ -307,6 +321,7 @@ object ShizukuReceiverStarter {
         context: Context,
         msg: String?,
         startMethod: ShizukuSettings.StartMethod,
+        state: WorkerState,
         /** Where a tap leads. */
         opens: Intent = SettingsPage.InternetPanel.buildIntent(context),
     ): Notification {
@@ -330,7 +345,7 @@ object ShizukuReceiverStarter {
                 context.getString(android.R.string.cancel),
                 context.pendingBroadcast(0, Intent(context, NotifCancelReceiver::class.java)),
             )
-            .setDeleteIntent(context.pendingBroadcast(0, Intent(context, NotifRestoreReceiver::class.java)))
+            .setDeleteIntent(context.pendingBroadcast(0, NotifRestoreReceiver.intent(context, state, startMethod)))
             .setContentIntent(context.pendingActivity(0, opens))
             .build()
     }
@@ -370,9 +385,9 @@ object ShizukuReceiverStarter {
                 STOPPED -> null
             }?.let(context::getString)
         return if (state == TURN_ON_WIRELESS_DEBUGGING) {
-            buildNotification(context, message, startMethod, opens = wirelessDebuggingPage(context))
+            buildNotification(context, message, startMethod, state, opens = wirelessDebuggingPage(context))
         } else {
-            buildNotification(context, message, startMethod)
+            buildNotification(context, message, startMethod, state)
         }
     }
 }

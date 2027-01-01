@@ -41,9 +41,8 @@ class BootCompleteReceiver : BroadcastReceiver() {
     /**
      * The first signal of a boot, delivered before the user has unlocked.
      *
-     * A wireless start is begun here, in [LockedBootStartService]: it needs the saved settings and key
-     * (device-protected storage), the system settings and the network, none of which wait for the unlock, and it goes
-     * through no WorkManager, whose database does. Every other method keeps waiting for the unlock, which
+     * A start that [canStartBeforeUnlock] is begun here, in [LockedBootStartService]: it needs nothing that waits for
+     * the unlock, and goes through no WorkManager, whose database does. Any other waits for the unlock, which
      * [UserUnlockedStarter] is registered for. The start is asked for through [ShizukuReceiverStarter] like any other,
      * so that it is one start at a time and shows up in the log as a request with a reason.
      *
