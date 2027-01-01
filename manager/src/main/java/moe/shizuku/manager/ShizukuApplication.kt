@@ -2,6 +2,10 @@ package moe.shizuku.manager
 
 import android.app.Application
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import moe.shizuku.manager.authorization.RootGrants
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
@@ -33,6 +37,20 @@ class ShizukuApplication : Application() {
 
         lateinit var appContext: Context
             private set
+
+        /** Less than the server waits for an answer. */
+        private const val CREATED_MS_MAX = 2000L
+
+        /**
+         * For a provider's call, off the main thread: Android starts a process for one and lets it through before the
+         * application is created, which opens the settings and ends a stop from before a reboot. What is posted to the
+         * main thread comes after both.
+         */
+        fun awaitCreated() {
+            val created = CountDownLatch(1)
+            val _ = Handler(Looper.getMainLooper()).post(created::countDown)
+            val _ = created.await(CREATED_MS_MAX, TimeUnit.MILLISECONDS)
+        }
     }
 
     private fun init(context: Context) {

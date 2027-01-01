@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
 import android.os.SystemClock
+import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.stop.StopMark
@@ -32,6 +33,7 @@ class ControlProvider : ContentProvider() {
     @Suppress("ReturnCount")
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         val ctx = context ?: return errorBundle(AutomationDenyReason.UNAVAILABLE)
+        ShizukuApplication.awaitCreated()
         val callingUid = Binder.getCallingUid()
         val packages = ctx.packageManager.getPackagesForUid(callingUid)?.toList().orEmpty()
         val signers = buildMap {
