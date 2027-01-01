@@ -299,7 +299,6 @@ class HidingWatchService : Service() {
         showHolds(GraceState.EMPTY)
         holds().forEach { it.restore() }
         RotationLock.restore()
-        notify(notification(WatchNotice.Watching))
         stopSelf()
         return Stop
     }

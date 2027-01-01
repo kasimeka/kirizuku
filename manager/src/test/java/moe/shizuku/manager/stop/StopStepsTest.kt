@@ -1,5 +1,7 @@
 package moe.shizuku.manager.stop
 
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 import moe.shizuku.manager.authorization.UnknownToServerException
 import moe.shizuku.manager.manage.Signal
 import moe.shizuku.manager.utils.ServerInput
@@ -139,6 +141,34 @@ class StopStepsTest {
         assertEquals(StopOutcome.Overtaken, phone.stop(StopMark.STOP))
         assertEquals(State.RUNNING to StopMark.NONE, phone.state to phone.mark)
         assertEquals("the parts are back", StopMark.NONE, phone.settledWith)
+    }
+
+    @Test(timeout = 10_000)
+    fun `two stops that hiding prevents leave no mark`() {
+        val isFirstOver = CountDownLatch(1)
+        val isSecondUnderWay = CountDownLatch(1)
+        lateinit var second: Thread
+        val restores =
+            ArrayDeque<Phone.() -> Unit>(
+                listOf(
+                    {
+                        second = thread {
+                            val _ = stop(StopMark.HARAKIRI)
+                        }
+                        while (second.state != Thread.State.BLOCKED && isSecondUnderWay.count > 0) Thread.sleep(1)
+                    },
+                    {
+                        isSecondUnderWay.countDown()
+                        isFirstOver.await()
+                    },
+                )
+            )
+        val phone = Phone(State.RUNNING, unrestored = vpn) { restores.removeFirst()() }
+
+        assertEquals(StopOutcome.HidingStuck(vpn), phone.stop(StopMark.STOP))
+        isFirstOver.countDown()
+        second.join()
+        assertEquals(StopMark.NONE to StopMark.NONE, phone.mark to phone.settledWith)
     }
 
     @Test
