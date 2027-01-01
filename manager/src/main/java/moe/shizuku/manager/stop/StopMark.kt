@@ -36,6 +36,9 @@ enum class BackgroundPart(private val needsServer: Boolean) {
 
     /** Put back on at a boot for the start that follows. */
     DEBUG_SWITCHES(needsServer = true),
+
+    /** A start of Shizuku that nobody asked for. */
+    START(needsServer = true),
     ACCESSIBILITY_LOCK(needsServer = false),
     SOUND_LOCK(needsServer = false),
     UPDATE_CHECK(needsServer = false);

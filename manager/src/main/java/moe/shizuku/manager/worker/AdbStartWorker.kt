@@ -102,7 +102,7 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
     }
 
     override fun stoppedState(): WorkerState =
-        if (ShizukuSettings.getManuallyStopped()) {
+        if (ShizukuSettings.getStopMark() != NONE) {
             STOPPED
         } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             AWAITING_RETRY

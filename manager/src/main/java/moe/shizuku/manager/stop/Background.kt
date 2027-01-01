@@ -76,7 +76,8 @@ internal object Background {
                 SHORTCUTS -> Shortcuts.active(context).isNotEmpty() to R.string.capability_shortcuts
                 APP_WATCH -> ForegroundListeners.active(context).isNotEmpty() to R.string.stop_part_app_watch
                 SETTINGS_WATCH -> SettingWatchers.active(context).isNotEmpty() to R.string.stop_part_settings_watch
-                DEBUG_SWITCHES -> return emptyList()
+                DEBUG_SWITCHES,
+                START -> return emptyList()
                 ACCESSIBILITY_LOCK ->
                     AccessibilityKeepAlive.wanted(context).isNotEmpty() to R.string.stop_part_accessibility_lock
                 SOUND_LOCK -> RingerLock.hasWorkToDo() to R.string.sound_lock

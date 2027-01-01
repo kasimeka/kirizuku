@@ -115,7 +115,7 @@ class WatchdogService : Service() {
 
                         WatchdogGuard.consumeExpectedDeath() -> record.decision = NOTHING_EXPECTED_DEATH
 
-                        ShizukuSettings.getManuallyStopped() -> record.decision = NOTHING_STOPPED_ON_PURPOSE
+                        !BackgroundPart.START.mayRunNow() -> record.decision = NOTHING_STOPPED_ON_PURPOSE
 
                         // The hide took the transport away; a start would write the toggle back on. The watch asks
                         // itself.
@@ -186,7 +186,7 @@ class WatchdogService : Service() {
         serviceScope.launch {
             // Lets a sticky binder delivered right after process start flip the state to RUNNING first.
             delay(BINDER_GRACE_MS)
-            if (ShizukuSettings.getManuallyStopped()) return@launch
+            if (!BackgroundPart.START.mayRunNow()) return@launch
             if (!ShizukuSettings.isWatchdogStartAllowed()) {
                 Log.event(Watchdog(trigger, decision = NOTHING_NOT_ALLOWED_SINCE_BOOT))
                 return@launch
@@ -200,7 +200,7 @@ class WatchdogService : Service() {
                 EXITING,
                 PORT_CLOSING -> {
                     delay(IN_FLIGHT_GRACE_MS)
-                    if (ShizukuSettings.getManuallyStopped()) return@launch
+                    if (!BackgroundPart.START.mayRunNow()) return@launch
                 }
                 else -> Unit
             }
@@ -242,7 +242,7 @@ class WatchdogService : Service() {
     }
 
     private fun mayRecover(): Boolean =
-        !ShizukuSettings.getManuallyStopped() &&
+        BackgroundPart.START.mayRunNow() &&
             ShizukuSettings.isWatchdogStartAllowed() &&
             !breaker.open &&
             !WatchdogGuard.isRootNotGiven() &&
@@ -291,7 +291,7 @@ class WatchdogService : Service() {
         val deliberate = Skip(SKIP_DELIBERATE)
         return when {
             WatchdogGuard.isShuttingDown() -> Skip(SKIP_SHUTTING_DOWN)
-            WatchdogGuard.isExpectingDeath() || ShizukuSettings.getManuallyStopped() -> deliberate
+            WatchdogGuard.isExpectingDeath() || !BackgroundPart.START.mayRunNow() -> deliberate
             else ->
                 when (startNowDecision()) {
                     START,
@@ -311,7 +311,7 @@ class WatchdogService : Service() {
         decideStartNow(
             applicationContext.isUserUnlockedCompat(),
             ShizukuSettings.isWatchdogStartAllowed(),
-            ShizukuSettings.getManuallyStopped(),
+            manuallyStopped = !BackgroundPart.START.mayRunNow(),
             canStartLocked =
                 when (restartMethod()) {
                     ROOT -> true
@@ -426,7 +426,7 @@ class WatchdogService : Service() {
         restart.outcome =
             when {
                 ShizukuStateMachine.isRunning() -> BACK
-                ShizukuSettings.getManuallyStopped() -> STOPPED_BY_USER
+                ShizukuSettings.getStopMark() != NONE -> STOPPED_BY_USER
                 else -> NOT_BACK
             }
         when (restart.outcome) {
@@ -704,11 +704,7 @@ class WatchdogService : Service() {
         @JvmStatic
         fun start(context: Context): Boolean {
             if (!BackgroundPart.WATCHDOG.mayRunNow()) return false
-            return startService(context)
-        }
-
-        internal fun startService(context: Context): Boolean =
-            try {
+            return try {
                 val started = context.startForegroundService(Intent(context, WatchdogService::class.java))
                 // Null: the service is not direct-boot aware, so before the first unlock it is "not found".
                 if (started == null) {
@@ -726,6 +722,7 @@ class WatchdogService : Service() {
                 Log.event(WatchdogServiceEvent(START_REFUSED, ErrorClass.of(e)))
                 false
             }
+        }
 
         @JvmStatic
         fun stop(context: Context) {
@@ -739,7 +736,7 @@ class WatchdogService : Service() {
             currentBreaker.get()?.open == false &&
                 !WatchdogGuard.isRootNotGiven() &&
                 !WatchdogGuard.isShuttingDown() &&
-                !ShizukuSettings.getManuallyStopped() &&
+                BackgroundPart.START.mayRunNow() &&
                 ShizukuSettings.isWatchdogStartAllowed()
     }
 }

@@ -12,6 +12,8 @@ import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.service.WatchdogService
 import moe.shizuku.manager.start.reapplyAdbWithoutDeveloperOptionsIfEnabled
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.utils.EnvironmentUtils
 
 class BootCompleteReceiver : BroadcastReceiver() {
@@ -47,7 +49,7 @@ class BootCompleteReceiver : BroadcastReceiver() {
             decideStartNow(
                 userUnlocked = context.isUserUnlockedCompat(),
                 startWanted = startOnBoot,
-                manuallyStopped = ShizukuSettings.getManuallyStopped(),
+                manuallyStopped = !BackgroundPart.START.mayRunNow(),
                 canStartLocked =
                     canStartBeforeUnlock(
                         ShizukuSettings.getStartMethod(),
@@ -83,8 +85,8 @@ class BootCompleteReceiver : BroadcastReceiver() {
         if (ShizukuSettings.startsOnBoot()) {
             // Android 15 and later send this to an app opened after a force-stop as well, so it is no proof of a boot:
             // a real one has ended a stop by now (noteBootIfNeeded).
-            if (ShizukuSettings.getManuallyStopped()) Log.event(BootEvent(START_SKIPPED_STOPPED))
-            else ShizukuReceiverStarter.start(context, trigger = BOOT)
+            if (BackgroundPart.START.mayRunNow()) ShizukuReceiverStarter.start(context, trigger = BOOT)
+            else Log.event(BootEvent(START_SKIPPED_STOPPED))
         }
         if (ShizukuSettings.getWatchdog()) WatchdogService.start(context)
         if (BuildConfig.TOOLBOX_ENABLED) ExtensionHost.initBuiltIns(context)

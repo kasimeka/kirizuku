@@ -1,29 +1,51 @@
 package moe.shizuku.manager.stop
 
 import java.io.File
-import javax.xml.parsers.DocumentBuilderFactory
 import moe.shizuku.manager.sourceOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.w3c.dom.Element
 
-/** A new service that goes on in the background must ask whether kirizuku was stopped. */
+/** Whatever goes on in the background must ask whether kirizuku was stopped, wherever it is begun. */
 class BackgroundServicesTest {
     private val withoutPart =
-        mapOf(
-            "AdbPairingService" to "only while the user pairs",
-            "LockedBootStartService" to "one start, which asks for the mark itself",
-            "SystemForegroundService" to "WorkManager's, whose starts a stop cancels",
+        setOf(
+            // Only while the user pairs.
+            "AdbPairingTutorialActivity.doStartPairingService",
+            "AdbPairingTutorialActivity.startOrFallBack",
+            "AdbPairingAccessibilityService.onPaired",
+            // One start, whose request asked already.
+            "LockedBootStartService.start",
+            "AdbStartWorker.enqueue",
+            // The end of a hide, by a watch that asked when it was started.
+            "HidingWatchService.armAlarm",
+        )
+
+    private val begins =
+        Regex(
+            """startForegroundService\(|\bstartService\(|enqueueUnique\w*\(|\.set(Exact)?(AndAllowWhileIdle)?\(AlarmManager"""
         )
 
     @Test
-    fun `each background service asks the stop mark before it starts`() {
+    fun `each place that begins something in the background asks the stop mark first`() {
         val notAsking =
-            (foregroundServices() - withoutPart.keys).filterNot { name ->
-                sources().single { it.nameWithoutExtension == name }.readText().contains(".mayRunNow()")
-            }
-        assertEquals(emptyList<String>(), notAsking)
+            File("src/main/java")
+                .walk()
+                .filter { it.extension == "kt" }
+                .flatMap { file ->
+                    val lines = file.readLines()
+                    lines.indices
+                        .filter { begins in lines[it] }
+                        .map { at ->
+                            val from = (at downTo 0).first { "fun " in lines[it] }
+                            val name = lines[from].substringAfter("fun ").substringBefore('(').substringAfter('.')
+                            val asks = lines.subList(from, at).any { ".mayRunNow()" in it || "isArmed()" in it }
+                            "${file.nameWithoutExtension}.$name" to asks
+                        }
+                }
+                .filterNot { (_, asks) -> asks }
+                .mapTo(mutableSetOf()) { (place, _) -> place }
+        assertEquals(withoutPart, notAsking)
     }
 
     @Test
@@ -54,17 +76,5 @@ class BackgroundServicesTest {
     fun `only a start of the user ends a stop`() {
         val decide = sourceOf("ShizukuReceiverStarter", "decide")
         assertTrue(decide, "if (isUsers) Background.startWanted(" in decide)
-    }
-
-    private fun sources() = File("src/main/java").walk().filter { it.extension == "kt" }
-
-    private fun foregroundServices(): Set<String> {
-        val manifest =
-            DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File("src/main/AndroidManifest.xml"))
-        val services = manifest.getElementsByTagName("service")
-        return List(services.length) { services.item(it) as Element }
-            .filter { it.hasAttribute("android:foregroundServiceType") }
-            .map { it.getAttribute("android:name").substringAfterLast('.') }
-            .toSet()
     }
 }

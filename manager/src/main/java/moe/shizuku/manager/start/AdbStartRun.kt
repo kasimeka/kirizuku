@@ -49,6 +49,8 @@ import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.service.WatchdogGuard
 import moe.shizuku.manager.settings.BugReportDialogActivity
 import moe.shizuku.manager.starter.Starter
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.STARTING_GRACE_MS
@@ -544,7 +546,7 @@ class AdbStartRun(
             if (Shizuku.pingBinder()) return@launch
             delay(SETTLE_RECHECK_MS)
             if (Shizuku.pingBinder()) return@launch
-            if (ShizukuSettings.getManuallyStopped()) return@launch
+            if (!BackgroundPart.START.mayRunNow()) return@launch
             val again = Start(record.method, SECOND_CONNECT)
             if (startInProgress()) {
                 again.outcome = SKIPPED_OTHER_START_UNDER_WAY

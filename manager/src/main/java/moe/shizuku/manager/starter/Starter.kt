@@ -56,7 +56,7 @@ object Starter {
             if (
                 !ShizukuStateMachine.isRunning() &&
                     ShizukuStateMachine.get() != STARTING &&
-                    !ShizukuSettings.getManuallyStopped()
+                    ShizukuSettings.getStopMark() == NONE
             ) {
                 Log.event(StateMachineEvent(SERVICE_WENT_AWAY))
             }

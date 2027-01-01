@@ -500,7 +500,7 @@ class HidingWatchService : Service() {
         }
         if (hasAskedForServer) return
         // The starter clears this flag, so asking would turn the user's stop into a start.
-        if (ShizukuSettings.getManuallyStopped() || !ShizukuSettings.isWatchdogStartAllowed()) return
+        if (!BackgroundPart.START.mayRunNow() || !ShizukuSettings.isWatchdogStartAllowed()) return
         hasAskedForServer = true
 
         Log.event(HidingEvent(SERVER_ASKED_BACK))

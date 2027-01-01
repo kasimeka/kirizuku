@@ -10,6 +10,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.log.StartTrigger
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.mayRunNow
 import rikka.shizuku.Shizuku
 
 /**
@@ -31,7 +33,7 @@ class PackageReplacedReceiver : BroadcastReceiver() {
                 val shouldRestart =
                     isDownAtALook(UPGRADE_LOOKS_MS, isUp = Shizuku::pingBinder, wait = ::delay) &&
                         ShizukuSettings.getServerRanSinceBoot() &&
-                        !ShizukuSettings.getManuallyStopped()
+                        BackgroundPart.START.mayRunNow()
                 if (shouldRestart) {
                     ShizukuReceiverStarter.start(app, trigger = StartTrigger.PACKAGE_REPLACED)
                 }

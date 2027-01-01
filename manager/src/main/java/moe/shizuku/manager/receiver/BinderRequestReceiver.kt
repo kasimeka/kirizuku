@@ -11,6 +11,8 @@ import moe.shizuku.manager.log.ClientWhat
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.PackageName
 import moe.shizuku.manager.shell.ShellBinderRequestHandler
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.utils.ShizukuStateMachine
 
 class BinderRequestReceiver : BroadcastReceiver() {
@@ -32,7 +34,7 @@ class BinderRequestReceiver : BroadcastReceiver() {
         val what =
             when {
                 ShizukuStateMachine.isRunning() -> ClientWhat.BINDER_REQUESTED
-                ShizukuSettings.getManuallyStopped() -> ClientWhat.BINDER_REQUEST_NO_START_STOPPED
+                !BackgroundPart.START.mayRunNow() -> ClientWhat.BINDER_REQUEST_NO_START_STOPPED
                 !ShizukuSettings.startsOnBoot() -> ClientWhat.BINDER_REQUEST_NO_START_NOT_WANTED
                 else -> ClientWhat.BINDER_REQUEST_STARTS_SERVER
             }

@@ -377,8 +377,6 @@ object ShizukuSettings {
         return before
     }
 
-    fun getManuallyStopped(): Boolean = getStopMark() != StopMark.NONE
-
     /** Tells a server that died from one never started this boot, which with start on boot off is not an outage. */
     fun getServerRanSinceBoot(): Boolean = bool(Keys.KEY_SERVER_RAN_SINCE_BOOT, false)
 

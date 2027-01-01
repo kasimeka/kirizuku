@@ -21,6 +21,8 @@ import moe.shizuku.manager.log.UnlockEvent
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.service.LockedBootStartService
 import moe.shizuku.manager.service.WatchdogService
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.utils.ShizukuStateMachine
 
 /**
@@ -80,7 +82,7 @@ object UserUnlockedStarter {
         context.ensureWorkManager()
 
         val startOnBoot = ShizukuSettings.startsOnBoot()
-        when (decideStartNow(true, startOnBoot, ShizukuSettings.getManuallyStopped())) {
+        when (decideStartNow(true, startOnBoot, manuallyStopped = !BackgroundPart.START.mayRunNow())) {
             START -> ShizukuReceiverStarter.start(context, trigger = USER_UNLOCKED)
 
             SKIP_STOPPED -> Log.event(UnlockEvent(START_SKIPPED_STOPPED))

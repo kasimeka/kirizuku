@@ -38,6 +38,8 @@ import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter.WorkerState
 import moe.shizuku.manager.start.AdbStartRun
 import moe.shizuku.manager.start.startMethodOf
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.startForegroundSpecialUse
 
@@ -167,7 +169,7 @@ class LockedBootStartService : Service() {
         val running = ShizukuStateMachine.isRunning()
         return decideLockedBootNext(
                 watchdog = watchdog,
-                manuallyStopped = ShizukuSettings.getManuallyStopped(),
+                manuallyStopped = !BackgroundPart.START.mayRunNow(),
                 userUnlocked = applicationContext.isUserUnlockedCompat(),
                 breakerOpened = !running && breaker.record(SystemClock.elapsedRealtime()),
                 rootNotGiven = WatchdogGuard.isRootNotGiven(),

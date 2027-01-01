@@ -29,6 +29,8 @@ import moe.shizuku.manager.start.isDeveloperOptionsEnabled
 import moe.shizuku.manager.start.startMethodLabelRes
 import moe.shizuku.manager.start.startMethodOf
 import moe.shizuku.manager.stop.Background
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.NotificationId
 import moe.shizuku.manager.utils.STARTING_GRACE_MS
@@ -102,7 +104,7 @@ object ShizukuReceiverStarter {
         // Whoever asks by itself looked at the mark first; a stop may have come in between, and may still come.
         val isUsers = request.userInitiated || request.trigger.isUsers
         if (isUsers) Background.startWanted(context.applicationContext)
-        else if (ShizukuSettings.getManuallyStopped()) {
+        else if (!BackgroundPart.START.mayRunNow()) {
             record.decision = STAYS_STOPPED
             return
         }
