@@ -13,9 +13,10 @@ internal class SavedPermissions(managerPackage: String?, ownLevel: PowerLevel, a
 
     init {
         // Before anybody is served.
-        root?.let(::takeRevoked)
+        val isWhoLostRootKnown = root?.let(::takeRevoked) ?: true
         root?.decided()?.keys?.forEach { uid ->
-            when (decisions(uid).rootAtStart(adb.isKnown)) {
+            val atStart: RootAtStart = if (isWhoLostRootKnown) decisions(uid).rootAtStart(adb.isKnown) else HELD_BACK
+            when (atStart) {
                 STANDS -> Unit
                 HELD_BACK -> root.holdBack(uid)
                 TAKEN_AWAY -> root.update(uid, emptyList(), PermissionFlags.MASK_PERMISSION, 0)
@@ -23,12 +24,14 @@ internal class SavedPermissions(managerPackage: String?, ownLevel: PowerLevel, a
         }
     }
 
-    private fun takeRevoked(root: ShizukuConfigManager) {
+    /** Whether it is known who lost root. */
+    private fun takeRevoked(root: ShizukuConfigManager): Boolean {
         val lost = RevokedRoot.read()
         lost.orEmpty().forEach { root.update(it, emptyList(), PermissionFlags.MASK_PERMISSION, 0) }
         root.flush()
         // A file that could not be read or written may still allow them, for the next start.
         if (lost != null && root.isKnown && root.isSaved) RevokedRoot.forget()
+        return lost != null
     }
 
     /** Those that the server goes by. */
