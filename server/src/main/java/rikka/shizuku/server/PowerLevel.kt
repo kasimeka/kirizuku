@@ -30,16 +30,28 @@ enum class ServerPower(val wire: String, val level: PowerLevel) {
     }
 }
 
+enum class RootAtStart {
+    STANDS,
+
+    /** Not for this server, and still there for the next one. */
+    HELD_BACK,
+    TAKEN_AWAY,
+}
+
 /** What was decided for one app at each level; [root] is null for a server that does not know. */
 data class LevelDecisions(val adb: Decision, val root: Decision?) {
     operator fun get(level: PowerLevel): Decision? = if (level == PowerLevel.ADB) adb else root
 
     /**
-     * As a server that runs as root starts with them. What may not use ADB may not use root, which a server over ADB
-     * could not write down. Root for a time stands by itself.
+     * What a server that runs as root starts with of [root]. What may not use ADB may not use root, which a server over
+     * ADB could not write down. Root for a time stands by itself. Without [isAdbKnown] nobody took anything away.
      */
-    fun atStart(): LevelDecisions =
-        if (root is Decision.Allowed && adb !is Decision.Allowed) copy(root = Decision.Undecided) else this
+    fun rootAtStart(isAdbKnown: Boolean): RootAtStart =
+        when {
+            root !is Decision.Allowed || adb is Decision.Allowed -> STANDS
+            isAdbKnown -> TAKEN_AWAY
+            else -> HELD_BACK
+        }
 
     /**
      * With [decision] made for good at [level]. Root can do all that ADB can: allowing root allows ADB, which for a

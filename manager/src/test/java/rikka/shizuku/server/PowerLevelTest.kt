@@ -41,11 +41,17 @@ class PowerLevelTest {
     @Test
     fun aRootServerStartsWithoutTheRootOfAnAppThatLostAdbMeanwhile() {
         for (adb in listOf(Undecided, Denied, timed)) {
-            assertEquals(LevelDecisions(adb, root = Undecided), LevelDecisions(adb, root = allowed).atStart())
+            assertEquals(RootAtStart.TAKEN_AWAY, LevelDecisions(adb, root = allowed).rootAtStart(isAdbKnown = true))
         }
         val kept = listOf(both, LevelDecisions(Undecided, timed), LevelDecisions(Undecided, Denied))
-        for (decisions in kept + LevelDecisions(Undecided, root = null)) assertEquals(decisions, decisions.atStart())
+        for (decisions in kept + LevelDecisions(Undecided, root = null)) {
+            for (isAdbKnown in listOf(true, false)) assertEquals(RootAtStart.STANDS, decisions.rootAtStart(isAdbKnown))
+        }
     }
+
+    @Test
+    fun rootIsHeldBackAndNotForgottenWhenNobodyKnowsWhoMayUseAdb() =
+        assertEquals(RootAtStart.HELD_BACK, LevelDecisions(Undecided, allowed).rootAtStart(isAdbKnown = false))
 
     @Test
     fun adbAloneSaysNothingAboutRoot() {

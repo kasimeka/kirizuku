@@ -14,8 +14,11 @@ internal class SavedPermissions(managerPackage: String?, ownLevel: PowerLevel, a
     init {
         // Before anybody is served.
         root?.decided()?.keys?.forEach { uid ->
-            val recorded = decisions(uid)
-            if (recorded.atStart() != recorded) root.update(uid, emptyList(), PermissionFlags.MASK_PERMISSION, 0)
+            when (decisions(uid).rootAtStart(adb.isKnown)) {
+                STANDS -> Unit
+                HELD_BACK -> root.holdBack(uid)
+                TAKEN_AWAY -> root.update(uid, emptyList(), PermissionFlags.MASK_PERMISSION, 0)
+            }
         }
     }
 

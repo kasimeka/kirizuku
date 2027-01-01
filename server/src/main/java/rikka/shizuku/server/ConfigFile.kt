@@ -23,13 +23,14 @@ internal class ConfigFile(private val level: PowerLevel) {
         }
     private val atomicFile = AtomicFile(file)
 
-    fun load(): ShizukuConfig = asOwner(::read)
+    /** Null when there is a file that cannot be read: that says nothing about who is allowed. */
+    fun load(): ShizukuConfig? = asOwner(::read)
 
     fun write(config: ShizukuConfig) = asOwner { replace(config) }
 
     private fun <T> asOwner(work: () -> T): T = if (level == PowerLevel.ROOT) work() else ShellUser.act(work)
 
-    private fun read(): ShizukuConfig {
+    private fun read(): ShizukuConfig? {
         // Open with O_NOFOLLOW and validate via fstat(fd) to prevent symlink-swap TOCTOU between stat and open.
         val fd =
             try {
@@ -37,10 +38,10 @@ internal class ConfigFile(private val level: PowerLevel) {
             } catch (e: ErrnoException) {
                 if (e.errno == OsConstants.ENOENT) {
                     Log.event(ServerEvent.ConfigCreated)
-                } else {
-                    Log.event(ServerEvent.ConfigUnreadable(e))
+                    return ShizukuConfig()
                 }
-                return ShizukuConfig()
+                Log.event(ServerEvent.ConfigUnreadable(e))
+                return null
             }
         val stream = FileInputStream(fd)
         return try {
@@ -63,14 +64,14 @@ internal class ConfigFile(private val level: PowerLevel) {
                 is ConfigFileCheck.WrongOwner,
                 is ConfigFileCheck.UnsafePermissions -> {
                     Log.event(ServerEvent.ConfigUnreadable(SecurityException("Rejected config file: $check")))
-                    ShizukuConfig()
+                    null
                 }
             }
         } catch (
             // Whatever is wrong with the file, the server starts with no saved permissions.
             @Suppress("TooGenericExceptionCaught") tr: Throwable) {
             Log.event(ServerEvent.ConfigUnreadable(tr))
-            ShizukuConfig()
+            null
         } finally {
             // Closing FileInputStream closes the underlying FileDescriptor as well.
             val _ = runCatching { stream.close() }

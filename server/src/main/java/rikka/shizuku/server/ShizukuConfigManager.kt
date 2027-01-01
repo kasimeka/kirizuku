@@ -18,11 +18,18 @@ import rikka.shizuku.server.util.Android17Compat
 internal class ShizukuConfigManager(managerPackage: String?, val level: PowerLevel, apps: InstalledApps) {
 
     private val file = ConfigFile(level)
-    private val config = file.load()
+    private val loaded = file.load()
+    private val config = loaded ?: ShizukuConfig()
+
+    /** Whether the file said who is allowed; one that could not be read did not. */
+    val isKnown: Boolean = loaded != null
 
     /** By uid. Of two for one uid in the file, the first counts. */
     private val entries: MutableMap<Int, ShizukuConfig.PackageEntry> =
         config.packages.asReversed().associateByTo(LinkedHashMap()) { it.uid }
+
+    /** Uids whose record stands in the file and does not count for this server, until something is decided anew. */
+    private val heldBack = mutableSetOf<Int>()
 
     private val writeRunner = Runnable { flush() }
 
@@ -206,11 +213,16 @@ internal class ShizukuConfigManager(managerPackage: String?, val level: PowerLev
     /** Every app that something was decided about for good, and what. */
     @Synchronized
     fun decided(): Map<Int, Grant> =
-        entries.values.mapNotNull { entry -> entry.grantForGood?.let { entry.uid to it } }.toMap()
+        entries.keys.mapNotNull { uid -> find(uid)?.grantForGood?.let { uid to it } }.toMap()
 
-    @Synchronized fun decisionOf(uid: Int): Decision = entries[uid]?.decision ?: Decision.Undecided
+    @Synchronized fun decisionOf(uid: Int): Decision = find(uid)?.decision ?: Decision.Undecided
 
-    @Synchronized fun find(uid: Int): ShizukuConfig.PackageEntry? = entries[uid]
+    @Synchronized fun find(uid: Int): ShizukuConfig.PackageEntry? = entries[uid]?.takeIf { uid !in heldBack }
+
+    @Synchronized
+    fun holdBack(uid: Int) {
+        val _ = heldBack.add(uid)
+    }
 
     fun timedLease(uid: Int): TimedLease? = timedLeases[uid]
 
@@ -224,6 +236,7 @@ internal class ShizukuConfigManager(managerPackage: String?, val level: PowerLev
     @Synchronized
     fun setTimedGrant(uid: Int, packages: List<String>, lease: TimedLease, signer: SignerSha256): Boolean {
         if (!timedLeases.containsKey(uid) && timedLeases.size >= MAX_ACTIVE_LEASES) return false
+        val _ = heldBack.remove(uid)
         val entry = entries[uid] ?: ShizukuConfig.PackageEntry(uid)
         val saved = PersistedLease(lease.deadline.value, lease.displayExpiry.value, lease.bootId.value)
         entries[uid] =
@@ -256,6 +269,9 @@ internal class ShizukuConfigManager(managerPackage: String?, val level: PowerLev
 
     @Synchronized
     fun update(uid: Int, packages: List<String>, mask: Int, values: Int, signer: SignerSha256? = null) {
+        if (mask and PermissionFlags.MASK_PERMISSION != 0) {
+            val _ = heldBack.remove(uid)
+        }
         val wasAllowed = PermissionFlags.grantOf(entries[uid]?.flags ?: 0) == Allowed
         if (!change(uid) { it.changed(packages, mask, values, signer) }) return
         val isAllowed = PermissionFlags.grantOf(entries[uid]?.flags ?: 0) == Allowed
