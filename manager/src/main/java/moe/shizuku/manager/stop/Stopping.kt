@@ -83,14 +83,14 @@ internal fun stop(mark: StopMark, comeback: Comeback, steps: StopSteps): StopOut
         val outcome = stopOutcome(steps.putHidingBack(), hasShell = steps.isServerThere())
         val isStartWanted = steps.changeMark { it } == StopMark.NONE
         when {
+            isStartWanted -> {
+                steps.settle()
+                return@duringStop StopOutcome.Overtaken
+            }
             outcome is HidingStuck -> {
                 val left = if (hasServerCome()) StopMark.NONE else before
                 val _ = steps.changeMark { it.takenBack(set = maxOf(before, mark), left) }
                 steps.settle()
-            }
-            isStartWanted -> {
-                steps.settle()
-                return@duringStop StopOutcome.Overtaken
             }
             else -> {
                 steps.callOffStarts()

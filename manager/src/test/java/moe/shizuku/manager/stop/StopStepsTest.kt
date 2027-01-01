@@ -137,6 +137,9 @@ class StopStepsTest {
         assertEquals(StopOutcome.Overtaken, phone.stop(StopMark.HARAKIRI))
         assertEquals(State.RUNNING to StopMark.NONE, phone.state to phone.mark)
         assertEquals(listOf("hiding", "parts"), phone.done)
+
+        val stuck = Phone(State.RUNNING, unrestored = vpn) { comeback.onStartWanted() }
+        assertEquals("also where hiding is stuck", StopOutcome.Overtaken, stuck.stop(StopMark.STOP))
     }
 
     @Test
