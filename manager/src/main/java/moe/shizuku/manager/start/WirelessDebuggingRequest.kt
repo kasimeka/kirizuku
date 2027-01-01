@@ -13,7 +13,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -35,15 +34,15 @@ object WirelessDebuggingRequest {
 
     private const val KEY_WIFI_ENABLED = "adb_wifi_enabled"
 
-    /** Measured (issue #79): 80 writes 20 ms apart switch it on reliably; 10 ms or other values sometimes do not. */
-    private const val BURST_COUNT = 80
-    private const val BURST_INTERVAL_MS = 20L
-
-    /** The framework stops adbd ~100 ms after each write; cadence decides whether a check lands late enough. */
+    /**
+     * Measured (issue #79): 80 writes 20 ms apart switch it on reliably; 10 ms or other values sometimes do not. The
+     * framework stops adbd ~100 ms after each write; cadence decides whether a check lands late enough.
+     */
     private const val INTERVAL_MS = 20L
 
     /** Minutes: success is catching the framework in a moment it leaves adbd alone. The hotspot stays up throughout. */
     private const val WINDOW_MS = 120_000L
+    private const val PASSES_MAX = (WINDOW_MS / INTERVAL_MS).toInt()
 
     private const val HOTSPOT_TIMEOUT_MS = 12_000L
 
@@ -148,24 +147,27 @@ object WirelessDebuggingRequest {
             start.wirelessPasses++
             if (isEnabled(context.contentResolver)) return true
             start.wirelessWrites++
-            return writeValue(context, 1, start)
+            return context.putSetting(GLOBAL, KEY_WIFI_ENABLED, "1")
         }
-
-        if (!pass()) return false
 
         val deadline = SystemClock.elapsedRealtime() + WINDOW_MS
-        var burst = 1
-        while (burst < BURST_COUNT && !displaced.get()) {
-            currentCoroutineContext().ensureActive()
-            pass()
-            delay(BURST_INTERVAL_MS)
-            burst++
+        val isWanted = { SystemClock.elapsedRealtime() < deadline && !displaced.get() }
+        fun noteWritten() {
+            start.wirelessPasses++
+            start.wirelessWrites++
         }
-        while (currentCoroutineContext().isActive && SystemClock.elapsedRealtime() < deadline && !displaced.get()) {
-            pass()
-            delay(INTERVAL_MS)
-        }
-        return true
+        val repeated = repeatedCommand("settings put global $KEY_WIFI_ENABLED 1", PASSES_MAX, INTERVAL_MS)
+        return writeOverAndOver(
+                INTERVAL_MS,
+                isWanted,
+                ::pass,
+                shells =
+                    listOf(
+                        { repeatThroughServer(repeated, isWanted, ::noteWritten) },
+                        { repeatAsRoot(repeated, isWanted, ::noteWritten) },
+                    ),
+            )
+            .also { took -> if (!took) start.wirelessWriteFailed = true }
     }
 
     /** Without Wi-Fi every write is refused, so here the setting is only bounced each time Wi-Fi connects. */
