@@ -183,12 +183,12 @@ object WirelessDebuggingRequest {
             val now = ClientWifi.isConnected(context)
             if (now && !connected) {
                 start.wifiWaitAsks = (start.wifiWaitAsks ?: 0) + 1
-                writeValue(context, 0, start)
+                turnOff(context, start)
                 try {
                     delay(BOUNCE_MS)
                 } finally {
                     // Cancellation can land in the delay.
-                    writeValue(context, 1, start)
+                    turnOn(context, start)
                 }
                 onNetworkChanged()
             }
@@ -230,11 +230,17 @@ object WirelessDebuggingRequest {
         runCatching { reservation.close() }.onFailure { Log.event(ClientWifiEvent(HOTSPOT_CLOSE_FAILED)) }
     }
 
-    private fun writeValue(context: Context, value: Int, start: Start): Boolean =
+    /** By this app or root: a server that turned it off could end with it, and nobody be left to turn it on again. */
+    private fun turnOff(context: Context, start: Start) {
+        val written = context.writeSetting(GLOBAL, KEY_WIFI_ENABLED, "0", isKept = null, endsServer = { true })
+        if (!written.took) start.wirelessWriteFailed = true
+    }
+
+    private fun turnOn(context: Context, start: Start) {
         // Not read back: Android turns it off again within moments, which the writes are there to outlast.
-        context.writeSetting(GLOBAL, KEY_WIFI_ENABLED, value.toString(), isKept = null).took.also { took ->
-            if (!took) start.wirelessWriteFailed = true
-        }
+        val written = context.writeSetting(GLOBAL, KEY_WIFI_ENABLED, "1", isKept = null)
+        if (!written.took) start.wirelessWriteFailed = true
+    }
 
     private fun isEnabled(cr: ContentResolver): Boolean =
         runCatching { Settings.Global.getInt(cr, KEY_WIFI_ENABLED, 0) == 1 }.getOrDefault(false)
