@@ -460,6 +460,17 @@ class StartTransportTest {
     }
 
     @Test
+    fun `the question before a stop knows which start will need Wi-Fi`() {
+        fun needing(tcpPort: Int, tcpMode: Boolean, isTelevision: Boolean = false) =
+            StartMethod.entries.filter { StartTransport.nextStartNeedsWifi(it, tcpPort, tcpMode, isTelevision) }.toSet()
+        val wireless = StartMethod.WIRELESS
+        assertEquals(setOf(wireless, StartMethod.USB), needing(tcpPort = -1, tcpMode = true))
+        assertEquals(setOf(wireless), needing(tcpPort = 5555, tcpMode = false))
+        assertEquals(emptySet<Any>(), needing(tcpPort = 5555, tcpMode = true))
+        assertEquals(emptySet<Any>(), needing(tcpPort = -1, tcpMode = false, isTelevision = true))
+    }
+
+    @Test
     fun `nothing recorded is nothing remembered`() {
         assertEquals(
             StartTransport.RememberedPort.None,

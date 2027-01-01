@@ -268,7 +268,12 @@ object ShizukuReceiverStarter {
 
     /** Whether the user will need Wi-Fi to start Shizuku again. */
     internal fun nextStartNeedsWifi(): Boolean =
-        networkPlan(userInitiated = true, ShizukuSettings.getStartMethod()).run { needsNetwork && !television }
+        StartTransport.nextStartNeedsWifi(
+            ShizukuSettings.getStartMethod(),
+            EnvironmentUtils.getAdbTcpPort(),
+            ShizukuSettings.getTcpMode(),
+            EnvironmentUtils.isTelevision(),
+        )
 
     private fun startLocked(
         context: Context,

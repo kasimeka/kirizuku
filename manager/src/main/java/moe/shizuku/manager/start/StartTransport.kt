@@ -78,6 +78,20 @@ object StartTransport {
     internal fun usbStartNeedsWifi(tcpPort: Port?, isWifiConnected: Boolean, isTelevision: Boolean): Boolean =
         tcpPort == null && !isWifiConnected && !isTelevision
 
+    /** Whether a start over [method] later on, maybe away from Wi-Fi, can only work with it. */
+    internal fun nextStartNeedsWifi(
+        method: ShizukuSettings.StartMethod,
+        tcpPort: Int,
+        tcpMode: Boolean,
+        isTelevision: Boolean,
+    ): Boolean =
+        when (method) {
+            WIRELESS,
+            LOOPBACK -> !isTelevision && wifiRequired(tcpPort, tcpMode, overLoopback = method == LOOPBACK)
+            USB -> usbStartNeedsWifi(Port.of(tcpPort), isWifiConnected = false, isTelevision)
+            ROOT -> false
+        }
+
     enum class PortSource(val label: String) {
         TCP_PORT_PROPERTY("TCP port property"),
         TLS_PROPERTY("service.adb.tls.port"),
