@@ -10,6 +10,8 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.SettingsWrite
+import moe.shizuku.manager.stop.BackgroundPart
+import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.utils.EnvironmentUtils
 
 /** Developer options' own master switch. */
@@ -120,6 +122,6 @@ fun Context.isDeveloperOptionsEnabled(): Boolean =
  * Called from the boot receiver.
  */
 fun reapplyAdbWithoutDeveloperOptionsIfEnabled(context: Context) {
-    if (!ShizukuSettings.getAdbWithoutDeveloperOptions()) return
+    if (!BackgroundPart.DEBUG_SWITCHES.mayRunNow() || !ShizukuSettings.getAdbWithoutDeveloperOptions()) return
     applyAdbWithoutDeveloperOptions(context)
 }

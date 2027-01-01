@@ -2,7 +2,9 @@ package moe.shizuku.manager.stop
 
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
+import moe.shizuku.manager.sourceOf
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.w3c.dom.Element
 
@@ -22,6 +24,12 @@ class BackgroundServicesTest {
                 sources().single { it.nameWithoutExtension == name }.readText().contains(".mayRunNow()")
             }
         assertEquals(emptyList<String>(), notAsking)
+    }
+
+    @Test
+    fun `the boot puts the debugging switches back only where nothing was stopped`() {
+        val reapply = sourceOf("AdbWithoutDeveloperOptions", "reapplyAdbWithoutDeveloperOptionsIfEnabled")
+        assertTrue(reapply, "BackgroundPart.DEBUG_SWITCHES.mayRunNow()" in reapply)
     }
 
     private fun sources() = File("src/main/java").walk().filter { it.extension == "kt" }

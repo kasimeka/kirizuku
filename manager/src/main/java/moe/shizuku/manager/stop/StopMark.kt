@@ -30,6 +30,9 @@ enum class BackgroundPart(private val needsServer: Boolean) {
     SHORTCUTS(needsServer = true),
     APP_WATCH(needsServer = true),
     SETTINGS_WATCH(needsServer = true),
+
+    /** Put back on at a boot for the start that follows. */
+    DEBUG_SWITCHES(needsServer = true),
     ACCESSIBILITY_LOCK(needsServer = false),
     SOUND_LOCK(needsServer = false),
     UPDATE_CHECK(needsServer = false);
