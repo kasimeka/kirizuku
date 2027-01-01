@@ -632,13 +632,13 @@ internal fun queryDisplayName(context: Context, uri: Uri): String? =
         if (cursor.moveToFirst()) cursor.getString(0) else null
     }
 
-/** Blocking. What each extension may do as root for good; null while root is not in use. */
+/** Blocking. What each extension may do as root, for good or for a time; null while root is not in use. */
 private fun readRootGrants(context: Context): Map<ExtensionId, Set<Capability>>? {
     val permissions = ExtensionHost.permissions(context)
     val grants =
         ExtensionHost.store(context).listEffective().associate { extension ->
             val id = extension.manifest.id
-            id to permissions.listGrants(id, PermissionLevel.ROOT).filterValues { it == ExtensionGrant.Permanent }.keys
+            id to permissions.listGrants(id, PermissionLevel.ROOT).filterValues { it is Permanent || it is Timed }.keys
         }
     val usesRoot = liveServerKind() == ROOT || ShizukuSettings.getRootWorked() || grants.values.any { it.isNotEmpty() }
     return grants.takeIf { usesRoot }
