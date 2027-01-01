@@ -10,10 +10,6 @@ import java.lang.reflect.Proxy
 import kirizuku.log.Log
 import kirizuku.log.ServerEvent
 import kirizuku.log.ShellUser
-import rikka.shizuku.server.ktx.workerHandler
-
-/** After the news, for an old APK that is deleted only once the package manager has told of the new one. */
-private val LOOKS_MS = longArrayOf(0L, 1000L, 5000L)
 
 /**
  * Android's news of installed, updated and removed apps, in the main user and its profiles. Since Android 17 the shell
@@ -23,10 +19,8 @@ private val LOOKS_MS = longArrayOf(0L, 1000L, 5000L)
  */
 internal object PackageNews {
 
-    /** Calls [look] on the worker thread after each news, a few times over [LOOKS_MS]. */
-    fun follow(look: () -> Unit) {
+    fun follow(onNews: () -> Unit) {
         if (Os.getuid() != ShellUser.UID) return
-        val looks = Runnable(look)
         val listener =
             object : Binder() {
                 // Which news it is, and of which app, is left unread: the numbers of the calls differ between Androids.
@@ -34,10 +28,7 @@ internal object PackageNews {
                     if (code !in FIRST_CALL_TRANSACTION..LAST_CALL_TRANSACTION) {
                         return super.onTransact(code, data, reply, flags)
                     }
-                    workerHandler.removeCallbacks(looks)
-                    LOOKS_MS.forEach {
-                        val _ = workerHandler.postDelayed(looks, it)
-                    }
+                    onNews()
                     return true
                 }
             }

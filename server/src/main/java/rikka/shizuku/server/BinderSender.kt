@@ -32,6 +32,8 @@ object BinderSender {
 
         override fun onProcessDied(pid: Int, uid: Int) {
             val _ = pids.remove(pid)
+            // The package manager tells this server of apps in its own user and the profiles of that one only.
+            if (Uids.userId(uid) != 0) ApkChangedObservers.lookSoon()
         }
 
         override fun onProcessStateChanged(pid: Int, uid: Int, procState: Int) = firstSeen(pid, uid)

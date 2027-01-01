@@ -4,6 +4,7 @@ import android.os.FileObserver
 import java.io.File
 import java.util.Collections
 import java.util.concurrent.CopyOnWriteArraySet
+import rikka.shizuku.server.ktx.workerHandler
 
 interface ApkChangedListener {
     fun onApkChanged()
@@ -16,11 +17,26 @@ private const val APK_NAME = "base.apk"
 
 private val observers = Collections.synchronizedMap(HashMap<String, ApkChangedObserver>())
 
+/** After the news, for an old APK that is deleted only once the package manager has told of the new one. */
+private val LOOKS_MS = longArrayOf(0L, 1000L, 5000L)
+
 object ApkChangedObservers {
 
-    private val packageNews = lazy { PackageNews.follow(::lookAgain) }
+    private val packageNews = lazy { PackageNews.follow(::lookSoon) }
 
-    /** Tells of each watched APK that is gone, for where the watch itself is refused. */
+    private val look = Runnable(::lookAgain)
+
+    /**
+     * Looks a few times over [LOOKS_MS] whether a watched APK is gone: for where the watch itself is refused, and the
+     * package manager's news or a process that ended is the only sign.
+     */
+    fun lookSoon() {
+        workerHandler.removeCallbacks(look)
+        LOOKS_MS.forEach {
+            val _ = workerHandler.postDelayed(look, it)
+        }
+    }
+
     private fun lookAgain() {
         synchronized(observers) { observers.values.toList() }.forEach { it.goneIfDeleted() }
     }
@@ -81,8 +97,7 @@ object ApkChangedObservers {
 }
 
 /** Watches one APK folder for a `base.apk` deletion. */
-@Suppress("DEPRECATION") // FileObserver(File, Int) is API 29, and minSdk is 24.
-class ApkChangedObserver(private val path: String) : FileObserver(path, DELETE) {
+class ApkChangedObserver(private val path: String) : FileObserver(File(path), DELETE) {
 
     private val listeners = CopyOnWriteArraySet<ApkChangedListener>()
 
