@@ -1,7 +1,6 @@
 package moe.shizuku.manager.start
 
 import android.content.Context
-import androidx.work.WorkManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -25,7 +24,7 @@ import moe.shizuku.manager.worker.AdbStartWorker
 internal fun callOffStarts(context: Context, reason: CancelReason) {
     // Best effort: a stop must still happen where there is no WorkManager.
     if (context.ensureWorkManager()) {
-        val _ = runCatching { WorkManager.getInstance(context).cancelUniqueWork(AdbStartWorker.UNIQUE_WORK_NAME) }
+        val _ = AdbStartWorker.cancel(context)
     }
     // And the start the foreground service began before the unlock, if it is still going.
     LockedBootStartService.cancelRun(reason) {}

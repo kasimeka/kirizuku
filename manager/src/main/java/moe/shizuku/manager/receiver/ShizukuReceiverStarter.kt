@@ -5,7 +5,6 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
-import androidx.work.WorkManager
 import moe.shizuku.manager.AppConstants
 import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
@@ -298,12 +297,9 @@ object ShizukuReceiverStarter {
     fun onServerRunning(context: Context) {
         if (AdbStartRun.inFlight) return
         if (context.isUserUnlockedCompat() && context.ensureWorkManager()) {
-            runCatching {
-                    WorkManager.getInstance(context).cancelUniqueWork(AdbStartWorker.UNIQUE_WORK_NAME)
-                }
-                .onFailure {
-                    Log.event(StateMachineEvent(QUEUED_START_DROP_FAILED, error = ErrorClass.of(it)))
-                }
+            AdbStartWorker.cancel(context).onFailure {
+                Log.event(StateMachineEvent(QUEUED_START_DROP_FAILED, error = ErrorClass.of(it)))
+            }
         }
         context.notificationManager.cancel(NOTIFICATION_ID)
     }

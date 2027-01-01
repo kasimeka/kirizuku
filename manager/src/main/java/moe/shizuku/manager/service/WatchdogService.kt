@@ -12,7 +12,6 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
-import androidx.work.WorkManager
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
@@ -358,9 +357,7 @@ class WatchdogService : Service() {
      */
     private fun cancelQueuedStart(): QueuedStartCancel =
         if (applicationContext.ensureWorkManager()) {
-            runCatching {
-                    WorkManager.getInstance(applicationContext).cancelUniqueWork(AdbStartWorker.UNIQUE_WORK_NAME)
-                }
+            AdbStartWorker.cancel(applicationContext)
                 .fold(onSuccess = { QueuedStartCancel.CANCELLED }, onFailure = { QueuedStartCancel.FAILED })
         } else {
             NO_WORK_MANAGER

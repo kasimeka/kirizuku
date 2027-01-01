@@ -13,12 +13,15 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.Operation
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ktx.ensureWorkManager
 import moe.shizuku.manager.log.ErrorClass
@@ -44,6 +47,7 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
         ShizukuSettings.StartMethod.fromStored(inputData.getInt(KEY_START_METHOD, default.stored)) ?: default
 
     override suspend fun doWork(): Result {
+        working.set(id)
         WatchdogService.queuedStartBegan()
         requestedMethod = inputMethod(WIRELESS)
         val trigger =
@@ -102,7 +106,7 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
     }
 
     override fun stoppedState(): WorkerState =
-        if (ShizukuSettings.getStopMark() != NONE) {
+        if (ShizukuSettings.getStopMark() != NONE || calledOff.get() == id) {
             STOPPED
         } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             AWAITING_RETRY
@@ -130,6 +134,15 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
     }
 
     companion object {
+        /** The start that runs, and the last one that gave way or was cancelled: Android tells it only since 12. */
+        private val working = AtomicReference<UUID?>(null)
+        private val calledOff = AtomicReference<UUID?>(null)
+
+        fun cancel(context: Context): kotlin.Result<Operation> {
+            calledOff.set(working.get())
+            return runCatching { WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK_NAME) }
+        }
+
         /** Any Wi-Fi, metered or offline: wireless debugging needs the interface, not unmetered internet. */
         private fun anyWifi(): NetworkRequest =
             NetworkRequest.Builder()
@@ -143,7 +156,7 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
         private const val KEY_BY_USER = "by_user"
         private const val KEY_WAITS_FOR_WIFI = "waits_for_wifi"
 
-        const val UNIQUE_WORK_NAME = "adb_start_worker"
+        private const val UNIQUE_WORK_NAME = "adb_start_worker"
 
         /** The handling of [request] if it could not be queued, or null when it was. */
         fun enqueue(
@@ -188,6 +201,7 @@ class AdbStartWorker(context: Context, params: WorkerParameters) : CoroutineWork
             val workRequest = requestBuilder.build()
 
             if (!context.ensureWorkManager()) return QUEUE_FAILED
+            calledOff.set(working.get())
             return runCatching {
                     WorkManager.getInstance(context)
                         .enqueueUniqueWork(
