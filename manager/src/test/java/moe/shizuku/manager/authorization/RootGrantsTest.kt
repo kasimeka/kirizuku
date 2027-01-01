@@ -1,7 +1,12 @@
 package moe.shizuku.manager.authorization
 
+import android.os.IBinder
+import android.os.Process
+import java.lang.reflect.Proxy
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import rikka.shizuku.server.SavedGrant
 import rikka.shizuku.server.computeCertSha256
@@ -47,6 +52,32 @@ class RootGrantsTest {
         val choices = mapOf(1 to no, 2 to yes, 3 to yes, 4 to yes, 5 to told, 6 to no.copy(isTold = true))
         assertEquals(mapOf(1 to no, 2 to yes, 4 to told), choices.settled(allowed = setOf(1, 4), now))
     }
+
+    @Test
+    fun `what a server took that is not root's is told to the next one`() {
+        val choices = mapOf(1 to no, 2 to signed)
+        assertEquals(choices, choices.taken(tell = { _, _ -> true }, isRoots = { true }))
+        assertEquals(emptyMap<Int, RootChoice>(), choices.taken(tell = { _, _ -> true }, isRoots = { false }))
+        assertEquals(mapOf(1 to no), choices.taken(tell = { _, allowed -> !allowed }, isRoots = { true }))
+    }
+
+    @Test
+    fun `only a binder that uid 0 handed over is the root server's`() {
+        val (real, fake) = List(2) { binder() }
+        val server = RootServer()
+        assertFalse(server.isBehind(null))
+        server.onDelivered(Process.ROOT_UID, real)
+        server.onDelivered(Process.SHELL_UID, fake)
+        server.onDelivered(Process.ROOT_UID, null)
+        assertTrue(server.isBehind(real))
+        assertFalse(server.isBehind(fake))
+    }
+
+    private fun binder(): IBinder =
+        Proxy.newProxyInstance(javaClass.classLoader, arrayOf(IBinder::class.java)) { self, method, args ->
+            check(method.name == "equals") { "${method.name} was not expected" }
+            self === args[0]
+        } as IBinder
 
     @Test
     fun `root is taken away whatever is left of the app`() {

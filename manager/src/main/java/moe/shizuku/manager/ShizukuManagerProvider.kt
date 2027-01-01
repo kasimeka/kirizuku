@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import moe.shizuku.manager.authorization.RootGrants
 import moe.shizuku.manager.log.ClientEvent
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
@@ -50,6 +51,10 @@ class ShizukuManagerProvider : ShizukuProvider() {
             else -> {
                 if (isShellServerArriving(method, Binder.getCallingUid()) { extras.deliveredBinder() }) {
                     makeRoomForShellServer()
+                }
+                if (method == BinderDelivery.METHOD_SEND_BINDER) {
+                    // Before the library tells of it, as the choices about root are then settled with it.
+                    RootGrants.rootServer.onDelivered(Binder.getCallingUid(), extras.deliveredBinder())
                 }
                 super.call(method, arg, extras)
             }

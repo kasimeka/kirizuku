@@ -15,6 +15,7 @@ import moe.shizuku.manager.users.InstalledPackages
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.utils.ShizukuStateMachine
+import rikka.shizuku.Shizuku
 import rikka.shizuku.server.PowerLevel
 import rikka.shizuku.server.SavedGrant
 import rikka.shizuku.server.SignerSha256
@@ -96,6 +97,12 @@ internal fun Map<Int, RootChoice>.settled(
     allowed.associateWith { RootChoice(isAllowed = true, packagesNow[it].orEmpty(), isTold = true) } +
         untold(packagesNow).filterNot { (uid, choice) -> choice.isAllowed && uid in allowed }
 
+/** Those that the server took; what one that is not root's took is as good as untold. */
+internal fun Map<Int, RootChoice>.taken(tell: (Int, Boolean) -> Boolean, isRoots: () -> Boolean): Map<Int, RootChoice> =
+    filter { (uid, choice) ->
+        tell(uid, choice.isAllowed) && isRoots()
+    }
+
 internal fun List<PackageInfo>.packagesByUid(): Map<Int, Set<String>> =
     groupBy { it.applicationInfo?.uid ?: -1 }.mapValues { (_, apps) -> apps.map { it.packageName }.toSet() }
 
@@ -104,6 +111,8 @@ internal fun List<PackageInfo>.packagesByUid(): Map<Int, Set<String>> =
  * write. This is what the app shows of it while another server runs or none, and what it has to tell the next one.
  */
 internal object RootGrants {
+    val rootServer = RootServer()
+
     private val prefs: SharedPreferences by lazy {
         STORED_ROOT_GRANTS.open(ShizukuApplication.appContext)
     }
@@ -115,10 +124,12 @@ internal object RootGrants {
         }
     }
 
+    fun hasRootServer(): Boolean = rootServer.isBehind(Shizuku.binder)
+
     /** Blocking. Without a server that runs as root there is nothing to settle. */
     @Synchronized
     fun sync() {
-        if (AuthorizationManager.grantedAt(PowerLevel.ROOT) == null) return
+        if (!hasRootServer()) return
         // First and by itself, as listing the apps takes a while and can fail.
         tell(read().filterValues { !it.isTold && !it.isAllowed })
         val packages =
@@ -130,7 +141,8 @@ internal object RootGrants {
         }
         tell(given.filterKeys { standing[it] == SavedGrant.Holds })
         // Null when the server went meanwhile: what it was not told is then kept for the next one.
-        val allowed = AuthorizationManager.grantedAt(PowerLevel.ROOT) ?: return
+        val allowed = AuthorizationManager.grantedAt(PowerLevel.ROOT)
+        if (allowed == null || !hasRootServer()) return
         val settled = read().settled(allowed, packages)
         prefs.edit {
             clear()
@@ -139,9 +151,12 @@ internal object RootGrants {
     }
 
     private fun tell(choices: Map<Int, RootChoice>) {
-        val taken = choices.filter { (uid, choice) ->
-            AuthorizationManager.setGrantedAt(PowerLevel.ROOT, uid, choice.isAllowed)
-        }
+        // Asked after each one: a binder that is still root's was root's when it took the choice.
+        val taken =
+            choices.taken(
+                { uid, allowed -> AuthorizationManager.setGrantedAt(PowerLevel.ROOT, uid, allowed) },
+                ::hasRootServer,
+            )
         prefs.edit { taken.forEach { (uid, choice) -> put(uid, choice.copy(isTold = true)) } }
     }
 

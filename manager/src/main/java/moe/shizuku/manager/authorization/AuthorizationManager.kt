@@ -177,7 +177,7 @@ object AuthorizationManager {
 
     fun revoke(uid: Int) {
         ShizukuManager.setStoredGrant(uid, null)
-        if (liveServerKind() == ROOT) RootGrants.sync() else RootGrants.adbRevoked(uid)
+        if (RootGrants.hasRootServer()) RootGrants.sync() else RootGrants.adbRevoked(uid)
     }
 
     /**
