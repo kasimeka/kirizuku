@@ -1077,7 +1077,7 @@
     <string name="capability_activities">Activities &amp; intents</string>
     <string name="capability_activities_summary">Inspect, launch activities, and send intents</string>
     <string name="capability_files">Privileged files</string>
-    <string name="capability_files_summary">Read, write, and manage files as shell</string>
+    <string name="capability_files_summary">Read, write, and manage files through Shizuku</string>
     <string name="capability_files_read">Read files</string>
     <string name="capability_files_read_summary">Browse directories, inspect metadata, and read files</string>
     <string name="capability_files_write">Write files</string>
@@ -1093,7 +1093,7 @@
     <string name="capability_quicktiles">Quick Settings tiles</string>
     <string name="capability_quicktiles_summary">Enable or disable kiri Quick Settings tiles</string>
     <string name="capability_shell">Raw shell</string>
-    <string name="capability_shell_summary">Run arbitrary commands as the Shizuku shell user</string>
+    <string name="capability_shell_summary">Run any command through Shizuku</string>
     <string name="capability_prefs">Extension preferences</string>
     <string name="capability_prefs_summary">Store private settings for this extension</string>
     <string name="capability_pins">Pinned apps</string>

@@ -1053,7 +1053,7 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="capability_activities">Activity 与 intent</string>
     <string name="capability_activities_summary">查看并启动 Activity，以及发送 intent</string>
     <string name="capability_files">特权文件访问</string>
-    <string name="capability_files_summary">以 shell 身份读取、写入和管理文件</string>
+    <string name="capability_files_summary">通过 Shizuku 读取、写入和管理文件</string>
     <string name="capability_files_read">读取文件</string>
     <string name="capability_files_read_summary">浏览文件夹、查看元数据并读取文件</string>
     <string name="capability_files_write">写入文件</string>
@@ -1069,7 +1069,7 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="capability_quicktiles">快捷设置磁贴</string>
     <string name="capability_quicktiles_summary">启用或停用 kiri 的快捷设置磁贴</string>
     <string name="capability_shell">原始 shell</string>
-    <string name="capability_shell_summary">以 Shizuku 的 shell 用户身份运行任意命令</string>
+    <string name="capability_shell_summary">通过 Shizuku 运行任意命令</string>
     <string name="capability_prefs">扩展偏好设置</string>
     <string name="capability_prefs_summary">保存此扩展的私有设置</string>
     <string name="capability_pins">固定的应用</string>

@@ -1,6 +1,6 @@
 return {
   power_title = "电源",
-  power_note = "电源操作会通过 Shizuku shell 立即执行。",
+  power_note = "电源操作会通过 Shizuku 立即执行。",
   power_needs_shizuku = "启动 Shizuku 以使用电源操作。",
   are_you_sure = "你确定吗？",
   continue_label = "继续",

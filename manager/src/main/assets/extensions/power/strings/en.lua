@@ -1,6 +1,6 @@
 return {
   power_title = "Power",
-  power_note = "Power actions run immediately through the Shizuku shell.",
+  power_note = "Power actions run immediately through Shizuku.",
   power_needs_shizuku = "Start Shizuku to use power actions.",
   are_you_sure = "Are you sure?",
   continue_label = "Continue",
