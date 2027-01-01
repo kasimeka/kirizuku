@@ -94,6 +94,13 @@ class PackageToolsShellTest {
     }
 
     @Test
+    fun `without an answer of the installer only an app that is gone counts as removed`() {
+        assertEquals(AppChange.Done, unanswered(Result.success(null)))
+        assertEquals(AppChange.Refused(null), unanswered(Result.success(PackageInfo())))
+        assertEquals(AppChange.Refused(null), unanswered(Result.failure(SecurityException())))
+    }
+
+    @Test
     fun `every app's background limit is read from one answer`() {
         val shell = RecordingShell {
             if (it == "am get-standby-bucket --user 13") "com.bank: 45\ncom.shop: 10\nbroken" else null

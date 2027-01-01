@@ -11,6 +11,8 @@ import androidx.core.content.edit
 import moe.shizuku.manager.control.AllowedAutomationCaller
 import moe.shizuku.manager.control.decodeAllowlist
 import moe.shizuku.manager.control.encodeAllowlist
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.StateMachineEvent
 import moe.shizuku.manager.receiver.BootCompleteReceiver
 import moe.shizuku.manager.receiver.WatchdogAlarmReceiver
 import moe.shizuku.manager.service.WatchdogService
@@ -404,7 +406,10 @@ object ShizukuSettings {
     @Synchronized
     fun noteBootIfNeeded(context: Context) {
         val bootCount = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
-        if (bootCount <= 0) return
+        if (bootCount <= 0) {
+            Log.event(StateMachineEvent(BOOT_COUNT_UNREADABLE))
+            return
+        }
         if (bootCount == preferences.getInt(Keys.KEY_BOOT_COUNT, -1)) return
         // Before the count: a process that ends in between does it again.
         val _ = changeStopMark { it.afterBoot(startsOnBoot()) }

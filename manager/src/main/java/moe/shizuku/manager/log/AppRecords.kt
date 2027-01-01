@@ -153,6 +153,7 @@ enum class StateMachineWhat(override val text: String, override val failed: Bool
     TOGGLES_OFF_FAILED("the debugging switches could not be turned off", failed = true),
     SERVICE_WENT_AWAY("Shizuku started and then went away again", failed = true),
     BACKGROUND_TASK_FAILED("a background task failed", failed = true),
+    BOOT_COUNT_UNREADABLE("whether the phone restarted could not be read, so a stop still holds", failed = true),
 }
 
 /** What an app using Shizuku asked of this one, and binder hand-overs. */
