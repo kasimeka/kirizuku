@@ -1,10 +1,18 @@
 package moe.shizuku.manager.receiver
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Who may start while another start is under way; see [decideStart]. */
 class StartRequestDecisionTest {
+    @Test
+    fun `only the first asking of a start of the user ends a stop`() {
+        assertTrue(endsStop(isUsers = true, isMadeAgain = false))
+        assertFalse("the user may have stopped since", endsStop(isUsers = true, isMadeAgain = true))
+        assertFalse(endsStop(isUsers = false, isMadeAgain = false))
+    }
 
     @Test
     fun `a plain start during another one joins it`() {

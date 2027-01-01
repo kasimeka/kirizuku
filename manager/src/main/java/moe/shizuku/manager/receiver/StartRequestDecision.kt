@@ -30,6 +30,12 @@ enum class UnlockState {
 }
 
 /**
+ * Whether a request ends a stop: the user's does. Made again once the start before the unlock is over it does not, as
+ * the user may have stopped Shizuku since.
+ */
+internal fun endsStop(isUsers: Boolean, isMadeAgain: Boolean): Boolean = isUsers && !isMadeAgain
+
+/**
  * The order of the checks matters: a running server answers a plain request first, and only then is a start in flight
  * asked about.
  *

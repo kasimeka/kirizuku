@@ -116,7 +116,8 @@ object ShizukuReceiverStarter {
 
     private fun decide(context: Context, request: Request, record: StartRequest, id: RecordId) {
         // Whoever asks by itself looked at the mark first; a stop may have come in between, and may still come.
-        val isUsers = request.userInitiated || request.trigger.isUsers
+        val isUsers =
+            endsStop(request.userInitiated || request.trigger.isUsers, request.afterCancellingStartBeforeUnlock)
         if (isUsers) Background.startWanted(context.applicationContext)
         else if (!BackgroundPart.START.mayRunNow()) {
             record.decision = STAYS_STOPPED
