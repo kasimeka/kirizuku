@@ -32,25 +32,21 @@ private const val ADB_WIFI_ENABLED = "adb_wifi_enabled"
  * Returns false when the writes were refused, which in practice means this app has no WRITE_SECURE_SETTINGS yet (the
  * permissions page says how to give it one).
  */
-fun applyAdbWithoutDeveloperOptions(context: Context): Boolean {
+fun applyAdbWithoutDeveloperOptions(context: Context, environment: AdbEnvironment): Boolean {
     val transports =
         StartConfigPolicy.requiredActiveTransports(
-            StartConfigPolicy.Config(
-                method = StartConfigPolicy.TransportMethod.of(ShizukuSettings.getStartMethod()),
-                tcpMode = ShizukuSettings.getTcpMode(),
+                StartConfigPolicy.Config(
+                    method = StartConfigPolicy.TransportMethod.of(ShizukuSettings.getStartMethod()),
+                    tcpMode = ShizukuSettings.getTcpMode(),
+                )
             )
-        )
-
-    // Only switches that are on are kept on: writing one on that was off restarts adbd, and a server started a moment
-    // ago dies with it. Android 17 hides both, and there they count as on, so they are written as they always were.
-    val usbOn = EnvironmentUtils.usbDebuggingState().mayBeOn
-    val wirelessOn = EnvironmentUtils.wirelessDebuggingState().mayBeOn
+            .thatAreOn(environment)
 
     // The flag first: turning it off from here does not clear the ADB settings, but if some
     // system build does clear them, the writes below still land after it.
     val developerOptionsOff = context.writeGlobalSetting(DEVELOPMENT_SETTINGS_ENABLED, 0)
-    val adb = !(transports.keepUsb && usbOn) || context.writeGlobalSetting(Settings.Global.ADB_ENABLED, 1)
-    val wireless = !(transports.keepWireless && wirelessOn) || context.writeGlobalSetting(ADB_WIFI_ENABLED, 1)
+    val adb = !transports.keepUsb || context.writeGlobalSetting(Settings.Global.ADB_ENABLED, 1)
+    val wireless = !transports.keepWireless || context.writeGlobalSetting(ADB_WIFI_ENABLED, 1)
 
     if (!developerOptionsOff || !adb || !wireless) {
         val setting =
@@ -64,6 +60,13 @@ fun applyAdbWithoutDeveloperOptions(context: Context): Boolean {
     }
     return true
 }
+
+/** Writing a switch on that was off restarts adbd, and a server started a moment ago dies with it. */
+internal fun StartConfigPolicy.RequiredTransports.thatAreOn(environment: AdbEnvironment) =
+    StartConfigPolicy.RequiredTransports(
+        keepUsb = keepUsb && environment.usbDebugging,
+        keepWireless = keepWireless && environment.wirelessDebugging,
+    )
 
 /**
  * Puts Developer options back the way it was before the setting was switched on.
@@ -79,7 +82,10 @@ internal suspend fun changeAdbWithoutDeveloperOptions(context: Context, enable: 
     val applied =
         switchAndRemember(
             enable,
-            write = { if (it) applyAdbWithoutDeveloperOptions(context) else restoreDeveloperOptions(context) },
+            write = {
+                if (it) applyAdbWithoutDeveloperOptions(context, context.askedAdbEnvironment())
+                else restoreDeveloperOptions(context)
+            },
             remember = { ShizukuSettings.setAdbWithoutDeveloperOptions(context, it) },
         )
     if (!applied) {
@@ -149,5 +155,5 @@ fun DeveloperScreens.whatToDo(): Int? =
  */
 fun reapplyAdbWithoutDeveloperOptionsIfEnabled(context: Context) {
     if (!BackgroundPart.DEBUG_SWITCHES.mayRunNow() || !ShizukuSettings.getAdbWithoutDeveloperOptions()) return
-    applyAdbWithoutDeveloperOptions(context)
+    applyAdbWithoutDeveloperOptions(context, context.askedAdbEnvironment())
 }

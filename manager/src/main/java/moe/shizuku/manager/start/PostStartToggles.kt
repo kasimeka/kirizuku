@@ -106,7 +106,7 @@ fun applyPostStartToggles(context: Context) {
         if (!plan.hideDeveloperOptions && !disableUsb && !plan.disableWireless) return
 
         // Developer options first: keeps active transports on for the two below to judge.
-        if (plan.hideDeveloperOptions && !applyAdbWithoutDeveloperOptions(appContext)) {
+        if (plan.hideDeveloperOptions && !applyAdbWithoutDeveloperOptions(appContext, environment)) {
             Log.event(StateMachineEvent(StateMachineWhat.DEVELOPER_OPTIONS_HIDE_FAILED))
         }
         if (disableUsb && !appContext.writeGlobalSetting(Settings.Global.ADB_ENABLED, 0)) {

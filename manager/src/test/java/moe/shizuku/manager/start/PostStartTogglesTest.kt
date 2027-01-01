@@ -111,4 +111,15 @@ class PostStartTogglesTest {
         assertEquals(UsbAfterStart.LEAVE, plan.usbAction)
         assertTrue(plan.disableWireless)
     }
+
+    /** Android 17 hides the switches from the app, and only the server says that one is off. */
+    @Test
+    fun hidingDeveloperOptionsTurnsNoSwitchOnThatIsOff() {
+        val needed = StartConfigPolicy.RequiredTransports(keepUsb = true, keepWireless = true)
+        val onlyWireless = baseInput().environment
+        assertEquals(needed.copy(keepUsb = false), needed.thatAreOn(onlyWireless))
+        assertEquals(needed, needed.thatAreOn(onlyWireless.copy(usbDebugging = true)))
+        val onlyUsb = onlyWireless.copy(usbDebugging = true, wirelessDebugging = false)
+        assertEquals(needed.copy(keepWireless = false), needed.thatAreOn(onlyUsb))
+    }
 }

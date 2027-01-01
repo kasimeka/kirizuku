@@ -492,7 +492,7 @@
     <string name="transport_classic_port">port %1$d</string>
     <string name="transport_wireless" tools:ignore="DuplicateStrings">wireless</string>
     <string name="settings_adb_without_developer_options">Disable Developer options</string>
-    <string name="settings_adb_without_developer_options_summary">Turns off Developer options but keeps the ADB settings Shizuku needs. Shizuku will keep working, and these settings will be restored after every reboot.</string>
+    <string name="settings_adb_without_developer_options_summary">Turns off Developer options but keeps the ADB settings Shizuku needs. Shizuku will keep working, and turns on what it needs when it starts.</string>
     <string name="settings_adb_without_developer_options_after_start_summary">Hide Developer options again after Shizuku starts.</string>
     <string name="start_failed_developer_options_off">Developer options are off because the Disable Developer options setting is on</string>
     <string name="start_failed_developer_options_missing">Developer options are off</string>
@@ -502,7 +502,7 @@
     <string name="action_turn_on_developer_options">Turn on Developer options</string>
     <string name="toast_developer_options_required">Turn off the Disable Developer options setting</string>
     <string name="settings_adb_without_developer_options_confirm_title">Turn off Developer options?</string>
-    <string name="settings_adb_without_developer_options_confirm_message">Shizuku keeps working and restores its ADB settings after a reboot. Until you turn Developer options back on, you can’t change USB or wireless debugging or pair a new device there.</string>
+    <string name="settings_adb_without_developer_options_confirm_message">Shizuku keeps working, and turns on the ADB settings it needs when it starts. Until you turn Developer options back on, you can’t change USB or wireless debugging or pair a new device there.</string>
     <string name="turn_off">Turn off</string>
     <string name="settings_adb_without_developer_options_failed">Shizuku could not change the settings. Grant WRITE_SECURE_SETTINGS on the permissions page first.</string>
     <string name="settings_adb_without_developer_options_refused">Android does not let Shizuku change these settings. Start Shizuku, then try again.</string>
