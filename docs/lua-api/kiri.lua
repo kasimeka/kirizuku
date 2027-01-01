@@ -2375,7 +2375,8 @@ function installer.stage(args) end
 ---@return KiriOk<KiriPackageDetails> | KiriErr
 function installer.inspect(args) end
 
---- Needs `installer`, and asks the user. For a tap of the user only: it ends a Stop and Harakiri, like Start on Home.
+--- Needs `installer`, and asks the user. From a screen it ends a Stop and Harakiri, like Start on Home, so call it
+--- for a tap of the user only. From a hook it does nothing while Shizuku is stopped that way.
 ---@return KiriOk<nil> | KiriErr
 function installer.start_server() end
 

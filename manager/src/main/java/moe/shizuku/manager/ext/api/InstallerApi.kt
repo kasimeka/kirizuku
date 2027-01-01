@@ -80,7 +80,10 @@ private class InstallJob(private val chosen: List<ChosenPackage>, private val op
     }
 }
 
-internal fun installerApi(app: Context): ApiNamespace {
+internal fun installerApi(
+    app: Context,
+    startServer: (byUser: Boolean) -> Unit = { ShizukuReceiverStarter.start(app, userInitiated = it) },
+): ApiNamespace {
     val store by lazy { PreferencesInstallerOptionsStore() }
     val jobs = OwnedJobs<InstallJob>(JOBS_MAX) { it.state !is InstallJob.State.Running }
     return apiNamespace("installer") {
@@ -128,7 +131,8 @@ internal fun installerApi(app: Context): ApiNamespace {
         }
         on("inspect") { inspect(app, args.installPath(app)) }
         on("start_server") {
-            ShizukuReceiverStarter.start(app, userInitiated = true)
+            // A hook's start is held back by a stop, as every start that the user did not ask for.
+            startServer(context.hasScreen)
             LuaValue.Nil
         }
         on("start") {

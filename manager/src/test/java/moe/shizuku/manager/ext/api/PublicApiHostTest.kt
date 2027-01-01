@@ -3,6 +3,7 @@ package moe.shizuku.manager.ext.api
 import android.content.Context
 import android.content.ContextWrapper
 import moe.shizuku.manager.ext.cap.CallContext
+import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.cap.CapabilityRegistry
 import moe.shizuku.manager.ext.extensions.ExtensionTestHarness
 import moe.shizuku.manager.ext.manifest.ExtensionId
@@ -29,6 +30,18 @@ class PublicApiHostTest {
     @Test
     fun `this app answers every function of the contract`() {
         assertEquals(ApiContract.methods.keys, registry.apiPaths)
+    }
+
+    @Test
+    fun `only a start from an extension's screen counts as the user's`() {
+        val starts = mutableListOf<Boolean>()
+        val installer = CapabilityRegistry({ _, _, _ -> LuaValue.Nil }, listOf(installerApi(app, starts::add)))
+        val id = requireNotNull(ExtensionId.parse("demo"))
+        listOf(true, false).forEach { hasScreen ->
+            val call = CallContext(id, setOf(Capability.INSTALLER), hasScreen = hasScreen)
+            val _ = installer.invokeApi(call, "installer.start_server", LuaValue.map())
+        }
+        assertEquals(listOf(true, false), starts)
     }
 
     private fun luaValues(enum: String): List<String> =
