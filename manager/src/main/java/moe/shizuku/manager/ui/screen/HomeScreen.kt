@@ -118,6 +118,7 @@ import moe.shizuku.manager.settings.ByHandList
 import moe.shizuku.manager.settings.PackageNameRow
 import moe.shizuku.manager.settings.RemoveOldApp
 import moe.shizuku.manager.start.AdbEnvironment
+import moe.shizuku.manager.start.AdbStartRun
 import moe.shizuku.manager.start.DeveloperScreens
 import moe.shizuku.manager.start.StartConfigPolicy
 import moe.shizuku.manager.start.StartConfigPolicy.ServerKind
@@ -376,12 +377,13 @@ internal fun serverUid(running: Boolean): Int? =
  * Drops a start status with nothing left to report: a start that is running, or a failure whose cause was dealt with
  * while the app was away (this runs on resume, right after somebody has done what the message asked).
  */
-internal fun clearSettledStartStatus(running: Boolean) {
+internal fun clearSettledStartStatus(running: Boolean, isStartInFlight: Boolean = AdbStartRun.inFlight) {
+    val status = StartStatusReporter.status.value
     if (running) {
-        StartStatusReporter.clear()
+        // A restart searches, and may wait for the user, beside the server that it replaces.
+        if (!status.isUnderWay || !isStartInFlight) StartStatusReporter.clear()
         return
     }
-    val status = StartStatusReporter.status.value
     if (
         status is Failed &&
             !status.kind.stillInTheWay(
