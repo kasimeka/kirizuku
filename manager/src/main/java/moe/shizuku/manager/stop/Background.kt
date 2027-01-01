@@ -1,7 +1,6 @@
 package moe.shizuku.manager.stop
 
 import android.content.Context
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.R
@@ -30,19 +29,14 @@ internal fun BackgroundPart.mayRunNow(): Boolean = mayRun(ShizukuSettings.getSto
 internal object Background {
     private val scope = guardedScope(Dispatchers.IO)
 
-    /** A start was asked for after a stop. Android may refuse the services until the server is there. */
-    private val isComingBack = AtomicBoolean(false)
+    private val comeback = Comeback(endStop = { ShizukuSettings.changeStopMark { NONE } != NONE })
 
-    /** The user, or a server that is there all the same, ends the stop. */
-    fun startWanted(context: Context) {
-        if (ShizukuSettings.changeStopMark { NONE } == NONE) return
-        isComingBack.set(true)
-        val _ = scope.launch { settle(context) }
-    }
+    fun startWanted(context: Context) = settleIf(comeback.onStartWanted(), context)
 
-    fun serverRuns(context: Context) {
-        startWanted(context)
-        if (isComingBack.getAndSet(false)) {
+    fun serverRuns(context: Context) = settleIf(comeback.onServerRuns(), context)
+
+    private fun settleIf(isDue: Boolean, context: Context) {
+        if (isDue) {
             val _ = scope.launch { settle(context) }
         }
     }
