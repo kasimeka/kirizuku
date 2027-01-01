@@ -8,7 +8,6 @@ import moe.shizuku.manager.start.callOffStarts
 import moe.shizuku.manager.stop.StopMark
 import moe.shizuku.manager.stop.stopShizuku
 import moe.shizuku.manager.utils.ShizukuStateMachine
-import moe.shizuku.manager.utils.notificationManager
 
 class NotifCancelReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -26,7 +25,5 @@ class NotifCancelReceiver : BroadcastReceiver() {
                     }
                 }
         }
-        val nm = context.notificationManager
-        nm.cancel(ShizukuReceiverStarter.NOTIFICATION_ID)
     }
 }

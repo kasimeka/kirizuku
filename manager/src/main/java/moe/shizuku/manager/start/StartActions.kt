@@ -25,6 +25,7 @@ import moe.shizuku.manager.utils.LEAVING_GRACE_MS
 import moe.shizuku.manager.utils.ServerInput
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.guardedScope
+import moe.shizuku.manager.utils.notificationManager
 import moe.shizuku.manager.worker.AdbStartWorker
 
 /** Whatever would start a server, or bring it back, does not any more. */
@@ -36,6 +37,7 @@ internal fun callOffStarts(context: Context, reason: CancelReason) {
     // And the start the foreground service began before the unlock, if it is still going.
     LockedBootStartService.cancelRun(reason) {}
     WatchdogService.callOffRestart()
+    context.notificationManager.cancel(ShizukuReceiverStarter.NOTIFICATION_ID)
     clearStartingStatus()
 }
 

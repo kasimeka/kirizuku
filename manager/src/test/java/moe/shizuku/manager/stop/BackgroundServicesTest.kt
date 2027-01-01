@@ -38,6 +38,12 @@ class BackgroundServicesTest {
         assertTrue(cancel, cancel.indexOf("callOffStarts(") in 0..<cancel.indexOf("if ("))
     }
 
+    @Test
+    fun `the notification of a start goes with the start that is called off`() {
+        val callOff = sourceOf("StartActions", "callOffStarts")
+        assertTrue(callOff, "notificationManager.cancel(ShizukuReceiverStarter.NOTIFICATION_ID)" in callOff)
+    }
+
     private fun sources() = File("src/main/java").walk().filter { it.extension == "kt" }
 
     private fun foregroundServices(): Set<String> {
