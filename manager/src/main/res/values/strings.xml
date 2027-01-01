@@ -1042,7 +1042,7 @@
     <string name="capability_ringer">Ringer control</string>
     <string name="capability_ringer_summary">Read and set ringer mode</string>
     <string name="capability_power_actions">Power actions</string>
-    <string name="capability_power_actions_summary">Reboot, shut down, or turn off screen</string>
+    <string name="capability_power_actions_summary">Reboot, shut down, turn off the screen, or restart System UI</string>
     <string name="capability_power_thermal">Power &amp; thermal</string>
     <string name="capability_power_thermal_summary">Read thermal telemetry and set power mode</string>
     <string name="capability_device_info">Device info</string>

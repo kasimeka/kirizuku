@@ -1018,7 +1018,7 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="capability_ringer">铃声控制</string>
     <string name="capability_ringer_summary">读取并设置铃声模式</string>
     <string name="capability_power_actions">电源操作</string>
-    <string name="capability_power_actions_summary">重启、关机或关闭屏幕</string>
+    <string name="capability_power_actions_summary">重启、关机、关闭屏幕或重启系统界面</string>
     <string name="capability_power_thermal">电源与温度</string>
     <string name="capability_power_thermal_summary">读取温度遥测并设置电源模式</string>
     <string name="capability_device_info">设备信息</string>
