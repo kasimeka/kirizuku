@@ -2,6 +2,7 @@ package rikka.shizuku.server
 
 import org.json.JSONArray
 import org.json.JSONObject
+import rikka.shizuku.protocol.Grant
 import rikka.shizuku.protocol.PermissionFlags
 
 /** What was decided for a uid. */
@@ -74,6 +75,16 @@ data class ShizukuConfig(
 
         val flags: Int
             get() = otherFlags or decision.flags
+
+        /** What was decided until somebody decides again: nothing for one allowed for a time. */
+        val grantForGood: Grant?
+            get() =
+                when (decision) {
+                    Decision.Undecided,
+                    is Decision.Timed -> null
+                    Decision.Denied -> Denied
+                    is Decision.Allowed -> Allowed
+                }
 
         /** [signer] is needed for a grant: without one nothing changes. */
         fun changed(packages: List<String>, mask: Int, values: Int, signer: SignerSha256?): PackageEntry {

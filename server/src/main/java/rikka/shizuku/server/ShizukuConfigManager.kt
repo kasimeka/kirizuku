@@ -203,12 +203,10 @@ internal class ShizukuConfigManager(managerPackage: String?, val level: PowerLev
      */
     fun isPlatformGranted(uid: Int): Boolean? = if (level == PowerLevel.ADB) isApiGranted(uid) else false
 
-    /** Every app with a decision, and which. */
+    /** Every app that something was decided about for good, and what. */
     @Synchronized
     fun decided(): Map<Int, Grant> =
-        entries.values.mapNotNull { entry -> PermissionFlags.grantOf(entry.flags)?.let { entry.uid to it } }.toMap()
-
-    @Synchronized fun grantOf(uid: Int): Grant? = entries[uid]?.let { PermissionFlags.grantOf(it.flags) }
+        entries.values.mapNotNull { entry -> entry.grantForGood?.let { entry.uid to it } }.toMap()
 
     @Synchronized fun decisionOf(uid: Int): Decision = entries[uid]?.decision ?: Decision.Undecided
 

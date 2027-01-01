@@ -3,6 +3,7 @@ package rikka.shizuku.server
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import rikka.shizuku.protocol.Grant
 
 class ShizukuConfigTest {
     private val signer = computeCertSha256("a".toByteArray())
@@ -58,6 +59,15 @@ class ShizukuConfigTest {
         assertEquals("a grant to nobody known", entry, entry.changed(packages, 6, 2, null))
         assertEquals("other flags only", entry.copy(otherFlags = 0), entry.changed(packages, 8, 0, null))
         assertEquals(packages + "b", entry.changed(listOf("b"), 8, 8, null).packages)
+    }
+
+    @Test
+    fun `only what was allowed without an end is allowed for good`() {
+        fun grantOf(decision: Decision) = ShizukuConfig.PackageEntry(10234, packages, decision).grantForGood
+        assertEquals(Grant.Allowed, grantOf(Decision.Allowed(signer)))
+        assertEquals(Grant.Denied, grantOf(Decision.Denied))
+        assertEquals(null, grantOf(Decision.Undecided))
+        assertEquals(null, grantOf(Decision.Timed(signer, PersistedLease(5, 9, "boot"))))
     }
 
     @Test

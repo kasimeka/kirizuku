@@ -649,7 +649,7 @@ private constructor(
         if (held != null) updateFlags(level, uid, PermissionFlags.MASK_PERMISSION, flags)
         out.writeNoException()
         // An app that is gone, or that has no signer to tie the grant to, was not allowed.
-        out.writeInt(if (held?.grantOf(uid) == PermissionFlags.grantOf(flags)) 1 else 0)
+        out.writeInt(if (held != null && held.find(uid)?.grantForGood == PermissionFlags.grantOf(flags)) 1 else 0)
         return true
     }
 
