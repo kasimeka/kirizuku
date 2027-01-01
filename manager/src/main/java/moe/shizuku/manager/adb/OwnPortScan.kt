@@ -1,10 +1,12 @@
 package moe.shizuku.manager.adb
 
-import java.io.DataInputStream
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -22,7 +24,10 @@ private const val SCANNERS = 8
 
 private const val CONNECT_MS_MAX = 250
 
-private const val REPLY_MS_MAX = 1_000
+/** For the whole answer, however slowly it comes. */
+private const val REPLY_MS_MAX = 1_000L
+
+private val THIS_PHONE = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
 
 /**
  * The first of this phone's own [ports], but for [exclude], where adbd answers for wireless debugging; null when none
@@ -38,7 +43,9 @@ internal suspend fun findWirelessPort(ports: IntRange = CHOSEN_BY_LINUX, exclude
                     ensureActive()
                     val port = next.getAndIncrement()
                     if (port > ports.last) break
-                    if (port !in exclude && answersAsWirelessDebugging(port)) found.set(port)
+                    if (port !in exclude && answersAsWirelessDebugging(port)) {
+                        val _ = found.compareAndSet(0, port)
+                    }
                 }
             }
         }
@@ -53,11 +60,22 @@ internal suspend fun findWirelessPort(ports: IntRange = CHOSEN_BY_LINUX, exclude
 private fun answersAsWirelessDebugging(port: Int): Boolean =
     try {
         Socket().use { socket ->
-            socket.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port), CONNECT_MS_MAX)
-            socket.soTimeout = REPLY_MS_MAX
+            socket.connect(InetSocketAddress(THIS_PHONE, port), CONNECT_MS_MAX)
             socket.getOutputStream().write(AdbMessage(A_CNXN, A_VERSION, A_MAXDATA, "host::").toByteArray())
-            readFrame(DataInputStream(socket.getInputStream()), ByteArray(AdbMessage.HEADER_LENGTH)).command == A_STLS
+            socket.startsWith(TLS_REQUEST)
         }
     } catch (_: IOException) {
         false
     }
+
+private val TLS_REQUEST = ByteBuffer.allocate(Int.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN).putInt(A_STLS).array()
+
+private fun Socket.startsWith(expected: ByteArray): Boolean {
+    val giveUpAtNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(REPLY_MS_MAX)
+    return expected.all { byte ->
+        val leftMs = TimeUnit.NANOSECONDS.toMillis(giveUpAtNs - System.nanoTime())
+        if (leftMs <= 0) return false
+        soTimeout = leftMs.toInt()
+        getInputStream().read() == byte.toUByte().toInt()
+    }
+}
