@@ -59,6 +59,17 @@ class PowerLevelTest {
     fun rootIsHeldBackAndNotForgottenWhenNobodyKnowsWhoMayUseAdb() =
         assertEquals(RootAtStart.HELD_BACK, LevelDecisions(Undecided, allowed).rootAtStart(isAdbKnown = false))
 
+    /** Or a later start would find it in the file, and the app would have root that nobody gave it since. */
+    @Test
+    fun rootThatIsHeldBackEndsWithAnyDecisionAboutAdb() {
+        for (decision in listOf(allowed, Denied, Undecided)) {
+            val after = undecided.decided(ADB, decision)
+            assertEquals(Decision.Undecided, after.root)
+            assertEquals(PowerLevel.ROOT, undecided.following(ADB, after, isRootHeldBack = true))
+            assertEquals(null, undecided.following(ADB, after, isRootHeldBack = false))
+        }
+    }
+
     @Test
     fun adbAloneSaysNothingAboutRoot() {
         assertEquals(LevelDecisions(adb = allowed, root = Undecided), undecided.decided(ADB, allowed))

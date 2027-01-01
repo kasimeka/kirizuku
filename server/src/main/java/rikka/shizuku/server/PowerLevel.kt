@@ -65,6 +65,15 @@ data class LevelDecisions(val adb: Decision, val root: Decision?) {
             decision is Decision.Allowed -> copy(adb = decision)
             else -> LevelDecisions(adb = decision, root = if (root?.isGrant() == true) Decision.Undecided else root)
         }
+
+    /**
+     * The other level than [level], when it is to be saved too now that it is [after]. Root that is held back shows as
+     * undecided here while its record still allows it: a decision about ADB ends that, or root would come back unasked.
+     */
+    fun following(level: PowerLevel, after: LevelDecisions, isRootHeldBack: Boolean): PowerLevel? =
+        PowerLevel.entries
+            .first { it != level }
+            .takeIf { after[it] != this[it] || (it == PowerLevel.ROOT && isRootHeldBack) }
 }
 
 /**

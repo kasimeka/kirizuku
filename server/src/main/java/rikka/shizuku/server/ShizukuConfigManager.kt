@@ -231,6 +231,8 @@ internal class ShizukuConfigManager(managerPackage: String?, val level: PowerLev
         val _ = heldBack.add(uid)
     }
 
+    @Synchronized fun isHeldBack(uid: Int): Boolean = uid in heldBack
+
     fun timedLease(uid: Int): TimedLease? = timedLeases[uid]
 
     fun activeLeases(): Map<Int, TimedLease> = HashMap(timedLeases)

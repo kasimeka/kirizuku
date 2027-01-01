@@ -63,15 +63,16 @@ internal class SavedPermissions(managerPackage: String?, ownLevel: PowerLevel, a
     fun decide(level: PowerLevel, app: DecidedApp, mask: Int, value: Int): Set<PowerLevel> {
         val (uid, packages, signer) = app
         val before = decisions(uid)
+        val isRootHeldBack = root?.isHeldBack(uid) == true
         val own = checkNotNull(at(level)) { "this server has no permissions for $level" }
         own.update(uid, packages, mask, value, signer)
         if (mask and PermissionFlags.MASK_PERMISSION == 0) return emptySet()
         val after = before.decided(level, own.decisionOf(uid))
-        val following = PowerLevel.entries.filter { it != level && after[it] != before[it] }
-        following.forEach {
+        val following = before.following(level, after, isRootHeldBack)
+        following?.let {
             at(it)?.update(uid, packages, PermissionFlags.MASK_PERMISSION, after[it]?.flags ?: 0, signer)
         }
-        return (following + level).toSet()
+        return setOfNotNull(level, following)
     }
 
     private fun decisions(uid: Int) = LevelDecisions(adb.decisionOf(uid), root?.decisionOf(uid))
