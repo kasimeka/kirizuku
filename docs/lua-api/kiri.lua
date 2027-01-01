@@ -2375,7 +2375,7 @@ function installer.stage(args) end
 ---@return KiriOk<KiriPackageDetails> | KiriErr
 function installer.inspect(args) end
 
---- Needs `installer`, and asks the user.
+--- Needs `installer`, and asks the user. For a tap of the user only: it ends a Stop and Harakiri, like Start on Home.
 ---@return KiriOk<nil> | KiriErr
 function installer.start_server() end
 
