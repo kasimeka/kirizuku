@@ -135,7 +135,7 @@ dependencies = [
 [[package]]
 name = "log"
 version = "0.1.0"
-source = "git+https://github.com/kasimeka/kirizuku-api.git?branch=main#0e29d567c12d4c4d1e5f56672438448304c29a6f"
+source = "git+https://github.com/kasimeka/kirizuku-api.git?branch=main#92b97849b5b4cfb7eb3eee5c95e0c365485bb36b"
 dependencies = [
  "libc",
 ]
