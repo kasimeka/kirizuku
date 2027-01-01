@@ -61,15 +61,8 @@ private constructor(
     override fun close() = opened.close()
 
     companion object {
-        /** Null when there is no such folder or it cannot be opened. */
-        fun at(path: String, shell: ShellIdentity): DeviceFolder? =
-            shell.reaching(path) {
-                try {
-                    DeviceFolder(opened(path, 0), path, shell)
-                } catch (_: ErrnoException) {
-                    null
-                }
-            }
+        /** @param path where [held] lies. */
+        fun of(held: HeldPath, path: String, shell: ShellIdentity) = DeviceFolder(opened(held.at, 0), path, shell)
 
         fun opened(path: String, flags: Int): ParcelFileDescriptor {
             val folder =

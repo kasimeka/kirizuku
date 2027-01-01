@@ -13,6 +13,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import kotlin.concurrent.thread
+import moe.shizuku.manager.BuildConfig
 
 /**
  * The other side of [IPrivilegedFiles], running in a process Shizuku started for this app.
@@ -27,7 +28,8 @@ import kotlin.concurrent.thread
  * is denied on it - and nothing in this class pretends otherwise; a refusal comes back as the platform's own exception.
  *
  * With a server that runs as root it is root, except in the shell's own folders: an app that may use ADB but not root
- * can put a link there, and would have root write where it leads.
+ * can put a link there, and would have root write where it leads. Elsewhere root changes nothing through a link that
+ * another app may have made, see [HeldPath], and never touches what [PrivatePaths] names, whoever asks.
  *
  * Read and write are both offered because an fd is an fd: the transport decides what may be opened, and the screens
  * that offer it decide what a person can reach. Milestone one only reads.
@@ -40,10 +42,64 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
 
     @Suppress("UNUSED_PARAMETER") constructor(context: Context) : this()
 
+    private val private = PrivatePaths(BuildConfig.APPLICATION_ID)
+
     private fun <T> reaching(vararg paths: String, work: () -> T): T = shell.reaching(*paths, work = work)
 
+    /** A binder carries few exceptions to its caller, and this is one. */
+    private fun <T> answering(path: String, work: () -> T): T =
+        try {
+            work()
+        } catch (e: ErrnoException) {
+            throw IllegalStateException("$path: ${e.message}", e)
+        } catch (e: IOException) {
+            throw IllegalStateException(e.message ?: "$path cannot be reached", e)
+        }
+
+    private fun requireShared(path: String) {
+        if (private.covers(path)) throw SecurityException("$path belongs to this app")
+    }
+
+    private fun <T> HeldPath.shared(work: (HeldPath) -> T): T = use {
+        requireShared(it.real)
+        work(it)
+    }
+
+    /** Does [work] on the entry [path] itself, link or not, in the folder that was looked at. */
+    private fun <T> entry(path: String, isWhole: Boolean = false, work: (at: String) -> T): T {
+        val name = File(path).name
+        val parent = FsPath.parentOf(path)
+        check(parent != null && name != "." && name != "..") { "$path names no entry of a folder" }
+        return HeldPath.forChange(parent).shared { folder ->
+            val real = FsPath.join(folder.real, name)
+            requireShared(real)
+            if (isWhole && private.liesAround(real)) throw SecurityException("$path holds the data of this app")
+            work("${folder.at}/$name")
+        }
+    }
+
     override fun open(path: String, mode: Int): ParcelFileDescriptor =
-        reaching(path) { ParcelFileDescriptor.open(File(path), mode) }
+        reaching(path) { answering(path) { if (mode.isReading) opened(path, mode) else openedForChange(path, mode) } }
+
+    private val Int.isReading
+        get() = this and ParcelFileDescriptor.MODE_READ_WRITE == ParcelFileDescriptor.MODE_READ_ONLY
+
+    private fun opened(path: String, mode: Int) =
+        HeldPath.following(path).shared { ParcelFileDescriptor.open(File(it.at), mode) }
+
+    private fun openedForChange(path: String, mode: Int): ParcelFileDescriptor {
+        val held =
+            try {
+                HeldPath.forChange(path)
+            } catch (e: ErrnoException) {
+                if (!e.meansAbsent || mode and ParcelFileDescriptor.MODE_CREATE == 0) throw e
+                entry(path) { Os.close(Os.open(it, NEW_FILE, OPENED_FILE_MODE)) }
+                HeldPath.forChange(path)
+            }
+        return held.shared {
+            ParcelFileDescriptor.open(File(it.at), mode and ParcelFileDescriptor.MODE_CREATE.inv())
+        }
+    }
 
     /**
      * `sh -c`, with the two streams merged.
@@ -76,7 +132,7 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
         // the app is not sorting several hundred records it just paid a binder call for.
         val sorted =
             reaching(path) {
-                val entries = File(path).listFiles() ?: error("cannot read the folder $path")
+                val entries = namesIn(path).map { File(path, it) }
                 entries.sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() })
             }
 
@@ -93,15 +149,21 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
     }
 
     override fun listRich(path: String, maxEntries: Int): ParcelFileDescriptor {
-        val names = reaching(path) { File(path).list() } ?: error("cannot read the folder $path")
+        val names = reaching(path) { namesIn(path) }
         val base = if (path.endsWith("/")) path else "$path/"
         val marker = if (names.size > maxEntries) sequenceOf(TRUNCATED_MARKER) else emptySequence()
         val records = names.asSequence().take(maxEntries).map { name -> formatRichEntry(name, base + name) }
         return streamed(path, records + marker) { it }
     }
 
+    private fun namesIn(path: String): Array<String> =
+        answering(path) {
+            HeldPath.following(path).shared { File(it.at).list() } ?: error("cannot read the folder $path")
+        }
+
     override fun search(root: String, text: String, showHidden: Boolean, ownPackage: String): ParcelFileDescriptor {
         val query = FileQuery(root, text, showHidden)
+        reaching(root) { answering(root) { HeldPath.following(root).shared {} } }
         val private = PrivatePaths(ownPackage)
         return piped(root) { out ->
             var flushedAtNanos = System.nanoTime()
@@ -156,6 +218,7 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
 
     override fun statRich(path: String): String? =
         try {
+            requireShared(path)
             reaching(path) { formatRichRecord(File(path).name.ifEmpty { path }, path, Os.lstat(path)) }
         } catch (e: ErrnoException) {
             // One of the few exceptions that a binder carries to its caller.
@@ -164,18 +227,19 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
         }
 
     override fun createFile(path: String): Boolean {
-        val flags = OsConstants.O_CREAT or OsConstants.O_EXCL or OsConstants.O_WRONLY
-        Os.close(reaching(path) { Os.open(path, flags, DEFAULT_FILE_MODE) })
+        reaching(path) { answering(path) { entry(path) { Os.close(Os.open(it, NEW_FILE, DEFAULT_FILE_MODE)) } } }
         return true
     }
 
     override fun chmod(path: String, mode: Int): Boolean {
-        reaching(path) { Os.chmod(path, mode and MODE_BITS_MASK) }
+        reaching(path) {
+            answering(path) { HeldPath.forChange(path).shared { Os.chmod(it.at, mode and MODE_BITS_MASK) } }
+        }
         return true
     }
 
     override fun chown(path: String, uid: Int, gid: Int): Boolean {
-        reaching(path) { Os.lchown(path, uid, gid) }
+        reaching(path) { answering(path) { entry(path) { Os.lchown(it, uid, gid) } } }
         return true
     }
 
@@ -234,11 +298,23 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
 
     override fun mkdir(path: String): Boolean =
         reaching(path) {
-            val file = File(path)
-            file.isDirectory || file.mkdirs()
+            answering(path) { makeFolder(path) }
+            true
         }
 
-    override fun rename(from: String, to: String): Boolean = reaching(from, to) { File(from).renameTo(File(to)) }
+    private fun makeFolder(path: String) {
+        if (File(path).isDirectory) return
+        FsPath.parentOf(path)?.let(::makeFolder)
+        entry(path) { Os.mkdir(it, NEW_FOLDER_MODE) }
+    }
+
+    override fun rename(from: String, to: String): Boolean =
+        reaching(from, to) {
+            answering(from) { entry(from, isWhole = true) { old -> entry(to) { new -> renamed(old, new) } } }
+        }
+
+    /** False is an answer: what cannot be renamed to another filesystem is copied. */
+    private fun renamed(from: String, to: String): Boolean = File(from).renameTo(File(to))
 
     /**
      * Deletes, deepest first.
@@ -248,14 +324,19 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
      * went.
      */
     override fun delete(path: String, recursive: Boolean): Boolean {
-        val entry = File(path).absoluteFile
-        return if (recursive) deleteTree(entry) else reaching(path) { entry.delete() }
-    }
-
-    private fun deleteTree(entry: File): Boolean {
+        val name = File(path).name
         // Nothing holds the root folder.
-        val parent = entry.parent ?: return false
-        return DeviceFolder.at(parent, shell)?.use { it.deleteTree(entry.name) } ?: false
+        val parent = FsPath.parentOf(path) ?: return false
+        if (!recursive) return reaching(path) { answering(path) { entry(path, isWhole = true) { File(it).delete() } } }
+        // Closed by what was opened from it: each step below it is taken as whom its own path allows.
+        val folder =
+            reaching(path) {
+                answering(path) {
+                    entry(path, isWhole = true) {}
+                    HeldPath.forChange(parent).shared { DeviceFolder.of(it, it.real, shell) }
+                }
+            }
+        return folder.use { it.deleteTree(name) }
     }
 
     /**
@@ -274,12 +355,18 @@ class PrivilegedFilesService internal constructor(private val shell: ShellIdenti
         /** Well under the binder's reply limit, so a long error cannot fail the call itself. */
         const val MAX_MESSAGE = 16 * 1024
         const val DEFAULT_FILE_MODE = 420 // 0644
+        /** What [ParcelFileDescriptor.open] gives a file that it makes. */
+        const val OPENED_FILE_MODE = 504 // 0770
+        const val NEW_FOLDER_MODE = 511 // 0777
         const val MODE_BITS_MASK = 4095 // 07777
         const val SELINUX_XATTR = "security.selinux"
         const val TRUNCATED_MARKER = "#TRUNCATED"
 
         /** A search shows what it has this often. */
         const val SEARCH_FLUSH_NANOS = 100_000_000L
+
+        /** Never a file that is there, nor one that a link leads to. */
+        val NEW_FILE = OsConstants.O_CREAT or OsConstants.O_EXCL or OsConstants.O_WRONLY
 
         const val KIND_REGULAR = "regular_file"
         const val KIND_DIRECTORY = "directory"

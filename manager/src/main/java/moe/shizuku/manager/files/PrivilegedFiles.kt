@@ -9,6 +9,7 @@ import android.os.RemoteException
 import android.util.Base64
 import java.io.File
 import java.io.IOException
+import java.nio.file.AccessDeniedException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import moe.shizuku.manager.BuildConfig
@@ -194,6 +195,8 @@ object PrivilegedFiles {
             // Not retried: the command may already have run.
             connection.drop(connected.asBinder())
             throw IOException("the privileged file service disconnected", e)
+        } catch (e: SecurityException) {
+            throw AccessDeniedException(null, null, e.message).apply { initCause(e) }
         } catch (e: IllegalStateException) {
             throw IOException(e.message ?: "the privileged file service refused", e)
         }
