@@ -823,8 +823,9 @@
     <string name="app_action_clear_data_note">Deletes its files, settings, and accounts.</string>
     <string name="app_action_uninstall">Uninstall for this user</string>
     <string name="app_action_uninstall_note">Removes the app but keeps its data.</string>
-    <string name="app_action_restore">Restore system app</string>
-    <string name="app_action_restore_note">Restores a removed system app for this user.</string>
+    <string name="app_action_restore">Restore app</string>
+    <string name="app_only_data_left">Only the data of this app is left. Install the app again to use it.</string>
+    <string name="app_action_restore_note">Brings the removed app back for this user.</string>
     <string name="app_section_data">App data</string>
     <string name="app_data_note">Exports OBB and Android/data. Internal app data cannot be read over ADB and is not included.</string>
     <string name="app_data_needs_shizuku">Start Shizuku to export or import app data.</string>

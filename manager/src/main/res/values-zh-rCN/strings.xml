@@ -808,8 +808,9 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="app_action_clear_data_note">删除其文件、设置和账号。</string>
     <string name="app_action_uninstall">为此用户卸载</string>
     <string name="app_action_uninstall_note">移除应用，但保留其数据。</string>
-    <string name="app_action_restore">恢复系统应用</string>
-    <string name="app_action_restore_note">为此用户恢复已移除的系统应用。</string>
+    <string name="app_action_restore">恢复应用</string>
+    <string name="app_only_data_left">此应用仅剩数据。重新安装该应用即可使用。</string>
+    <string name="app_action_restore_note">为此用户恢复已移除的应用。</string>
     <string name="app_section_data">应用数据</string>
     <string name="app_data_note">导出 OBB 和 Android/data。应用内部数据无法通过 ADB 读取，不包含在内。</string>
     <string name="app_data_needs_shizuku">启动 Shizuku 以导出或导入应用数据。</string>

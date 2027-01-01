@@ -123,6 +123,17 @@ enum class StandbyBucket(
     }
 }
 
+/** What one user has of an app that Android knows. */
+enum class Presence {
+    INSTALLED,
+
+    /** Gone for this user, and the phone still has the app: one of the system, or another user's. */
+    RESTORABLE,
+
+    /** Uninstalled with its data kept; only installing the app anew brings it back. */
+    DATA_ONLY,
+}
+
 data class AppDetail(
     val packageName: String,
     val label: String,
@@ -138,7 +149,7 @@ data class AppDetail(
     val debuggable: Boolean,
     val backupAllowed: Boolean,
     val systemApp: Boolean,
-    val uninstalled: Boolean,
+    val presence: Presence,
     val suspended: Boolean,
     val enabled: Boolean,
     val firstInstall: Long,
@@ -193,8 +204,13 @@ enum class Freeze(val id: String) {
     DISABLE("disable"),
 }
 
-/** Gone for its user. What is still on the phone keeps its record, which another user or a restore may need. */
-internal fun ApplicationInfo?.isRemoved(): Boolean = this == null || flags and ApplicationInfo.FLAG_INSTALLED == 0
+/** Android names no APK in the record of an app that it has the data of alone. */
+internal fun presenceOf(app: ApplicationInfo?): Presence =
+    when {
+        app?.sourceDir == null -> Presence.DATA_ONLY
+        app.flags and ApplicationInfo.FLAG_INSTALLED == 0 -> Presence.RESTORABLE
+        else -> Presence.INSTALLED
+    }
 
 object PackageTools {
 
@@ -230,7 +246,7 @@ object PackageTools {
             debuggable = ai.hasFlag(ApplicationInfo.FLAG_DEBUGGABLE),
             backupAllowed = ai.hasFlag(ApplicationInfo.FLAG_ALLOW_BACKUP),
             systemApp = ai.hasFlag(ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP),
-            uninstalled = ai.isRemoved(),
+            presence = presenceOf(ai),
             suspended = ai.hasFlag(ApplicationInfo.FLAG_SUSPENDED),
             enabled = ai?.enabled == true,
             firstInstall = info.firstInstallTime,
@@ -479,7 +495,10 @@ object PackageTools {
         return if (isSystemApp) removeThroughInstaller(context, app, keepsData, refusal) else AppChange.Refused(refusal)
     }
 
+    /** Not asked for where only data is left: some Androids mark such an app as installed, without its code. */
     fun restoreSystemApp(context: Context, app: UserPackage, shell: Shell = ShizukuShell): Boolean {
+        val record = InstalledPackages.one(context, app, PackageManager.MATCH_UNINSTALLED_PACKAGES)
+        if (presenceOf(record?.applicationInfo) == Presence.DATA_ONLY) return false
         shell.ok("pm install-existing ${app.shellArgs()}")
         return InstalledPackages.one(context, app, 0) != null
     }

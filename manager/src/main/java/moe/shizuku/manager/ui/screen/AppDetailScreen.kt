@@ -61,6 +61,7 @@ import moe.shizuku.manager.manage.AppOps
 import moe.shizuku.manager.manage.AppPermission
 import moe.shizuku.manager.manage.OpMode
 import moe.shizuku.manager.manage.PackageTools
+import moe.shizuku.manager.manage.Presence
 import moe.shizuku.manager.manage.RotationMode
 import moe.shizuku.manager.manage.RotationOverride
 import moe.shizuku.manager.manage.StandbyBucket
@@ -309,7 +310,7 @@ fun AppDetailScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenTopBar(BarTitle.Text(label), navigation = BarNavigation.Back(onBack)) {
             // The settings page opens this user's copy only.
-            if (loaded?.uninstalled != true && app.isOwn()) {
+            if ((loaded == null || loaded.presence == Presence.INSTALLED) && app.isOwn()) {
                 IconAction(
                     Icons.AutoMirrored.Filled.OpenInNew,
                     contentDescription = stringResource(R.string.app_info),
@@ -367,7 +368,8 @@ private fun AppDetailContent(
         rotationSection(app, state, enabled = running && !state.busy && rotationOn, rotationOn)
         actionsSection(app, state, enabled = running && !state.busy)
         // This app's file access reaches its own user's storage only.
-        if (!app.uninstalled && state.app.isOwn()) dataSection(running, busy = state.busy, onExport, onImport)
+        if (app.presence == Presence.INSTALLED && state.app.isOwn())
+            dataSection(running, busy = state.busy, onExport, onImport)
         batterySection(app, state, running)
         networkSection(app, state, running)
         item { DetailSectionHeader(R.string.app_section_info) }
@@ -391,7 +393,7 @@ private fun AppHeader(app: AppDetail, copy: UserPackage) {
     val line = copy.line()
     val status =
         when {
-            app.uninstalled -> R.string.manage_status_removed to ChipEmphasis.WARN
+            app.presence != Presence.INSTALLED -> R.string.manage_status_removed to ChipEmphasis.WARN
             app.suspended -> R.string.manage_status_suspended to ChipEmphasis.SOFT
             !app.enabled -> R.string.disabled to ChipEmphasis.SOFT
             app.systemApp -> R.string.system to ChipEmphasis.NONE
@@ -547,9 +549,13 @@ private fun PickerRow(
 
 private fun LazyListScope.actionsSection(app: AppDetail, state: AppDetailState, enabled: Boolean) {
     item { DetailSectionHeader(R.string.app_section_actions) }
+    if (app.presence == Presence.DATA_ONLY) {
+        item { NoteCard(R.string.app_only_data_left) }
+        return
+    }
     item {
         SegmentedColumn {
-            if (app.uninstalled) {
+            if (app.presence == Presence.RESTORABLE) {
                 item {
                     ActionRow(R.string.app_action_restore, R.string.app_action_restore_note, enabled) {
                         state.runAction(R.string.app_action_restore) {
