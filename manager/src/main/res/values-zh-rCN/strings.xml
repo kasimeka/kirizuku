@@ -78,6 +78,7 @@
 在下一个界面启用它，在“手动”下自行输入配对码，或授予一次权限：
 
 adb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS"</string>
+    <string name="dialog_adb_pairing_advanced_protection">如果手机开启了“高级保护”，Android 可能完全不允许该服务。此时请选择“手动”。</string>
     <string name="dialog_adb_pairing_accessibility_navigate">"请按以下步骤开始配对：
 - 进入“开发者选项”
 - 启用“USB 调试”和“无线调试”

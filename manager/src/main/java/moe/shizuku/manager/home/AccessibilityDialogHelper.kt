@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.os.Build
 import android.provider.Settings
 import android.text.Spannable
 import android.text.SpannableString
@@ -96,6 +97,10 @@ private fun Context.pairingEnableMessage(television: Boolean): CharSequence {
         // The installed name: a hidden copy differs from the build's.
         append(getString(R.string.dialog_adb_pairing_accessibility_enable, packageName))
         append("\n\n")
+        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.BAKLAVA) {
+            append(getString(R.string.dialog_adb_pairing_advanced_protection))
+            append("\n\n")
+        }
         if (television) {
             append(getString(R.string.dialog_adb_pairing_accessibility_permission_tv).replace("^1", command))
         } else {
