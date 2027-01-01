@@ -9,6 +9,7 @@ import java.net.Socket
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.authorization.AuthorizationManager
+import moe.shizuku.manager.authorization.RootGrants
 import moe.shizuku.manager.manage.CoreSwitch
 import moe.shizuku.manager.start.StartConfigPolicy.ServerKind
 import moe.shizuku.manager.utils.EnvironmentUtils
@@ -33,9 +34,11 @@ fun liveServerKind(): ServerKind {
     val binder = Shizuku.binder?.takeIf { it.pingBinder() } ?: return NOT_RUNNING
     val known = lastAsked?.takeIf { it.first == binder }?.second
     val power = known ?: AuthorizationManager.accessState()?.power?.also { lastAsked = binder to it }
-    // One that does not say is of a version from before root.
-    return StartConfigPolicy.serverKind(power ?: ServerPower.ADB)
+    return StartConfigPolicy.serverKind(power ?: unsaidPower(RootGrants.hasRootServer()))
 }
+
+/** One that does not say is of a version from before root, unless root handed it over and it only failed to answer. */
+internal fun unsaidPower(hasRootServer: Boolean): ServerPower = if (hasRootServer) ServerPower.ROOT else ServerPower.ADB
 
 /** The server that was asked last and its answer, which holds for as long as it runs. */
 @Volatile private var lastAsked: Pair<IBinder, ServerPower>? = null

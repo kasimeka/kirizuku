@@ -13,6 +13,7 @@ internal class SavedPermissions(managerPackage: String?, ownLevel: PowerLevel, a
 
     init {
         // Before anybody is served.
+        root?.let(::takeRevoked)
         root?.decided()?.keys?.forEach { uid ->
             when (decisions(uid).rootAtStart(adb.isKnown)) {
                 STANDS -> Unit
@@ -20,6 +21,13 @@ internal class SavedPermissions(managerPackage: String?, ownLevel: PowerLevel, a
                 TAKEN_AWAY -> root.update(uid, emptyList(), PermissionFlags.MASK_PERMISSION, 0)
             }
         }
+    }
+
+    private fun takeRevoked(root: ShizukuConfigManager) {
+        RevokedRoot.read().forEach { root.update(it, emptyList(), PermissionFlags.MASK_PERMISSION, 0) }
+        root.flush()
+        // A file that could not be read or written may still allow them, for the next start.
+        if (root.isKnown && root.isSaved) RevokedRoot.forget()
     }
 
     /** Those that the server goes by. */

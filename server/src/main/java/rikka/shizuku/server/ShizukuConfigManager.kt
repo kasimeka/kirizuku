@@ -36,6 +36,9 @@ internal class ShizukuConfigManager(managerPackage: String?, val level: PowerLev
     /** Changed since the file was written. */
     private var isDirty = false
 
+    val isSaved: Boolean
+        @Synchronized get() = !isDirty
+
     /** Per-boot kernel UUID; changes on every reboot so persisted timed leases fail closed across reboots. */
     val bootId: BootId? = readKernelBootId()
 

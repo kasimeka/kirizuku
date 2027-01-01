@@ -89,13 +89,20 @@ internal fun Map<Int, RootChoice>.untold(packagesNow: Map<Int, Set<String>>): Ma
 internal fun Map<Int, RootChoice>.allowed(packagesNow: Map<Int, Set<String>>): Set<Int> =
     filter { (uid, choice) -> choice.isAllowed && choice.fits(packagesNow[uid].orEmpty()) }.keys
 
-/** What is kept once a server that runs as root was told what it took, and has [allowed] these for good. */
+/**
+ * What is kept once a server that runs as root was told what it took, and has [allowed] these for good. Nothing changes
+ * for the users that [packagesNow] has no app of: Shizuku does not serve them, so their apps were not listed.
+ */
 internal fun Map<Int, RootChoice>.settled(
     allowed: Set<Int>,
     packagesNow: Map<Int, Set<String>>,
-): Map<Int, RootChoice> =
-    allowed.associateWith { RootChoice(isAllowed = true, packagesNow[it].orEmpty(), isTold = true) } +
-        untold(packagesNow).filterNot { (uid, choice) -> choice.isAllowed && uid in allowed }
+): Map<Int, RootChoice> {
+    val listed = packagesNow.keys.map(UserId::ofUid).toSet()
+    val notListed = filter { (uid, choice) -> UserId.ofUid(uid) !in listed && (!choice.isTold || uid in allowed) }
+    return allowed.associateWith { RootChoice(isAllowed = true, packagesNow[it].orEmpty(), isTold = true) } +
+        untold(packagesNow).filterNot { (uid, choice) -> choice.isAllowed && uid in allowed } +
+        notListed
+}
 
 /** Those that the server took; what one that is not root's took is as good as untold. */
 internal fun Map<Int, RootChoice>.taken(tell: (Int, Boolean) -> Boolean, isRoots: () -> Boolean): Map<Int, RootChoice> =
@@ -123,6 +130,9 @@ internal object RootGrants {
             if (state == ShizukuStateMachine.State.RUNNING) thread(name = "root-grants") { sync() }
         }
     }
+
+    /** Who lost root, and no server that runs as root knows yet. */
+    fun takenUntold(): Set<Int> = read().filterValues { !it.isTold && !it.isAllowed }.keys
 
     fun hasRootServer(): Boolean = rootServer.isBehind(Shizuku.binder)
 

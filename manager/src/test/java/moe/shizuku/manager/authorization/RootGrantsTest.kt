@@ -54,6 +54,14 @@ class RootGrantsTest {
     }
 
     @Test
+    fun `the choices of a user whose apps were not listed stay`() {
+        val told = yes.copy(isTold = true)
+        val choices = mapOf(1_010_001 to yes, 1_010_002 to no, 1_010_003 to told, 1_010_004 to told)
+        val kept = choices.settled(allowed = setOf(1_010_003), packagesNow = mapOf(10_001 to setOf("a.app")))
+        assertEquals(choices - 1_010_004, kept)
+    }
+
+    @Test
     fun `what a server took that is not root's is told to the next one`() {
         val choices = mapOf(1 to no, 2 to signed)
         assertEquals(choices, choices.taken(tell = { _, _ -> true }, isRoots = { true }))

@@ -6,10 +6,30 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import rikka.shizuku.server.RevokedRoot
+import rikka.shizuku.server.ServerPower
 
 class RootFailureTest {
     private fun ended(fatal: StarterFatal? = null, serverEnded: Boolean = false) =
         RootRun.Ended(spoke = true, fatal, serverEnded)
+
+    @Test
+    fun `who lost root is left for the server before it starts`() {
+        assertEquals(
+            "{ echo 10123 1010145 > /data/adb/kirizuku.revoked; } 2>/dev/null; starter --drop",
+            rootStart("starter", drop = true, lostRoot = setOf(10_123, 1_010_145)),
+        )
+        assertEquals(
+            "{ rm -f /data/adb/kirizuku.revoked; } 2>/dev/null; starter",
+            rootStart("starter", drop = false, lostRoot = emptySet()),
+        )
+        assertEquals(setOf(10_123, 1_010_145), RevokedRoot.parse("10123 1010145\n"))
+        assertEquals(emptySet<Int>(), RevokedRoot.parse(""))
+    }
+
+    @Test
+    fun `a root server that does not answer is still taken for one`() =
+        assertEquals(listOf(ServerPower.ROOT, ServerPower.ADB), listOf(true, false).map(::unsaidPower))
 
     @Test
     fun `a phone whose root is gone is told apart from one that never had it`() {
