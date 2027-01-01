@@ -597,7 +597,7 @@ private constructor(
             ServerConstants.BINDER_TRANSACTION_SET_TEMPORARY_GRANT -> onSetTemporaryGrant(data, reply)
             ServerConstants.BINDER_TRANSACTION_GET_TEMPORARY_GRANTS -> onGetTemporaryGrants(data, reply)
             ServerConstants.BINDER_TRANSACTION_CREATE_LIGHT_LAYER -> onCreateLightLayer(data, reply)
-            ServerConstants.BINDER_TRANSACTION_EXIT_WITH_MANAGER -> onExitWithManager(data)
+            ServerConstants.BINDER_TRANSACTION_EXIT_AND_END -> onExitAndEnd(data)
             ServerConstants.BINDER_TRANSACTION_GET_LEVEL_GRANTS -> onGetLevelGrants(data, reply)
             ServerConstants.BINDER_TRANSACTION_SET_LEVEL_GRANT -> onSetLevelGrant(data, reply)
             else -> onAccessTransact(code, data, reply)
@@ -660,16 +660,17 @@ private constructor(
     }
 
     /** The manager's alone; anyone else's call fails. */
-    private fun onExitWithManager(data: Parcel): Boolean {
+    private fun onExitAndEnd(data: Parcel): Boolean {
         data.enforceInterface(Protocol.DESCRIPTOR)
         val caller = Binder.getCallingUid()
         if (!isManagerAppId(caller)) return false
+        val endsManager = data.readInt() == 1
         val switches =
             listOf("adb_enabled", "adb_wifi_enabled").filter {
                 data.readInt() == 1
             }
         val _ = Binder.clearCallingIdentity()
-        ActivityManagerApis.forceStopPackageNoThrow(manager, Uids.userId(caller))
+        if (endsManager) ActivityManagerApis.forceStopPackageNoThrow(manager, Uids.userId(caller))
         // Last, as adbd may take this process with it.
         switches.forEach { turnOff(it) }
         exit()

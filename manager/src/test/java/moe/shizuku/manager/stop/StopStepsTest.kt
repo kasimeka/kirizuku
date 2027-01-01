@@ -153,22 +153,22 @@ class StopStepsTest {
         assertEquals(StopMark.STOP, phone.mark)
     }
 
+    private val last = LastWishes(endsManager = false, SwitchesOff(usbDebugging = true, wirelessDebugging = false))
+
     @Test
-    fun `Harakiri sends a server away that does not know it`() {
-        val calls = mutableListOf<String>()
-        sendServerAway(StopMark.HARAKIRI, exit = { calls += "exit" }) {
-            calls += "with manager"
-            throw UnknownToServerException(0)
-        }
-        assertEquals(listOf("with manager", "exit"), calls)
+    fun `a server turns the switches off itself as it goes`() {
+        val calls = mutableListOf<Any>()
+        sendServerAway(last, exit = { calls += "exit" }) { calls += it }
+        assertEquals(listOf<Any>(last), calls)
     }
 
     @Test
-    fun `each stop makes its own call`() {
-        val calls = mutableListOf<String>()
-        listOf(StopMark.STOP, StopMark.HARAKIRI).forEach { mark ->
-            sendServerAway(mark, exit = { calls += "exit" }) { calls += "with manager" }
+    fun `a server from before an update is sent away too`() {
+        val calls = mutableListOf<Any>()
+        sendServerAway(last, exit = { calls += "exit" }) {
+            calls += it
+            throw UnknownToServerException(0)
         }
-        assertEquals(listOf("exit", "with manager"), calls)
+        assertEquals(listOf(last, "exit"), calls)
     }
 }

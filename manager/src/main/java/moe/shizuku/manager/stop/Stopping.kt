@@ -144,28 +144,31 @@ private class AndroidStopSteps(private val context: Context, private val byUser:
 
 /** Tells the server to go, and after Harakiri to end this app with it: only the shell may force-stop one. */
 internal fun sendServerAway() {
-    sendServerAway(ShizukuSettings.getStopMark(), exit = ShizukuManager::exit, exitWithManager = ::exitWithManager)
+    val last = LastWishes(endsManager = ShizukuSettings.getStopMark() == StopMark.HARAKIRI, switchesOffAfterStop())
+    sendServerAway(last, exit = ShizukuManager::exit, exitAndEnd = ::exitAndEnd)
 }
 
-internal fun sendServerAway(mark: StopMark, exit: () -> Unit, exitWithManager: () -> Unit) {
-    if (mark != StopMark.HARAKIRI) return exit()
+/** What a server does before it exits: there is nobody left to do it afterwards, or Android refuses them. */
+internal data class LastWishes(val endsManager: Boolean, val switchesOff: SwitchesOff)
+
+internal fun sendServerAway(last: LastWishes, exit: () -> Unit, exitAndEnd: (LastWishes) -> Unit) {
     try {
-        exitWithManager()
+        exitAndEnd(last)
     } catch (_: UnknownToServerException) {
-        // Kirizuku then ends itself, once the server is gone.
+        // Kirizuku then does these itself, as far as it can, once the server is gone.
         exit()
     } catch (_: RemoteException) {
         // The server was gone before the reply.
     }
 }
 
-private fun exitWithManager() {
-    val switches = switchesOffAfterStop()
+private fun exitAndEnd(last: LastWishes) {
     serverTransact(
-        ServerConstants.BINDER_TRANSACTION_EXIT_WITH_MANAGER,
+        ServerConstants.BINDER_TRANSACTION_EXIT_AND_END,
         {
-            writeInt(if (switches.usbDebugging) 1 else 0)
-            writeInt(if (switches.wirelessDebugging) 1 else 0)
+            listOf(last.endsManager, last.switchesOff.usbDebugging, last.switchesOff.wirelessDebugging).forEach {
+                writeInt(if (it) 1 else 0)
+            }
         },
     ) {}
 }

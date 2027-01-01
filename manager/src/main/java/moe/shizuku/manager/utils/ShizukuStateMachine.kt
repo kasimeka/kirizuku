@@ -154,7 +154,8 @@ object ShizukuStateMachine {
             }
         }
         if (oldState in LEAVING && newState == STOPPED) {
-            disableDebuggingTogglesIfAsked()
+            // Not on main, where neither the server nor root is asked. A server that went by itself did not do it.
+            val _ = afterStartScope.launch { disableDebuggingTogglesIfAsked() }
         }
 
         // The recorded transport is kept: a transient STOPPED mid-start would report a running server as Unknown.

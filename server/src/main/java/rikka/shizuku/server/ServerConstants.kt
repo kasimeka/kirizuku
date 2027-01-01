@@ -46,10 +46,10 @@ object ServerConstants {
     const val BINDER_TRANSACTION_CREATE_LIGHT_LAYER = 10009
 
     /**
-     * Manager only: force-stops the manager of the caller's user, then exits. Two ints, 1 to turn USB debugging and
-     * wireless debugging off in between, which the manager is no longer there to do. No reply.
+     * Manager only: exits. Three ints, 1 to do so first: force-stop the manager of the caller's user, turn USB
+     * debugging off, turn wireless debugging off. Android may refuse the manager the last two. No reply.
      */
-    const val BINDER_TRANSACTION_EXIT_WITH_MANAGER = 10010
+    const val BINDER_TRANSACTION_EXIT_AND_END = 10010
 
     /**
      * Manager only: a [PowerLevel.wire]; replies with (IntArray uids, IntArray flags) of the apps decided on at that
