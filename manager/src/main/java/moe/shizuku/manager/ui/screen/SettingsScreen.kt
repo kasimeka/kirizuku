@@ -99,6 +99,8 @@ import com.materialkolor.PaletteStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.R
@@ -113,10 +115,11 @@ import moe.shizuku.manager.settings.BugReportDialogActivity
 import moe.shizuku.manager.settings.message
 import moe.shizuku.manager.start.AdbEnvironment
 import moe.shizuku.manager.start.AdbPortPersistence
+import moe.shizuku.manager.start.askedAdbEnvironment
+import moe.shizuku.manager.start.assumedAdbEnvironment
 import moe.shizuku.manager.start.canWriteSecureSettings
 import moe.shizuku.manager.start.changeAdbWithoutDeveloperOptions
 import moe.shizuku.manager.start.chooseStartMethod
-import moe.shizuku.manager.start.liveAdbEnvironment
 import moe.shizuku.manager.start.startMethodLabelRes
 import moe.shizuku.manager.start.tcpModeRuleFor
 import moe.shizuku.manager.start.turnOffTcpMode
@@ -324,10 +327,14 @@ private class SettingsState(private val context: Context, val scope: CoroutineSc
     // Granted behind this screen's back (a running server grants it, so does `pm grant`), so re-read on resume.
     var writeSecureSettings by mutableStateOf(context.canWriteSecureSettings())
 
-    var liveEnvironment by mutableStateOf(context.liveAdbEnvironment())
+    private var liveEnvironment by mutableStateOf(context.assumedAdbEnvironment())
+    private val reading = Mutex()
 
     fun readLive() {
-        liveEnvironment = context.liveAdbEnvironment()
+        scope.launch {
+            // One after another, so that the last answer is the latest.
+            reading.withLock { liveEnvironment = withContext(Dispatchers.IO) { context.askedAdbEnvironment() } }
+        }
     }
 
     fun cutsRunningServer(off: AdbEnvironment.Event): Boolean = ShizukuStops in liveEnvironment.lossesFrom(off)

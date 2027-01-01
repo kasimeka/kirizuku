@@ -68,7 +68,7 @@ fun planPostStartToggles(input: PostStartInput): PostStartPlan {
 fun applyPostStartToggles(context: Context) {
     val appContext = context.applicationContext
     try {
-        val environment = appContext.liveAdbEnvironment()
+        val environment = appContext.askedAdbEnvironment()
         val method = if (environment.server == ADB) ShizukuSettings.getStartMethod() else StartMethod.ROOT
         val plan =
             planPostStartToggles(

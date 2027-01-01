@@ -18,7 +18,8 @@ import moe.shizuku.manager.log.Opened
 import moe.shizuku.manager.log.PackageName
 import moe.shizuku.manager.start.AdbEnvironment
 import moe.shizuku.manager.start.SettingTable
-import moe.shizuku.manager.start.liveAdbEnvironment
+import moe.shizuku.manager.start.askedAdbEnvironment
+import moe.shizuku.manager.start.assumedAdbEnvironment
 import moe.shizuku.manager.start.writeSetting
 import moe.shizuku.manager.storage.Keeping
 import moe.shizuku.manager.storage.KeyRule
@@ -362,19 +363,14 @@ object Hiding {
 
     fun carriesSession(signal: Signal): Boolean =
         !HidingForeground.hasUsageAccess() &&
-            hidingStopsShizuku(signal) { ShizukuApplication.application.liveAdbEnvironment() }
+            hidingStopsShizuku(signal) { ShizukuApplication.application.assumedAdbEnvironment() }
 
     /** As [carriesSession], where a switch counts as on only when the server says so, as the app may not read it. */
     private fun endsServer(key: SettingKey, value: String?): Boolean =
         value == key.hidden &&
             Signal.entries.any { signal ->
                 key in signal.keys &&
-                    hidingStopsShizuku(signal) {
-                        ShizukuApplication.application.liveAdbEnvironment(
-                            usbDebugging = CoreSwitch.USB_DEBUGGING.isOn() == true,
-                            wirelessDebugging = CoreSwitch.WIRELESS_DEBUGGING.isOn() == true,
-                        )
-                    }
+                    hidingStopsShizuku(signal) { ShizukuApplication.application.askedAdbEnvironment() }
             }
 
     fun isListed(app: UserPackage): Boolean =

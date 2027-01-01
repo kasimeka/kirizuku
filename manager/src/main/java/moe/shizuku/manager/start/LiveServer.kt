@@ -9,6 +9,7 @@ import java.net.Socket
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.authorization.AuthorizationManager
+import moe.shizuku.manager.manage.CoreSwitch
 import moe.shizuku.manager.start.StartConfigPolicy.ServerKind
 import moe.shizuku.manager.utils.EnvironmentUtils
 import rikka.shizuku.Shizuku
@@ -40,20 +41,34 @@ fun liveServerKind(): ServerKind {
 @Volatile private var lastAsked: Pair<IBinder, ServerPower>? = null
 
 /**
- * The ADB environment as the phone has it now. The two switches can be passed in by a caller that already watches them
- * (the home screen's buttons). Wi-Fi counts as connected only while the radio reads enabled as well: a restart runs the
- * moment Wi-Fi is switched off, while the connection still reads as up and the radio already reads disabling.
+ * The ADB environment as the phone has it now, but for the two switches, which Android may hide. Wi-Fi counts as
+ * connected only while the radio reads enabled as well: a restart runs the moment Wi-Fi is switched off, while the
+ * connection still reads as up and the radio already reads disabling.
  */
-fun Context.liveAdbEnvironment(
-    usbDebugging: Boolean = EnvironmentUtils.usbDebuggingState().mayBeOn,
-    wirelessDebugging: Boolean = EnvironmentUtils.wirelessDebuggingState().mayBeOn,
-): AdbEnvironment =
+fun Context.liveAdbEnvironment(usbDebugging: Boolean, wirelessDebugging: Boolean): AdbEnvironment =
     AdbEnvironment(
         usbDebugging = usbDebugging,
         wirelessDebugging = wirelessDebugging,
         tcpPort = AdbEnvironment.TcpPort.of(EnvironmentUtils.getAdbTcpPort()),
         server = liveServerKind(),
     )
+
+/** With a switch that Android hides taken for on. For the main thread, where nobody else can be asked. */
+fun Context.assumedAdbEnvironment(): AdbEnvironment =
+    liveAdbEnvironment(
+        EnvironmentUtils.usbDebuggingState().mayBeOn,
+        EnvironmentUtils.wirelessDebuggingState().mayBeOn,
+    )
+
+/** With the server asked about a switch that Android hides. Blocking. */
+fun Context.askedAdbEnvironment(): AdbEnvironment =
+    liveAdbEnvironment(
+        keepsAdbdUp(CoreSwitch.USB_DEBUGGING.isOn()),
+        keepsAdbdUp(CoreSwitch.WIRELESS_DEBUGGING.isOn()),
+    )
+
+/** A switch that nobody could read is not one to rely on. */
+internal fun keepsAdbdUp(isOn: Boolean?): Boolean = isOn == true
 
 /**
  * Asks a server that runs as root to leave, for one of the shell's to take its place: the shell cannot end it, and

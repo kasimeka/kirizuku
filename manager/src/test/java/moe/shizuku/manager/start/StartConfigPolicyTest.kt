@@ -125,6 +125,11 @@ class StartConfigPolicyTest {
 
         assertEquals(StartConfigPolicy.UsbAfterStart.TURN_OFF, decide())
         assertEquals(StartConfigPolicy.UsbAfterStart.KEEP_ONLY_SWITCH, decide(wirelessOn = false))
+        assertEquals(
+            "nobody can tell whether wireless debugging is on",
+            StartConfigPolicy.UsbAfterStart.KEEP_ONLY_SWITCH,
+            decide(wirelessOn = keepsAdbdUp(null)),
+        )
         assertEquals(StartConfigPolicy.UsbAfterStart.KEEP_UNTIL_UNLOCK, decide(unlocked = false))
         assertEquals(StartConfigPolicy.UsbAfterStart.LEAVE, decide(usbOn = false))
         assertEquals(
