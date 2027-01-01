@@ -77,11 +77,12 @@ object InstalledPackages {
         )
 
     /**
-     * Launchable in any of [users]; null only when no user's query answered, which is always without a shell.
-     * `getLaunchIntentForPackage` is blind to invisible packages, which would read as hidden.
+     * What each of [users] can launch, without those whose query failed: all of them without a shell, and a profile
+     * whose owner blocks debugging. `getLaunchIntentForPackage` is blind to invisible packages, which would read as
+     * hidden.
      */
-    fun launchableIn(users: Collection<UserId>): Set<String>? =
-        users.mapNotNull(::launchableFor).takeIf { it.isNotEmpty() }?.flatten()?.toSet()
+    fun launchableByUser(users: Collection<UserId>): Map<UserId, Set<String>> =
+        users.mapNotNull { user -> launchableFor(user)?.let { user to it } }.toMap()
 
     /** Always with `--user`: without it the query answers for the foreground user, not this app's when in a profile. */
     private fun launchableFor(user: UserId): Set<String>? {
@@ -107,14 +108,21 @@ object InstalledPackages {
 
     /** By package: a list spanning users asks each user's launcher, so a work-only app is not read as hidden. */
     fun launcherless(context: Context, apps: List<PackageInfo>): Set<String> {
-        val users = apps.mapNotNullTo(mutableSetOf()) { it.userPackage()?.user }.ifEmpty { setOf(UserId.self()) }
-        val launchable = launchableIn(users)
-        if (launchable != null) {
-            return apps.filterNot { it.packageName in launchable }.map { it.packageName }.toSet()
-        }
+        val copies = apps.map { it.userPackageOrOwn() }
+        val launchable = launchableByUser(copies.mapTo(mutableSetOf()) { it.user })
+        if (launchable.isNotEmpty()) return launcherlessAmong(copies, launchable)
 
         val pm = context.packageManager
         // A failed question is not read as hidden.
         return apps.filter { launchableLocally(pm, it.packageName) == false }.map { it.packageName }.toSet()
     }
+}
+
+/**
+ * The packages that no user can launch, of those that a user with an answer in [launchable] has: an app that only an
+ * unanswered user has is not read as hidden.
+ */
+internal fun launcherlessAmong(copies: List<UserPackage>, launchable: Map<UserId, Set<String>>): Set<String> {
+    val launched = launchable.values.flatMapTo(HashSet()) { it }
+    return copies.filter { it.user in launchable }.mapTo(HashSet()) { it.packageName } - launched
 }

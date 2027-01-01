@@ -54,12 +54,13 @@ object UserApps {
      */
     fun launchablePerPackage(context: Context): List<SharedApp> {
         val all = installed(context, 0)
-        val users = all.mapNotNullTo(mutableSetOf()) { it.userPackage()?.user }
-        val launchable = InstalledPackages.launchableIn(users)
+        val copies = all.map { it.userPackageOrOwn() }
+        val launchable = InstalledPackages.launchableByUser(copies.mapTo(mutableSetOf()) { it.user })
         val pm = context.packageManager
         val kept =
-            if (launchable != null) {
-                all.filter { it.packageName in launchable }
+            if (launchable.isNotEmpty()) {
+                val launcherless = launcherlessAmong(copies, launchable)
+                all.filterNot { it.packageName in launcherless }
             } else {
                 all.filter { InstalledPackages.launchableLocally(pm, it.packageName) == true }
             }

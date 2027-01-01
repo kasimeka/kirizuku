@@ -3,6 +3,9 @@ package moe.shizuku.manager.users
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.ShellEvent
 import moe.shizuku.manager.utils.Shell
 import moe.shizuku.manager.utils.ShizukuShell
 import moe.shizuku.manager.utils.ShizukuStateMachine
@@ -66,6 +69,7 @@ object Users {
                 }
             }
             .onSuccess { users -> knownState.value = users.associateBy { it.id } }
+            .onFailure { Log.event(ShellEvent(USERS_FAILED, error = ErrorClass.of(it))) }
             .getOrNull()
     }
 

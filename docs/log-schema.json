@@ -1256,7 +1256,8 @@
                     "process_failed",
                     "session_command_failed",
                     "packages_from_app",
-                    "packages_failed"
+                    "packages_failed",
+                    "users_failed"
                 ],
                 "required": true
             },
@@ -1266,6 +1267,10 @@
             },
             "error": {
                 "type": "string",
+                "required": false
+            },
+            "user": {
+                "type": "integer",
                 "required": false
             }
         },

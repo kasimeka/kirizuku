@@ -392,7 +392,7 @@ object PackageTools {
             runCatching { context.packageManager.getLaunchIntentForPackage(app.packageName) != null }
                 .getOrDefault(false)
         } else {
-            InstalledPackages.launchableIn(setOf(app.user))?.contains(app.packageName) == true
+            InstalledPackages.launchableByUser(setOf(app.user))[app.user]?.contains(app.packageName) == true
         }
 
     private fun granted(context: Context, app: UserPackage, permission: String): Boolean? =

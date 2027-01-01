@@ -295,11 +295,16 @@ enum class FilesWhat(override val text: String, override val failed: Boolean = f
 /** Commands run through Shizuku. Never the command itself, which can carry anything. */
 @Serializable
 @SerialName("shell")
-data class ShellEvent(val what: ShellWhat, val exitCode: Int? = null, val error: ErrorClass? = null) : Record {
+data class ShellEvent(
+    val what: ShellWhat,
+    val exitCode: Int? = null,
+    val error: ErrorClass? = null,
+    val user: Int? = null,
+) : Record {
     override val level
         get() = level(what.failed)
 
-    override fun readable() = describe(what, "exit" to exitCode, "error" to error?.value)
+    override fun readable() = describe(what, "exit" to exitCode, "error" to error?.value, "user" to user)
 }
 
 enum class ShellWhat(override val text: String, override val failed: Boolean = false) : Happening {
@@ -308,6 +313,7 @@ enum class ShellWhat(override val text: String, override val failed: Boolean = f
     SESSION_COMMAND_FAILED("a terminal command failed", failed = true),
     PACKAGES_FROM_APP("there is no shell to list the packages, so the app listed its own"),
     PACKAGES_FAILED("the packages could not be listed", failed = true),
+    USERS_FAILED("the device's users could not be listed", failed = true),
 }
 
 @Serializable

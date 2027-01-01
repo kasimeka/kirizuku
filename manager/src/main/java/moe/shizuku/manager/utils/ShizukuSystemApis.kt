@@ -5,6 +5,9 @@ import android.content.pm.PackageInfo
 import android.content.pm.UserInfo
 import android.os.IUserManager
 import android.os.ServiceManager
+import moe.shizuku.manager.log.ErrorClass
+import moe.shizuku.manager.log.Log
+import moe.shizuku.manager.log.ShellEvent
 import rikka.hidden.compat.PackageManagerApis
 import rikka.hidden.compat.PermissionManagerApis
 import rikka.hidden.compat.UserManagerApis
@@ -47,6 +50,7 @@ object ShizukuSystemApis {
                 val binder = ShizukuBinderWrapper(ServiceManager.getService("package"))
                 InstalledPackagesCompat.listThrough(IPackageManager.Stub.asInterface(binder), flags, userId)
             }
+            .onFailure { Log.event(ShellEvent(PACKAGES_FAILED, error = ErrorClass.of(it), user = userId)) }
             .getOrNull()
     }
 
