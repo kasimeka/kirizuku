@@ -653,10 +653,15 @@ private constructor(
         val uid = data.readInt()
         val flags = data.readInt()
         val held = saved.at(level)
-        if (held != null) updateFlags(level, uid, PermissionFlags.MASK_PERMISSION, flags)
+        if (held != null) {
+            updateFlags(level, uid, PermissionFlags.MASK_PERMISSION, flags)
+            held.flush()
+        }
         out.writeNoException()
-        // An app that is gone, or that has no signer to tie the grant to, was not allowed.
-        out.writeInt(if (held != null && held.find(uid)?.grantForGood == PermissionFlags.grantOf(flags)) 1 else 0)
+        // An app that is gone, or that has no signer to tie the grant to, was not allowed. What is not in the file yet
+        // would be as it was after the next start.
+        val isKept = held != null && held.isSaved && held.find(uid)?.grantForGood == PermissionFlags.grantOf(flags)
+        out.writeInt(if (isKept) 1 else 0)
         return true
     }
 
@@ -672,7 +677,8 @@ private constructor(
             }
         val _ = Binder.clearCallingIdentity()
         if (endsManager) ActivityManagerApis.forceStopPackageNoThrow(manager, Uids.userId(caller))
-        // Last, as adbd may take this process with it.
+        // Before the switches, as adbd may take this process with it.
+        saved.flush()
         switches.forEach { turnOff(it) }
         exit()
         return true
