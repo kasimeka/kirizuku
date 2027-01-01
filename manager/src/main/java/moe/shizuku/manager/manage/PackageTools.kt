@@ -465,7 +465,8 @@ object PackageTools {
         val said = shell.output("pm uninstall $keep${app.shellArgs()}")
         val left = InstalledPackages.one(context, app, 0) ?: return Done
         val isSystemApp = (left.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_SYSTEM != 0
-        return if (isSystemApp) removeThroughInstaller(context, app, keepsData) else AppChange.Refused(refusalIn(said))
+        val refusal = refusalIn(said)
+        return if (isSystemApp) removeThroughInstaller(context, app, keepsData, refusal) else AppChange.Refused(refusal)
     }
 
     fun restoreSystemApp(context: Context, app: UserPackage, shell: Shell = ShizukuShell): Boolean {

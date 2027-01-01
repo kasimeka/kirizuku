@@ -1,5 +1,6 @@
 package moe.shizuku.manager.manage
 
+import android.content.ContextWrapper
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.utils.RecordingShell
@@ -53,6 +54,14 @@ class PackageToolsShellTest {
         assertNull(refusalIn("Error: no such user"))
         assertNull(refusalIn(null))
     }
+
+    /** Unit tests run as an Android before 13, where the installer cannot be asked. */
+    @Test
+    fun `a system app that stays keeps the reason of the shell`() =
+        assertEquals(
+            AppChange.Refused("DELETE_FAILED_INTERNAL_ERROR"),
+            removeThroughInstaller(ContextWrapper(null), workBank, keepsData = false, "DELETE_FAILED_INTERNAL_ERROR"),
+        )
 
     @Test
     fun `every app's background limit is read from one answer`() {
