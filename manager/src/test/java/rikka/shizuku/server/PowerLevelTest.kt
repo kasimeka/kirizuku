@@ -63,6 +63,15 @@ class PowerLevelTest {
         )
     }
 
+    /** Also of an app that was allowed as root only once, which is saved nowhere. */
+    @Test
+    fun takingAdbAwayEndsWhatRunsAsRootAndNotTheOtherWayRound() {
+        assertEquals(true, endsWork(ADB, own = ROOT))
+        assertEquals(true, endsWork(ROOT, own = ROOT))
+        assertEquals(true, endsWork(ADB, own = ADB))
+        assertEquals(false, endsWork(ROOT, own = ADB))
+    }
+
     @Test
     fun aServerKnowsWhatItHasAndWhoStartedIt() {
         assertEquals(ServerPower.ROOT, ServerPower.of(uid = 0, startedBy = "root"))

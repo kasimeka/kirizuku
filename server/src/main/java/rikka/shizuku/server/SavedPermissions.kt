@@ -44,7 +44,10 @@ internal class SavedPermissions(managerPackage: String?, ownLevel: PowerLevel, a
     /**
      * Saves what was decided at [level], and at the other one what follows from it. The levels whose permission was
      * decided so, [level] always when [mask] is about the permission.
+     *
+     * One at a time: of a yes to root and a no to ADB at once, root without ADB could be left.
      */
+    @Synchronized
     fun decide(level: PowerLevel, app: DecidedApp, mask: Int, value: Int): Set<PowerLevel> {
         val (uid, packages, signer) = app
         val before = decisions(uid)

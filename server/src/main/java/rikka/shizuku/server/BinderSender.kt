@@ -2,6 +2,7 @@ package rikka.shizuku.server
 
 import android.app.ActivityManagerHidden
 import android.content.pm.PackageManager
+import java.util.concurrent.ConcurrentHashMap
 import kirizuku.log.Log
 import kirizuku.log.ServerEvent
 import rikka.hidden.compat.ActivityManagerApis
@@ -22,7 +23,7 @@ object BinderSender {
 
     /** [onForegroundChanged] hears of every app that comes to the front or leaves it. */
     private class ProcessObserver(private val onForegroundChanged: () -> Unit) : ProcessObserverAdapter() {
-        private val pids = HashSet<Int>()
+        private val pids: MutableSet<Int> = ConcurrentHashMap.newKeySet()
 
         override fun onForegroundActivitiesChanged(pid: Int, uid: Int, foregroundActivities: Boolean) {
             onForegroundChanged()
@@ -30,33 +31,29 @@ object BinderSender {
         }
 
         override fun onProcessDied(pid: Int, uid: Int) {
-            synchronized(pids) {
-                val _ = pids.remove(pid)
-            }
+            val _ = pids.remove(pid)
         }
 
         override fun onProcessStateChanged(pid: Int, uid: Int, procState: Int) = firstSeen(pid, uid)
 
         private fun firstSeen(pid: Int, uid: Int) {
-            if (synchronized(pids) { pids.add(pid) }) sendBinder(uid, pid)
+            if (pids.add(pid)) sendBinder(uid, pid)
         }
     }
 
     private class UidObserver : UidObserverAdapter() {
-        private val uids = HashSet<Int>()
+        private val uids: MutableSet<Int> = ConcurrentHashMap.newKeySet()
 
         override fun onUidActive(uid: Int) = uidStarts(uid)
 
         override fun onUidIdle(uid: Int, disabled: Boolean) = uidStarts(uid)
 
         override fun onUidGone(uid: Int, disabled: Boolean) {
-            synchronized(uids) {
-                val _ = uids.remove(uid)
-            }
+            val _ = uids.remove(uid)
         }
 
         private fun uidStarts(uid: Int) {
-            if (synchronized(uids) { uids.add(uid) }) sendBinder(uid, NO_PID)
+            if (uids.add(uid)) sendBinder(uid, NO_PID)
         }
     }
 

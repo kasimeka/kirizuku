@@ -481,8 +481,8 @@ private constructor(
 
         // First, so that an app that attaches meanwhile reads the answer it would otherwise not be told.
         val changed = saved.decide(level, DecidedApp(uid, packages, signer), mask, value)
-        val endsWork = power.level in changed && !allowed
-        if (power.level in changed) {
+        val endsWork = !allowed && endsWork(level, power.level)
+        if (power.level in changed || endsWork) {
             val userId = Uids.userId(uid)
             clients.ofUid(uid).forEach { client ->
                 clients.setAllowed(client.id, allowed)

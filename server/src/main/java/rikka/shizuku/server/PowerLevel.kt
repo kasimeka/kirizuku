@@ -67,6 +67,12 @@ data class LevelDecisions(val adb: Decision, val root: Decision?) {
         }
 }
 
+/**
+ * Whether what an app runs on a server at [own] ends when its permission is taken away at [level]. Not by what was
+ * saved: a permission given only once is not.
+ */
+fun endsWork(level: PowerLevel, own: PowerLevel): Boolean = level == own || level == PowerLevel.ADB
+
 internal fun Decision.isGrant(): Boolean =
     when (this) {
         Decision.Undecided,
