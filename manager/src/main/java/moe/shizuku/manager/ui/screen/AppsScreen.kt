@@ -223,16 +223,18 @@ private class AppsState(
     }
 
     private suspend fun deriveOtherLevel(apps: List<PackageInfo>) {
-        val (level, allowed) =
-            withContext(Dispatchers.IO) {
-                val runsAsRoot = liveServerKind() == ROOT
-                val other = if (runsAsRoot) PowerLevel.ADB else PowerLevel.ROOT
-                val allowed = AuthorizationManager.allowedAt(other, apps)
-                val usesRoot = runsAsRoot || allowed.isNotEmpty() || ShizukuSettings.getRootWorked()
-                other.takeIf { usesRoot } to allowed
-            }
+        val (level, allowed) = withContext(Dispatchers.IO) { readOtherLevel(apps) }
         otherLevel = level
         otherAllowedUids = allowed
+    }
+
+    /** Blocking. */
+    private fun readOtherLevel(apps: List<PackageInfo>): Pair<PowerLevel?, Set<Int>> {
+        val runsAsRoot = liveServerKind() == ROOT
+        val other = if (runsAsRoot) PowerLevel.ADB else PowerLevel.ROOT
+        val allowed = AuthorizationManager.allowedAt(other, apps)
+        val usesRoot = runsAsRoot || allowed.isNotEmpty() || ShizukuSettings.getRootWorked()
+        return other.takeIf { usesRoot } to allowed
     }
 
     /** Blocking. */
@@ -347,8 +349,7 @@ private class AppsState(
             if (grant && !GrantAuthenticator.authenticate(host)) return@launch
             if (!isStillThere(server)) return@launch
             val uids = apps.map { it.applicationInfo!!.uid }
-            val other = otherLevel
-            val otherBefore = otherAllowedUids
+            val (other, otherBefore) = withContext(Dispatchers.IO) { readOtherLevel(apps) }
             val (before, limited) =
                 withContext(Dispatchers.IO) {
                     val before = heldAccess(uids).changedBy(grant)
