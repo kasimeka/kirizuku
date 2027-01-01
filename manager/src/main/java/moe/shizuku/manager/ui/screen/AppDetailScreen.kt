@@ -594,7 +594,7 @@ private fun SegmentedColumnScope.InstalledAppActions(app: AppDetail, state: AppD
     item {
         ActionRow(R.string.app_action_uninstall, R.string.app_action_uninstall_note, enabled) {
             state.ask(R.string.app_confirm_uninstall, R.string.app_action_uninstall) {
-                PackageTools.uninstallForUser(it, copy)
+                PackageTools.uninstallForUser(it, copy, keepsData = true)
             }
         }
     }
