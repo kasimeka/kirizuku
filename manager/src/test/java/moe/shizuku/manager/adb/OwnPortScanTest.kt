@@ -70,9 +70,11 @@ class OwnPortScanTest {
             val tried = one.localPort
             assertNull(runBlocking { findWirelessPort(tried..tried, exclude = setOf(tried)) })
             // Close by, for the scan to knock on nobody else's ports.
-            val other = (tried + 1..tried + 50).firstNotNullOf { runCatching { listening(request, it) }.getOrNull() }
+            val near = (1..50).flatMap { listOf(tried - it, tried + it) }
+            val other = near.firstNotNullOf { runCatching { listening(request, it) }.getOrNull() }
             other.use {
-                assertEquals(it.localPort, runBlocking { findWirelessPort(tried..it.localPort, setOf(tried)) })
+                val ports = minOf(tried, it.localPort)..maxOf(tried, it.localPort)
+                assertEquals(it.localPort, runBlocking { findWirelessPort(ports, setOf(tried)) })
             }
         }
     }

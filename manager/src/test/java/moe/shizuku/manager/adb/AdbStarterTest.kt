@@ -1,6 +1,9 @@
 package moe.shizuku.manager.adb
 
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.net.Socket
 import java.net.SocketException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -23,11 +26,12 @@ class AdbStarterTest {
 
     @Test
     fun `a port the daemon has left behind is not listening`() = runBlocking {
-        // Bound and then released, which is the state issue #71 was: the number is still in the
-        // setting and nothing is behind it, so a start has to look elsewhere.
-        val port = ServerSocket(0).use { it.localPort }
-
-        assertFalse(AdbStarter.isPortListening(port))
+        // Issue #71: the number is still in the setting and nothing is behind it. Held, so that no other program can
+        // listen there meanwhile.
+        Socket().use { held ->
+            held.bind(InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
+            assertFalse(AdbStarter.isPortListening(held.localPort))
+        }
     }
 
     @Test
