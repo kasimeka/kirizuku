@@ -1,8 +1,6 @@
 package moe.shizuku.manager.utils
 
-import android.Manifest.permission.WRITE_SECURE_SETTINGS
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.provider.Settings
 import java.util.concurrent.CopyOnWriteArrayList
@@ -195,9 +193,6 @@ object ShizukuStateMachine {
     /** From the transition, not the binder's death: [update] may notice that first. */
     private fun disableDebuggingTogglesIfAsked() {
         try {
-            val granted = appContext.checkSelfPermission(WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
-            if (!granted) return
-
             val off = switchesOffAfterStop()
             if (off.usbDebugging) {
                 val _ = appContext.writeGlobalSetting(Settings.Global.ADB_ENABLED, 0)

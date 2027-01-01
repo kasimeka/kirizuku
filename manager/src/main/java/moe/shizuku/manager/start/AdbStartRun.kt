@@ -239,8 +239,9 @@ class AdbStartRun(
         when (method) {
             USB -> {
                 // Written unconditionally: Android 17 redacts the read to 0 for third-party apps.
-                applicationContext.writeGlobalSetting(Settings.Global.ADB_ENABLED, 1)
-                record.switched.add(USB_DEBUGGING_ON)
+                if (applicationContext.writeGlobalSetting(Settings.Global.ADB_ENABLED, 1)) {
+                    record.switched.add(USB_DEBUGGING_ON)
+                }
                 keepAdbKey()
             }
             LOOPBACK -> prepareLoopback()
@@ -263,8 +264,9 @@ class AdbStartRun(
     }
 
     private fun keepAdbKey() {
-        applicationContext.writeGlobalLongSetting(ADB_ALLOWED_CONNECTION_TIME, 0L)
-        record.switched.add(ADB_KEY_KEPT)
+        if (applicationContext.writeGlobalLongSetting(ADB_ALLOWED_CONNECTION_TIME, 0L)) {
+            record.switched.add(ADB_KEY_KEPT)
+        }
     }
 
     private suspend fun tcpPortFor(usb: Boolean): Int {

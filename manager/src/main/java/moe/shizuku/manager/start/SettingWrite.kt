@@ -6,6 +6,7 @@ import android.provider.Settings
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.SettingsWrite
+import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.utils.runShellCommand
 import moe.shizuku.manager.utils.shellQuote
 import rikka.shizuku.Shizuku
@@ -66,9 +67,11 @@ internal fun Context.writeSetting(
             isKept == null -> UNCHECKED
             else -> if (isKept()) WRITTEN else NOT_KEPT
         }
+    // Each user has their own secure settings, and the shell is the main user's.
+    val settings = "settings --user ${UserId.self().value}"
     val command =
-        if (value == null) "settings delete ${table.wire} $name"
-        else "settings put ${table.wire} $name ${shellQuote(value)}"
+        if (value == null) "$settings delete ${table.wire} $name"
+        else "$settings put ${table.wire} $name ${shellQuote(value)}"
     val mayWait = Looper.myLooper() != Looper.getMainLooper()
     return writeInTurn(
         direct = { checked(putSetting(table, name, value)) },

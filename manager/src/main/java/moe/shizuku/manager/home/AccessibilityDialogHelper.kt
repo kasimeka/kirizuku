@@ -25,7 +25,9 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.adb.AdbPairingAccessibilityService
 import moe.shizuku.manager.adb.AdbPairingTutorialActivity
+import moe.shizuku.manager.start.SettingTable
 import moe.shizuku.manager.start.isDeveloperOptionsEnabled
+import moe.shizuku.manager.start.putSetting
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.SettingsPage
 
@@ -258,11 +260,8 @@ private fun Context.enableAccessibilityService(): Boolean {
         }
 
     AdbPairingAccessibilityService.noteAppEnabledService()
-    Settings.Secure.putString(
-        contentResolver,
-        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-        newServices,
-    )
+    // Refused, it reads as off below.
+    val _ = putSetting(SettingTable.SECURE, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, newServices)
 
     return isAccessibilityEnabled().also { enabled ->
         if (!enabled) AdbPairingAccessibilityService.clearAppEnabledService()
