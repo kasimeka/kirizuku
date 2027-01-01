@@ -16,7 +16,7 @@ import rikka.shizuku.Shizuku
 
 /**
  * Fallback after an app upgrade: if the old server failed its online self-replacement and exited fail-closed, restart
- * the server using the user's configured start method.
+ * the server with what it ran as.
  */
 class PackageReplacedReceiver : BroadcastReceiver() {
 

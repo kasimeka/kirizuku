@@ -13,13 +13,15 @@ enum class StartMethod {
 /** Who asked for a start. */
 enum class StartTrigger(
     /** Somebody asked for the start, if not with a tap in the app. */
-    val isUsers: Boolean = false
+    val isUsers: Boolean = false,
+    /** For a server that went, and so with what it ran as: one of root's must not have debugging switched on for it. */
+    val bringsBack: Boolean = false,
 ) {
     UNSPECIFIED,
     APPS_SCREEN,
-    BINDER_REQUEST,
+    BINDER_REQUEST(bringsBack = true),
     BOOT,
-    HIDING_WATCH,
+    HIDING_WATCH(bringsBack = true),
     HOME_RESTART,
     HOME_START,
     HOME_METHOD,
@@ -30,7 +32,7 @@ enum class StartTrigger(
     NOTIFICATION_RETRY,
     /** Only in logs of older versions. */
     OPEN_TCP_PORT,
-    PACKAGE_REPLACED,
+    PACKAGE_REPLACED(bringsBack = true),
     PAIRING_ACCESSIBILITY(isUsers = true),
     SECOND_CONNECT,
     SETTINGS,
@@ -41,10 +43,10 @@ enum class StartTrigger(
     SWITCH,
     USER_UNLOCKED,
     WADB_INTENT,
-    WATCHDOG_DIRECT,
-    WATCHDOG_FALLBACK,
-    WATCHDOG_NOTIFICATION,
-    WATCHDOG_RESTART,
+    WATCHDOG_DIRECT(bringsBack = true),
+    WATCHDOG_FALLBACK(bringsBack = true),
+    WATCHDOG_NOTIFICATION(bringsBack = true),
+    WATCHDOG_RESTART(bringsBack = true),
 }
 
 enum class RequestDecision {

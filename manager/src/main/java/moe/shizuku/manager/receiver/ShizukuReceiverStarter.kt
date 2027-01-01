@@ -25,6 +25,7 @@ import moe.shizuku.manager.start.StartConfigPolicy
 import moe.shizuku.manager.start.StartStatusReporter
 import moe.shizuku.manager.start.StartTransport
 import moe.shizuku.manager.start.developerOptions
+import moe.shizuku.manager.start.method
 import moe.shizuku.manager.start.startMethodLabelRes
 import moe.shizuku.manager.start.startMethodOf
 import moe.shizuku.manager.stop.Background
@@ -84,10 +85,13 @@ object ShizukuReceiverStarter {
         context: Context,
         forceStart: Boolean = false,
         userInitiated: Boolean = false,
-        startMethod: ShizukuSettings.StartMethod = ShizukuSettings.getStartMethod(),
+        startMethod: ShizukuSettings.StartMethod? = null,
         trigger: StartTrigger = UNSPECIFIED,
         replaceInFlight: Boolean = false,
-    ): RequestHandling? = start(context, Request(forceStart, userInitiated, startMethod, trigger, replaceInFlight))
+    ): RequestHandling? {
+        val method = startMethod ?: trigger.method(ShizukuSettings.getLastServer(), ShizukuSettings.getStartMethod())
+        return start(context, Request(forceStart, userInitiated, method, trigger, replaceInFlight))
+    }
 
     private data class Request(
         val forceStart: Boolean,
@@ -183,7 +187,7 @@ object ShizukuReceiverStarter {
             WatchdogGuard.expectDeath()
         }
 
-        if (request.trigger != WATCHDOG_RESTART) WatchdogGuard.startWanted()
+        if (request.userInitiated || request.trigger.isUsers) WatchdogGuard.startWanted()
         StartStatusReporter.starting()
         adbStart(context, request, lockedStart, record, id)
     }

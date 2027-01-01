@@ -10,6 +10,7 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.authorization.AuthorizationManager
 import moe.shizuku.manager.authorization.RootGrants
+import moe.shizuku.manager.log.StartTrigger
 import moe.shizuku.manager.manage.CoreSwitch
 import moe.shizuku.manager.start.StartConfigPolicy.ServerKind
 import moe.shizuku.manager.utils.EnvironmentUtils
@@ -28,6 +29,12 @@ fun ServerKind.comesBackWith(default: ShizukuSettings.StartMethod): ShizukuSetti
         ADB,
         NOT_RUNNING -> default
     }
+
+/** The method of a start that names none. */
+internal fun StartTrigger.method(
+    last: ServerKind,
+    inSettings: ShizukuSettings.StartMethod,
+): ShizukuSettings.StartMethod = if (bringsBack) last.comesBackWith(inSettings) else inSettings
 
 /** What runs now, asked of the server itself rather than of any record of how it was started. */
 fun liveServerKind(): ServerKind {

@@ -85,7 +85,7 @@ object WatchdogGuard {
         rootNotGiven.set(true)
     }
 
-    /** Anything but the watchdog asked for a start, or a server is there. */
+    /** Somebody asked for a start, or a server is there. */
     fun startWanted() {
         rootNotGiven.set(false)
     }
