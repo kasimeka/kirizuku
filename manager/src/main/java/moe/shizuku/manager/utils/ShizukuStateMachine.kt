@@ -171,7 +171,7 @@ object ShizukuStateMachine {
         tellEveryone(
             newState,
             redraw = {
-                if (newState != STARTING) redrawWidgets(appContext, CoreSwitch.SERVICE, on = newState == RUNNING)
+                if (newState != STARTING) redrawWidgets(appContext, CoreSwitch.SERVICE)
             },
             listeners,
             onFailure = { noteFailure(LISTENER_FAILED, it) },

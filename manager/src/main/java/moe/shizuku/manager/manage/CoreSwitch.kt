@@ -22,6 +22,9 @@ import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.service.HidingWatchService
+import moe.shizuku.manager.start.StartStatus
+import moe.shizuku.manager.start.StartStatusReporter
+import moe.shizuku.manager.start.isUnderWay
 import moe.shizuku.manager.start.writeGlobalSetting
 import moe.shizuku.manager.stop.StopActivity
 import moe.shizuku.manager.stop.StopMark
@@ -65,8 +68,7 @@ enum class CoreSwitch(
     override fun isOn(): Boolean? =
         when (this) {
             // The binder too: a fresh process has not heard about the server yet.
-            SERVICE ->
-                ShizukuStateMachine.get() == STARTING || (Shizuku.pingBinder() && !ShizukuStateMachine.isStopping())
+            SERVICE -> isServiceOn(ShizukuStateMachine.get(), Shizuku.pingBinder(), StartStatusReporter.status.value)
 
             HIDING -> HidingLists.isActive()
 
@@ -157,3 +159,19 @@ enum class CoreSwitch(
                 .conflate()
     }
 }
+
+/**
+ * A start has no state of its own until it knows a port, which can take minutes: [start] tells of it from the tap on.
+ */
+internal fun isServiceOn(state: ShizukuStateMachine.State, isAnswering: Boolean, start: StartStatus): Boolean =
+    start.isUnderWay ||
+        when (state) {
+            STARTING -> true
+            CALLED_OFF,
+            STOPPING,
+            EXITING -> false
+            RUNNING,
+            PORT_CLOSING,
+            STOPPED,
+            CRASHED -> isAnswering
+        }

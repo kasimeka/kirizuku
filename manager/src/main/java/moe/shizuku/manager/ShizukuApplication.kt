@@ -16,6 +16,7 @@ import moe.shizuku.manager.service.WatchdogService
 import moe.shizuku.manager.storage.AndroidFiles
 import moe.shizuku.manager.storage.Area
 import moe.shizuku.manager.utils.HiddenApiExemption
+import moe.shizuku.manager.widget.followSwitches
 import moe.shizuku.manager.worker.UpdateCheckWorker
 
 class ShizukuApplication : Application() {
@@ -37,6 +38,7 @@ class ShizukuApplication : Application() {
     private fun init(context: Context) {
         ShizukuSettings.initialize(context)
         RootGrants.follow()
+        followSwitches(context)
         if (BuildConfig.TOOLBOX_ENABLED) ExtensionHost.initBuiltIns(context)
         // The first record of the boot's timeline: its uptime and lock state say how late everything after it is.
         Log.event(AppEvent(PROCESS_STARTED))
