@@ -104,10 +104,13 @@ private fun readCandidates(context: Context): Map<RootCandidate, Boolean> {
                 if (allowed.isEmpty()) return@mapNotNull null
                 val asRoot = permissions.listGrants(manifest.id, PermissionLevel.ROOT).forGood()
                 RootCandidate.Extension(manifest.name, manifest.id, manifest.icon, allowed) to
-                    asRoot.containsAll(allowed)
+                    isShownAsRoot(allowed, asRoot)
             }
     return (apps + extensions).sortedBy { it.first.name.lowercase() }.toMap()
 }
+
+/** Also with a part of it: a switch that is off would hide that, and one left alone changes nothing. */
+internal fun isShownAsRoot(allowed: Set<Capability>, asRoot: Set<Capability>): Boolean = allowed.any { it in asRoot }
 
 private fun Map<Capability, ExtensionGrant>.forGood(): Set<Capability> =
     filterValues { it == ExtensionGrant.Permanent }.keys
