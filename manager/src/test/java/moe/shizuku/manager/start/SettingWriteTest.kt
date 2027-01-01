@@ -3,6 +3,7 @@ package moe.shizuku.manager.start
 import kotlinx.coroutines.runBlocking
 import moe.shizuku.manager.manage.Signal
 import moe.shizuku.manager.manage.hidingStopsShizuku
+import moe.shizuku.manager.utils.DebugSwitchState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -86,6 +87,13 @@ class SettingWriteTest {
     }
 
     @Test
+    fun `only what hides Developer options is blamed for it`() {
+        assertEquals(DeveloperScreens.OFF, developerOptions(isHidingThem = false, DebugSwitchState.OFF))
+        assertEquals(DeveloperScreens.HIDDEN_BY_SETTING, developerOptions(isHidingThem = true, DebugSwitchState.OFF))
+        assertEquals(DeveloperScreens.THERE, developerOptions(isHidingThem = false, DebugSwitchState.UNKNOWN))
+    }
+
+    @Test
     fun `a switch on a screen is written off the thread that asks`() {
         val asking = Thread.currentThread()
         var writing: Thread? = null
@@ -103,7 +111,7 @@ class SettingWriteTest {
             applied to remembered
         }
         assertEquals(true to true, change(wanted = true, isTaken = true))
-        assertEquals(false to true, change(wanted = false, isTaken = false))
+        assertEquals("off is off, whatever Android says", false to false, change(wanted = false, isTaken = false))
         assertNotNull(writing)
         assertNotSame(asking, writing)
     }

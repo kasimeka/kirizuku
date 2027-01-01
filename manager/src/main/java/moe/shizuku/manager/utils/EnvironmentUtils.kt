@@ -79,7 +79,6 @@ object EnvironmentUtils {
 
     fun getBootCount(): Int = Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, -1)
 
-    /** The platform switch, unlike `isDeveloperOptionsEnabled`. */
     fun developerOptionsState(): DebugSwitchState = debugSwitchState(DEVELOPMENT_SETTINGS_ENABLED)
 
     fun usbDebuggingState(): DebugSwitchState = debugSwitchState(Settings.Global.ADB_ENABLED)

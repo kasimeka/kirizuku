@@ -27,8 +27,9 @@ import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.adb.AdbPairingAccessibilityService
 import moe.shizuku.manager.adb.AdbPairingTutorialActivity
 import moe.shizuku.manager.start.SettingTable
-import moe.shizuku.manager.start.isDeveloperOptionsEnabled
+import moe.shizuku.manager.start.developerOptions
 import moe.shizuku.manager.start.putSetting
+import moe.shizuku.manager.start.whatToDo
 import moe.shizuku.manager.utils.EnvironmentUtils
 import moe.shizuku.manager.utils.SettingsPage
 
@@ -155,14 +156,8 @@ private fun Context.showNavigateDialog() {
 }
 
 private fun Context.startAutomaticPairing() {
-    // "ADB without Developer options" may have hidden the screen this opens.
-    if (!isDeveloperOptionsEnabled()) {
-        Toast.makeText(
-                this,
-                getString(R.string.toast_developer_options_required),
-                Toast.LENGTH_LONG,
-            )
-            .show()
+    developerOptions().whatToDo()?.let {
+        Toast.makeText(this, getString(it), Toast.LENGTH_LONG).show()
         return
     }
 

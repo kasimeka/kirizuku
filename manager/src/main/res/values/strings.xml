@@ -495,6 +495,10 @@
     <string name="settings_adb_without_developer_options_summary">Turns off Developer options but keeps the ADB settings Shizuku needs. Shizuku will keep working, and these settings will be restored after every reboot.</string>
     <string name="settings_adb_without_developer_options_after_start_summary">Hide Developer options again after Shizuku starts.</string>
     <string name="start_failed_developer_options_off">Developer options are off because the Disable Developer options setting is on</string>
+    <string name="start_failed_developer_options_missing">Developer options are off</string>
+    <string name="start_waits_for_developer_options">Turn on Developer options, then Wireless debugging. Shizuku then starts by itself.</string>
+    <string name="developer_options_by_hand">Turn on Developer options in Android’s settings. If you can’t find them, tap Build number seven times on the About phone page.</string>
+    <string name="toast_developer_options_off">Turn on Developer options first</string>
     <string name="action_turn_on_developer_options">Turn on Developer options</string>
     <string name="toast_developer_options_required">Turn off the Disable Developer options setting</string>
     <string name="settings_adb_without_developer_options_confirm_title">Turn off Developer options?</string>

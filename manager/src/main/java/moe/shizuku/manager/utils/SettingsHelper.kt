@@ -11,27 +11,20 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import moe.shizuku.manager.R
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.SettingsWrite
-import moe.shizuku.manager.start.isDeveloperOptionsEnabled
+import moe.shizuku.manager.start.developerOptions
+import moe.shizuku.manager.start.whatToDo
 import moe.shizuku.manager.users.UserId
 import rikka.shizuku.Shizuku
 
 object SettingsHelper {
 
     fun launchOrHighlightWirelessDebugging(context: Context) {
-        // Wireless debugging lives under Developer options, which our "ADB without Developer
-        // options" setting can hide: launching anyway would open nothing at all, so say
-        // what has to change instead.
-        if (!context.isDeveloperOptionsEnabled()) {
-            Toast.makeText(
-                    context,
-                    context.getString(R.string.toast_developer_options_required),
-                    Toast.LENGTH_LONG,
-                )
-                .show()
+        // Android would open nothing at all.
+        developerOptions().whatToDo()?.let {
+            Toast.makeText(context, context.getString(it), Toast.LENGTH_LONG).show()
             return
         }
 

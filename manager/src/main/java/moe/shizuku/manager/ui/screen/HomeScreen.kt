@@ -118,14 +118,14 @@ import moe.shizuku.manager.settings.ByHandList
 import moe.shizuku.manager.settings.PackageNameRow
 import moe.shizuku.manager.settings.RemoveOldApp
 import moe.shizuku.manager.start.AdbEnvironment
+import moe.shizuku.manager.start.DeveloperScreens
 import moe.shizuku.manager.start.StartConfigPolicy
 import moe.shizuku.manager.start.StartConfigPolicy.ServerKind
 import moe.shizuku.manager.start.StartFailureKind
 import moe.shizuku.manager.start.StartStatus
 import moe.shizuku.manager.start.StartStatusReporter
 import moe.shizuku.manager.start.canWriteSecureSettings
-import moe.shizuku.manager.start.changeAdbWithoutDeveloperOptions
-import moe.shizuku.manager.start.isDeveloperOptionsEnabled
+import moe.shizuku.manager.start.developerOptions
 import moe.shizuku.manager.start.isPermissionPermanentlyDenied
 import moe.shizuku.manager.start.isUnderWay
 import moe.shizuku.manager.start.labelRes
@@ -140,6 +140,7 @@ import moe.shizuku.manager.start.openAdbPortAndStart
 import moe.shizuku.manager.start.openAppSettings
 import moe.shizuku.manager.start.startMethodLabelRes
 import moe.shizuku.manager.start.stillInTheWay
+import moe.shizuku.manager.start.turnDeveloperOptionsOn
 import moe.shizuku.manager.starter.Starter
 import moe.shizuku.manager.stop.StopMark
 import moe.shizuku.manager.stop.StopQuestion
@@ -219,7 +220,7 @@ private class HomeState(
     var updateDialogOpen by mutableStateOf(false)
     var handedOverBy by mutableStateOf(ShizukuSettings.getHandedOverBy())
     var startMethod by mutableStateOf(ShizukuSettings.getStartMethod())
-    var developerOptionsOn by mutableStateOf(context.isDeveloperOptionsEnabled())
+    var developerOptions by mutableStateOf(developerOptions())
     // Android 17 redacts these and reading them asks the shell, so they start off and are read on Dispatchers.IO.
     val switches = mutableStateMapOf<DebugSwitch, Boolean>().apply { DebugSwitch.entries.forEach { put(it, false) } }
     var pendingStopToggle by mutableStateOf<Pair<DebugSwitch, List<AdbEnvironment.Loss>>?>(null)
@@ -284,7 +285,7 @@ private class HomeState(
         ShizukuStateMachine.update()
         running = ShizukuStateMachine.isRunning()
         batteryIgnored = SettingsHelper.isIgnoringBatteryOptimizations(context)
-        developerOptionsOn = context.isDeveloperOptionsEnabled()
+        developerOptions = developerOptions()
         // The watch also runs for force dark and for lists switched off; only armed, live hiding makes the note true.
         hidingActive = HidingWatchService.isRunning() && HidingLists.isActive()
         clearSettledStartStatus(running)
@@ -327,7 +328,7 @@ private class HomeState(
 
     fun turnDeveloperOptionsBackOn() {
         scope.launch {
-            changeAdbWithoutDeveloperOptions(context, enable = false)
+            turnDeveloperOptionsOn(context)
             refreshLater()
         }
     }
@@ -631,7 +632,7 @@ private fun HomeList(
         if (startStatus is WaitingForWirelessDebugging) {
             item {
                 WirelessDebuggingNote(
-                    developerOptionsOn = state.developerOptionsOn,
+                    developerOptions = state.developerOptions,
                     onTurnDeveloperOptionsOn = state::turnDeveloperOptionsBackOn,
                 )
             }
@@ -641,7 +642,7 @@ private fun HomeList(
             item {
                 StartFailureCard(
                     failed = failed,
-                    developerOptionsOn = state.developerOptionsOn,
+                    developerOptions = state.developerOptions,
                     onTurnDeveloperOptionsOn = state::turnDeveloperOptionsBackOn,
                     onStart = startWithPermissions,
                 )
@@ -817,9 +818,9 @@ private fun HidingActiveNote() {
 
 /** The start goes on by itself once the user has done this. */
 @Composable
-private fun WirelessDebuggingNote(developerOptionsOn: Boolean, onTurnDeveloperOptionsOn: () -> Unit) {
+private fun WirelessDebuggingNote(developerOptions: DeveloperScreens, onTurnDeveloperOptionsOn: () -> Unit) {
     val context = LocalContext.current
-    if (developerOptionsOn) {
+    if (developerOptions == THERE) {
         ActionNote(
             text = stringResource(R.string.start_waits_for_wireless_debugging),
             action = stringResource(R.string.wireless_debugging),
@@ -829,7 +830,11 @@ private fun WirelessDebuggingNote(developerOptionsOn: Boolean, onTurnDeveloperOp
         )
     } else {
         ActionNote(
-            text = stringResource(R.string.start_failed_developer_options_off),
+            text =
+                stringResource(
+                    if (developerOptions == OFF) R.string.start_waits_for_developer_options
+                    else R.string.start_failed_developer_options_off
+                ),
             action = stringResource(R.string.action_turn_on_developer_options),
             onAction = onTurnDeveloperOptionsOn,
         )
@@ -839,7 +844,7 @@ private fun WirelessDebuggingNote(developerOptionsOn: Boolean, onTurnDeveloperOp
 @Composable
 private fun StartFailureCard(
     failed: StartStatus.Failed,
-    developerOptionsOn: Boolean,
+    developerOptions: DeveloperScreens,
     onTurnDeveloperOptionsOn: () -> Unit,
     onStart: (StartRequest) -> Unit,
 ) {
@@ -850,13 +855,17 @@ private fun StartFailureCard(
             style = MaterialTheme.typography.bodyMedium,
         )
 
-        // These two are answered by a screen under Developer options, which our own setting can hide.
+        // These two are answered by a screen under Developer options.
         val needsDeveloperOptions = failed.kind == SETTINGS || failed.kind == PAIRING
-        val developerOptionsHidden = needsDeveloperOptions && !developerOptionsOn
+        val developerOptionsHidden = needsDeveloperOptions && developerOptions != THERE
 
         if (developerOptionsHidden) {
             Text(
-                text = stringResource(R.string.start_failed_developer_options_off),
+                text =
+                    stringResource(
+                        if (developerOptions == OFF) R.string.start_failed_developer_options_missing
+                        else R.string.start_failed_developer_options_off
+                    ),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 8.dp),
             )

@@ -1,9 +1,10 @@
 package moe.shizuku.manager.start
 
 import android.content.Context
-import android.os.Build
+import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
+import androidx.annotation.StringRes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.R
@@ -12,6 +13,7 @@ import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.SettingsWrite
 import moe.shizuku.manager.stop.BackgroundPart
 import moe.shizuku.manager.stop.mayRunNow
+import moe.shizuku.manager.utils.DebugSwitchState
 import moe.shizuku.manager.utils.EnvironmentUtils
 
 /** Developer options' own master switch. */
@@ -72,8 +74,8 @@ fun applyAdbWithoutDeveloperOptions(context: Context): Boolean {
  */
 fun restoreDeveloperOptions(context: Context): Boolean = context.writeGlobalSetting(DEVELOPMENT_SETTINGS_ENABLED, 1)
 
-/** Turns the setting on or off, and tells the user when Android refuses. */
-internal suspend fun changeAdbWithoutDeveloperOptions(context: Context, enable: Boolean) {
+/** Turns the setting on or off, and tells the user when Android refuses. False then. */
+internal suspend fun changeAdbWithoutDeveloperOptions(context: Context, enable: Boolean): Boolean {
     val applied =
         switchAndRemember(
             enable,
@@ -82,40 +84,64 @@ internal suspend fun changeAdbWithoutDeveloperOptions(context: Context, enable: 
         )
     if (!applied) {
         val refusal =
-            if (context.hasWriteSecureSettings()) R.string.settings_adb_without_developer_options_refused
-            else R.string.settings_adb_without_developer_options_failed
+            when {
+                !enable -> R.string.developer_options_by_hand
+                context.hasWriteSecureSettings() -> R.string.settings_adb_without_developer_options_refused
+                else -> R.string.settings_adb_without_developer_options_failed
+            }
         Toast.makeText(context, context.getString(refusal), Toast.LENGTH_LONG).show()
     }
+    return applied
+}
+
+/** Where Android refuses, the user is told how, on the page that it starts from. */
+internal suspend fun turnDeveloperOptionsOn(context: Context) {
+    if (changeAdbWithoutDeveloperOptions(context, enable = false)) return
+    val about = Intent(Settings.ACTION_DEVICE_INFO_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val _ = runCatching { context.startActivity(about) }
 }
 
 /**
- * Off the main thread, where a write may go through the server or root. A refused [write] leaves the setting as the
- * device is; both are done in one go, as the screen that asked may close meanwhile.
+ * Off the main thread, where a write may go through the server or root. Turning it off is remembered even when the
+ * [write] is refused: the user no longer wants Developer options hidden. Both are done in one go, as the screen that
+ * asked may close meanwhile.
  */
 internal suspend fun switchAndRemember(
     wanted: Boolean,
     write: (Boolean) -> Boolean,
     remember: (Boolean) -> Unit,
-): Boolean =
-    withContext(Dispatchers.IO) { write(wanted).also { applied -> remember(if (applied) wanted else !wanted) } }
+): Boolean = withContext(Dispatchers.IO) { write(wanted).also { applied -> remember(applied && wanted) } }
 
-/**
- * Whether Developer options is currently available at all.
- *
- * The screens this app sends people to for ADB wireless debugging, its own pairing tutorial live under Developer
- * options, so while our setting hides it those actions would open nothing.
- *
- * The only hiding this app knows the reason for is its own setting, so that is what is asked first: with "ADB without
- * Developer options" off, Developer options were not turned off by us, and a 0 read from the setting is either the
- * user's own choice or the value Android 17 (SDK 37) redacts for third-party apps. Since Android 17 QPR1 redacts
- * `development_settings_enabled` the way it redacts `ADB_ENABLED`, believing it was what made a start that failed for
- * some other reason put "Developer options is off because ADB without Developer options is enabled" on the home card
- * and offer to turn off a setting nobody had switched on.
- */
-fun Context.isDeveloperOptionsEnabled(): Boolean =
-    !ShizukuSettings.getAdbWithoutDeveloperOptions() &&
-        (Settings.Global.getInt(contentResolver, DEVELOPMENT_SETTINGS_ENABLED, 1) != 0 ||
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN)
+/** Whether the screens under Developer options can be opened: Wireless debugging, and pairing with it. */
+enum class DeveloperScreens {
+    THERE,
+
+    /** By this app's own setting, so turning that off brings them back. */
+    HIDDEN_BY_SETTING,
+
+    /** The user never turned them on, or turned them off. */
+    OFF,
+}
+
+/** [isHidingThem] is this app's own setting. Where Android hides theirs it says nothing, and they count as there. */
+internal fun developerOptions(isHidingThem: Boolean, platform: DebugSwitchState): DeveloperScreens =
+    when {
+        isHidingThem -> HIDDEN_BY_SETTING
+        platform == DebugSwitchState.OFF -> OFF
+        else -> THERE
+    }
+
+fun developerOptions(): DeveloperScreens =
+    developerOptions(ShizukuSettings.getAdbWithoutDeveloperOptions(), EnvironmentUtils.developerOptionsState())
+
+/** What a toast says where a screen under Developer options cannot be opened; null where it can. */
+@StringRes
+fun DeveloperScreens.whatToDo(): Int? =
+    when (this) {
+        THERE -> null
+        HIDDEN_BY_SETTING -> R.string.toast_developer_options_required
+        OFF -> R.string.toast_developer_options_off
+    }
 
 /**
  * Re-applies the setting after a reboot, when the system has cleared the ADB toggles but left Developer options off.

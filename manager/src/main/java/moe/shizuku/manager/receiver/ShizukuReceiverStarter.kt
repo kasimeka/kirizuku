@@ -25,7 +25,7 @@ import moe.shizuku.manager.start.AdbStartRun
 import moe.shizuku.manager.start.StartConfigPolicy
 import moe.shizuku.manager.start.StartStatusReporter
 import moe.shizuku.manager.start.StartTransport
-import moe.shizuku.manager.start.isDeveloperOptionsEnabled
+import moe.shizuku.manager.start.developerOptions
 import moe.shizuku.manager.start.startMethodLabelRes
 import moe.shizuku.manager.start.startMethodOf
 import moe.shizuku.manager.stop.Background
@@ -352,7 +352,7 @@ object ShizukuReceiverStarter {
 
     /** The app itself while Developer options are off, as Android then opens nothing and the card on Home says why. */
     private fun wirelessDebuggingPage(context: Context): Intent =
-        if (context.isDeveloperOptionsEnabled()) {
+        if (developerOptions() == THERE) {
             SettingsPage.Developer.HighlightWirelessDebugging.buildIntent(context)
         } else {
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

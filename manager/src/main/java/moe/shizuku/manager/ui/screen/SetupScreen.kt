@@ -65,12 +65,14 @@ import moe.shizuku.manager.start.NOTIFICATIONS_PERMISSION
 import moe.shizuku.manager.start.StartStatusReporter
 import moe.shizuku.manager.start.canWriteSecureSettings
 import moe.shizuku.manager.start.chooseStartMethod
+import moe.shizuku.manager.start.developerOptions
 import moe.shizuku.manager.start.hasPermission
 import moe.shizuku.manager.start.isPermissionPermanentlyDenied
 import moe.shizuku.manager.start.isUnderWay
 import moe.shizuku.manager.start.localNetworkPermission
 import moe.shizuku.manager.start.notificationsAllowed
 import moe.shizuku.manager.start.openAppSettings
+import moe.shizuku.manager.start.turnDeveloperOptionsOn
 import moe.shizuku.manager.ui.component.ErrorActionButton
 import moe.shizuku.manager.ui.component.ErrorCard
 import moe.shizuku.manager.ui.component.PermissionRow
@@ -418,6 +420,37 @@ private fun PermissionsPage(
     }
 }
 
+/** What Android left to the user, before the start goes on by itself. */
+@Composable
+private fun SwitchForTheUser() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var options by remember { mutableStateOf(developerOptions()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { options = developerOptions() }
+    if (options == THERE) {
+        SetupBody(stringResource(R.string.start_waits_for_wireless_debugging))
+        PillButton(
+            onClick = {
+                val _ = runCatching { SettingsPage.Developer.HighlightWirelessDebugging.launch(context) }
+            }
+        ) {
+            Text(stringResource(R.string.wireless_debugging))
+        }
+    } else {
+        SetupBody(stringResource(R.string.start_waits_for_developer_options))
+        PillButton(
+            onClick = {
+                scope.launch {
+                    turnDeveloperOptionsOn(context)
+                    options = developerOptions()
+                }
+            }
+        ) {
+            Text(stringResource(R.string.action_turn_on_developer_options))
+        }
+    }
+}
+
 @Composable
 private fun LoopbackPage(onPickRoot: () -> Unit) {
     val context = LocalContext.current
@@ -465,14 +498,7 @@ private fun LoopbackPage(onPickRoot: () -> Unit) {
         val start = SetupStart.of(startStatus, running)
         when {
             start == WAITS_FOR_USER -> {
-                SetupBody(stringResource(R.string.start_waits_for_wireless_debugging))
-                PillButton(
-                    onClick = {
-                        val _ = runCatching { SettingsPage.Developer.HighlightWirelessDebugging.launch(context) }
-                    }
-                ) {
-                    Text(stringResource(R.string.wireless_debugging))
-                }
+                SwitchForTheUser()
             }
             start == UNDER_WAY -> SetupBody(stringResource(R.string.wadb_notification_title))
             start == NO_SERVER -> {

@@ -495,6 +495,10 @@ Shizuku 会自行打开无线调试和配对对话框，读取配对码和端口
     <string name="settings_adb_without_developer_options_summary">关闭开发者选项，但保留 Shizuku 所需的 ADB 设置。Shizuku 会继续工作，这些设置会在每次重启后恢复。</string>
     <string name="settings_adb_without_developer_options_after_start_summary">Shizuku 启动后再次隐藏开发者选项。</string>
     <string name="start_failed_developer_options_off">由于“停用开发者选项”设置已开启，开发者选项已关闭</string>
+    <string name="start_failed_developer_options_missing">开发者选项已关闭</string>
+    <string name="start_waits_for_developer_options">请先打开开发者选项，再打开“无线调试”。随后 Shizuku 会自动启动。</string>
+    <string name="developer_options_by_hand">请在系统设置中打开开发者选项。如果找不到，请在“关于手机”页面连续点按“版本号”七次。</string>
+    <string name="toast_developer_options_off">请先打开开发者选项</string>
     <string name="action_turn_on_developer_options">开启开发者选项</string>
     <string name="toast_developer_options_required">请关闭“停用开发者选项”设置</string>
     <string name="settings_adb_without_developer_options_confirm_title">关闭开发者选项？</string>
