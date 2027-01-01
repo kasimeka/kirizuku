@@ -6,7 +6,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import rikka.shizuku.server.RevokedRoot
 import rikka.shizuku.server.ServerPower
 
@@ -17,17 +19,30 @@ class RootFailureTest {
     @Test
     fun `who lost root is left for the server before it starts`() {
         assertEquals(
-            "{ echo 10123 1010145 > /data/adb/kirizuku.revoked; } 2>/dev/null; starter --drop",
-            rootStart("starter", drop = true, lostRoot = setOf(10_123, 1_010_145)),
+            "{ echo 10123 1010145 > /data/adb/kirizuku.revoked.0; } 2>/dev/null; starter --drop",
+            rootStart("starter", drop = true, lostRoot = setOf(10_123, 1_010_145), userId = 0),
         )
         assertEquals(
-            "{ rm -f /data/adb/kirizuku.revoked; } 2>/dev/null; starter",
-            rootStart("starter", drop = false, lostRoot = emptySet()),
+            "{ rm -f /data/adb/kirizuku.revoked.10; } 2>/dev/null; starter",
+            rootStart("starter", drop = false, lostRoot = emptySet(), userId = 10),
         )
         assertEquals(setOf(10_123, 1_010_145), RevokedRoot.parse("10123 1010145\n"))
         assertEquals("the disk was full", null, RevokedRoot.parse(""))
         assertEquals(emptySet<Int>(), RevokedRoot.read(File("/there/is/none")))
-        assertEquals("unreadable is not nobody", null, RevokedRoot.read(File("/")))
+    }
+
+    @get:Rule val folder = TemporaryFolder()
+
+    @Test
+    fun `the server takes what the managers of all users left`() {
+        fun leave(name: String, text: String) = File(folder.root, name).writeText(text)
+        assertEquals(emptySet<Int>(), RevokedRoot.read(folder.root))
+        leave("kirizuku.json", "{}")
+        leave("kirizuku.revoked.0", "10123\n")
+        leave("kirizuku.revoked.10", "1010145\n")
+        assertEquals(setOf(10_123, 1_010_145), RevokedRoot.read(folder.root))
+        leave("kirizuku.revoked.11", "")
+        assertEquals("one that was cut off may name anybody", null, RevokedRoot.read(folder.root))
     }
 
     @Test

@@ -18,6 +18,7 @@ import moe.shizuku.manager.log.Start
 import moe.shizuku.manager.log.StartFailure
 import moe.shizuku.manager.log.StarterFatal
 import moe.shizuku.manager.starter.Starter
+import moe.shizuku.manager.utils.UserHandleCompat
 import rikka.shizuku.server.RevokedRoot
 
 /** Why root did not start Shizuku, each with what the user can do about it. */
@@ -64,9 +65,9 @@ internal fun rootFailure(run: RootRun, workedBefore: Boolean): RootFailure? =
     }
 
 /** What `su` runs: [starter], after it left who lost root since a server that runs as root was there. */
-internal fun rootStart(starter: String, drop: Boolean, lostRoot: Set<Int>): String =
+internal fun rootStart(starter: String, drop: Boolean, lostRoot: Set<Int>, userId: Int): String =
     // Nothing of it may look like a word of the starter.
-    "{ ${RevokedRoot.leave(lostRoot)}; } 2>/dev/null; $starter" + if (drop) " --drop" else ""
+    "{ ${RevokedRoot.leave(lostRoot, userId)}; } 2>/dev/null; $starter" + if (drop) " --drop" else ""
 
 internal object RootStarter {
     /** Root managers ask for a minute at most, and count down on their own. */
@@ -76,7 +77,13 @@ internal object RootStarter {
      * Runs the starter as root. Only a start with Root comes here: root managers put a question on the screen for it.
      */
     suspend fun start(record: Start) {
-        val command = rootStart(Starter.internalCommand, ShizukuSettings.getRootDrop(), RootGrants.takenUntold())
+        val command =
+            rootStart(
+                Starter.internalCommand,
+                ShizukuSettings.getRootDrop(),
+                RootGrants.takenUntold(),
+                UserHandleCompat.myUserId(),
+            )
         val run = run(command, record)
         val failure = rootFailure(run, workedBefore = ShizukuSettings.getRootWorked())
         if (failure == REFUSED) ShizukuSettings.setRootWorked(false)
