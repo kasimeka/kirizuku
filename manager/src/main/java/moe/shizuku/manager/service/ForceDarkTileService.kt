@@ -12,7 +12,6 @@ import moe.shizuku.manager.manage.LabSwitch
 class ForceDarkTileService : LabTileService(ForceDarkSwitch)
 
 internal object ForceDarkSwitch : LabSwitch {
-    override val name: String = "FORCE_DARK"
     override val label: Int = R.string.tab_force_dark
     override val image = Icons.Outlined.DarkMode
 

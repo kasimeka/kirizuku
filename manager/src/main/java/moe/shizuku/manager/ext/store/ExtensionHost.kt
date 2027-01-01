@@ -129,7 +129,7 @@ object ExtensionHost {
             val effective = store(app).listEffective().associateBy { it.manifest.id.value }
             effective["autostart"]?.let { ext ->
                 switchRegistry["autostart"] =
-                    ExtensionLabSwitch(ext.manifest.id, ext.manifest.icon, "AUTOSTART", R.string.tab_autostart)
+                    ExtensionLabSwitch(ext.manifest.id, ext.manifest.icon, R.string.tab_autostart)
             }
             restoredRegistry.add(AppManager::carryOver)
             restoredRegistry.add(RingerLockService::refresh)

@@ -310,7 +310,6 @@ internal fun ListedFor(capability: Capability, manifest: ExtensionManifest, modi
 class ExtensionLabSwitch(
     private val extensionId: moe.shizuku.manager.ext.manifest.ExtensionId,
     iconName: String,
-    override val name: String,
     override val label: Int,
 ) : LabSwitch {
     override val image = IconRegistry.resolve(iconName)

@@ -14,9 +14,6 @@ import moe.shizuku.manager.R
  * app's own are [CoreSwitch]; a Lua extension brings its own (ExtensionLabSwitch).
  */
 interface LabSwitch {
-    /** Carried by [ACTION_CHANGED], so it does not change. */
-    val name: String
-
     @get:StringRes val label: Int
 
     val image: ImageVector
@@ -66,18 +63,7 @@ interface LabSwitch {
     }
 
     companion object {
-        const val ACTION_CHANGED = "moe.shizuku.manager.action.LAB_SWITCH_CHANGED"
-
-        /** [LabSwitch.name]. */
-        const val EXTRA_SWITCH = "moe.shizuku.manager.extra.LAB_SWITCH"
-
         /** Unknown counts as off: a redacted setting is unreadable with the server stopped, but still writable. */
         internal fun tapTurnsOn(current: Boolean?): Boolean = current != true
-
-        fun notifyChanged(context: Context, switch: LabSwitch) {
-            context.sendBroadcast(
-                Intent(ACTION_CHANGED).setPackage(context.packageName).putExtra(EXTRA_SWITCH, switch.name)
-            )
-        }
     }
 }

@@ -13,7 +13,6 @@ import moe.shizuku.manager.manage.LabSwitch
 class FirewallTileService : LabTileService(FirewallSwitch)
 
 internal object FirewallSwitch : LabSwitch {
-    override val name: String = "FIREWALL"
     override val label: Int = R.string.firewall
     override val image = Icons.Outlined.Shield
 

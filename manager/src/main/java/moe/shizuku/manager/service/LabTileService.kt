@@ -22,6 +22,7 @@ import moe.shizuku.manager.manage.CoreSwitch
 import moe.shizuku.manager.manage.LabSwitch
 import moe.shizuku.manager.manage.SwitchIcon
 import moe.shizuku.manager.utils.pendingActivity
+import moe.shizuku.manager.widget.redrawWidgets
 
 /**
  * One whole-feature switch as a tile in the shade.
@@ -74,9 +75,8 @@ abstract class LabTileService(private val switch: LabSwitch) : TileService() {
                 return@launch
             }
 
-            LabSwitch.notifyChanged(this@LabTileService, switch)
-
             val state = readState()
+            redrawWidgets(this@LabTileService, switch, state)
             show(state)
             switch.announce(this@LabTileService, state)
         }

@@ -20,7 +20,7 @@ import moe.shizuku.manager.utils.pendingActivity
 import moe.shizuku.manager.utils.pendingBroadcast
 
 /** A [LabSwitch] as a widget. State is read at each draw, never kept; work runs off the main thread via [goAsync]. */
-abstract class LabWidgetProvider(private val switch: LabSwitch) : AppWidgetProvider() {
+abstract class LabWidgetProvider(internal val switch: LabSwitch) : AppWidgetProvider() {
 
     override fun onUpdate(
         context: Context,
@@ -40,17 +40,7 @@ abstract class LabWidgetProvider(private val switch: LabSwitch) : AppWidgetProvi
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        when (intent.action) {
-            ACTION_TOGGLE -> toggle(context)
-            LabSwitch.ACTION_CHANGED ->
-                if (intent.getStringExtra(LabSwitch.EXTRA_SWITCH) == switch.name) {
-                    draw(context, widgetIds(context))
-                } else {
-                    super.onReceive(context, intent)
-                }
-
-            else -> super.onReceive(context, intent)
-        }
+        if (intent.action == ACTION_TOGGLE) toggle(context) else super.onReceive(context, intent)
     }
 
     private fun toggle(context: Context) {
@@ -63,7 +53,7 @@ abstract class LabWidgetProvider(private val switch: LabSwitch) : AppWidgetProvi
                 val changed = if (isLate) current else switch.toggle(context, current)
 
                 val state = if (changed != null) readState() else null
-                drawNow(context, widgetIds(context), state)
+                show(context, state)
                 switch.announce(context, state)
             } finally {
                 pending.finish()
@@ -94,6 +84,8 @@ abstract class LabWidgetProvider(private val switch: LabSwitch) : AppWidgetProvi
         }
         return null
     }
+
+    internal fun show(context: Context, on: Boolean?) = drawNow(context, widgetIds(context), on)
 
     private fun drawNow(context: Context, ids: IntArray, on: Boolean?) {
         if (ids.isEmpty()) return

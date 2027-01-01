@@ -6,8 +6,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import moe.shizuku.manager.manage.CoreSwitch
-import moe.shizuku.manager.manage.LabSwitch
 import moe.shizuku.manager.ui.theme.ShizukuTheme
+import moe.shizuku.manager.widget.redrawWidgets
 
 /** The question over whatever is on screen, for the tile and the widget. */
 class StopActivity : ComponentActivity() {
@@ -21,7 +21,7 @@ class StopActivity : ComponentActivity() {
         setContent {
             ShizukuTheme {
                 StopQuestion(StopMark.STOP) { stopped ->
-                    if (stopped) LabSwitch.notifyChanged(this, CoreSwitch.SERVICE)
+                    if (stopped) redrawWidgets(this, CoreSwitch.SERVICE, on = false)
                     finish()
                 }
             }

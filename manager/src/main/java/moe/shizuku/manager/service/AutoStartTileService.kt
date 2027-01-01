@@ -11,7 +11,6 @@ import moe.shizuku.manager.manage.LabSwitch
 class AutoStartTileService : LabTileService(AutoStartExtensionSwitch)
 
 internal object AutoStartExtensionSwitch : LabSwitch {
-    override val name: String = "AUTOSTART"
     override val label: Int = R.string.tab_autostart
     override val image = Icons.Outlined.RestartAlt
 

@@ -22,7 +22,6 @@ import moe.shizuku.manager.log.StateMachineWhat
 import moe.shizuku.manager.manage.CoreSwitch
 import moe.shizuku.manager.manage.HidingGrants
 import moe.shizuku.manager.manage.HidingLists
-import moe.shizuku.manager.manage.LabSwitch
 import moe.shizuku.manager.manage.LabsReapply
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.start.grantLocalHotspotPermissionIfNeeded
@@ -32,6 +31,7 @@ import moe.shizuku.manager.start.writeGlobalSetting
 import moe.shizuku.manager.stop.Background
 import moe.shizuku.manager.stop.StopMark
 import moe.shizuku.manager.stop.switchesOffAfterStop
+import moe.shizuku.manager.widget.redrawWidgets
 import rikka.shizuku.Shizuku
 
 private val appContext = ShizukuApplication.appContext
@@ -169,7 +169,7 @@ object ShizukuStateMachine {
             else -> Unit
         }
         // Before Harakiri ends this process as well.
-        if (newState != STARTING) LabSwitch.notifyChanged(appContext, CoreSwitch.SERVICE)
+        if (newState != STARTING) redrawWidgets(appContext, CoreSwitch.SERVICE, on = newState == RUNNING)
         listeners.forEach { listener ->
             runCatching { listener(newState) }.onFailure { noteFailure(LISTENER_FAILED, it) }
         }

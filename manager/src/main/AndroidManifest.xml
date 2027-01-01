@@ -496,8 +496,6 @@
             </intent-filter>
         </service>
 
-        <!-- The same switches on the home screen, one card each. A tile announces its change and
-             only the widget for that switch redraws; nothing here polls. -->
         <receiver
             android:name=".ext.notifications.NotificationDeleteReceiver"
             android:exported="false" />
@@ -509,7 +507,6 @@
             android:label="@string/lab_switch_service">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="moe.shizuku.manager.action.LAB_SWITCH_CHANGED" />
             </intent-filter>
 
             <meta-data
@@ -524,7 +521,6 @@
             android:label="@string/developer_options">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="moe.shizuku.manager.action.LAB_SWITCH_CHANGED" />
             </intent-filter>
 
             <meta-data
@@ -539,7 +535,6 @@
             android:label="@string/usb_debugging">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="moe.shizuku.manager.action.LAB_SWITCH_CHANGED" />
             </intent-filter>
 
             <meta-data
@@ -554,7 +549,6 @@
             android:label="@string/wireless_debugging">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="moe.shizuku.manager.action.LAB_SWITCH_CHANGED" />
             </intent-filter>
 
             <meta-data
@@ -569,7 +563,6 @@
             android:label="@string/hiding">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="moe.shizuku.manager.action.LAB_SWITCH_CHANGED" />
             </intent-filter>
 
             <meta-data
@@ -584,7 +577,6 @@
             android:label="@string/watchdog">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="moe.shizuku.manager.action.LAB_SWITCH_CHANGED" />
             </intent-filter>
 
             <meta-data
@@ -691,7 +683,6 @@
             android:label="@string/firewall">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="moe.shizuku.manager.action.LAB_SWITCH_CHANGED" />
             </intent-filter>
 
             <meta-data
@@ -718,7 +709,6 @@
             android:label="@string/tab_autostart">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="moe.shizuku.manager.action.LAB_SWITCH_CHANGED" />
             </intent-filter>
 
             <meta-data
@@ -745,7 +735,6 @@
             android:label="@string/tab_force_dark">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="moe.shizuku.manager.action.LAB_SWITCH_CHANGED" />
             </intent-filter>
 
             <meta-data
