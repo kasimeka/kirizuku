@@ -2,6 +2,7 @@ package moe.shizuku.manager.authorization
 
 import android.content.SharedPreferences
 import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import androidx.core.content.edit
 import kotlin.concurrent.thread
 import moe.shizuku.manager.ShizukuApplication
@@ -10,8 +11,15 @@ import moe.shizuku.manager.storage.Keeping
 import moe.shizuku.manager.storage.KeyRule
 import moe.shizuku.manager.storage.StoredPreferences
 import moe.shizuku.manager.storage.open
+import moe.shizuku.manager.users.InstalledPackages
+import moe.shizuku.manager.users.UserId
+import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import rikka.shizuku.server.PowerLevel
+import rikka.shizuku.server.SavedGrant
+import rikka.shizuku.server.SignerSha256
+import rikka.shizuku.server.checkSavedGrant
+import rikka.shizuku.server.computePackageSignerSha256
 
 /** Uids mean nothing on another phone, as with the permissions that the server keeps. */
 internal val STORED_ROOT_GRANTS =
@@ -24,12 +32,23 @@ internal data class RootChoice(
     val packages: Set<String>,
     /** Whether the server that runs as root, which goes by its own record, has it too. */
     val isTold: Boolean,
+    /** Who signed the app that root was given to: another one can have its name and uid later. */
+    val signer: SignerSha256? = null,
 ) {
     /** Taking root away needs no app that is still there; giving it does. */
     fun fits(packagesNow: Set<String>): Boolean = !isAllowed || packages.any { it in packagesNow }
 
+    /** What is left of it with the signer that the app has now, null for one that cannot be read. */
+    fun standsFor(signerNow: SignerSha256?): SavedGrant =
+        if (isAllowed) checkSavedGrant(signer, signerNow) else SavedGrant.Holds
+
     fun stored(): String =
-        listOf(if (isAllowed) ALLOWED else DENIED, if (isTold) TOLD else UNTOLD, packages.joinToString(PACKAGE_MARK))
+        listOf(
+                if (isAllowed) ALLOWED else DENIED,
+                if (isTold) TOLD else UNTOLD,
+                packages.joinToString(PACKAGE_MARK),
+                signer?.hex.orEmpty(),
+            )
             .joinToString(FIELD_MARK)
 
     companion object {
@@ -39,18 +58,21 @@ internal data class RootChoice(
         private const val UNTOLD = "untold"
         private const val FIELD_MARK = "|"
         private const val PACKAGE_MARK = ","
-        private const val FIELDS = 3
+        private const val FIELDS = 4
 
         /** Null for anything that [stored] did not write. */
         fun parse(stored: String): RootChoice? {
             val fields = stored.split(FIELD_MARK)
             if (fields.size != FIELDS) return null
             val (allowed, told, packages) = fields
+            val signer = SignerSha256.parseOrNull(fields.last())
             if (allowed !in setOf(ALLOWED, DENIED) || told !in setOf(TOLD, UNTOLD)) return null
+            if (signer == null && fields.last().isNotEmpty()) return null
             return RootChoice(
                 isAllowed = allowed == ALLOWED,
                 packages = packages.split(PACKAGE_MARK).filter { it.isNotEmpty() }.toSet(),
                 isTold = told == TOLD,
+                signer = signer,
             )
         }
     }
@@ -101,7 +123,12 @@ internal object RootGrants {
         tell(read().filterValues { !it.isTold && !it.isAllowed })
         val packages =
             runCatching { AuthorizationManager.getPackages(emptyList()) }.getOrNull()?.packagesByUid() ?: return
-        tell(read().untold(packages))
+        val given = read().untold(packages).filterValues { it.isAllowed }
+        val standing = given.mapValues { (uid, choice) -> choice.standsFor(signerOf(uid, choice.packages)) }
+        prefs.edit {
+            standing.filterValues { it is SavedGrant.Void || it is SavedGrant.Adopt }.keys.forEach { remove("$it") }
+        }
+        tell(given.filterKeys { standing[it] == SavedGrant.Holds })
         // Null when the server went meanwhile: what it was not told is then kept for the next one.
         val allowed = AuthorizationManager.grantedAt(PowerLevel.ROOT) ?: return
         val settled = read().settled(allowed, packages)
@@ -128,7 +155,8 @@ internal object RootGrants {
     /** Blocking. Root can do all that ADB can, so allowing root allows ADB with it. */
     @Synchronized
     fun set(uid: Int, packages: Set<String>, allowed: Boolean) {
-        prefs.edit { put(uid, RootChoice(allowed, packages, isTold = false)) }
+        val signer = if (allowed) signerOf(uid, packages) else null
+        prefs.edit { put(uid, RootChoice(allowed, packages, isTold = false, signer)) }
         if (allowed) {
             val _ = AuthorizationManager.setGrantedAt(PowerLevel.ADB, uid, true)
         }
@@ -138,6 +166,19 @@ internal object RootGrants {
     /** What may not use ADB may not use root: for a server that does not run as root, which cannot see to it. */
     @Synchronized
     fun adbRevoked(uid: Int) = prefs.edit { put(uid, RootChoice(isAllowed = false, emptySet(), isTold = false)) }
+
+    /** Blocking. Apps that share a uid share their signer too. */
+    private fun signerOf(uid: Int, packages: Set<String>): SignerSha256? =
+        packages
+            .firstNotNullOfOrNull { name ->
+                val app = UserPackage(UserId.ofUid(uid), name)
+                InstalledPackages.one(ShizukuApplication.appContext, app, PackageManager.GET_SIGNING_CERTIFICATES)
+                    ?.takeIf { it.applicationInfo?.uid == uid }
+            }
+            ?.signingInfo
+            ?.apkContentsSigners
+            ?.map { it.toByteArray() }
+            ?.let(::computePackageSignerSha256)
 
     private fun SharedPreferences.Editor.put(uid: Int, choice: RootChoice) = putString(uid.toString(), choice.stored())
 
