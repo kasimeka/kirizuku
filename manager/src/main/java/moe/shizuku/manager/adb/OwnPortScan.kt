@@ -25,10 +25,10 @@ private const val CONNECT_MS_MAX = 250
 private const val REPLY_MS_MAX = 1_000
 
 /**
- * The first of this phone's own [ports] where adbd answers for wireless debugging; null when none does. It needs
- * neither the announcement nor the property that Android 17 takes away.
+ * The first of this phone's own [ports], but for [exclude], where adbd answers for wireless debugging; null when none
+ * does. It needs neither the announcement nor the property that Android 17 takes away.
  */
-internal suspend fun findWirelessPort(ports: IntRange = CHOSEN_BY_LINUX): Int? {
+internal suspend fun findWirelessPort(ports: IntRange = CHOSEN_BY_LINUX, exclude: Set<Int> = emptySet()): Int? {
     val next = AtomicInteger(ports.first)
     val found = AtomicInteger(0)
     coroutineScope {
@@ -38,7 +38,7 @@ internal suspend fun findWirelessPort(ports: IntRange = CHOSEN_BY_LINUX): Int? {
                     ensureActive()
                     val port = next.getAndIncrement()
                     if (port > ports.last) break
-                    if (answersAsWirelessDebugging(port)) found.set(port)
+                    if (port !in exclude && answersAsWirelessDebugging(port)) found.set(port)
                 }
             }
         }

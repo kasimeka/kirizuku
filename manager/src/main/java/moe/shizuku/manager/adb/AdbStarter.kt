@@ -23,6 +23,7 @@ import moe.shizuku.manager.log.TcpPortClose
 import moe.shizuku.manager.log.TcpPortCloseOutcome
 import moe.shizuku.manager.start.MAX_FRESH_PORT_SEARCHES
 import moe.shizuku.manager.start.RootServerStaysException
+import moe.shizuku.manager.start.StartTransport
 import moe.shizuku.manager.start.classifyConnectFailure
 import moe.shizuku.manager.start.decideAfterConnectFailure
 import moe.shizuku.manager.start.endRootServer
@@ -276,7 +277,7 @@ object AdbStarter {
             val limitMs = if (searches == 0) firstSearchMs else FRESH_PORT_TIMEOUT_MS
             searches++
             start.searches++
-            return freshWirelessPort(context, failed, limitMs, hunt, start)
+            return freshWirelessPort(context, failed, limitMs, hunt, start)?.endpoint
         }
     }
 
@@ -351,10 +352,10 @@ object AdbStarter {
         timeoutMs: Long,
         hunt: WirelessPortHunt?,
         start: Start,
-    ): AdbEndpoint.WirelessDebugging? {
+    ): StartTransport.PortCandidate? {
         val search = hunt ?: WirelessPortHunt(context, start, WirelessEnabling.Toggle)
         return try {
-            search.fresh(exclude, timeoutMs)?.let { Port.of(it) }?.let { AdbEndpoint.WirelessDebugging(it) }
+            search.fresh(exclude, timeoutMs)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

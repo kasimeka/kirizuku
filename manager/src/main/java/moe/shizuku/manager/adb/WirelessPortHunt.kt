@@ -22,10 +22,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import moe.shizuku.manager.log.PortVerdict
 import moe.shizuku.manager.log.Start
 import moe.shizuku.manager.start.ClientWifi
 import moe.shizuku.manager.start.SettingWrite
+import moe.shizuku.manager.start.StartTransport
 import moe.shizuku.manager.start.WirelessDebuggingRequest
+import moe.shizuku.manager.start.logged
 import moe.shizuku.manager.start.writeGlobal
 import moe.shizuku.manager.start.writeGlobalSetting
 import moe.shizuku.manager.utils.EnvironmentUtils
@@ -61,9 +64,9 @@ class WirelessPortHunt(
     private val onWaitingForUnlock: () -> Unit = {},
 ) {
 
-    /** [port] is 0 before any; [failure] ended the hunt for good. */
+    /** [failure] ended the hunt for good. */
     private data class State(
-        val port: Int = 0,
+        val found: StartTransport.PortCandidate? = null,
         val discovering: Boolean = false,
         val failure: Throwable? = null,
     )
@@ -80,6 +83,9 @@ class WirelessPortHunt(
     /** How Android took the request to turn wireless debugging on; null before it was asked. */
     private var asked: SettingWrite? = null
 
+    /** What the caller tried already, which may still listen without being adbd's. */
+    @Volatile private var excluded = emptySet<Int>()
+
     @Volatile private var closed = false
     private var mdns: AdbMdns? = null
     private var observer: ContentObserver? = null
@@ -90,21 +96,29 @@ class WirelessPortHunt(
      * The clock runs only while discovery does (not while authorization waits on a lock screen). Throws the hunt's
      * failure.
      */
-    suspend fun fresh(exclude: Set<Int>, timeoutMs: Long): Int? {
+    suspend fun fresh(exclude: Set<Int>, timeoutMs: Long): StartTransport.PortCandidate? {
+        excluded = exclude.toSet()
         if (begin() == null) return null
         while (true) {
             // Unbounded: the hotspot attempt or an unlock may take longer than the window; a failure ends it instead.
-            state.first { it.discovering || it.failure != null || usable(it.port, exclude) }
+            state.first { it.discovering || it.failure != null || usable(it.found, exclude) }
             val reached =
                 withTimeoutOrNull(timeoutMs) {
-                    state.first { it.failure != null || !it.discovering || usable(it.port, exclude) }
+                    state.first { it.failure != null || !it.discovering || usable(it.found, exclude) }
                 } ?: return null
             reached.failure?.let { throw it }
-            if (usable(reached.port, exclude)) return reached.port
+            if (usable(reached.found, exclude)) return reached.found
         }
     }
 
-    private fun usable(port: Int, exclude: Set<Int>) = port > 0 && port !in exclude
+    private fun usable(found: StartTransport.PortCandidate?, exclude: Set<Int>) =
+        found != null && found.port !in exclude
+
+    private fun found(port: Int, source: StartTransport.PortSource, verdict: PortVerdict) {
+        val valid = Port.of(port) ?: return
+        start.ports.add(port, source.logged(), verdict)
+        state.update { it.copy(found = StartTransport.PortCandidate(AdbEndpoint.WirelessDebugging(valid), source)) }
+    }
 
     /** Starts the search, once, and tells how Android took the request it makes; null for a closed hunt. */
     internal suspend fun begin(): SettingWrite? = startMutex.withLock {
@@ -118,13 +132,7 @@ class WirelessPortHunt(
         // A background worker's request is refused as ERROR_INCOMPATIBLE_MODE.
         if (enabling is WirelessEnabling.Requested) promoteForHotspot()
 
-        val discovery =
-            AdbMdns(appContext, AdbMdns.TLS_CONNECT) { p ->
-                if (p.second > 0) {
-                    start.ports.add(p.second, MDNS, ANNOUNCED)
-                    state.update { it.copy(port = p.second) }
-                }
-            }
+        val discovery = AdbMdns(appContext, AdbMdns.TLS_CONNECT) { found(it.second, MDNS, ANNOUNCED) }
         val watcher = SettingObserver { onWirelessDebuggingChanged() }
         synchronized(lock) {
             if (closed) return REFUSED
@@ -191,8 +199,7 @@ class WirelessPortHunt(
             val port = runCatching { EnvironmentUtils.getAdbTlsPort() }.getOrDefault(-1)
             if (port > 0 && port != reported && AdbStarter.isPortListening(port)) {
                 reported = port
-                start.ports.add(port, TLS_PROPERTY, ANSWERED)
-                state.update { it.copy(port = port) }
+                found(port, TLS_PROPERTY, ANSWERED)
             }
             delay(TLS_PROPERTY_POLL_MS)
         }
@@ -205,10 +212,9 @@ class WirelessPortHunt(
             delay(pauseMs)
             pauseMs = (pauseMs * 2).coerceAtMost(SCAN_PAUSE_MS_MAX)
             val mayBeOn = EnvironmentUtils.wirelessDebuggingState() != OFF
-            if (!mayBeOn || AdbStarter.isPortListening(state.value.port)) continue
-            val port = findWirelessPort() ?: continue
-            start.ports.add(port, SCAN, ANSWERED)
-            state.update { it.copy(port = port) }
+            val known = state.value.found?.port?.takeIf { it !in excluded }
+            if (!mayBeOn || (known != null && AdbStarter.isPortListening(known))) continue
+            findWirelessPort(exclude = excluded)?.let { found(it, SCAN, ANSWERED) }
         }
     }
 

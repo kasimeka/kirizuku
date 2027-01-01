@@ -22,6 +22,7 @@ internal fun StartTransport.PortSource.logged(): PortSource =
         StartTransport.PortSource.REMEMBERED -> PortSource.REMEMBERED
         StartTransport.PortSource.APP_SETTING -> PortSource.APP_SETTING
         StartTransport.PortSource.MDNS -> PortSource.MDNS
+        StartTransport.PortSource.SCAN -> PortSource.SCAN
     }
 
 internal fun ConnectFailureKind.logged(): ConnectFailure =

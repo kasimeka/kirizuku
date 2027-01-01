@@ -15,8 +15,8 @@ import org.junit.Test
 class OwnPortScanTest {
 
     /** Answers one greeting with [reply], or hangs up when there is none. */
-    private fun listening(reply: AdbMessage?): ServerSocket {
-        val server = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+    private fun listening(reply: AdbMessage?, port: Int = 0): ServerSocket {
+        val server = ServerSocket(port, 1, InetAddress.getLoopbackAddress())
         thread(isDaemon = true) {
             server.accept().use { socket ->
                 val _ = readFrame(DataInputStream(socket.getInputStream()), ByteArray(AdbMessage.HEADER_LENGTH))
@@ -38,6 +38,20 @@ class OwnPortScanTest {
     fun `adbd's classic port and other programs are passed over`() {
         listening(AdbMessage(A_AUTH, 1, 0, ByteArray(AuthToken.SIZE))).use { assertNull(scan(it)) }
         listening(reply = null).use { assertNull(scan(it)) }
+    }
+
+    @Test
+    fun `a port that was tried already does not hide another one`() {
+        val request = AdbMessage(A_STLS, A_STLS_VERSION, 0)
+        listening(request).use { one ->
+            val tried = one.localPort
+            assertNull(runBlocking { findWirelessPort(tried..tried, exclude = setOf(tried)) })
+            // Close by, for the scan to knock on nobody else's ports.
+            val other = (tried + 1..tried + 50).firstNotNullOf { runCatching { listening(request, it) }.getOrNull() }
+            other.use {
+                assertEquals(it.localPort, runBlocking { findWirelessPort(tried..it.localPort, setOf(tried)) })
+            }
+        }
     }
 
     @Test

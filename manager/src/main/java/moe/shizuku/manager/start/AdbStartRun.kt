@@ -760,7 +760,7 @@ class AdbStartRun(
                 record,
             )
         if (fresh != null) {
-            tries.current = StartTransport.PortCandidate(fresh, MDNS)
+            tries.current = fresh
         } else {
             // No other wireless port was announced: the one in hand gets a last try.
             tries.searches = MAX_FRESH_PORT_SEARCHES
@@ -838,14 +838,7 @@ class AdbStartRun(
         deadlineMs: Long,
         probedPort: Port?,
     ): StartTransport.PortCandidate? = coroutineScope {
-        val wireless = async {
-            hunt
-                .fresh(emptySet(), deadlineMs)
-                ?.let { Port.of(it) }
-                ?.let {
-                    StartTransport.PortCandidate(AdbEndpoint.WirelessDebugging(it), MDNS)
-                }
-        }
+        val wireless = async { hunt.fresh(emptySet(), deadlineMs) }
         if (probedPort == null) return@coroutineScope wireless.await()
         val classic = async { withTimeoutOrNull(deadlineMs) { searchTcpPort(hunt, probedPort) } }
         val first = select {

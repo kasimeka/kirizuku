@@ -53,6 +53,7 @@ object StartTransport {
         REMEMBERED("remembered from the last start"),
         APP_SETTING("TCP port setting"),
         MDNS("mDNS"),
+        SCAN("scan of the phone's own ports"),
     }
 
     data class PortCandidate(val endpoint: AdbEndpoint, val source: PortSource) {
