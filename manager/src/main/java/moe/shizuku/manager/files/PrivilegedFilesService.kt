@@ -21,21 +21,31 @@ import kotlin.concurrent.thread
  * which is why it must stay public with a constructor it can find, and why the supplied [Context] is not kept - it is a
  * stub of one rather than a real application context, and framework calls made through it do not behave.
  *
- * What the class is for is the uid it runs under. That process is the adb shell, so `File(path)` here sees the
- * directories the app cannot: `Android/data` and `Android/obb` (the shell has the supplementary group they are opened
- * to), `/system`, `/proc`, `/storage`. `/data/data` stays closed even here - the shell's SELinux domain is denied on
- * it - and nothing in this class pretends otherwise; a refusal comes back as the platform's own exception.
+ * What the class is for is the uid it runs under. With a server that ADB started it is the adb shell, so `File(path)`
+ * here sees the directories the app cannot: `Android/data` and `Android/obb` (the shell has the supplementary group
+ * they are opened to), `/system`, `/proc`, `/storage`. `/data/data` stays closed even here - the shell's SELinux domain
+ * is denied on it - and nothing in this class pretends otherwise; a refusal comes back as the platform's own exception.
+ *
+ * With a server that runs as root it is root, except in the shell's own folder: an app that may use ADB but not root
+ * can put a link there, and would have root write where it leads.
  *
  * Read and write are both offered because an fd is an fd: the transport decides what may be opened, and the screens
  * that offer it decide what a person can reach. Milestone one only reads.
  */
 @Keep
-class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
+class PrivilegedFilesService internal constructor(private val shell: ShellIdentity) : IPrivilegedFiles.Stub() {
 
     /** Shizuku may construct a user service either way, so both are accepted. */
+    constructor() : this(RealShell)
+
     @Suppress("UNUSED_PARAMETER") constructor(context: Context) : this()
 
-    override fun open(path: String, mode: Int): ParcelFileDescriptor = ParcelFileDescriptor.open(File(path), mode)
+    /** Does [work] on [paths], which must start no thread and no process, as whom they allow. */
+    private fun <T> reaching(vararg paths: String, work: () -> T): T =
+        if (paths.any(::leadsThroughShellFolder)) shell.act(work) else work()
+
+    override fun open(path: String, mode: Int): ParcelFileDescriptor =
+        reaching(path) { ParcelFileDescriptor.open(File(path), mode) }
 
     /**
      * `sh -c`, with the two streams merged.
@@ -64,13 +74,15 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
      * escaping in [escape] keeps a name from forging a record of its own.
      */
     override fun list(path: String): ParcelFileDescriptor {
-        val entries = File(path).listFiles() ?: error("cannot read the folder $path")
-
         // Directories first, then by name, so the screen and the service agree on the order and
         // the app is not sorting several hundred records it just paid a binder call for.
-        val sorted = entries.sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() })
+        val sorted =
+            reaching(path) {
+                val entries = File(path).listFiles() ?: error("cannot read the folder $path")
+                entries.sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() })
+            }
 
-        return streamed(sorted.asSequence()) { entry ->
+        return streamed(path, sorted.asSequence()) { entry ->
             val size = if (entry.isDirectory) 0L else runCatching { entry.length() }.getOrDefault(0L)
             escape(entry.name) +
                 '\t' +
@@ -83,17 +95,17 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
     }
 
     override fun listRich(path: String, maxEntries: Int): ParcelFileDescriptor {
-        val names = File(path).list() ?: error("cannot read the folder $path")
+        val names = reaching(path) { File(path).list() } ?: error("cannot read the folder $path")
         val base = if (path.endsWith("/")) path else "$path/"
         val marker = if (names.size > maxEntries) sequenceOf(TRUNCATED_MARKER) else emptySequence()
         val records = names.asSequence().take(maxEntries).map { name -> formatRichEntry(name, base + name) }
-        return streamed(records + marker) { it }
+        return streamed(path, records + marker) { it }
     }
 
     override fun search(root: String, text: String, showHidden: Boolean, ownPackage: String): ParcelFileDescriptor {
         val query = FileQuery(root, text, showHidden)
         val private = PrivatePaths(ownPackage)
-        return piped { out ->
+        return piped(root) { out ->
             var flushedAtNanos = System.nanoTime()
             val end =
                 TreeSearch.run(
@@ -119,20 +131,21 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
         }
     }
 
-    private fun <T> streamed(items: Sequence<T>, line: (T) -> String): ParcelFileDescriptor = piped { out ->
-        for (item in items) {
-            out.write(line(item))
-            out.write("\n")
+    private fun <T> streamed(path: String, items: Sequence<T>, line: (T) -> String): ParcelFileDescriptor =
+        piped(path) { out ->
+            for (item in items) {
+                out.write(line(item))
+                out.write("\n")
+            }
         }
-    }
 
-    /** Writes on a thread of its own because the pipe holds far less than a listing. */
-    private fun piped(write: (BufferedWriter) -> Unit): ParcelFileDescriptor {
+    /** Writes what is read at [path] on a thread of its own, because the pipe holds far less than a listing. */
+    private fun piped(path: String, write: (BufferedWriter) -> Unit): ParcelFileDescriptor {
         val (reading, writing) = ParcelFileDescriptor.createReliablePipe()
         thread(name = "kiri-listing") {
             try {
                 val out = FileOutputStream(writing.fileDescriptor).bufferedWriter()
-                write(out)
+                reaching(path) { write(out) }
                 out.flush()
                 writing.close()
             } catch (e: IOException) {
@@ -145,7 +158,7 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
 
     override fun statRich(path: String): String? =
         try {
-            formatRichRecord(File(path).name.ifEmpty { path }, path, Os.lstat(path))
+            reaching(path) { formatRichRecord(File(path).name.ifEmpty { path }, path, Os.lstat(path)) }
         } catch (e: ErrnoException) {
             // One of the few exceptions that a binder carries to its caller.
             check(e.meansAbsent) { e.message ?: "$path cannot be read" }
@@ -153,18 +166,18 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
         }
 
     override fun createFile(path: String): Boolean {
-        val fd = Os.open(path, OsConstants.O_CREAT or OsConstants.O_EXCL or OsConstants.O_WRONLY, DEFAULT_FILE_MODE)
-        Os.close(fd)
+        val flags = OsConstants.O_CREAT or OsConstants.O_EXCL or OsConstants.O_WRONLY
+        Os.close(reaching(path) { Os.open(path, flags, DEFAULT_FILE_MODE) })
         return true
     }
 
     override fun chmod(path: String, mode: Int): Boolean {
-        Os.chmod(path, mode and MODE_BITS_MASK)
+        reaching(path) { Os.chmod(path, mode and MODE_BITS_MASK) }
         return true
     }
 
     override fun chown(path: String, uid: Int, gid: Int): Boolean {
-        Os.lchown(path, uid, gid)
+        reaching(path) { Os.lchown(path, uid, gid) }
         return true
     }
 
@@ -219,14 +232,15 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
             else -> KIND_UNKNOWN
         }
 
-    override fun exists(path: String): Boolean = File(path).exists()
+    override fun exists(path: String): Boolean = reaching(path) { File(path).exists() }
 
-    override fun mkdir(path: String): Boolean {
-        val file = File(path)
-        return file.isDirectory || file.mkdirs()
-    }
+    override fun mkdir(path: String): Boolean =
+        reaching(path) {
+            val file = File(path)
+            file.isDirectory || file.mkdirs()
+        }
 
-    override fun rename(from: String, to: String): Boolean = File(from).renameTo(File(to))
+    override fun rename(from: String, to: String): Boolean = reaching(from, to) { File(from).renameTo(File(to)) }
 
     /**
      * Deletes, deepest first.
@@ -235,14 +249,16 @@ class PrivilegedFilesService() : IPrivilegedFiles.Stub() {
      * matters, because a tree that could not be finished has to say so rather than report success over the part that
      * went.
      */
-    override fun delete(path: String, recursive: Boolean): Boolean {
+    override fun delete(path: String, recursive: Boolean): Boolean = reaching(path) { deleteAt(path, recursive) }
+
+    private fun deleteAt(path: String, recursive: Boolean): Boolean {
         val file = File(path)
         // Asked of the entry itself: what a link points to is not part of the tree, and a broken link is still there.
         val mode = runCatching { Os.lstat(path).st_mode }.getOrNull() ?: return false
         val childrenGone =
             !OsConstants.S_ISDIR(mode) ||
                 !recursive ||
-                file.listFiles()?.all { child -> delete(child.path, true) } ?: true
+                file.listFiles()?.all { child -> deleteAt(child.path, true) } ?: true
         return childrenGone && file.delete()
     }
 

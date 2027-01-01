@@ -1,0 +1,95 @@
+package moe.shizuku.manager.files
+
+import android.os.ParcelFileDescriptor
+import kotlin.io.path.createTempDirectory
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * A shell that refuses stands for root that cannot act as the shell user: what was still done in the shell's folder was
+ * done as root. The service's search is left out, as a pipe takes Android.
+ */
+class PrivilegedFilesServiceTest {
+    private class Refused : RuntimeException()
+
+    private val refusing =
+        PrivilegedFilesService(
+            object : ShellIdentity {
+                override fun <T> act(work: () -> T): T = throw Refused()
+            }
+        )
+
+    private val operations: Map<String, (String) -> Unit> =
+        mapOf(
+            "open" to { path -> refusing.open(path, ParcelFileDescriptor.MODE_WRITE_ONLY).close() },
+            "list" to { path -> refusing.list(path).close() },
+            "listRich" to { path -> refusing.listRich(path, 1).close() },
+            "statRich" to
+                { path ->
+                    val _ = refusing.statRich(path)
+                },
+            "createFile" to
+                { path ->
+                    val _ = refusing.createFile(path)
+                },
+            "chmod" to
+                { path ->
+                    val _ = refusing.chmod(path, 0)
+                },
+            "chown" to
+                { path ->
+                    val _ = refusing.chown(path, 0, 0)
+                },
+            "exists" to
+                { path ->
+                    val _ = refusing.exists(path)
+                },
+            "mkdir" to
+                { path ->
+                    val _ = refusing.mkdir(path)
+                },
+            "rename from" to
+                { path ->
+                    val _ = refusing.rename(path, "/nowhere/else")
+                },
+            "rename to" to
+                { path ->
+                    val _ = refusing.rename("/nowhere/else", path)
+                },
+            "delete" to
+                { path ->
+                    val _ = refusing.delete(path, true)
+                },
+        )
+
+    private fun refusedAt(path: String): Set<String> =
+        operations.filterValues { runCatching { it(path) }.exceptionOrNull() is Refused }.keys
+
+    @Test
+    fun `nothing is done as root in the folder of the shell`() {
+        assertEquals(operations.keys, refusedAt("/data/local/tmp/install-1/kirizuku.json"))
+    }
+
+    @Test
+    fun `root does elsewhere what it was asked to`() {
+        val folder = createTempDirectory("files").toFile()
+        try {
+            assertEquals(emptySet<String>(), refusedAt(folder.resolve("a").path))
+        } finally {
+            val _ = folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a path that only passes the folder of the shell is led by it too`() {
+        val led =
+            listOf("/data/local/tmp", "/data/local/tmp/", "//data/./local//tmp/a", "/data/adb/../local/tmp/a") +
+                listOf("/data/local/tmp/link/../../adb/kirizuku.json", "/data/local/tmp/../../adb")
+        for (path in led) assertTrue(path, leadsThroughShellFolder(path))
+        for (path in listOf("/", "/data/adb/tmp", "/data/local", "/data/local/tmpfile", "/sdcard/data/local/tmp")) {
+            assertFalse(path, leadsThroughShellFolder(path))
+        }
+    }
+}

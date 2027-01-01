@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.shizuku.manager.files.FileOperations
 import moe.shizuku.manager.files.PrivilegedFiles
+import moe.shizuku.manager.files.leadsThroughShellFolder
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.InstallEvent
 import moe.shizuku.manager.log.Log
@@ -15,12 +16,17 @@ import moe.shizuku.manager.utils.shellQuote
 
 /**
  * Installs through `pm` as the shell, for the flags a phone cannot otherwise reach. Splits run `install-create`,
- * `install-write` per split and `install-commit` as one script, so the session id never leaves the shell.
+ * `install-write` per split and `install-commit` as one script, so the session id never leaves the shell. The scripts
+ * change nothing in the shell's folder, where on a root server a link could lead them out of it: [PrivilegedFiles]
+ * does.
  */
 object AppInstall {
 
     private const val ShellWorkspace = SHELL_WORKSPACE
-    private const val STAGED_MINUTES_MAX = 24 * 60
+    private const val LEFTOVER_MS_MIN = 24 * 60 * 60 * 1000L
+
+    /** What [stage] and [install] name what they make. */
+    private val OWN_LEFTOVERS = Regex("""stage-\d+-.*|install-\d+""")
 
     private const val CODE = "code="
 
@@ -89,10 +95,10 @@ object AppInstall {
 
                 val script =
                     if (apks.size == 1) {
-                        single(apks.first(), options, work)
+                        single(inShellFolder(apks.first(), work), options)
                     } else {
                         onOutput("installing ${apks.size} apks as one package\n")
-                        session(apks.map { it to sizeOf(it) }, options, work)
+                        session(apks.map { it to sizeOf(it) }, options)
                     }
 
                 val output = PrivilegedFiles.exec(script)
@@ -110,7 +116,7 @@ object AppInstall {
                 Log.event(InstallEvent(FAILED, error = ErrorClass.of(t)))
                 Outcome.Failed(t.message ?: "the install failed")
             } finally {
-                val _ = runCatching { PrivilegedFiles.exec("rm -rf ${shellQuote(work)}; exit 0") }
+                val _ = runCatching { PrivilegedFiles.delete(work) }
             }
         }
 
@@ -148,51 +154,39 @@ object AppInstall {
     }
 
     /**
-     * Copied into the shell's directory first: from shared storage the install is refused or its native libraries fail
-     * to extract. No `-S`: with a path `pm` reads the size itself.
+     * Where `pm` can take [apk] from, a copy in [work] when it is not there yet: from shared storage the install is
+     * refused or its native libraries fail to extract.
      */
-    internal fun single(apk: String, options: Options, work: String): String {
-        // Already staged, maybe in [work] itself: not copied onto itself.
-        val staged = apk.startsWith("$ShellWorkspace/")
-        val source = if (staged) apk else "$work/${name(apk)}"
-
-        return buildString {
-            appendLine("W=${shellQuote(work)}")
-            if (!staged) appendLine("rm -rf \"\$W\"")
-            appendLine("mkdir -p \"\$W\" || { echo 'Failure: no working directory under $ShellWorkspace'; exit 1; }")
-            if (!staged) {
-                appendLine(
-                    "cp ${shellQuote(apk)} \"\$W\"/ || { echo 'Failure: could not copy the package'; rm -rf \"\$W\"; exit 1; }"
-                )
+    private fun inShellFolder(apk: String, work: String): String {
+        if (leadsThroughShellFolder(apk)) return apk
+        val copy = "$work/${name(apk)}"
+        ParcelFileDescriptor.AutoCloseInputStream(PrivilegedFiles.openRead(apk)).use { source ->
+            ParcelFileDescriptor.AutoCloseOutputStream(PrivilegedFiles.openWrite(copy)).use { sink ->
+                source.copyTo(sink)
             }
-            appendLine("pm install ${flags(options).joinToString(" ")} ${shellQuote(source)}")
-            appendLine("rc=\$?")
-            appendLine("rm -rf \"\$W\"")
-            appendLine("exit \$rc")
         }
+        return copy
     }
 
+    /** No `-S`: with a path `pm` reads the size itself. */
+    internal fun single(apk: String, options: Options): String =
+        "pm install ${flags(options).joinToString(" ")} ${shellQuote(apk)}"
+
     /** One script, `sed` for the session id. [sizes] is in bytes, by the path of each part. */
-    internal fun session(sizes: List<Pair<String, Long>>, options: Options, work: String): String {
+    internal fun session(sizes: List<Pair<String, Long>>, options: Options): String {
         val total = sizes.sumOf { it.second }
         val flagLine = flags(options).joinToString(" ")
 
         return buildString {
-            appendLine("W=${shellQuote(work)}")
             appendLine("S=\$(pm install-create $flagLine -S $total | sed -n 's/.*\\[\\([0-9]*\\)\\].*/\\1/p')")
-            appendLine(
-                "if [ -z \"\$S\" ]; then echo 'Failure: could not open an install session'; rm -rf \"\$W\"; exit 1; fi"
-            )
+            appendLine("if [ -z \"\$S\" ]; then echo 'Failure: could not open an install session'; exit 1; fi")
             sizes.forEach { (path, size) ->
                 appendLine("pm install-write -S $size \$S ${shellQuote(name(path))} ${shellQuote(path)} || {")
                 // Android may accept the rest, and the app would then miss a part.
                 appendLine("echo 'Failure: a part of the package could not be written'")
-                appendLine("pm install-abandon \$S; rm -rf \"\$W\"; exit 1; }")
+                appendLine("pm install-abandon \$S; exit 1; }")
             }
             appendLine("pm install-commit \$S")
-            appendLine("rc=\$?")
-            appendLine("rm -rf \"\$W\"")
-            appendLine("exit \$rc")
         }
     }
 
@@ -231,10 +225,7 @@ object AppInstall {
             runCatching {
                     val safe = name.substringAfterLast('/').ifBlank { "package.apk" }
                     val target = "$ShellWorkspace/stage-${System.nanoTime()}-$safe"
-                    val _ =
-                        PrivilegedFiles.exec(
-                            "find $ShellWorkspace -maxdepth 1 -name 'stage-*' -mmin +$STAGED_MINUTES_MAX -delete; exit 0"
-                        )
+                    removeLeftovers()
 
                     ParcelFileDescriptor.AutoCloseOutputStream(PrivilegedFiles.openWrite(target)).use { sink ->
                         source.copyTo(sink)
@@ -246,8 +237,20 @@ object AppInstall {
         }
 
     fun unstage(path: String) {
-        val _ = runCatching { PrivilegedFiles.exec("rm -f ${shellQuote(path)}; exit 0") }
+        val _ = runCatching { PrivilegedFiles.delete(path) }
     }
+
+    /** What the app had no time to remove before it was ended. */
+    private fun removeLeftovers() {
+        PrivilegedFiles.list(ShellWorkspace)
+            .filter { isLeftover(it, System.currentTimeMillis()) }
+            .forEach {
+                val _ = runCatching { PrivilegedFiles.delete("$ShellWorkspace/${it.name}") }
+            }
+    }
+
+    internal fun isLeftover(entry: PrivilegedFiles.Entry, nowMs: Long): Boolean =
+        OWN_LEFTOVERS.matches(entry.name) && nowMs - entry.modified > LEFTOVER_MS_MIN
 
     /** APKS, APKM and XAPK are all zips of apks, which `pm` cannot read. */
     private fun isContainer(target: String): Boolean {
