@@ -100,7 +100,7 @@ object RotationLock {
         if (commands.isNotEmpty()) {
             // Without a shell the lock cannot be undone. Keeping the saved base is what lets
             // the next watch pass put the display back instead of forgetting what it replaced.
-            if (!ShizukuStateMachine.isRunning()) return
+            if (!Hiding.shellAvailable()) return
             if (runShellCommand((commands + "echo $DONE").joinToString("; "))?.endsWith(DONE) != true) return
         }
 
