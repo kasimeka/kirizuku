@@ -150,8 +150,10 @@ private class AndroidStopSteps(private val context: Context, private val byUser:
     override fun settle() = Background.settle(context)
 
     override fun turnOffWhatAStartLeft() {
+        // Taken whatever the state: kept, a later stop would turn off what the user turned on since.
+        val wereLeftOn = AdbStartRun.takeSwitchesLeftOn()
         val state = ShizukuStateMachine.get()
-        if ((state != STOPPED && state != CRASHED) || !AdbStartRun.takeSwitchesLeftOn()) return
+        if (!wereLeftOn || (state != STOPPED && state != CRASHED)) return
         // One that is called off in the middle of a bounce writes the switch on once more as it ends.
         repeat(START_END_LOOKS) { if (AdbStartRun.inFlight) Thread.sleep(START_END_PAUSE_MS) }
         ShizukuStateMachine.disableDebuggingTogglesIfAsked()
