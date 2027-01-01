@@ -73,6 +73,15 @@ class BackgroundServicesTest {
     }
 
     @Test
+    fun `a start that was queued while kirizuku was stopped starts nothing`() {
+        val execute = sourceOf("AdbStartRun", "execute")
+        assertTrue(
+            execute,
+            execute.indexOf("!BackgroundPart.START.mayRunNow()") in 0..<execute.indexOf("startServer()"),
+        )
+    }
+
+    @Test
     fun `only a start of the user ends a stop`() {
         val decide = sourceOf("ShizukuReceiverStarter", "decide")
         assertTrue(decide, "if (isUsers) Background.startWanted(" in decide)

@@ -116,13 +116,21 @@ class AdbStartRun(
         if (!reserved) reserveAttempt()
         return Log.work(record, request) {
             try {
-                // Every path over ADB writes a hidden debugging toggle back on; the watch asks for a start once
-                // nothing is hidden.
-                if (HidingWatchService.holdsBackStart(requestedMethod)) {
-                    record.outcome = DEFERRED_FOR_HIDING
-                    Outcome.SUCCESS
-                } else {
-                    startServer()
+                when {
+                    // Queued after the stop had called off the others.
+                    !BackgroundPart.START.mayRunNow() -> {
+                        record.outcome = CANCELLED
+                        applicationContext.notificationManager.cancel(ShizukuReceiverStarter.NOTIFICATION_ID)
+                        clearStartingStatus()
+                        Outcome.SUCCESS
+                    }
+                    // Every path over ADB writes a hidden debugging toggle back on; the watch asks for a start once
+                    // nothing is hidden.
+                    HidingWatchService.holdsBackStart(requestedMethod) -> {
+                        record.outcome = DEFERRED_FOR_HIDING
+                        Outcome.SUCCESS
+                    }
+                    else -> startServer()
                 }
             } finally {
                 releaseReservation()
