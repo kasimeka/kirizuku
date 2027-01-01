@@ -1,7 +1,9 @@
 package moe.shizuku.manager.start
 
+import moe.shizuku.manager.ShizukuSettings.StartMethod
 import moe.shizuku.manager.adb.AdbEndpoint
 import moe.shizuku.manager.adb.Port
+import moe.shizuku.manager.utils.DebugSwitchState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -174,6 +176,27 @@ class StartTransportTest {
                 portListening = true,
             )
         )
+    }
+
+    @Test
+    fun `every start over ADB waits for the user where Android refuses the switch`() {
+        val refused = StartTransport.isSwitchForUser(SettingWrite.REFUSED, DebugSwitchState.OFF)
+        assertTrue(refused)
+        listOf(StartMethod.USB, StartMethod.WIRELESS, StartMethod.LOOPBACK).forEach { method ->
+            val search = StartTransport.wirelessSearch(method, refused, beforeUnlock = false)
+            assertTrue("$method asks", search.asksUser)
+            assertTrue("$method leaves time for it", search.limitMs >= 60_000)
+
+            assertFalse("$method", StartTransport.wirelessSearch(method, refused, beforeUnlock = true).asksUser)
+            assertFalse("$method", StartTransport.wirelessSearch(method, false, beforeUnlock = false).asksUser)
+        }
+    }
+
+    @Test
+    fun `the user is not asked for a switch that Android took or that is on`() {
+        assertFalse(StartTransport.isSwitchForUser(SettingWrite.UNCHECKED, DebugSwitchState.UNKNOWN))
+        assertFalse(StartTransport.isSwitchForUser(SettingWrite.REFUSED, DebugSwitchState.ON))
+        assertTrue(StartTransport.isSwitchForUser(SettingWrite.REFUSED, DebugSwitchState.UNKNOWN))
     }
 
     @Test

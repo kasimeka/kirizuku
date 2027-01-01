@@ -1,7 +1,10 @@
 package moe.shizuku.manager.start
 
+import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.adb.AdbEndpoint
+import moe.shizuku.manager.adb.AdbStarter
 import moe.shizuku.manager.adb.Port
+import moe.shizuku.manager.utils.DebugSwitchState
 
 /** The wireless (TLS) port needs mDNS and so a network; the TCP port kept by TCP mode needs none. Decided together. */
 object StartTransport {
@@ -22,6 +25,27 @@ object StartTransport {
     ): Boolean = usbMethod || !tlsSupported || (tcpMode && tcpPortFallback(tcpPort) != null && portListening)
 
     fun tcpPortFallback(tcpPort: Int): Port? = Port.of(tcpPort)
+
+    /** Whether turning wireless debugging on is left to the user. */
+    internal fun isSwitchForUser(written: SettingWrite?, switch: DebugSwitchState): Boolean =
+        written == REFUSED && switch != ON
+
+    /** [asksUser] is whether the user is asked to turn wireless debugging on for as long as nothing is found. */
+    data class WirelessSearch(val limitMs: Long, val asksUser: Boolean)
+
+    /** A start with USB searches as well, for a wireless port to open the TCP port over. */
+    fun wirelessSearch(
+        method: ShizukuSettings.StartMethod,
+        isSwitchForUser: Boolean,
+        beforeUnlock: Boolean,
+    ): WirelessSearch =
+        when {
+            isSwitchForUser && !beforeUnlock -> WirelessSearch(SWITCH_BY_HAND_MS_MAX, asksUser = true)
+            method == USB -> WirelessSearch(AdbStarter.FRESH_PORT_TIMEOUT_MS, asksUser = false)
+            beforeUnlock -> WirelessSearch(LOCKED_DISCOVERY_TIMEOUT_MS, asksUser = false)
+            method == LOOPBACK -> WirelessSearch(LOOPBACK_DISCOVERY_TIMEOUT_MS, asksUser = false)
+            else -> WirelessSearch(DISCOVERY_TIMEOUT_MS, asksUser = false)
+        }
 
     enum class PortSource(val label: String) {
         TCP_PORT_PROPERTY("TCP port property"),
@@ -83,4 +107,15 @@ object StartTransport {
                 Port.of(appTcpPort)?.let { PortCandidate(AdbEndpoint.ClassicTcp(it), APP_SETTING) },
             )
             .distinctBy { it.port }
+
+    private const val DISCOVERY_TIMEOUT_MS = 15_000L
+
+    /** Longer than Loopback's request window, so the request and the interface see it through. */
+    private const val LOOPBACK_DISCOVERY_TIMEOUT_MS = 130_000L
+
+    /** An estimate: before the unlock a long search is more likely stuck on the lock than about to succeed. */
+    private const val LOCKED_DISCOVERY_TIMEOUT_MS = 30_000L
+
+    /** For the user to turn wireless debugging on. WorkManager ends a worker after ten minutes. */
+    private const val SWITCH_BY_HAND_MS_MAX = 5 * 60_000L
 }

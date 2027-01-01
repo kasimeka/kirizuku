@@ -204,7 +204,8 @@ object AdbStarter {
      *
      * [known] is used as it is when it answers (the search has failed on phones whose port answered all along);
      * otherwise fresh wireless ports are searched for, at most [MAX_FRESH_PORT_SEARCHES], never the same twice. [hunt]
-     * is the caller's search, which for Loopback is also what keeps the port alive.
+     * is the caller's search, which for Loopback is also what keeps the port alive. [firstSearchMs] is for a switch
+     * that the user still has to turn on.
      */
     suspend fun openTcpPort(
         context: Context,
@@ -212,6 +213,7 @@ object AdbStarter {
         start: Start,
         known: AdbEndpoint? = null,
         hunt: WirelessPortHunt? = null,
+        firstSearchMs: Long = FRESH_PORT_TIMEOUT_MS,
     ): Boolean =
         withContext(Dispatchers.IO) {
             // Loopback brings up its own interface, so it gets its chance without Wi-Fi.
@@ -220,10 +222,12 @@ object AdbStarter {
                 return@withContext false
             }
 
-            context.writeGlobalSetting("adb_wifi_enabled", 1)
+            // A search made for this asks for the switch itself, and takes a second request for the network's refusal.
+            val isAskedFor = hunt != null && known == null
+            if (!isAskedFor) context.writeGlobalSetting("adb_wifi_enabled", 1)
 
             val key = appAdbKey()
-            val rounds = WirelessPortRounds(context, hunt, start)
+            val rounds = WirelessPortRounds(context, hunt, start, firstSearchMs)
             var candidate = known
 
             // Each round after the first is a search the previous failure paid for.
@@ -255,6 +259,7 @@ object AdbStarter {
         private val context: Context,
         private val hunt: WirelessPortHunt?,
         private val start: Start,
+        private val firstSearchMs: Long,
     ) {
         val failed = mutableSetOf<Int>()
         var searches = 0
@@ -268,9 +273,10 @@ object AdbStarter {
                 failed += candidate.port.value
             }
             if (searches >= MAX_FRESH_PORT_SEARCHES) return null
+            val limitMs = if (searches == 0) firstSearchMs else FRESH_PORT_TIMEOUT_MS
             searches++
             start.searches++
-            return freshWirelessPort(context, failed, FRESH_PORT_TIMEOUT_MS, hunt, start)
+            return freshWirelessPort(context, failed, limitMs, hunt, start)
         }
     }
 

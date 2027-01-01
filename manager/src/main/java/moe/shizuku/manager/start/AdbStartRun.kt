@@ -261,10 +261,29 @@ class AdbStartRun(
 
         // A reboot clears the TCP port and only `tcpip` over a live connection reopens it: borrow the wireless one.
         notify(CONNECTING)
-        return if (AdbStarter.openTcpPort(applicationContext, ShizukuSettings.getTcpPort(), record)) {
-            EnvironmentUtils.getAdbTcpPort()
-        } else {
-            tcpPort
+        return if (openTcpPortOverWireless()) EnvironmentUtils.getAdbTcpPort() else tcpPort
+    }
+
+    private suspend fun openTcpPortOverWireless(): Boolean {
+        val hunt = WirelessPortHunt(applicationContext, record, WirelessEnabling.Toggle)
+        return try {
+            // Without Wi-Fi the switch would not help.
+            val byHand = EnvironmentUtils.isWifiConnected() && isSwitchForUser(hunt)
+            val search = StartTransport.wirelessSearch(requestedMethod, byHand, beforeUnlock = lockedStart)
+            val open = suspend {
+                AdbStarter.openTcpPort(
+                    applicationContext,
+                    ShizukuSettings.getTcpPort(),
+                    record,
+                    hunt = hunt,
+                    firstSearchMs = search.limitMs,
+                )
+            }
+            val opened = if (search.asksUser) askingTheUser(open) else open()
+            if (search.asksUser && record.tcpPortOpen == NO_WIRELESS_PORT) throw WirelessDebuggingOffException()
+            opened
+        } finally {
+            hunt.close()
         }
     }
 
@@ -394,25 +413,22 @@ class AdbStartRun(
         hunt: WirelessPortHunt,
     ): StartTransport.PortCandidate {
         val loopback = method == LOOPBACK
-        val byHand = hunt.begin() == REFUSED && EnvironmentUtils.wirelessDebuggingState() != ON
-        val deadline =
-            when {
-                lockedStart -> LOCKED_DISCOVERY_TIMEOUT_MS
-                byHand -> SWITCH_BY_HAND_MS_MAX
-                loopback -> LOOPBACK_DISCOVERY_TIMEOUT_MS
-                else -> DISCOVERY_TIMEOUT_MS
-            }
+        val byHand = isSwitchForUser(hunt)
+        val search = StartTransport.wirelessSearch(requestedMethod, byHand, beforeUnlock = lockedStart)
         return try {
             val found =
-                if (byHand && !lockedStart)
-                    askingTheUser { firstAnswering(hunt, deadline, tcpPort?.takeIf { loopback }) }
-                else firstAnswering(hunt, deadline, tcpPort?.takeIf { loopback })
+                if (search.asksUser)
+                    askingTheUser { firstAnswering(hunt, search.limitMs, tcpPort?.takeIf { loopback }) }
+                else firstAnswering(hunt, search.limitMs, tcpPort?.takeIf { loopback })
             found
                 ?: throw if (byHand) WirelessDebuggingOffException() else TimeoutException("No wireless port was found")
         } catch (e: TimeoutException) {
             tcpPortAfterNoDiscovery(tcpPort, e)
         }
     }
+
+    private suspend fun isSwitchForUser(hunt: WirelessPortHunt): Boolean =
+        StartTransport.isSwitchForUser(hunt.begin(), EnvironmentUtils.wirelessDebuggingState())
 
     /** Shows that the switch is for the user to turn on, for as long as [search] finds nothing. */
     private suspend fun <T> askingTheUser(search: suspend () -> T): T = coroutineScope {
@@ -906,21 +922,11 @@ class AdbStartRun(
 
         private const val SETTLE_RECHECK_MS = 1_000L
 
-        /** Longer than Loopback's request window, so the request and the interface see it through. */
-        private const val LOOPBACK_DISCOVERY_TIMEOUT_MS = 130_000L
-
-        /** An estimate: before the unlock a long search is more likely stuck on the lock than about to succeed. */
-        private const val LOCKED_DISCOVERY_TIMEOUT_MS = 30_000L
-
-        /** For the user to turn wireless debugging on. WorkManager ends a worker after ten minutes. */
-        private const val SWITCH_BY_HAND_MS_MAX = 5 * 60_000L
-
         /** An announced port is found well within this. */
         private const val SWITCH_UNKNOWN_MS = 3_000L
 
         private const val TCP_PORT_READBACK_TIMEOUT_MS = 3000L
         private const val TCP_PORT_READBACK_INTERVAL_MS = 200L
-        private const val DISCOVERY_TIMEOUT_MS = 15_000L
         private const val BOUNCE_MS = 200L
 
         /** Requests of wireless debugging per attempt after losing adbd, the first included. */
