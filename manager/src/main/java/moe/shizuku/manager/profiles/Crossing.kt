@@ -7,9 +7,21 @@ import moe.shizuku.manager.users.UserId
 val PERSONAL = UserId(0)
 
 /** An intent as a rule between two users has to describe it: one with a type only matches where types are named. */
-class IntentShape(val action: String, val isOpenable: Boolean, val types: List<String>)
+class IntentShape(
+    val action: String,
+    val categories: List<String> = emptyList(),
+    val types: List<String> = emptyList(),
+    val schemes: List<String> = emptyList(),
+)
 
 private val ANY_TYPE = listOf("*/*")
+private val OPENABLE = listOf("android.intent.category.OPENABLE")
+private val WEB_LINK =
+    IntentShape(
+        "android.intent.action.VIEW",
+        listOf("android.intent.category.BROWSABLE"),
+        schemes = listOf("http", "https"),
+    )
 
 /** What may cross between the personal side and a work profile. Extensions choose among these, and make none. */
 enum class Crossing(val wire: String, val startsInProfile: Boolean, val shapes: List<IntentShape>) {
@@ -17,26 +29,28 @@ enum class Crossing(val wire: String, val startsInProfile: Boolean, val shapes: 
         "pick_files",
         startsInProfile = false,
         listOf(
-            IntentShape("android.intent.action.OPEN_DOCUMENT", isOpenable = true, ANY_TYPE),
-            IntentShape("android.intent.action.GET_CONTENT", isOpenable = true, ANY_TYPE),
+            IntentShape("android.intent.action.OPEN_DOCUMENT", OPENABLE, ANY_TYPE),
+            IntentShape("android.intent.action.GET_CONTENT", OPENABLE, ANY_TYPE),
         ),
     ),
     PICK_PHOTOS(
         "pick_photos",
         startsInProfile = false,
         listOf(
-            IntentShape("android.provider.action.PICK_IMAGES", isOpenable = false, emptyList()),
-            IntentShape("android.provider.action.PICK_IMAGES", isOpenable = false, listOf("image/*", "video/*")),
+            IntentShape("android.provider.action.PICK_IMAGES"),
+            IntentShape("android.provider.action.PICK_IMAGES", types = listOf("image/*", "video/*")),
         ),
     ),
     SHARE_TO_PERSONAL(
         "share_to_personal",
         startsInProfile = true,
         listOf(
-            IntentShape("android.intent.action.SEND", isOpenable = false, ANY_TYPE),
-            IntentShape("android.intent.action.SEND_MULTIPLE", isOpenable = false, ANY_TYPE),
+            IntentShape("android.intent.action.SEND", types = ANY_TYPE),
+            IntentShape("android.intent.action.SEND_MULTIPLE", types = ANY_TYPE),
         ),
     ),
+    LINKS_TO_PERSONAL("links_to_personal", startsInProfile = true, listOf(WEB_LINK)),
+    LINKS_TO_WORK("links_to_work", startsInProfile = false, listOf(WEB_LINK)),
 }
 
 data class CrossingRule(val profile: UserId, val kind: Crossing) {
@@ -138,7 +152,7 @@ data class NumberedUser(val id: UserId, val serial: Long) {
     companion object {
         fun parse(text: String): NumberedUser? {
             val id = text.substringBefore(':').toIntOrNull() ?: return null
-            return text.substringAfter(':').toLongOrNull()?.let { NumberedUser(UserId(id), it) }
+            return text.substringAfter(':', "").toLongOrNull()?.let { NumberedUser(UserId(id), it) }
         }
     }
 }

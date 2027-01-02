@@ -40,6 +40,7 @@ import moe.shizuku.manager.manage.NetworkHold
 import moe.shizuku.manager.manage.RotationLock
 import moe.shizuku.manager.manage.WifiFirewall
 import moe.shizuku.manager.move.STORED_MOVE
+import moe.shizuku.manager.profiles.ConnectedApps
 import moe.shizuku.manager.profiles.ProfileCrossings
 import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.storage.AndroidFiles
@@ -183,6 +184,7 @@ object AppBackup {
             val _ = WifiFirewall.reapply(context)
             NetworkHold.refresh(context)
             ProfileCrossings.refresh(context)
+            ConnectedApps.refresh(context)
             receipt
         }
 

@@ -51,6 +51,7 @@ import moe.shizuku.manager.log.WatchCause
 import moe.shizuku.manager.manage.LabSwitch
 import moe.shizuku.manager.manage.NetworkHold
 import moe.shizuku.manager.manage.PowerControl
+import moe.shizuku.manager.profiles.ConnectedApps
 import moe.shizuku.manager.profiles.ProfileCrossings
 import moe.shizuku.manager.start.StartConfigPolicy.ServerKind
 import moe.shizuku.manager.start.liveServerKind
@@ -255,6 +256,7 @@ object ExtensionHost {
         AccessibilityKeepAliveService.refresh(context)
         NetworkHold.refresh(context)
         ProfileCrossings.refresh(context)
+        ConnectedApps.refresh(context)
         // A server that died could not, and its extension may be gone since.
         thread(name = "kiri-ext-limits") { endUnownedLimits(store(context)) }
     }
@@ -290,6 +292,7 @@ object ExtensionHost {
             ExtensionSettings.release(id)
             NetworkHold.unset(appContext, id)
             ProfileCrossings.unset(id)
+            ConnectedApps.unset(id)
             thread(name = "kiri-ext-undo") {
                 ExtensionSettings.putBack()
                 endUnownedLimits(extStore)

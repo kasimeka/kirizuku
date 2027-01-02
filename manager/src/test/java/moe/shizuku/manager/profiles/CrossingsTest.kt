@@ -19,6 +19,13 @@ class CrossingsTest {
     fun `a rule starts on the side that picks or shares`() {
         assertEquals(PERSONAL to work, files.source to files.target)
         assertEquals(work to PERSONAL, share.source to share.target)
+        val toPersonal = CrossingRule(work, Crossing.LINKS_TO_PERSONAL)
+        val toWork = CrossingRule(work, Crossing.LINKS_TO_WORK)
+        assertEquals(work to PERSONAL, toPersonal.source to toPersonal.target)
+        assertEquals(PERSONAL to work, toWork.source to toWork.target)
+        val shape = Crossing.LINKS_TO_WORK.shapes.single()
+        assertEquals(listOf("http", "https"), shape.schemes)
+        assertEquals(listOf("android.intent.category.BROWSABLE"), shape.categories)
     }
 
     @Test

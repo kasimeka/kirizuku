@@ -1313,7 +1313,7 @@ function ui.drawer(props) end
 ---@field paused boolean Whether its apps are switched off.
 ---@field can_pause boolean Not on Android 11.
 ---@field owner string? The package name of the app that manages it, such as Island. Without one, `delete` works.
----@field blocks_debugging boolean Whether its owner keeps ADB out. Then only `pick_files`, `pick_photos` and `set_paused` work.
+---@field blocks_debugging boolean Whether its owner keeps ADB out. Then only `pick_files`, `pick_photos`, `links_to_work` and `set_paused` work.
 
 ---@class KiriProfileArgs
 ---@field user_id integer
@@ -1331,10 +1331,30 @@ function ui.drawer(props) end
 ---@field package_name string
 
 ---@class KiriProfileCrossing : KiriProfileArgs
----@field kind "pick_files" | "pick_photos" | "share_to_personal"
+---@field kind "pick_files" | "pick_photos" | "share_to_personal" | "links_to_personal" | "links_to_work"
 
 ---@class KiriProfileCrossingArgs : KiriProfileArgs
----@field kind "pick_files" | "pick_photos" | "share_to_personal"
+---@field kind "pick_files" | "pick_photos" | "share_to_personal" | "links_to_personal" | "links_to_work"
+---@field allowed boolean
+
+---@class KiriProfileReach
+---@field apps KiriConnectableApp[] Apps with a copy on both sides that ask to be connected.
+---@field shared_accounts KiriPhoneAccount[]? Accounts with the same name and type on both sides. Nil when they cannot be read.
+---@field directory_search boolean? Whether personal apps can search the directory of the work account's organization. Nil when it cannot be read.
+
+---@class KiriConnectableApp
+---@field package_name string
+---@field connected boolean Whether either copy may act on the other side.
+
+---@class KiriPhoneAccount
+---@field name string
+---@field type string The account type, such as `com.google`.
+
+---@class KiriProfileConnectedArgs : KiriProfileArgs
+---@field package_name string
+---@field connected boolean
+
+---@class KiriProfileDirectorySearchArgs : KiriProfileArgs
 ---@field allowed boolean
 
 ---@class KiriForceDarkStatus
@@ -2780,6 +2800,25 @@ function profiles.crossings() end
 ---@param args KiriProfileCrossingArgs
 ---@return KiriOk<nil> | KiriErr
 function profiles.set_crossing(args) end
+
+--- What one side can reach of the other, apart from the crossings. `denied` when the profile's owner keeps ADB out.
+--- Needs `profiles.crossing`, and asks the user.
+---@param args KiriProfileArgs
+---@return KiriOk<KiriProfileReach> | KiriErr
+function profiles.reach(args) end
+
+--- Connects the two copies of an app that `reach` lists, or disconnects them. What was connected here stays and ends as with `set_crossing`. `failed` while another extension keeps it connected.
+--- `denied` without the permission for good, and when the profile's owner keeps ADB out.
+--- Needs `profiles.crossing`, and asks the user.
+---@param args KiriProfileConnectedArgs
+---@return KiriOk<nil> | KiriErr
+function profiles.set_connected(args) end
+
+--- A setting of Android's, which stays as it is when the extension goes. `denied` when the profile's owner keeps ADB out.
+--- Needs `profiles.crossing`, and asks the user.
+---@param args KiriProfileDirectorySearchArgs
+---@return KiriOk<nil> | KiriErr
+function profiles.set_directory_search(args) end
 
 ---@class KiriQuickTilesNamespace
 local quick_tiles = {}

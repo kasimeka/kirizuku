@@ -8,14 +8,22 @@ import android.provider.Settings
 import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.store.isAllowedForGood
 import moe.shizuku.manager.ext.vm.LuaValue
+import moe.shizuku.manager.profiles.AskedConnection
 import moe.shizuku.manager.profiles.AskedCrossing
+import moe.shizuku.manager.profiles.ConnectableApp
+import moe.shizuku.manager.profiles.ConnectedApps
 import moe.shizuku.manager.profiles.Crossing
 import moe.shizuku.manager.profiles.CrossingRule
+import moe.shizuku.manager.profiles.Disconnected
+import moe.shizuku.manager.profiles.NumberedUser
 import moe.shizuku.manager.profiles.PERSONAL
 import moe.shizuku.manager.profiles.ProfileAnswer
 import moe.shizuku.manager.profiles.ProfileCrossings
+import moe.shizuku.manager.profiles.ProfileReach
+import moe.shizuku.manager.profiles.SideCopy
 import moe.shizuku.manager.profiles.WorkProfile
 import moe.shizuku.manager.profiles.WorkProfiles
+import moe.shizuku.manager.profiles.serialOf
 import moe.shizuku.manager.users.UserId
 
 private const val PROFILE_NAME_LENGTH_MAX = 50
@@ -77,6 +85,7 @@ internal fun profilesApi(app: Context): ApiNamespace =
         }
         changes(app, profiles)
         crossing(app, profiles)
+        reach(app, profiles)
     }
 
 private fun ApiNamespaceBuilder.changes(app: Context, profiles: WorkProfiles) {
@@ -96,13 +105,17 @@ private fun ApiNamespaceBuilder.changes(app: Context, profiles: WorkProfiles) {
     }
     onChecked("remove_app", { requireProfiles() }) {
         val packageName = args.packageName("package_name")
-        profiles.removeApp(openProfile(profiles), packageName).lua()
+        val user = openProfile(profiles)
+        val removed = profiles.removeApp(user, packageName).lua()
+        ConnectedApps.unsetApp(user, packageName.value)
+        removed
     }
     onChecked("delete", { requireProfiles() }) {
         val profile = profile(profiles)
         profile.policy.keepsIt?.let { refuse(ApiErrorCode.DENIED, it) }
         val deleted = profiles.delete(profile.user.id).lua()
         ProfileCrossings.refresh(app)
+        ConnectedApps.unsetDeleted(profile.user.id)
         deleted
     }
 }
@@ -132,15 +145,66 @@ private fun ApiNamespaceBuilder.crossing(app: Context, profiles: WorkProfiles) {
         }
         if (isAllowed) {
             val _ = profile(profiles)
-            if (!isAllowedForGood(app, context.extensionId, Capability.PROFILES_CROSSING)) {
-                refuse(
-                    ApiErrorCode.DENIED,
-                    "this needs the permission for good: allow it under the extension's permissions",
-                )
-            }
+            requireForGood(app)
         }
         val isDone = blocking { ProfileCrossings.set(app, AskedCrossing(context.extensionId, rule), isAllowed) }
         // What is to end without a server ends when the next one starts.
         changed(isDone || (!isAllowed && !isShizukuRunning()), "Android did not take the rule")
     }
 }
+
+private fun ApiCall.requireForGood(app: Context) {
+    if (!isAllowedForGood(app, context.extensionId, Capability.PROFILES_CROSSING)) {
+        refuse(ApiErrorCode.DENIED, "this needs the permission for good: allow it under the extension's permissions")
+    }
+}
+
+private fun ApiNamespaceBuilder.reach(app: Context, profiles: WorkProfiles) {
+    onChecked("reach", { requireProfiles() }) {
+        val profile = profile(profiles)
+        profile.policy.keepsAdbOut?.let { refuse(ApiErrorCode.DENIED, it) }
+        val reach = ProfileReach(profile.user.id)
+        record(
+            "apps" to
+                connectable(app, profile).lua {
+                    record("package_name" to it.packageName.lua(), "connected" to it.isConnected.lua())
+                },
+            "shared_accounts" to
+                reach.sharedAccounts()?.lua { record("name" to it.name.lua(), "type" to it.type.lua()) },
+            "directory_search" to reach.hasDirectorySearch()?.lua(),
+        )
+    }
+    onChecked("set_connected", { if (args.flag("connected")) requireProfiles() else requireMainUser() }) {
+        val packageName = args.packageName("package_name").value
+        val user = UserId(args.int("user_id", 0..Int.MAX_VALUE))
+        if (user == PERSONAL) refuse(ApiErrorCode.INVALID, "'user_id' must be a work profile")
+        if (isShizukuRunning()) {
+            val _ = profile(profiles)
+        }
+        val serial = serialOf(user) ?: refuse(ApiErrorCode.NOT_FOUND, "user ${user.value} is gone")
+        val asked = AskedConnection(context.extensionId, SideCopy(NumberedUser(user, serial), packageName))
+        if (args.flag("connected")) {
+            val profile = profile(profiles)
+            profile.policy.keepsAdbOut?.let { refuse(ApiErrorCode.DENIED, it) }
+            requireForGood(app)
+            if (connectable(app, profile).none { it.packageName == packageName }) {
+                refuse(ApiErrorCode.NOT_FOUND, "$packageName cannot be connected")
+            }
+            changed(blocking { ConnectedApps.connect(app, asked) }, "Android did not take it")
+        } else {
+            val state = blocking { ConnectedApps.disconnect(asked) }
+            if (state == Disconnected.WANTED_BY_ANOTHER) {
+                refuse(ApiErrorCode.FAILED, "another extension keeps $packageName connected")
+            }
+            changed(state == Disconnected.ENDED || !isShizukuRunning(), "Android did not take it back yet")
+        }
+    }
+    onChecked("set_directory_search", { requireProfiles() }) {
+        val isAllowed = args.flag("allowed")
+        changed(ProfileReach(openProfile(profiles)).setDirectorySearch(isAllowed), "Android did not take it")
+    }
+}
+
+private fun connectable(app: Context, profile: WorkProfile): List<ConnectableApp> =
+    ProfileReach(profile.user.id).apps(app, profile.policy.owner)
+        ?: refuse(ApiErrorCode.FAILED, "the connected apps could not be read")

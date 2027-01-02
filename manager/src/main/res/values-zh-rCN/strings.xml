@@ -1173,7 +1173,7 @@ Shizuku 会打开无线调试界面，打开系统的“与设备配对”对话
     <string name="capability_profiles_manage">管理工作资料</string>
     <string name="capability_profiles_manage_summary">创建、暂停和删除工作资料，以及添加或移除其中的应用。删除工作资料会清除其中的所有内容。</string>
     <string name="capability_profiles_crossing">与工作资料共享</string>
-    <string name="capability_profiles_crossing_summary">允许个人应用选取工作文件和照片，并允许工作应用分享到个人应用。Shizuku 停止后仍然有效，直到扩展收回或被关闭。</string>
+    <string name="capability_profiles_crossing_summary">允许个人应用选取工作文件和照片，允许工作应用分享到个人应用，在另一侧打开链接，关联应用与其工作副本，搜索工作目录，并查看两侧都登录的帐号。开启的内容在 Shizuku 停止后仍然有效，直到扩展收回、被关闭或失去此权限。只有目录搜索会保持所设的状态。</string>
     <string name="capability_network_hold">重启后保持离线</string>
     <string name="capability_network_hold_summary">重启后关闭 Wi-Fi 和移动数据，直到扩展就绪</string>
 </resources>

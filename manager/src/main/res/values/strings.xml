@@ -1219,7 +1219,7 @@
     <string name="capability_profiles_manage">Manage work profiles</string>
     <string name="capability_profiles_manage_summary">Create, pause and delete work profiles, and add or remove the apps in them. Deleting one erases everything in it.</string>
     <string name="capability_profiles_crossing">Share with the work profile</string>
-    <string name="capability_profiles_crossing_summary">Let personal apps pick work files and photos, and work apps share to personal apps. It stays while Shizuku is stopped, until the extension takes it back or is turned off.</string>
+    <string name="capability_profiles_crossing_summary">Let personal apps pick work files and photos, let work apps share to personal apps, open links on the other side, connect apps with their work copies, search the work directory, and see which accounts are on both sides. What it turns on stays while Shizuku is stopped, until the extension takes it back, is turned off or loses this permission. Only the directory search stays as it was set.</string>
     <string name="capability_network_hold">Stay offline after a restart</string>
     <string name="capability_network_hold_summary">Keep Wi-Fi and mobile data off after a restart until the extension is ready</string>
 </resources>

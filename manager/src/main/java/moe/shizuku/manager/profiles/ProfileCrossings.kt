@@ -1,7 +1,6 @@
 package moe.shizuku.manager.profiles
 
 import android.content.Context
-import android.os.UserHandle
 import android.os.UserManager
 import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
@@ -19,7 +18,6 @@ import moe.shizuku.manager.users.Users
 import moe.shizuku.manager.utils.Shell
 import moe.shizuku.manager.utils.ShizukuShell
 import moe.shizuku.manager.utils.ShizukuStateMachine
-import moe.shizuku.manager.utils.UserHandleCompat
 import moe.shizuku.manager.utils.guardedScope
 import rikka.shizuku.server.UserKind
 
@@ -108,14 +106,9 @@ object ProfileCrossings {
             )
     }
 
-    private fun serialOf(user: UserId): Long? {
-        val users = ShizukuApplication.appContext.getSystemService(UserManager::class.java)
-        val handle = UserHandle.getUserHandleForUid(user.value * UserHandleCompat.PER_USER_RANGE)
-        return users.getSerialNumberForUser(handle).takeIf { it >= 0 }
-    }
-
     private fun write(crossings: Crossings) =
-        ShizukuSettings.getPreferences().edit {
+        // On disk before the phone changes, or an app that ends in between would leave a rule behind.
+        ShizukuSettings.getPreferences().edit(commit = true) {
             putStringSet(Keys.KEY_PROFILE_CROSSINGS, crossings.asked.mapTo(mutableSetOf()) { it.toString() })
             putStringSet(Keys.KEY_PROFILE_CROSSINGS_APPLIED, crossings.applied.mapTo(mutableSetOf()) { it.toString() })
             putStringSet(
@@ -130,3 +123,12 @@ object ProfileCrossings {
             )
         }
 }
+
+/** Null for a user that the phone does not have. */
+internal fun serialOf(user: UserId): Long? =
+    ShizukuApplication.appContext
+        .getSystemService(UserManager::class.java)
+        .getSerialNumberForUser(user.handle())
+        .takeIf {
+            it >= 0
+        }

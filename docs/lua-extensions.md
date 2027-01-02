@@ -394,7 +394,7 @@ Closed sets of values are enums of their namespace, such as `kiri.files.sort.mod
 | `power` | `power.control` (high) | `charging`, `cpu` | `set_charge_limit`, `set_cpu`, `reset_cpu` |
 | `prefs` | `prefs` (standard) | `get`, `set`, `delete`, `keys` | – |
 | `profiles` | `profiles.manage` (high) | `list`, `open_settings` | `create`, `set_paused`, `add_app`, `remove_app`, `delete` |
-| `profiles` | `profiles.crossing` (high) | `list`, `crossings` | `set_crossing` |
+| `profiles` | `profiles.crossing` (high) | `list`, `crossings` | `set_crossing`, `reach`, `set_connected`, `set_directory_search` |
 | `quick_tiles` | `quicktiles` (standard) | `list`, `set_enabled` | – |
 | `ringer` | `ringer` (elevated) | `status` | `set_enabled` |
 | `rotation` | `rotation` (elevated) | `status` | `set_enabled`, `set_mode` |
@@ -671,9 +671,10 @@ Work profiles, with or without an app that manages them, such as Island. It work
 
 - `create` makes a profile that no app manages, and `add_app` gives it its own copy of an app on the phone.
 - `delete` and `remove_app` erase data, so ask the user first. A profile with an `owner` is only deleted in Android's settings, which `open_settings` opens near.
-- `set_crossing` lets one kind of thing through, and there are three: with `pick_files` and `pick_photos`, the “Work” tab of Android's pickers works for personal apps, and with `share_to_personal`, work apps can share to personal ones. It needs the permission for good.
-- What was let through stays while Shizuku is stopped and after a restart. It ends when the extension takes it back, is turned off or removed, or loses the permission; without Shizuku, at its next start.
-- With `blocks_debugging`, the profile's owner keeps ADB out. Then `pick_files`, `pick_photos`, `set_paused` and `list` still work. In Island, the switch is “ADB Secure”.
+- `set_crossing` lets one kind of thing through, and there are five: with `pick_files` and `pick_photos`, the “Work” tab of Android's pickers works for personal apps, with `share_to_personal`, work apps can share to personal ones, and with `links_to_personal` and `links_to_work`, web links open in the other side's browser when their own side has none installed, which is the only case that Android crosses for. It needs the permission for good.
+- `reach` tells what else crosses: the apps whose two copies can be connected, the accounts with the same name and type on both sides, and whether personal apps can search the work directory. `set_connected` and `set_directory_search` change the first and the last, and connecting needs the permission for good. A connected app can pass on whatever either copy sees, so say that before you connect one.
+- What was let through or connected stays while Shizuku is stopped and after a restart. It ends when the extension takes it back, is turned off or removed, or loses the permission; without Shizuku, at its next start. The directory search is Android's own setting and stays as it was set, and so does a connection that something else made.
+- With `blocks_debugging`, the profile's owner keeps ADB out. Then `pick_files`, `pick_photos`, `links_to_work`, `set_paused` and `list` still work. In Island, the switch is “ADB Secure”.
 
 #### `kiri.quick_tiles`
 

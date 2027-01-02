@@ -98,8 +98,9 @@ object ProfileTool {
     private fun Crossing.filters(): List<IntentFilter> = shapes.map { shape ->
         IntentFilter(shape.action).apply {
             addCategory("android.intent.category.DEFAULT")
-            if (shape.isOpenable) addCategory("android.intent.category.OPENABLE")
+            shape.categories.forEach(::addCategory)
             shape.types.forEach(::addDataType)
+            shape.schemes.forEach(::addDataScheme)
         }
     }
 
