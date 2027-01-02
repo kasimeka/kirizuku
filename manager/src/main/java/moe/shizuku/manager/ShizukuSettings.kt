@@ -62,6 +62,7 @@ object ShizukuSettings {
                     Keys.KEY_PROFILE_CROSSINGS,
                     Keys.KEY_PROFILE_CROSSINGS_APPLIED,
                     Keys.KEY_PROFILE_CROSSINGS_UNSURE,
+                    Keys.KEY_PROFILE_CROSSINGS_SERIALS,
                     Keys.KEY_WIFI_FIREWALL_LIFTED,
                     Keys.KEY_HOTSPOT_DISPLACES_WIFI_BUILD,
                     Keys.KEY_HANDED_OVER_BY,
@@ -96,6 +97,7 @@ object ShizukuSettings {
         const val KEY_PROFILE_CROSSINGS = "profile_crossings"
         const val KEY_PROFILE_CROSSINGS_APPLIED = "profile_crossings_applied"
         const val KEY_PROFILE_CROSSINGS_UNSURE = "profile_crossings_unsure"
+        const val KEY_PROFILE_CROSSINGS_SERIALS = "profile_crossings_serials"
         const val KEY_WIFI_FIREWALL_LIFTED = "wifi_firewall_lifted"
         const val KEY_SERVER_RAN_SINCE_BOOT = "server_ran_since_boot"
         const val KEY_SERVER_EVER_RAN = "server_ever_ran"

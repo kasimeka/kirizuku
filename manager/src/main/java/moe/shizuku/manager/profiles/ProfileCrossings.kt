@@ -1,10 +1,13 @@
 package moe.shizuku.manager.profiles
 
 import android.content.Context
+import android.os.UserHandle
+import android.os.UserManager
 import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
 import moe.shizuku.manager.ShizukuSettings.Keys
 import moe.shizuku.manager.ext.cap.Capability
@@ -16,6 +19,7 @@ import moe.shizuku.manager.users.Users
 import moe.shizuku.manager.utils.Shell
 import moe.shizuku.manager.utils.ShizukuShell
 import moe.shizuku.manager.utils.ShizukuStateMachine
+import moe.shizuku.manager.utils.UserHandleCompat
 import moe.shizuku.manager.utils.guardedScope
 import rikka.shizuku.server.UserKind
 
@@ -91,14 +95,23 @@ object ProfileCrossings {
     private fun read(): Crossings {
         fun stored(key: String) = ShizukuSettings.getPreferences().getStringSet(key, null).orEmpty()
         return Crossings(
-            asked = stored(Keys.KEY_PROFILE_CROSSINGS).mapNotNullTo(mutableSetOf(), AskedCrossing::parse),
-            applied =
-                stored(Keys.KEY_PROFILE_CROSSINGS_APPLIED).mapNotNullTo(mutableSetOf(), CrossingRule::parseOrNull),
-            unsure =
-                stored(Keys.KEY_PROFILE_CROSSINGS_UNSURE).mapNotNullTo(mutableSetOf()) {
-                    it.toIntOrNull()?.let(::UserId)
-                },
-        )
+                asked = stored(Keys.KEY_PROFILE_CROSSINGS).mapNotNullTo(mutableSetOf(), AskedCrossing::parse),
+                applied =
+                    stored(Keys.KEY_PROFILE_CROSSINGS_APPLIED).mapNotNullTo(mutableSetOf(), CrossingRule::parseOrNull),
+                unsure =
+                    stored(Keys.KEY_PROFILE_CROSSINGS_UNSURE).mapNotNullTo(mutableSetOf()) {
+                        it.toIntOrNull()?.let(::UserId)
+                    },
+            )
+            .without(
+                replacedUsers(stored(Keys.KEY_PROFILE_CROSSINGS_SERIALS).mapNotNull(NumberedUser::parse), ::serialOf)
+            )
+    }
+
+    private fun serialOf(user: UserId): Long? {
+        val users = ShizukuApplication.appContext.getSystemService(UserManager::class.java)
+        val handle = UserHandle.getUserHandleForUid(user.value * UserHandleCompat.PER_USER_RANGE)
+        return users.getSerialNumberForUser(handle).takeIf { it >= 0 }
     }
 
     private fun write(crossings: Crossings) =
@@ -108,6 +121,12 @@ object ProfileCrossings {
             putStringSet(
                 Keys.KEY_PROFILE_CROSSINGS_UNSURE,
                 crossings.unsure.mapTo(mutableSetOf()) { it.value.toString() },
+            )
+            putStringSet(
+                Keys.KEY_PROFILE_CROSSINGS_SERIALS,
+                crossings.profiles.mapNotNullTo(mutableSetOf()) { user ->
+                    serialOf(user)?.let { NumberedUser(user, it).toString() }
+                },
             )
         }
 }

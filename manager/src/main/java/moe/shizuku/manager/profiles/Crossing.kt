@@ -129,3 +129,20 @@ data class Crossings(
     fun given(source: UserId, rules: Set<CrossingRule>): Crossings =
         copy(applied = applied.filterTo(mutableSetOf()) { it.source != source } + rules, unsure = unsure - source)
 }
+
+/** A user and the number that no other user of this phone ever gets, while the id goes to a new one some day. */
+data class NumberedUser(val id: UserId, val serial: Long) {
+    /** Read back by [parse]. */
+    override fun toString(): String = "${id.value}:$serial"
+
+    companion object {
+        fun parse(text: String): NumberedUser? {
+            val id = text.substringBefore(':').toIntOrNull() ?: return null
+            return text.substringAfter(':').toLongOrNull()?.let { NumberedUser(UserId(id), it) }
+        }
+    }
+}
+
+/** Those whose id belongs to another user by now. [serialOf] is null for one that is gone or could not be read. */
+fun replacedUsers(known: Collection<NumberedUser>, serialOf: (UserId) -> Long?): Set<UserId> =
+    known.filter { user -> serialOf(user.id).let { it != null && it != user.serial } }.mapTo(mutableSetOf()) { it.id }

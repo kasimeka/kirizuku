@@ -43,6 +43,14 @@ class CrossingsTest {
     }
 
     @Test
+    fun `a new user with an old one's id is not that one`() {
+        val known = listOf("10:12", "11:13", "12:14").mapNotNull(NumberedUser::parse)
+        val now = mapOf(UserId(10) to 12L, UserId(11) to 20L)
+        assertEquals(setOf(UserId(11)), replacedUsers(known, now::get))
+        assertEquals(known.first(), NumberedUser.parse(known.first().toString()))
+    }
+
+    @Test
     fun `what failed stays due`() {
         val unsure = none.copy(unsure = setOf(PERSONAL))
         assertEquals(mapOf(PERSONAL to emptySet<CrossingRule>()), unsure.due())
