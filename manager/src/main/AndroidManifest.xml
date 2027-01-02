@@ -15,6 +15,7 @@
     </queries>
 
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!--
     The watchdog's backstop alarm. Declared rather than assumed: an app targeting Android 14 or
@@ -393,6 +394,24 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Tells an extension which app came to the front, such as one that keeps settings per app. It runs only while an extension that the user allowed this listens." />
+        </service>
+
+        <activity
+            android:name=".lockdown.UnlockActivity"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:theme="@style/AppTheme"
+            android:exported="false" />
+
+        <service
+            android:name=".lockdown.LockdownService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps apps closed that the user locked before handing the phone to somebody. It runs from when the user locks them until they unlock them, and its notification is the way to do that." />
         </service>
 
         <service

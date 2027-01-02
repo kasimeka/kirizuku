@@ -12,6 +12,8 @@ import moe.shizuku.manager.ext.settings.SettingsWatchService
 import moe.shizuku.manager.ext.shortcuts.ShortcutService
 import moe.shizuku.manager.ext.shortcuts.Shortcuts
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
+import moe.shizuku.manager.lockdown.LockdownService
+import moe.shizuku.manager.lockdown.Lockdowns
 import moe.shizuku.manager.manage.HidingLists
 import moe.shizuku.manager.receiver.WatchdogAlarmReceiver
 import moe.shizuku.manager.service.HidingWatchService
@@ -86,6 +88,7 @@ internal object Background {
         SettingsWatchService.refresh(context)
         AccessibilityKeepAliveService.refresh(context)
         RingerLockService.refresh(context)
+        LockdownService.refresh(context)
         UpdateCheckWorker.schedule(context)
     }
 
@@ -109,6 +112,7 @@ internal object Background {
                 ACCESSIBILITY_LOCK ->
                     AccessibilityKeepAlive.wanted(context).isNotEmpty() to R.string.stop_part_accessibility_lock
                 SOUND_LOCK -> RingerLock.hasWorkToDo() to R.string.sound_lock
+                LOCKDOWN -> Lockdowns.isOn() to R.string.lockdown_title
                 UPDATE_CHECK -> UpdateHelper.isCheckForUpdatesEnabled() to R.string.check_for_updates
             }
         return if (isOn) listOf(name) else emptyList()

@@ -3,6 +3,8 @@ package moe.shizuku.manager.ext.store
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,10 +35,13 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
 import moe.shizuku.manager.R
+import moe.shizuku.manager.authorization.GrantAuthenticator
 import moe.shizuku.manager.ext.api.ApiContract
 import moe.shizuku.manager.ext.api.needsToShow
 import moe.shizuku.manager.ext.appmanager.AppManager
+import moe.shizuku.manager.ext.auth.Confirmations
 import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.cap.ExtensionGrant
 import moe.shizuku.manager.ext.cap.ExtensionPermissions
@@ -114,9 +120,11 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
         LifecycleStartEffect(session) {
             session.setShown(true)
             ExtensionReviews.setShown(extension.manifest.id, true)
+            Confirmations.setShown(extension.manifest.id, true)
             onStopOrDispose {
                 session.setShown(false)
                 ExtensionReviews.setShown(extension.manifest.id, false)
+                Confirmations.setShown(extension.manifest.id, false)
             }
         }
         val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -195,12 +203,28 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
         )
         permissionRequest?.let { req ->
             key(req.number) {
-                ExtensionPermissionDialog(request = req, onDecision = { session.completePermission(req, it) })
+                val activity = LocalActivity.current as? ComponentActivity
+                val answering = rememberCoroutineScope()
+                ExtensionPermissionDialog(
+                    request = req,
+                    onDecision = { grant ->
+                        answering.launch {
+                            if (mayGrant(activity, req.level, grant)) session.completePermission(req, grant)
+                        }
+                    },
+                )
             }
         }
         ExtensionReviews.Dialog(extension.manifest.id, title)
+        Confirmations.Prompt(extension.manifest.id, title)
     }
 }
+
+/** Root is only given by the phone's owner. Without their confirmation the question stays open. */
+internal suspend fun mayGrant(activity: ComponentActivity?, level: PermissionLevel, grant: ExtensionGrant): Boolean =
+    level != PermissionLevel.ROOT ||
+        grant is ExtensionGrant.Denied ||
+        (activity != null && GrantAuthenticator.authenticateAlways(activity))
 
 @Composable
 internal fun ExtensionPermissionDialog(

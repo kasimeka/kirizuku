@@ -372,6 +372,7 @@ Closed sets of values are enums of their namespace, such as `kiri.files.sort.mod
 | `apps` | `apps.read` (standard) | `installed`, `copies`, `launchable`, `background`, `open_settings` | – |
 | `apps` | `apps.manage` (high) | `uninstall` | `set_frozen`, `set_background_limit`, `set_battery_exempt`, `restore` |
 | `apps` | `apps.manage_kirizuku` (high) | the same, for kirizuku itself | the same |
+| `auth` | `auth` (standard) | `status`, `confirm` | – |
 | `autostart` | `appops` (elevated) | `status` | `set_gate` |
 | `clipboard` | `clipboard.read` (elevated) | – | `read` |
 | `device` | `device.info` (standard) | `snapshot` | – |
@@ -385,6 +386,7 @@ Closed sets of values are enums of their namespace, such as `kiri.files.sort.mod
 | `firewall` | `firewall.root` (high) | – | `set_wifi_blocked` |
 | `force_dark` | `forcedark` (elevated) | `status` | `set_enabled`, `set_forced`, `restart` |
 | `installer` | `installer` (high) | `options`, `save_options`, `users`, `take_inbox`, `stage`, `inspect`, `job`, `cancel`, `open_app` | `start_server`, `start` |
+| `lockdown` | `lockdown` (high) | `status` | `start` |
 | `logcat` | `logcat` (elevated) | `capture`, `dismiss_stop`, `apps`, `sessions`, `read`, `share`, `delete` | `start`, `stop` |
 | `monet` | `monet` (elevated) | `theme`, `styles`, `wallpaper_seed` | `apply_preset`, `apply_wallpaper` |
 | `network_hold` | `network.hold` (high) | `status`, `ready`, `unset` | `set` |
@@ -490,6 +492,16 @@ end
 - `open_settings` opens Android's own page for the app, for what is not here, such as force stop and clear data.
 
 To let the user choose the apps, use [`ui.app_list`](#lists-of-apps).
+
+#### `kiri.auth`
+
+```lua
+if kiri.auth.confirm({ reason = "Show the saved passwords" }).ok then
+  kiri.toast("Confirmed")
+end
+```
+
+Asks for the user's fingerprint or screen lock, to guard what the extension does next. Android shows the question, and the extension only hears the outcome. Anything but `ok` is a no: `denied` when the user did not confirm, or when the extension's screen is not open, and `unavailable` on a phone without a screen lock. It guards the extension's own actions, and gives it no more permissions.
 
 #### `kiri.autostart`
 
@@ -604,6 +616,16 @@ if files.ok then
   local started = kiri.installer.start({ packages = files.value.packages })
 end
 ```
+
+#### `kiri.lockdown`
+
+```lua
+kiri.lockdown.start({ apps = { { package_name = "com.example.mail", user_id = 0 } } })
+```
+
+Locks apps before the phone goes into somebody else's hands: `apps` locks those and the app stores, `only` leaves one app and opens it, and `only_front` leaves the app that is in front. Locked apps do not open, and their notifications are hidden.
+
+Only the phone's owner ends it, with their fingerprint or screen lock, on a screen of kirizuku's own. No extension can end it, and none is part of that question. It lasts through a restart and a stop of Shizuku. kirizuku itself is locked too, and Android's settings close as they open. Calls, alarms, the keyboard and the home screen always work. A phone without a screen lock answers `unavailable`.
 
 #### `kiri.logcat`
 

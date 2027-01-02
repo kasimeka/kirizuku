@@ -645,7 +645,7 @@ private fun readRootGrants(context: Context): Map<ExtensionId, Set<Capability>>?
 }
 
 private suspend fun mayAllowRoot(context: Context): Boolean =
-    (context as? ComponentActivity)?.let { GrantAuthenticator.authenticate(it) } == true
+    (context as? ComponentActivity)?.let { GrantAuthenticator.authenticateAlways(it) } == true
 
 @Composable
 private fun AsRootRow(allowed: Boolean, onChange: (Boolean) -> Unit) {

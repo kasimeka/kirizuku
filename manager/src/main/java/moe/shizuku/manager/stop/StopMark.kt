@@ -59,6 +59,8 @@ enum class BackgroundPart(private val needsServer: Boolean) {
     ACCESSIBILITY_LOCK(needsServer = false),
     /** Puts the mode back through the server's shell. */
     SOUND_LOCK(needsServer = true),
+    /** Its notification is the way out, also when Shizuku is down. */
+    LOCKDOWN(needsServer = false),
     UPDATE_CHECK(needsServer = false);
 
     fun mayRun(mark: StopMark): Boolean =

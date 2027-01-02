@@ -47,6 +47,8 @@
 ---| "shortcuts"
 ---| "foreground"
 ---| "foreground.any"
+---| "auth"
+---| "lockdown"
 ---| "notifications"
 ---| "switch"
 ---| "app"
@@ -2635,6 +2637,50 @@ function network_hold.ready() end
 ---@return KiriOk<nil> | KiriErr
 function network_hold.unset() end
 
+---@class KiriAuthStatus
+---@field available boolean Whether the phone has a screen lock, without which nobody can confirm.
+
+---@class KiriAuthNamespace
+local auth = {}
+
+--- Needs `auth`.
+---@return KiriOk<KiriAuthStatus> | KiriErr
+function auth.status() end
+
+--- Asks for the user's fingerprint or screen lock, and waits. Only `ok` is a yes: `denied` when they did not confirm
+--- or the extension's screen is not open, `unavailable` when the phone has no screen lock. Android shows `reason`, up to
+--- 200 characters, under the extension's name. The extension never sees how they confirmed.
+--- Needs `auth`.
+---@param args { reason: string }
+---@return KiriOk<nil> | KiriErr
+function auth.confirm(args) end
+
+---@class KiriLockdownStatus
+---@field available boolean Whether the phone has a screen lock, without which nobody could end a lockdown.
+---@field on boolean Also when another extension began it.
+---@field only KiriApp? The one app that is left, when that is the kind of lockdown.
+
+--- One of the three.
+---@class KiriLockdownStartArgs
+---@field apps KiriAppArgs[]? Lock these, and the app stores.
+---@field only KiriAppArgs? Lock every other app and open this one.
+---@field only_front boolean? Lock every app but the one in front.
+
+---@class KiriLockdownNamespace
+local lockdown = {}
+
+--- Needs `lockdown`.
+---@return KiriOk<KiriLockdownStatus> | KiriErr
+function lockdown.status() end
+
+--- Locks apps until the phone's owner confirms in kirizuku that it's them; no extension can end it. Calls, alarms, the
+--- keyboard and the home screen always work. `busy` while a lockdown is on, `not_found` when `only_front` has no app to
+--- leave.
+--- Needs `lockdown`, and asks the user.
+---@param args KiriLockdownStartArgs
+---@return KiriOk<nil> | KiriErr
+function lockdown.start(args) end
+
 ---@class KiriNotificationsNamespace
 local notifications = {}
 
@@ -3167,6 +3213,7 @@ function wifi.import_backup(args) end
 ---@field app_log KiriAppLogNamespace
 ---@field appops KiriAppopsNamespace
 ---@field apps KiriAppsNamespace
+---@field auth KiriAuthNamespace
 ---@field autostart KiriAutostartNamespace
 ---@field clipboard KiriClipboardNamespace
 ---@field device KiriDeviceNamespace
@@ -3175,6 +3222,7 @@ function wifi.import_backup(args) end
 ---@field firewall KiriFirewallNamespace
 ---@field force_dark KiriForceDarkNamespace
 ---@field installer KiriInstallerNamespace
+---@field lockdown KiriLockdownNamespace
 ---@field logcat KiriLogcatNamespace
 ---@field monet KiriMonetNamespace
 ---@field network_hold KiriNetworkHoldNamespace

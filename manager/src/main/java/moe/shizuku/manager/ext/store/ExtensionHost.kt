@@ -14,6 +14,7 @@ import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ext.api.publicApi
 import moe.shizuku.manager.ext.app.ExtensionApps
 import moe.shizuku.manager.ext.appmanager.AppManager
+import moe.shizuku.manager.ext.auth.Confirmations
 import moe.shizuku.manager.ext.cap.AppCoreFunctions
 import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.cap.CapabilityRegistry
@@ -42,6 +43,7 @@ import moe.shizuku.manager.ext.vm.LuaError
 import moe.shizuku.manager.ext.vm.LuaResult
 import moe.shizuku.manager.ext.vm.LuaValue
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
+import moe.shizuku.manager.lockdown.LockdownService
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.ExtensionEvent
 import moe.shizuku.manager.log.ExtensionWhat
@@ -142,6 +144,7 @@ object ExtensionHost {
             restoredRegistry.add(Shortcuts::refresh)
             restoredRegistry.add(ForegroundService::refresh)
             restoredRegistry.add(SettingsWatchService::refresh)
+            restoredRegistry.add(LockdownService::refresh)
             foregroundHoldRegistry.add(
                 AppManager.ID to
                     object : ForegroundHold {
@@ -257,6 +260,7 @@ object ExtensionHost {
         NetworkHold.refresh(context)
         ProfileCrossings.refresh(context)
         ConnectedApps.refresh(context)
+        LockdownService.refresh(context)
         // A server that died could not, and its extension may be gone since.
         thread(name = "kiri-ext-limits") { endUnownedLimits(store(context)) }
     }
@@ -288,6 +292,7 @@ object ExtensionHost {
         } else {
             ServerEvents.turnedOff(id)
             ExtensionReviews.cancel(id)
+            Confirmations.cancel(id)
             ExtensionSettings.forget(id)
             ExtensionSettings.release(id)
             NetworkHold.unset(appContext, id)
@@ -437,7 +442,10 @@ object ExtensionHost {
     }
 
     fun onSessionClosed(id: ExtensionId, session: ExtensionSession) {
-        if (openSessions.remove(id, session)) ExtensionReviews.cancel(id)
+        if (openSessions.remove(id, session)) {
+            ExtensionReviews.cancel(id)
+            Confirmations.cancel(id)
+        }
     }
 
     fun callHookById(

@@ -14,7 +14,7 @@ class StopMarkTest {
     @Test
     fun `what needs no server outlives a stop`() {
         assertEquals(
-            listOf(BackgroundPart.ACCESSIBILITY_LOCK, BackgroundPart.UPDATE_CHECK),
+            listOf(BackgroundPart.ACCESSIBILITY_LOCK, BackgroundPart.LOCKDOWN, BackgroundPart.UPDATE_CHECK),
             running(StopMark.STOP),
         )
         assertEquals(running(StopMark.STOP), running(StopMark.STOP_UNTIL_START))

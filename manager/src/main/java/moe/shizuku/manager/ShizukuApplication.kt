@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit
 import moe.shizuku.manager.authorization.RootGrants
 import moe.shizuku.manager.ext.store.ExtensionHost
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
+import moe.shizuku.manager.lockdown.LockdownGate
 import moe.shizuku.manager.log.AppEvent
 import moe.shizuku.manager.log.Crash
 import moe.shizuku.manager.log.ErrorClass
@@ -141,5 +142,6 @@ class ShizukuApplication : Application() {
         Log.init(this)
         recordCrashes()
         init(this)
+        registerActivityLifecycleCallbacks(LockdownGate)
     }
 }

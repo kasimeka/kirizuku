@@ -24,18 +24,23 @@ import rikka.shizuku.protocol.UserServiceOptions
 /** A second look, in case the first still names the app that is being left. */
 private const val SETTLE_MS = 400L
 
-/** Which app is in front, read when the system says that it may have changed. Fails when nothing says so any more. */
-internal fun frontChanges(context: Context): Flow<Front> =
-    channelFlow {
-            observed(context).conflate().collectLatest {
-                send(front(context))
-                delay(SETTLE_MS)
-                send(front(context))
-            }
-        }
-        .distinctUntilChanged()
+/** Which app is in front, as it changes. */
+internal fun frontChanges(context: Context): Flow<Front> = frontLooks(context).distinctUntilChanged()
 
-private fun front(context: Context): Front =
+/**
+ * Which app is in front, read when the system says that it may have changed, and so the same one more than once. Fails
+ * when nothing says so any more.
+ */
+internal fun frontLooks(context: Context): Flow<Front> = channelFlow {
+    observed(context).conflate().collectLatest {
+        send(front(context))
+        delay(SETTLE_MS)
+        send(front(context))
+    }
+}
+
+/** Blocking. */
+internal fun front(context: Context): Front =
     Front(HidingForeground.readDump()?.let { FrontApp(it, isHome = it.packageName == homePackage(context)) })
 
 private fun homePackage(context: Context): String? =
