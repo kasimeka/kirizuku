@@ -5,6 +5,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.accesslog.AccessLogService
+import moe.shizuku.manager.accesslog.AccessLoggers
 import moe.shizuku.manager.ext.foreground.ForegroundListeners
 import moe.shizuku.manager.ext.foreground.ForegroundService
 import moe.shizuku.manager.ext.settings.SettingWatchers
@@ -24,6 +26,8 @@ import moe.shizuku.manager.toolbox.accessibility.AccessibilityKeepAlive
 import moe.shizuku.manager.toolbox.accessibility.AccessibilityKeepAliveService
 import moe.shizuku.manager.toolbox.ringerlock.RingerLock
 import moe.shizuku.manager.toolbox.ringerlock.RingerLockService
+import moe.shizuku.manager.trial.TrialService
+import moe.shizuku.manager.trial.Trials
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.UpdateHelper
 import moe.shizuku.manager.utils.guardedScope
@@ -86,6 +90,8 @@ internal object Background {
         val _ = Shortcuts.syncSystemActions(context)
         ForegroundService.refresh(context)
         SettingsWatchService.refresh(context)
+        AccessLogService.refresh(context)
+        TrialService.refresh(context)
         AccessibilityKeepAliveService.refresh(context)
         RingerLockService.refresh(context)
         LockdownService.refresh(context)
@@ -107,12 +113,14 @@ internal object Background {
                 SHORTCUTS -> Shortcuts.active(context).isNotEmpty() to R.string.capability_shortcuts
                 APP_WATCH -> ForegroundListeners.active(context).isNotEmpty() to R.string.stop_part_app_watch
                 SETTINGS_WATCH -> SettingWatchers.active(context).isNotEmpty() to R.string.stop_part_settings_watch
+                ACCESS_LOG -> AccessLoggers.active(context).isNotEmpty() to R.string.access_log_title
+                TRIAL -> Trials.isOn() to R.string.trial_channel
                 DEBUG_SWITCHES,
                 START -> return emptyList()
                 ACCESSIBILITY_LOCK ->
                     AccessibilityKeepAlive.wanted(context).isNotEmpty() to R.string.stop_part_accessibility_lock
                 SOUND_LOCK -> RingerLock.hasWorkToDo() to R.string.sound_lock
-                LOCKDOWN -> Lockdowns.isOn() to R.string.lockdown_title
+                LOCKDOWN -> Lockdowns.isOn() to R.string.lockdown_channel
                 UPDATE_CHECK -> UpdateHelper.isCheckForUpdatesEnabled() to R.string.check_for_updates
             }
         return if (isOn) listOf(name) else emptyList()

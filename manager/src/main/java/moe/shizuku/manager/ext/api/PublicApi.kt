@@ -19,6 +19,7 @@ import moe.shizuku.manager.utils.WithoutRoot
 /** Everything behind `kiri.<namespace>`. A new namespace is listed here and in [ApiContract]. */
 internal fun publicApi(app: Context): List<ApiNamespace> =
     listOf(
+            accessApi(app),
             accessibilityApi(app),
             activitiesApi(app),
             apksApi(app),
@@ -55,6 +56,7 @@ internal fun publicApi(app: Context): List<ApiNamespace> =
             shortcutsApi(app),
             storageApi(app),
             thermalApi(),
+            trialApi(app),
             wifiApi(app),
         )
         .map { it.atItsLevel() }

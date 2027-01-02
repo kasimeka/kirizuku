@@ -398,6 +398,7 @@
 
         <activity
             android:name=".lockdown.UnlockActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:taskAffinity=""
             android:excludeFromRecents="true"
             android:launchMode="singleTask"
@@ -412,6 +413,26 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps apps closed that the user locked before handing the phone to somebody. It runs from when the user locks them until they unlock them, and its notification is the way to do that." />
+        </service>
+
+        <service
+            android:name=".accesslog.AccessLogService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps a log on the phone of when apps use the camera, microphone, location and the like, for the user to read. It runs only while an extension that the user allowed this keeps the log." />
+        </service>
+
+        <service
+            android:name=".trial.TrialService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Counts what an app tries to use while the user has its permissions blocked for a test. It runs until the test ends, and its notification is a way to end it." />
         </service>
 
         <service
@@ -514,6 +535,10 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+
+        <receiver
+            android:name=".ext.notifications.NotificationActionReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".ext.notifications.NotificationDeleteReceiver"

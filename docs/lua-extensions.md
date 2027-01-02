@@ -40,6 +40,8 @@ return {
 
 `name` cannot be kirizuku's own, in any spelling: `kirizuku` is refused, `kirizuku Notes` is not. `name` and `description` count as English; `translations` has them in other languages, and [`kiri.strings`](#texts-and-translations) the texts of the screens.
 
+`introduction` is for an extension that comes with kirizuku: up to 8 short lines on what it does. Such an extension is off until the user turns it on, and after the update that brings it kirizuku shows those lines once. Its screens can be looked at before that; nothing else of it runs. An extension that the user installed is on at once, and its `introduction` is not used.
+
 `repo` is the GitHub repository that updates come from, as `owner/name`, however the extension was installed. Without it the extension gets no updates.
 
 `api` is the extension API the extension is written for. kirizuku 2.7.0 runs `api = 6` and refuses any other.
@@ -261,6 +263,7 @@ t("saved", "/sdcard/Notes")
 t("selected", 3) -- "3 notes"
 ```
 
+- `kiri.time_text(at)` writes a time as the phone does: the time alone for today, with the date for any other day.
 - The first of the user's languages that has the text wins, and otherwise the fallback, here `en`. A translation can therefore be incomplete.
 - `zh-Hans` serves everyone who reads simplified Chinese; `zh-Hans-CN`, `zh-CN` and `zh` work too.
 - `{1}`, `{2}` and so on stand for what follows the key.
@@ -361,6 +364,7 @@ Closed sets of values are enums of their namespace, such as `kiri.files.sort.mod
 
 | namespace | capability (risk) | declared | asks |
 | --- | --- | --- | --- |
+| `access` | `access.log` (high) | `status`, `stop`, `clear` | `start`, `read`, `uses`, `visits`, `apps` |
 | `accessibility` | `accessibility` (high) | `services`, `kept_on`, `stop_keeping_on` | `get`, `set_enabled`, `keep_on` |
 | `accessibility` | `accessibility.any_read` (high) | `services`, `kept_on` | `get_any` |
 | `accessibility` | `accessibility.any_write` (high) | `services`, `kept_on`, `stop_keeping_on` | `set_any_enabled`, `keep_any_on` |
@@ -386,7 +390,7 @@ Closed sets of values are enums of their namespace, such as `kiri.files.sort.mod
 | `firewall` | `firewall.root` (high) | – | `set_wifi_blocked` |
 | `force_dark` | `forcedark` (elevated) | `status` | `set_enabled`, `set_forced`, `restart` |
 | `installer` | `installer` (high) | `options`, `save_options`, `users`, `take_inbox`, `stage`, `inspect`, `job`, `cancel`, `open_app` | `start_server`, `start` |
-| `lockdown` | `lockdown` (high) | `status` | `start` |
+| `lockdown` | `lockdown` (high) | `status` | `check`, `start` |
 | `logcat` | `logcat` (elevated) | `capture`, `dismiss_stop`, `apps`, `sessions`, `read`, `share`, `delete` | `start`, `stop` |
 | `monet` | `monet` (elevated) | `theme`, `styles`, `wallpaper_seed` | `apply_preset`, `apply_wallpaper` |
 | `network_hold` | `network.hold` (high) | `status`, `ready`, `unset` | `set` |
@@ -409,11 +413,28 @@ Closed sets of values are enums of their namespace, such as `kiri.files.sort.mod
 | `shortcuts` | `shortcuts` (elevated) | `status`, `clear` | `set` |
 | `storage` | `storage` (standard) | `write`, `open`, `list`, `share`, `delete` | – |
 | `thermal` | `power.thermal` (elevated) | `telemetry` | `set_mode`, `set_profile` |
+| `trial` | `trial` (high) | `status`, `stop` | `start` |
 | `wifi` | `wifi` (high) | `backup_name` | `status`, `networks`, `connect`, `forget`, `forget_all`, `export_backup`, `import_backup` |
 
 ### An example of each
 
 These run inside `kiri.spawn`.
+
+#### `kiri.access`
+
+```lua
+kiri.access.start()
+
+function on_first_access(news)
+  for _, use in ipairs(news.uses) do
+    kiri.toast(use.label .. ": " .. use.access)
+  end
+end
+```
+
+A log of when apps use the camera, microphone, location, contacts, calendar or clipboard, and of which apps were open. `start` keeps it going until `stop`, also while the extension is closed, and needs a lasting permission: "Allow once" is not enough. It is off while no extension keeps it going, and what apps do meanwhile is not in it. It begins with the last times that Android still remembers. What an app does for the first time runs `on_first_access(news)` from `init.lua`, which the manifest names in `hooks`.
+
+Android remembers only the last time of each thing that an app did. kirizuku reads that when an app is left, every 15 minutes and at `kiri.access.read()`, so several uses in a row can be one row. `uses`, `visits` and `apps` answer [pages](#lists-and-pages). Rows are kept for 90 days and are in no backup, and all extensions read the same log.
 
 #### `kiri.accessibility`
 
@@ -589,7 +610,7 @@ Keeps the phone offline after a restart until the extension is ready. Wi-Fi and 
 
 - `set` lasts until `unset`. `ready` counts for one restart, so call it after each.
 - Each extension has one hold, and cannot end another's. Turning the extension off, removing it or taking its permission away ends it.
-- It works with root and over ADB. `set` needs the permission for good, and answers `denied` with one for a while. It answers `unavailable` when Shizuku cannot start while the phone is offline, and changing to such a start method ends every hold.
+- It works with root and over ADB. `set` needs the permanent permission, and answers `denied` with one for a while. It answers `unavailable` when Shizuku cannot start while the phone is offline, and changing to such a start method ends every hold.
 - Hooks run after the first unlock, so the phone stays offline until then. A notification says who it waits for.
 - A flat battery or a forced restart skips it, and so do a soft restart and a restart while Shizuku is stopped.
 
@@ -625,7 +646,7 @@ kiri.lockdown.start({ apps = { { package_name = "com.example.mail", user_id = 0 
 
 Locks apps before the phone goes into somebody else's hands: `apps` locks those and the app stores, `only` leaves one app and opens it, and `only_front` leaves the app that is in front. Locked apps do not open, and their notifications are hidden.
 
-Only the phone's owner ends it, with their fingerprint or screen lock, on a screen of kirizuku's own. No extension can end it, and none is part of that question. It lasts through a restart and a stop of Shizuku. kirizuku itself is locked too, and Android's settings close as they open. Calls, alarms, the keyboard and the home screen always work. A phone without a screen lock answers `unavailable`.
+Only the phone's owner ends it, with their fingerprint or screen lock, on a screen of kirizuku's own. No extension call ends it, and none is part of that question; commands of an extension with `shell`, of another app that uses Shizuku, or of a computer over ADB still could. It lasts through a restart and a stop of Shizuku. kirizuku itself is locked too, and while Shizuku runs, Android's settings close as they open. Calls, alarms and the keyboard always work, and so does the home screen unless only one app is left; `never_locked` in `kiri.lockdown.status()` names those apps. A phone without a screen lock answers `unavailable`. `kiri.lockdown.check()` asks for the permission without locking anything, for a hook that starts one later. `start` answers with `still_open`, the apps that were to be locked and are not.
 
 #### `kiri.logcat`
 
@@ -658,7 +679,18 @@ kiri.monet.apply_preset({ hex = "3F51B5", style = kiri.monet.style.VIBRANT })
 kiri.notifications.show({ id = "done", title = "Backup finished", text = "12 files" })
 ```
 
-`image_uri`, `open_uri`, `share_uri`, `edit_uri` and `delete_uri` take what `kiri.gallery.save` or `kiri.storage.write` answers, or a file the user picked. A tap opens `open_uri`, one of `kiri.storage` in the extension itself, which gets it from `kiri.app.opened()` with the capability `app`; `edit_uri`, `share_uri` and `delete_uri` each add a button, and Delete does not ask again.
+`image_uri`, `open_uri`, `share_uri`, `edit_uri` and `delete_uri` take what `kiri.gallery.save` or `kiri.storage.write` answers, or a file the user picked. A tap opens `open_uri`, one of `kiri.storage` in the extension itself, which gets it from `kiri.app.opened()` with the capability `app`; `edit_uri`, `share_uri` and `delete_uri` each add a button, and Delete does not ask again. Without `open_uri` a tap opens the extension.
+
+Each extension has its own group in Android's notification settings. The manifest can list up to 8 channels for it, which a user can silence one by one, and `channel` names the one to use:
+
+```lua
+channels = {
+  { id = "backups", name = "Backups", urgency = "normal" },
+},
+hooks = { on_notification_action = true },
+```
+
+Up to 3 `actions`, each with an `id` and a `label`, are buttons of the extension's own. A tap on one takes the notification away and runs `on_notification_action(acted)` from `init.lua`, with the notification's `acted.id` and `acted.action`.
 
 #### `kiri.pins`
 
@@ -693,8 +725,8 @@ Work profiles, with or without an app that manages them, such as Island. It work
 
 - `create` makes a profile that no app manages, and `add_app` gives it its own copy of an app on the phone.
 - `delete` and `remove_app` erase data, so ask the user first. A profile with an `owner` is only deleted in Android's settings, which `open_settings` opens near.
-- `set_crossing` lets one kind of thing through, and there are five: with `pick_files` and `pick_photos`, the “Work” tab of Android's pickers works for personal apps, with `share_to_personal`, work apps can share to personal ones, and with `links_to_personal` and `links_to_work`, web links open in the other side's browser when their own side has none installed, which is the only case that Android crosses for. It needs the permission for good.
-- `reach` tells what else crosses: the apps whose two copies can be connected, the accounts with the same name and type on both sides, and whether personal apps can search the work directory. `set_connected` and `set_directory_search` change the first and the last, and connecting needs the permission for good. A connected app can pass on whatever either copy sees, so say that before you connect one.
+- `set_crossing` lets one kind of thing through, and there are five: with `pick_files` and `pick_photos`, the “Work” tab of Android's pickers works for personal apps, with `share_to_personal`, work apps can share to personal ones, and with `links_to_personal` and `links_to_work`, web links open in the other side's browser when their own side has none installed, which is the only case that Android crosses for. It needs the permanent permission.
+- `reach` tells what else crosses: the apps whose two copies can be connected, the accounts with the same name and type on both sides, and whether personal apps can search the work directory. `set_connected` and `set_directory_search` change the first and the last, and connecting needs the permanent permission. A connected app can pass on whatever either copy sees, so say that before you connect one.
 - What was let through or connected stays while Shizuku is stopped and after a restart. It ends when the extension takes it back, is turned off or removed, or loses the permission; without Shizuku, at its next start. The directory search is Android's own setting and stays as it was set, and so does a connection that something else made.
 - With `blocks_debugging`, the profile's owner keeps ADB out. Then `pick_files`, `pick_photos`, `links_to_work`, `set_paused` and `list` still work. In Island, the switch is “ADB Secure”.
 
@@ -789,10 +821,10 @@ kiri.settings.watch()
 
 Android's own settings, each named by its table (`system`, `secure` or `global`) and its name. Values are text. The user sees the listed ones, up to 64, before installing the extension, and again when an update adds one or turns a `read` into a `change`. `settings.any_read` and `settings.any_write` cover the rest, with functions of their own; the second alone never gives a value away.
 
-- `set` changes all of `values`, or none when one does not work. The extension holds them from then on: they get their old values back with `reset`, or when it is turned off or removed, unless something else changed them since. Another extension that wants one gets `in_use`, with the `holder`.
-- `keep` changes settings for good. The user always sees the whole list first, with the old and new values, and can untick some; `kept` says which went through. It needs the extension's screen to be open.
+- `set` overrides all of `values`, or none when one does not work. An override lasts for as long as the extension is on: `reset`, turning it off and removing it restore the original values, unless something else changed them since. `false` as a value removes the setting, so that it is not set. Another extension that wants one gets `in_use`, with the `holder`.
+- `keep` changes settings permanently. The user always sees the whole list first, with the old and new values, and can untick some; `kept` says which went through. It needs the extension's screen to be open.
 - `watch` runs `on_setting_changed(change)` when something else changes a setting, with its `name`, `value` and `previous`.
-- No extension can change what gives a computer or another app more power, such as USB debugging, accessibility services, the keyboard, or which apps read notifications.
+- Protected settings are the ones no extension can change: what gives a computer or another app more power, such as USB debugging, accessibility services, the keyboard, or which apps read notifications.
 
 #### `kiri.shell`
 
@@ -829,6 +861,16 @@ The extension's own files, which no other app sees until the user shares one wit
 ```lua
 kiri.thermal.set_mode({ mode = kiri.thermal.mode.balanced })
 ```
+
+#### `kiri.trial`
+
+```lua
+kiri.trial.start({ package_name = "com.example", user_id = 0, internet = true })
+```
+
+Blocks the camera, microphone, location, contacts, calendar and clipboard for one app, and the internet with `internet`, and opens the app. It finds nothing there, and is not told that it is blocked. Cutting it off from the internet does not touch the user's own firewall. It needs Android 13 and answers `unsupported` before that. `kiri.trial.status()` counts what it tried. Android keeps only the last time of each, so a count is a minimum.
+
+`stop` puts everything back as it was. So does turning the extension off, and the next start of Shizuku when it or the phone stopped meanwhile. One trial runs at a time.
 
 #### `kiri.wifi`
 

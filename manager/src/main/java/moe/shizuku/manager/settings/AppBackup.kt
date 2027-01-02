@@ -14,6 +14,8 @@ import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.accesslog.STORED_ACCESS_LOG
+import moe.shizuku.manager.accesslog.STORED_ACCESS_LOGGERS
 import moe.shizuku.manager.adb.STORED_ADB_KEY
 import moe.shizuku.manager.authorization.STORED_ROOT_GRANTS
 import moe.shizuku.manager.ext.app.STORED_APP_OFFERS
@@ -21,6 +23,7 @@ import moe.shizuku.manager.ext.app.STORED_EXTENSION_APPS
 import moe.shizuku.manager.ext.cap.ExtensionPrefs
 import moe.shizuku.manager.ext.cap.STORED_EXTENSION_DATA
 import moe.shizuku.manager.ext.foreground.STORED_FOREGROUND
+import moe.shizuku.manager.ext.introduction.STORED_INTRODUCTIONS
 import moe.shizuku.manager.ext.server.STORED_SERVER_EVENTS
 import moe.shizuku.manager.ext.settings.STORED_SETTING_HOLDS
 import moe.shizuku.manager.ext.settings.STORED_SETTING_WATCHERS
@@ -93,9 +96,11 @@ internal enum class BackupPart(@StringRes val label: Int, val items: List<Stored
             STORED_SERVER_EVENTS,
             STORED_SETTING_HOLDS,
             STORED_SETTING_WATCHERS,
+            STORED_ACCESS_LOGGERS,
             STORED_SYSTEM_ACTIONS,
             STORED_UPDATE_OFFERS,
             STORED_APP_OFFERS,
+            STORED_INTRODUCTIONS,
             STORED_EXTENSION_APPS,
         ),
     ),
@@ -112,7 +117,8 @@ internal val STORED_ITEMS: List<StoredItem> =
         STORED_SIGNING_KEY +
         STORED_STUB +
         STORED_MOVE +
-        STORED_ROOT_GRANTS
+        STORED_ROOT_GRANTS +
+        STORED_ACCESS_LOG
 
 @StringRes
 internal fun Refusal.message(): Int =

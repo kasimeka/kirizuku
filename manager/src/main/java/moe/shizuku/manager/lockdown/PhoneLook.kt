@@ -1,5 +1,6 @@
 package moe.shizuku.manager.lockdown
 
+import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -7,10 +8,13 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.AlarmClock
 import android.provider.Settings
+import android.telecom.InCallService
 import android.telecom.TelecomManager
 import android.view.inputmethod.InputMethodManager
 import moe.shizuku.manager.users.InstalledPackages
 import moe.shizuku.manager.users.UserApps
+import moe.shizuku.manager.users.UserPackage
+import moe.shizuku.manager.utils.ShizukuSystemApis
 
 /** What a lockdown has to know about the phone. */
 internal object PhoneLook {
@@ -37,8 +41,24 @@ internal object PhoneLook {
                 copies
                     .filter { (it.info.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_SUSPENDED != 0 }
                     .mapTo(mutableSetOf()) { it.app },
-            needed = harmless(context) + home(context) + keyboards(context),
+            needed = needed(context),
+            otherCopies =
+                copies
+                    .map { it.app }
+                    .filterTo(mutableSetOf()) {
+                        it.packageName == context.packageName && it != UserPackage.own(context.packageName)
+                    },
         )
+    }
+
+    /** Never locked: the phone, its calls or kirizuku would not work without them. */
+    fun needed(context: Context): Set<String> = harmless(context) + home(context) + keyboards(context)
+
+    /** True too while Shizuku is not there to say, so that no locked app is forgotten. */
+    fun mayBeSuspended(app: UserPackage): Boolean {
+        val found = ShizukuSystemApis.queryPackageInfoAsShell(app.packageName, 0L, app.user.value)
+        val flags = found.getOrNull()?.applicationInfo?.flags ?: 0
+        return found.isFailure || flags and ApplicationInfo.FLAG_SUSPENDED != 0
     }
 
     fun stores(context: Context): Set<String> =
@@ -64,7 +84,15 @@ internal object PhoneLook {
         SYSTEM +
             context.packageName +
             listOfNotNull(context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage) +
+            // Some phones show a call in an app that is neither the dialer nor Android's own.
+            context.packageManager
+                .queryIntentServices(Intent(InCallService.SERVICE_INTERFACE), PackageManager.MATCH_ALL)
+                .map { it.serviceInfo.packageName } +
             context.handlersOf(Intent(AlarmClock.ACTION_SHOW_ALARMS)) +
+            // An alarm clock that does not say that it is one.
+            listOfNotNull(
+                context.getSystemService(AlarmManager::class.java)?.nextAlarmClock?.showIntent?.creatorPackage
+            ) +
             context.handlersOf(Intent(Intent.ACTION_DIAL)) +
             context.handlersOf(Intent(PERMISSION_REQUEST))
 

@@ -18,6 +18,11 @@ object FirewallApi {
     /** `ConnectivityManager.FIREWALL_CHAIN_OEM_DENY_3` (hidden; pinned by a test). */
     const val CHAIN = 9
 
+    /**
+     * `ConnectivityManager.FIREWALL_CHAIN_OEM_DENY_1`, Android 13+. Apart from [CHAIN], which the user's rules are in.
+     */
+    const val CHAIN_TRIAL = 7
+
     /** `ConnectivityManager.FIREWALL_CHAIN_METERED_DENY_ADMIN`, Android 13+. */
     const val CHAIN_METERED = 12
 
@@ -43,13 +48,13 @@ object FirewallApi {
     internal fun writeApplied(wrote: Boolean, requested: Boolean, observed: Boolean?): Boolean =
         wrote && (observed == null || observed == requested)
 
-    fun chainEnabled(): Boolean? = withService { service ->
-        service.javaClass.getMethod("getFirewallChainEnabled", Int::class.javaPrimitiveType).invoke(service, CHAIN)
+    fun chainEnabled(chain: Int = CHAIN): Boolean? = withService { service ->
+        service.javaClass.getMethod("getFirewallChainEnabled", Int::class.javaPrimitiveType).invoke(service, chain)
             as Boolean
     }
 
     /** The call is void, so `invoke`'s null is not a refusal: reaching the end is success. */
-    fun setChainEnabled(enabled: Boolean): Boolean =
+    fun setChainEnabled(enabled: Boolean, chain: Int = CHAIN): Boolean =
         withService { service ->
             service.javaClass
                 .getMethod(
@@ -57,7 +62,7 @@ object FirewallApi {
                     Int::class.javaPrimitiveType,
                     Boolean::class.javaPrimitiveType,
                 )
-                .invoke(service, CHAIN, enabled)
+                .invoke(service, chain, enabled)
             true
         } == true
 

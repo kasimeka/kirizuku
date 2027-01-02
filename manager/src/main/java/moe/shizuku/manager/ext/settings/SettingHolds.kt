@@ -35,13 +35,13 @@ internal fun SettingRight.refusalOf(setting: AndroidSetting, use: ListedUse): Se
 /**
  * A setting that an extension changed, and will give back.
  *
- * @param before null when the setting was not there.
+ * @param before null when the setting was not there, as [written] is when it was taken away.
  * @param isReleasing whether the extension is done with it, and only the undo is left to do.
  */
 internal data class Hold(
     val holder: ExtensionId,
     val before: String?,
-    val written: String,
+    val written: String?,
     val isReleasing: Boolean = false,
 )
 
@@ -52,7 +52,7 @@ internal fun Map<AndroidSetting, Hold>.heldByAnother(settings: Set<AndroidSettin
     }
 
 /** The hold of [id] once it writes [value] over [current]. What something else wrote meanwhile is what goes back. */
-internal fun Hold?.next(id: ExtensionId, current: String?, value: String): Hold =
+internal fun Hold?.next(id: ExtensionId, current: String?, value: String?): Hold =
     Hold(id, before = if (this != null && current == written) before else current, written = value)
 
 /** Why [id] cannot change [settings]; null when it can. */

@@ -7,6 +7,7 @@ import android.provider.Settings
 import moe.shizuku.manager.ext.apps.uninstallReview
 import moe.shizuku.manager.ext.cap.Capability
 import moe.shizuku.manager.ext.vm.LuaValue
+import moe.shizuku.manager.lockdown.Lockdowns
 import moe.shizuku.manager.log.ExtensionEvent
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.manage.AppChange
@@ -41,7 +42,9 @@ internal fun ApiNamespaceBuilder.appActions(app: Context) {
         val how = args.choiceOrNull("how", Freeze.entries) { it.id } ?: Freeze.SUSPEND
         val isFrozen = args.flag("frozen")
         changeEach(app, "set_frozen", args.apps()) {
-            if (isFrozen) PackageTools.freeze(app, it, how) else PackageTools.unfreeze(app, it)
+            // A lockdown suspends apps too, and only the phone's owner ends that.
+            val isLocked = it in Lockdowns.current.value?.suspended.orEmpty()
+            if (isFrozen) PackageTools.freeze(app, it, how) else !isLocked && PackageTools.unfreeze(app, it)
         }
     }
     onNeeding("set_background_limit", needs) {

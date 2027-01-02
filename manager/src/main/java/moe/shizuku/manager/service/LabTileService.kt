@@ -18,6 +18,8 @@ import kotlinx.coroutines.withContext
 import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuSettings
+import moe.shizuku.manager.lockdown.Lockdowns
+import moe.shizuku.manager.lockdown.UnlockActivity
 import moe.shizuku.manager.manage.CoreSwitch
 import moe.shizuku.manager.manage.LabSwitch
 import moe.shizuku.manager.manage.SwitchIcon
@@ -45,6 +47,12 @@ abstract class LabTileService(private val switch: LabSwitch) : TileService() {
 
     override fun onClick() {
         super.onClick()
+
+        // Whoever holds a phone that is locked down may not change how it is set.
+        if (Lockdowns.isOn()) {
+            open(UnlockActivity.intent(this))
+            return
+        }
 
         // A locked phone that can still reach the shade must not be able to switch anything.
         // The check stays here rather than in LabSwitch because the app's own screens and the

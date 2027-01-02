@@ -83,6 +83,7 @@ class SettingHoldsTest {
     fun `a hold is stored and read back`() =
         listOf(
                 Hold(first, before = null, written = ""),
+                Hold(first, before = "a", written = null),
                 Hold(first, before = "a\n'b", written = "c", isReleasing = true),
             )
             .forEach { assertEquals(it, holdOf(it.stored())) }

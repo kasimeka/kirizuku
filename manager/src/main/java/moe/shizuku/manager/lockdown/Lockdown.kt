@@ -27,6 +27,8 @@ internal data class PhoneApps(
     val suspended: Set<UserPackage>,
     /** Packages without which the phone, its calls or kirizuku would not work. */
     val needed: Set<String>,
+    /** This app under the phone's other users, where no lockdown is known of and every app could be unlocked. */
+    val otherCopies: Set<UserPackage>,
 )
 
 /**
@@ -38,10 +40,20 @@ internal fun LockdownScope.appsToSuspend(phone: PhoneApps, stores: Set<String>):
             is LockdownScope.AllBut -> apps + phone.launchable.filter { it.packageName in stores }
             is LockdownScope.Only -> phone.launchable - app
         }
-    return wanted.filterTo(mutableSetOf()) {
-        it in phone.launchable && it !in phone.suspended && it.packageName !in phone.needed
+    return (wanted.filter { it in phone.launchable && it.packageName !in phone.needed } + phone.otherCopies).filterTo(
+        mutableSetOf()
+    ) {
+        it !in phone.suspended
     }
 }
+
+/** What was chosen and stays open all the same, as the phone needs it. */
+internal fun LockdownScope.keptOpen(phone: PhoneApps): Set<UserPackage> =
+    when (this) {
+        is LockdownScope.AllBut ->
+            apps.filterTo(mutableSetOf()) { it in phone.launchable && it.packageName in phone.needed }
+        is LockdownScope.Only -> emptySet()
+    }
 
 /** Whether [app] may be the only one that stays usable: with Android's settings, the lockdown could be undone. */
 internal fun PhoneApps.canBeLeftWith(app: UserPackage, others: Unsuspendable): Boolean =

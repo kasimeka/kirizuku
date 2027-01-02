@@ -128,6 +128,8 @@ import moe.shizuku.manager.ext.api.isShizukuRunning
 import moe.shizuku.manager.ext.app.ExtensionAppPart
 import moe.shizuku.manager.ext.app.ExtensionAppPrompt
 import moe.shizuku.manager.ext.app.ExtensionApps
+import moe.shizuku.manager.ext.introduction.IntroductionPrompt
+import moe.shizuku.manager.ext.introduction.Introductions
 import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import moe.shizuku.manager.ext.store.ExtensionHost
@@ -345,7 +347,7 @@ fun ShizukuApp(
                         sessions.keepOnly(details.filterIsInstance<Destination.Extension>().map { it.item.extension })
                     }
 
-                    ExtensionUpdateOffer(visible = current == null)
+                    ExtensionUpdateOffer(visible = current == null) { openDetail(Destination.Extension(it)) }
 
                     LaunchedEffect(openToolRoute) {
                         val route = openToolRoute ?: return@LaunchedEffect
@@ -408,13 +410,17 @@ fun ShizukuApp(
  * tabs, and looks for newer extensions.
  */
 @Composable
-private fun ExtensionUpdateOffer(visible: Boolean) {
+private fun ExtensionUpdateOffer(visible: Boolean, onOpen: (ExtensionToolboxItem) -> Unit) {
     if (!BuildConfig.TOOLBOX_ENABLED) return
     val context = LocalContext.current
     val prompt = remember(context) { ExtensionUpdatePrompt(context) }
     val updates = remember { ExtensionUpdatesState() }
     val scope = rememberCoroutineScope()
     var apps by remember { mutableStateOf<List<ExtensionManifest>>(emptyList()) }
+    var introduced by remember { mutableStateOf<List<ExtensionToolboxItem>>(emptyList()) }
+    LaunchedEffect(context) {
+        introduced = withContext(Dispatchers.IO) { Introductions(context).due().map(::ExtensionToolboxItem) }
+    }
     LifecycleStartEffect(prompt) {
         val appLook = lifecycleScope.launch { apps = unofferedApps(context) }
         val look = lifecycleScope.launch {
@@ -427,7 +433,23 @@ private fun ExtensionUpdateOffer(visible: Boolean) {
         }
     }
     if (!visible) return
-    if (apps.isEmpty()) {
+    if (introduced.isNotEmpty()) {
+        fun finish(turnedOn: ExtensionToolboxItem?) {
+            val seen = introduced.map { it.extension.manifest.id }
+            // The others stay until the user has answered for each or closes the prompt.
+            introduced = if (turnedOn == null) emptyList() else introduced - turnedOn
+            scope.launch {
+                withContext(Dispatchers.IO) {
+                    Introductions(context)
+                        .markSeen(if (turnedOn == null) seen else listOf(turnedOn.extension.manifest.id))
+                    turnedOn?.let { ExtensionHost.setExtensionEnabled(context, it.extension, true) }
+                }
+                val on = turnedOn?.let { ExtensionHost.find(it.extension.manifest.id) }
+                if (on != null && introduced.isEmpty()) onOpen(ExtensionToolboxItem(on))
+            }
+        }
+        IntroductionPrompt(introduced, onTurnOn = ::finish, onDismiss = { finish(null) })
+    } else if (apps.isEmpty()) {
         ExtensionUpdateDialogs(updates, onFailed = prompt::handBack)
     } else {
         fun answer(chosen: Map<ExtensionId, Set<ExtensionAppPart>>) {

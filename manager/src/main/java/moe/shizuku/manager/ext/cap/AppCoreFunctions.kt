@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
+import android.text.format.DateUtils
 import android.widget.Toast
 import androidx.core.net.toUri
 import java.io.FileNotFoundException
@@ -62,6 +63,11 @@ class AppCoreFunctions(private val context: Context) : CoreFunctions {
         return record("stream" to call.handOver(stream).lua())
     }
 
+    private fun timeText(atMs: Long): String {
+        val date = if (DateUtils.isToday(atMs)) 0 else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL
+        return DateUtils.formatDateTime(context, atMs, DateUtils.FORMAT_SHOW_TIME or date)
+    }
+
     private fun readStream(ctx: CallContext, args: ApiArgs): LuaValue {
         val bytesMax = args.intOrNull("bytes_max", 1..PIECE_BYTES_MAX) ?: PIECE_BYTES_DEFAULT
         return ctx.streams.read(args.int("stream", 1..Int.MAX_VALUE), bytesMax)?.let(LuaValue::Bytes) ?: LuaValue.Nil
@@ -86,6 +92,7 @@ class AppCoreFunctions(private val context: Context) : CoreFunctions {
                 val uid = if (running) runCatching { Shizuku.requireServer().uid }.getOrNull() else null
                 record("running" to running.lua(), "uid" to uid?.lua())
             }
+            "time_text" -> timeText(requireNotNull(map["at"].asLongOrNull()) { "time_text needs an 'at'" }).lua()
             "clipboard_copy" -> {
                 val text = map["text"].asStrOrNull().orEmpty()
                 val sensitive = map["sensitive"].asBoolOrNull() == true

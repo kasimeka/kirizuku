@@ -23,6 +23,7 @@ import moe.shizuku.manager.service.HidingWatchService
 import moe.shizuku.manager.start.AdbStartRun
 import moe.shizuku.manager.start.askToStop
 import moe.shizuku.manager.start.callOffStarts
+import moe.shizuku.manager.trial.Trials
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.guardedScope
 import moe.shizuku.manager.utils.notificationManager
@@ -166,6 +167,7 @@ private class AndroidStopSteps(private val context: Context, private val byUser:
 
     override fun takeServerChangesBack() {
         NetworkHold.releaseForStop(context)
+        val _ = Trials.end(context)
     }
 
     override fun askServerToGo() = askToStop(byUser)

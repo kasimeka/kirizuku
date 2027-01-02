@@ -2,6 +2,8 @@
 
 ---@alias KiriCapability
 ---| "apps.read"
+---| "access.log"
+---| "trial"
 ---| "apps.manage"
 ---| "apps.manage_kirizuku"
 ---| "storage"
@@ -74,6 +76,8 @@
 ---@field default_installed boolean?
 ---@field capabilities KiriCapability[]?
 ---@field hooks KiriHooks?
+---@field introduction string[]? For one that comes with kirizuku: up to 8 short lines on what it does. It is off until the user has seen them, once after the update that brings it, and turns it on.
+---@field channels KiriManifestChannel[]? Up to 8. Needs the capability `notifications`.
 ---@field app KiriManifestApp? Needs the capability `app`.
 ---@field watch_apps string[]? The package names, up to 64, that the capability `foreground` is for. The user sees them before installing.
 ---@field settings table<string, KiriListedUse>? The Android settings, up to 64, that the capability `settings` is for, as `["system/screen_off_timeout"] = "change"`. The user sees them before installing.
@@ -90,11 +94,21 @@
 ---@field on_shortcut boolean?
 ---@field on_app_changed boolean?
 ---@field on_setting_changed boolean?
+---@field on_first_access boolean?
+---@field on_notification_action boolean?
 ---@field on_server_changed KiriServerEvent[]? The events that run it. Needs the capability `server.events`.
 
 ---@class KiriManifestText
 ---@field name string?
 ---@field description string?
+---@field introduction string[]?
+---@field channels table<string, string>? The names of the notification channels, by id.
+
+--- A kind of notification, which the user can switch off in Android's settings by itself.
+---@class KiriManifestChannel
+---@field id string
+---@field name string
+---@field urgency ("high" | "normal" | "low")? `high` comes up over the screen. `normal` when left out.
 
 --- What the extension is outside kirizuku: a small app with this name and icon, once the user agrees to `kiri.app.add`.
 --- Every name here is shown with "kiri " before it: "Files" is "kiri Files". None can be kirizuku's own.
@@ -226,6 +240,8 @@
 ---@field on_shortcut? fun(press: KiriShortcutPress)
 ---@field on_app_changed? fun(change: KiriAppChange)
 ---@field on_setting_changed? fun(change: KiriSettingChange)
+---@field on_first_access? fun(news: { uses: KiriAccessUse[] })
+---@field on_notification_action? fun(acted: KiriNotificationActed)
 
 ---@class KiriUiNode
 ---@field type string
@@ -416,6 +432,8 @@
 ---@field on_shortcut? fun(press: KiriShortcutPress)
 ---@field on_app_changed? fun(change: KiriAppChange)
 ---@field on_setting_changed? fun(change: KiriSettingChange)
+---@field on_first_access? fun(news: { uses: KiriAccessUse[] })
+---@field on_notification_action? fun(acted: KiriNotificationActed)
 
 ---@class KiriUiNamespace
 ---@field tone KiriEnum<UiTone> | { primary: "primary", tertiary: "tertiary", error: "error" }
@@ -1591,6 +1609,69 @@ function ui.drawer(props) end
 ---@field share_uri string? What the Share button hands to another app, likewise.
 ---@field edit_uri string? What the Edit button opens in an editor, which may write to it, likewise.
 ---@field delete_uri string? What the Delete button deletes, without asking, likewise.
+---@field channel string? One of the manifest's `channels`. Without it, the channel that every extension has.
+---@field actions KiriNotificationAction[]? Up to 3 buttons, each of which runs the hook `on_notification_action`.
+
+---@class KiriNotificationAction
+---@field id string
+---@field label string
+
+---@class KiriNotificationActed
+---@field id string The notification, which is gone.
+---@field action string
+
+---@alias KiriAccessKind "camera" | "microphone" | "location" | "contacts" | "calendar" | "clipboard"
+
+--- One time that an app used something, or several in quick succession.
+---@class KiriAccessUse : KiriApp
+---@field label string The app's name.
+---@field user_name string? Whose copy it is, when that is not this user.
+---@field access KiriAccessKind
+---@field in_front boolean Whether the app was on the screen.
+---@field refused boolean Whether Android refused it.
+---@field at integer When, in milliseconds since 1970.
+---@field duration_ms integer?
+---@field first boolean Whether it is the first time since the log began.
+
+--- From when an app came to the front until it left it.
+---@class KiriAccessVisit : KiriApp
+---@field label string The app's name.
+---@field user_name string? Whose copy it is, when that is not this user.
+---@field from integer In milliseconds since 1970.
+---@field to integer
+---@field received_bytes integer?
+---@field sent_bytes integer?
+---@field uses KiriAccessUse[] What it used meanwhile.
+
+---@class KiriAccessApp : KiriApp
+---@field label string The app's name.
+---@field user_name string? Whose copy it is, when that is not this user.
+---@field visits integer
+---@field uses integer
+---@field last_at integer
+
+---@class KiriAccessStatus
+---@field on boolean Whether this extension keeps the log going.
+---@field running boolean Whether anything is logged now, which needs Shizuku.
+
+---@class KiriAccessArgs : KiriPageArgs
+---@field app KiriAppArgs? Only this one's.
+
+---@class KiriTrialStartArgs : KiriAppArgs
+---@field internet boolean Whether it is cut off from the internet too.
+
+---@class KiriTrialTry
+---@field access KiriAccessKind
+---@field count integer At least so many times: several within a second or two are seen as one.
+---@field last_at integer
+
+---@class KiriTrial : KiriApp
+---@field label string The app's name.
+---@field user_name string? Whose copy it is, when that is not this user.
+---@field internet boolean
+---@field started_at integer
+---@field tries KiriTrialTry[]
+---@field over boolean Whether everything is as it was again.
 
 ---@class KiriScreenshotStatus
 ---@field shizuku_running boolean
@@ -2620,7 +2701,7 @@ function network_hold.status() end
 
 --- From now on the phone turns Wi-Fi and mobile data off as it shuts down, and those that were on come back once every
 --- extension with a hold has called `ready`. `unavailable` when Shizuku cannot start offline, and `denied` without the
---- permission for good. An empty battery, a forced restart and a soft one are not covered. Lasts until `unset`; a second
+--- permanent permission. An empty battery, a forced restart and a soft one are not covered. Lasts until `unset`; a second
 --- call changes nothing.
 --- Needs `network.hold`, and asks the user.
 ---@return KiriOk<nil> | KiriErr
@@ -2632,7 +2713,7 @@ function network_hold.set() end
 ---@return KiriOk<nil> | KiriErr
 function network_hold.ready() end
 
---- Gives the hold up for good: the phone no longer waits for this extension, now or after a later restart.
+--- Gives the hold up permanently: the phone no longer waits for this extension, now or after a later restart.
 --- Needs `network.hold`.
 ---@return KiriOk<nil> | KiriErr
 function network_hold.unset() end
@@ -2655,10 +2736,14 @@ function auth.status() end
 ---@return KiriOk<nil> | KiriErr
 function auth.confirm(args) end
 
+---@class KiriNamedApp : KiriApp
+---@field label string The app's name, with its user's when that is another one.
+
 ---@class KiriLockdownStatus
 ---@field available boolean Whether the phone has a screen lock, without which nobody could end a lockdown.
 ---@field on boolean Also when another extension began it.
 ---@field only KiriApp? The one app that is left, when that is the kind of lockdown.
+---@field never_locked string[] The packages that stay usable whatever is asked: calls, alarms, the keyboard, the home screen and the like.
 
 --- One of the three.
 ---@class KiriLockdownStartArgs
@@ -2673,20 +2758,96 @@ local lockdown = {}
 ---@return KiriOk<KiriLockdownStatus> | KiriErr
 function lockdown.status() end
 
+--- Asks for the permission without locking anything, for a hook that starts a lockdown later.
+--- Needs `lockdown`, and asks the user.
+---@return KiriOk<nil> | KiriErr
+function lockdown.check() end
+
 --- Locks apps until the phone's owner confirms in kirizuku that it's them; no extension can end it. Calls, alarms, the
---- keyboard and the home screen always work. `busy` while a lockdown is on, `not_found` when `only_front` has no app to
+--- keyboard always work, and the home screen unless one app is left. `busy` while a lockdown is on, `not_found` when `only_front` has no app to
 --- leave.
+--- `still_open` are the apps that were to be locked and are not.
 --- Needs `lockdown`, and asks the user.
 ---@param args KiriLockdownStartArgs
----@return KiriOk<nil> | KiriErr
+---@return KiriOk<{ still_open: KiriNamedApp[] }> | KiriErr
 function lockdown.start(args) end
+
+---@class KiriAccessNamespace
+local access = {}
+
+--- Needs `access.log`.
+---@return KiriOk<KiriAccessStatus> | KiriErr
+function access.status() end
+
+--- Keeps the log going for this extension, also without its screen, until `stop` or until the extension is turned off.
+--- Something is read when an app is left and every 15 minutes. What an app does for the first time runs the hook
+--- `on_first_access`. Rows are kept for 90 days. An "Allow once" is not enough.
+--- Needs `access.log`, and asks the user.
+---@return KiriOk<nil> | KiriErr
+function access.start() end
+
+--- Needs `access.log`.
+---@return KiriOk<nil> | KiriErr
+function access.stop() end
+
+--- Reads what the phone knows now, so that what follows is up to date. `unavailable` unless this extension keeps the log.
+--- Needs `access.log`, and asks the user.
+---@return KiriOk<nil> | KiriErr
+function access.read() end
+
+--- The latest first.
+--- Needs `access.log`, and asks the user.
+---@param args? KiriAccessArgs
+---@return KiriOk<KiriPage<KiriAccessUse>> | KiriErr
+function access.uses(args) end
+
+--- The latest first.
+--- Needs `access.log`, and asks the user.
+---@param args? KiriAccessArgs
+---@return KiriOk<KiriPage<KiriAccessVisit>> | KiriErr
+function access.visits(args) end
+
+--- Every app in the log, the one that did something last first.
+--- Needs `access.log`, and asks the user.
+---@param args? KiriPageArgs
+---@return KiriOk<KiriPage<KiriAccessApp>> | KiriErr
+function access.apps(args) end
+
+--- Empties the log, for every extension that reads it.
+--- Needs `access.log`.
+---@return KiriOk<nil> | KiriErr
+function access.clear() end
+
+---@class KiriTrialNamespace
+local trial = {}
+
+--- The one that runs, or the last one of this extension.
+--- Needs `trial`.
+---@return KiriOk<KiriTrial?> | KiriErr
+function trial.status() end
+
+--- Blocks the camera, microphone, location, contacts, calendar and clipboard for one app, and opens it. The app is told
+--- that there is nothing to see, not that it is blocked. `busy` while another trial runs,
+--- and `unsupported` with `internet` before Android 13. What was changed is put back at
+--- `stop`, when the extension is turned off, and at the next start of Shizuku should it stop meanwhile.
+--- Needs `trial`, and asks the user.
+---@param args KiriTrialStartArgs
+---@return KiriOk<nil> | KiriErr
+function trial.start(args) end
+
+--- Puts everything back as it was.
+--- Needs `trial`.
+---@return KiriOk<KiriTrial> | KiriErr
+function trial.stop() end
 
 ---@class KiriNotificationsNamespace
 local notifications = {}
 
+--- Of one of the manifest's channels with `channel`.
 --- Needs `notifications`.
+---@param args? { channel?: string }
 ---@return KiriOk<KiriNotificationsStatus> | KiriErr
-function notifications.status() end
+function notifications.status(args) end
 
 --- Shows one without a sound, under this extension's name.
 --- Needs `notifications`.
@@ -2841,7 +3002,7 @@ function profiles.delete(args) end
 function profiles.crossings() end
 
 --- Stays while Shizuku is stopped and after a restart, until the extension takes it back, is turned off or is removed.
---- `denied` without the permission for good.
+--- `denied` without the permanent permission.
 --- Needs `profiles.crossing`, and asks the user.
 ---@param args KiriProfileCrossingArgs
 ---@return KiriOk<nil> | KiriErr
@@ -2854,7 +3015,7 @@ function profiles.set_crossing(args) end
 function profiles.reach(args) end
 
 --- Connects the two copies of an app that `reach` lists, or disconnects them. What was connected here stays and ends as with `set_crossing`. `failed` while another extension keeps it connected.
---- `denied` without the permission for good, and when the profile's owner keeps ADB out.
+--- `denied` without the permanent permission, and when the profile's owner keeps ADB out.
 --- Needs `profiles.crossing`, and asks the user.
 ---@param args KiriProfileConnectedArgs
 ---@return KiriOk<nil> | KiriErr
@@ -2956,7 +3117,7 @@ function storage.list(args) end
 ---@return KiriOk<nil> | KiriErr
 function storage.share(args) end
 
---- Deletes them for good.
+--- Deletes them permanently.
 --- Needs `storage`.
 ---@param args KiriStorageNamesArgs
 ---@return KiriOk<nil> | KiriErr
@@ -3003,31 +3164,33 @@ function settings.get(args) end
 ---@return KiriOk<table<string, string>> | KiriErr
 function settings.get_any(args) end
 
---- Changes up to 64 settings that the manifest lists as `change`: all of them, or none when one does not work. They
---- stay this extension's until `reset`, and get back the value they had before when it resets them, is turned off or is
---- removed, unless something else has changed them since. Another extension gets `in_use` meanwhile.
+--- Temporarily overrides up to 64 settings that the manifest lists as `change`: all of them, or none when one does not
+--- work. `false` removes a setting. An override lasts for as long as this extension is on: `reset`, turning it off and
+--- removing it restore the original values, unless something else has changed them since. Another extension gets `in_use`
+--- meanwhile.
 --- Needs `settings`, and asks the user.
----@param args { values: table<string, string> }
+---@param args { values: table<string, string|false> }
 ---@return KiriOk<nil> | KiriErr
 function settings.set(args) end
 
 --- `set` for any setting.
 --- Needs `settings.any_write`, and asks the user.
----@param args { values: table<string, string> }
+---@param args { values: table<string, string|false> }
 ---@return KiriOk<nil> | KiriErr
 function settings.set_any(args) end
 
---- Puts back what this extension changed with `set`: `names`, or all of it.
+--- Restores the original values of what this extension overrides: `names`, or all of it.
 --- Needs `settings` or `settings.any_write`.
 ---@param args? { names?: string[] }
 ---@return KiriOk<nil> | KiriErr
 function settings.reset(args) end
 
---- Changes up to 64 settings for good. The user always sees the whole list first, and can leave some out. `kept` are
---- those that went through; `denied` is the answer when none did. It needs this extension's screen to be open: from a
+--- Changes up to 64 settings permanently: they stay when this extension is turned off or removed. `false` removes a
+--- setting. The user always sees the whole list first, and can leave some out. `kept` are those that went through, which those that nobody may change never do. `denied` is the answer when the user said no,
+--- and `failed` when none went through. It needs this extension's screen to be open: from a
 --- hook, show a notification that opens it.
 --- Needs `settings` or `settings.any_write`.
----@param args { values: table<string, string> }
+---@param args { values: table<string, string|false> }
 ---@return KiriOk<{ kept: string[] }> | KiriErr
 function settings.keep(args) end
 
@@ -3206,6 +3369,7 @@ function wifi.import_backup(args) end
 
 ---@class KiriGlobal
 ---@field ui KiriUiNamespace
+---@field access KiriAccessNamespace
 ---@field accessibility KiriAccessibilityNamespace
 ---@field activities KiriActivitiesNamespace
 ---@field apks KiriApksNamespace
@@ -3243,6 +3407,7 @@ function wifi.import_backup(args) end
 ---@field foreground KiriForegroundNamespace
 ---@field shortcuts KiriShortcutsNamespace
 ---@field thermal KiriThermalNamespace
+---@field trial KiriTrialNamespace
 ---@field wifi KiriWifiNamespace
 kiri = {}
 
@@ -3358,6 +3523,11 @@ function kiri.open_extension(id) end
 
 ---@return { running: boolean, uid: integer? }
 function kiri.shizuku_status() end
+
+--- As the phone writes it: the time alone for today, and with the date for any other day.
+---@param at integer In milliseconds since 1970.
+---@return string
+function kiri.time_text(at) end
 
 ---@param text string
 ---@param sensitive boolean?

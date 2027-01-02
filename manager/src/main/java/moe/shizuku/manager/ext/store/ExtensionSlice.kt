@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +51,7 @@ import moe.shizuku.manager.ext.cap.RiskLevel
 import moe.shizuku.manager.ext.cap.shownLabel
 import moe.shizuku.manager.ext.cap.shownSummary
 import moe.shizuku.manager.ext.foreground.WatchedApps
+import moe.shizuku.manager.ext.introduction.TurnOnFirstDialog
 import moe.shizuku.manager.ext.manifest.ExtensionId
 import moe.shizuku.manager.ext.manifest.ExtensionManifest
 import moe.shizuku.manager.ext.review.ExtensionReviews
@@ -102,8 +104,10 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
         onOpenAppDetail: (UserPackage) -> Unit = {},
         onOpenExtension: (ExtensionToolboxItem) -> Unit = {},
         sessions: ExtensionSessions = viewModel(),
+        /** Given for one that is off and only looked at. */
+        onTurnOn: (() -> Unit)? = null,
     ) {
-        if (!extension.enabled) {
+        if (!extension.enabled && onTurnOn == null) {
             LaunchedEffect(Unit) { onBack() }
             return
         }
@@ -119,12 +123,10 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
         }
         LifecycleStartEffect(session) {
             session.setShown(true)
-            ExtensionReviews.setShown(extension.manifest.id, true)
-            Confirmations.setShown(extension.manifest.id, true)
+            ShownExtensions.opened(extension.manifest.id)
             onStopOrDispose {
                 session.setShown(false)
-                ExtensionReviews.setShown(extension.manifest.id, false)
-                Confirmations.setShown(extension.manifest.id, false)
+                ShownExtensions.closed(extension.manifest.id)
             }
         }
         val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -202,6 +204,10 @@ class ExtensionToolboxItem(val extension: InstalledExtension) {
             onAppList = session::dispatchAppList,
         )
         permissionRequest?.let { req ->
+            if (onTurnOn != null) {
+                TurnOnFirstDialog(title, onTurnOn) { session.completePermission(req, ExtensionGrant.Denied) }
+                return@let
+            }
             key(req.number) {
                 val activity = LocalActivity.current as? ComponentActivity
                 val answering = rememberCoroutineScope()
@@ -251,7 +257,11 @@ internal fun ExtensionPermissionDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(request.capability.shownLabel(), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        request.capability.shownLabel(),
+                        Modifier.weight(1f).padding(end = 8.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
                     StatusChip(riskLabel, emphasis = emphasis)
                 }
                 Text(request.capability.shownSummary(), style = MaterialTheme.typography.bodyMedium)
@@ -287,15 +297,19 @@ internal fun ExtensionPermissionDialog(
                             Text(stringResource(R.string.grant_dialog_button_allow_once))
                         }
                     }
-                    PillButtonQuiet(
-                        onClick = {
-                            onDecision(
-                                ExtensionGrant.Timed(System.currentTimeMillis() + ExtensionPermissions.FIVE_MINUTES_MS)
-                            )
-                        },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(stringResource(R.string.grant_dialog_button_allow_5m))
+                    if (requestedCall(request) !in PERMANENT_CALLS) {
+                        PillButtonQuiet(
+                            onClick = {
+                                onDecision(
+                                    ExtensionGrant.Timed(
+                                        System.currentTimeMillis() + ExtensionPermissions.FIVE_MINUTES_MS
+                                    )
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.grant_dialog_button_allow_5m))
+                        }
                     }
                 }
                 PillButtonQuiet(
@@ -309,15 +323,22 @@ internal fun ExtensionPermissionDialog(
     )
 }
 
+/** What these start ends with the permission, which so has to last. */
+private val PERMANENT_CALLS = setOf("access.start", "trial.start")
+
 /** What these start goes on after the call, so allowing one call allows nothing. */
 private val LASTING_CALLS =
     setOf(
+        "access.start",
         "accessibility.keep_on",
         "accessibility.keep_any_on",
         "foreground.set",
         "foreground.set_any",
+        "lockdown.check",
+        "lockdown.start",
         "settings.watch",
         "settings.watch_any",
+        "trial.start",
     )
 
 /** What the manifest lists for [capability], when that is a permission for listed things only. */

@@ -155,7 +155,7 @@ private fun ApiNamespaceBuilder.crossing(app: Context, profiles: WorkProfiles) {
 
 private fun ApiCall.requireForGood(app: Context) {
     if (!isAllowedForGood(app, context.extensionId, Capability.PROFILES_CROSSING)) {
-        refuse(ApiErrorCode.DENIED, "this needs the permission for good: allow it under the extension's permissions")
+        refuse(ApiErrorCode.DENIED, "this needs the permanent permission: allow it under the extension's permissions")
     }
 }
 

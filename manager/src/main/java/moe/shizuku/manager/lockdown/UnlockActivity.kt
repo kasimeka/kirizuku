@@ -24,19 +24,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import moe.shizuku.manager.MainActivity
 import moe.shizuku.manager.R
 import moe.shizuku.manager.authorization.Confirmation
 import moe.shizuku.manager.authorization.GrantAuthenticator
 import moe.shizuku.manager.receiver.ShizukuReceiverStarter
 import moe.shizuku.manager.ui.component.PillButton
+import moe.shizuku.manager.ui.component.PillButtonQuiet
 import moe.shizuku.manager.ui.theme.ShizukuTheme
 import moe.shizuku.manager.utils.ShizukuStateMachine
 
@@ -45,7 +49,14 @@ internal enum class UnlockStep(@param:StringRes val text: Int, val canTry: Boole
     STARTING(R.string.lockdown_starting, canTry = false),
     UNLOCKING(R.string.lockdown_unlocking, canTry = false),
     NOT_STARTED(R.string.lockdown_not_started, canTry = true),
-    STILL_LOCKED(R.string.lockdown_still_locked, canTry = true),
+    STILL_LOCKED(R.string.lockdown_still_locked, canTry = true);
+
+    /** The owner was confirmed, and what is wrong can be seen to in this app. */
+    val canOpenApp: Boolean
+        get() = this == NOT_STARTED || this == STILL_LOCKED
+
+    /** Whoever comes back to this screen later need not be the owner. */
+    fun onceOutOfSight(): UnlockStep = if (canOpenApp) ASK else this
 }
 
 /**
@@ -66,7 +77,7 @@ class UnlockActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val now by step.collectAsState()
-            ShizukuTheme { UnlockScreen(now, ::unlock) }
+            ShizukuTheme { UnlockScreen(now, ::unlock, ::openApp) }
         }
         lifecycleScope.launch { Lockdowns.current.first { it == null }.also { finish() } }
         if (savedInstanceState == null) unlock()
@@ -82,24 +93,41 @@ class UnlockActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        if (!isChangingConfigurations) step.update { it.onceOutOfSight() }
+        super.onStop()
+    }
+
+    /** The screen may have been left while Shizuku was starting. */
+    private fun fail(at: UnlockStep) {
+        step.value = if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) at else at.onceOutOfSight()
+    }
+
+    private fun openApp() {
+        if (!step.value.canOpenApp) return
+        LockdownGate.letOwnerIn()
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        finish()
+    }
+
     private suspend fun end() {
         if (!ShizukuStateMachine.isRunning()) {
             step.value = UnlockStep.STARTING
             val _ = ShizukuReceiverStarter.start(this, userInitiated = true, trigger = MANUAL_START)
             val isStarted = withTimeoutOrNull(START_MAX) { ShizukuStateMachine.asFlow().first { it == RUNNING } }
             if (isStarted == null) {
-                step.value = UnlockStep.NOT_STARTED
+                fail(UnlockStep.NOT_STARTED)
                 return
             }
         }
         step.value = UnlockStep.UNLOCKING
         val isOver = withContext(Dispatchers.IO) { Lockdowns.end(applicationContext) }
-        if (!isOver) step.value = UnlockStep.STILL_LOCKED
+        if (!isOver) fail(UnlockStep.STILL_LOCKED)
     }
 }
 
 @Composable
-internal fun UnlockScreen(step: UnlockStep, onUnlock: () -> Unit) {
+internal fun UnlockScreen(step: UnlockStep, onUnlock: () -> Unit, onOpenApp: () -> Unit) {
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
@@ -109,6 +137,11 @@ internal fun UnlockScreen(step: UnlockStep, onUnlock: () -> Unit) {
             Text(stringResource(R.string.lockdown_title), style = MaterialTheme.typography.headlineMedium)
             Text(stringResource(step.text), textAlign = TextAlign.Center)
             PillButton(onClick = onUnlock, enabled = step.canTry) { Text(stringResource(R.string.lockdown_leave)) }
+            if (step.canOpenApp) {
+                PillButtonQuiet(onClick = onOpenApp) {
+                    Text(stringResource(R.string.dialog_requesting_legacy_button_open_shizuku))
+                }
+            }
         }
     }
 }

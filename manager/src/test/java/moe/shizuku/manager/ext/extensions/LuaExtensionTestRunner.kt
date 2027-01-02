@@ -20,7 +20,8 @@ internal object LuaExtensionTestRunner {
     fun listExtensions(): List<File> =
         LuaTestRunner.discoverExtensions(File(repoExtRoot, "extensions")) +
             ExtensionTestHarness.filesExtension +
-            ExtensionTestHarness.appManagerExtension
+            ExtensionTestHarness.appManagerExtension +
+            ExtensionTestHarness.privacyManagerExtension
 
     fun assertSuitePasses(extension: File) {
         val result =

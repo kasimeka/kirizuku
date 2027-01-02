@@ -12,6 +12,7 @@ import moe.shizuku.manager.users.InstalledPackages
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.utils.Shell
+import moe.shizuku.manager.utils.ShellUser
 import moe.shizuku.manager.utils.ShizukuShell
 import moe.shizuku.manager.utils.ShizukuStateMachine
 import moe.shizuku.manager.utils.ShizukuSystemApis
@@ -447,11 +448,37 @@ object PackageTools {
 
     fun clearData(app: UserPackage, shell: Shell = ShizukuShell): Boolean = shell.ok("pm clear ${app.shellArgs()}")
 
-    /** `pm suspend` exits 0 when Android refuses, so what it prints decides. */
-    fun setSuspended(app: UserPackage, suspended: Boolean, shell: Shell = ShizukuShell): Boolean {
+    fun setSuspended(app: UserPackage, suspended: Boolean, shell: Shell = ShizukuShell): Boolean =
+        setSuspended(setOf(app), suspended, shell).isNotEmpty()
+
+    /**
+     * Answers with those that are so now. `pm suspend` exits 0 when Android refuses, so what it prints decides. It is
+     * done as the shell, and what an earlier version did as root is undone as root first.
+     */
+    fun setSuspended(
+        apps: Set<UserPackage>,
+        suspended: Boolean,
+        shell: Shell = ShizukuShell,
+    ): Set<UserPackage> {
         val verb = if (suspended) "suspend" else "unsuspend"
-        return shell.output("pm $verb ${app.shellArgs()}").orEmpty().endsWith("new suspended state: $suspended")
+        return apps.chunked(SUSPENDED_AT_ONCE).flatMapTo(mutableSetOf()) { some ->
+            val commands =
+                some.withIndex().joinToString("; ") { (i, app) -> "echo $SUSPEND_MARK$i; pm $verb ${app.shellArgs()}" }
+            val asRoot = if (suspended) "" else "${ShellUser.IF_ROOT} && { $commands; } >/dev/null 2>&1; "
+            suspendedIn(shell.output(asRoot + ShellUser.line(commands)).orEmpty(), suspended).map(some::get)
+        }
     }
+
+    /** The numbers of those whose command said that they are as they were to be. */
+    internal fun suspendedIn(output: String, suspended: Boolean): List<Int> =
+        output
+            .split(SUSPEND_MARK)
+            .drop(1)
+            .filter { it.trim().endsWith("new suspended state: $suspended") }
+            .map { it.lineSequence().first().trim().toInt() }
+
+    private const val SUSPENDED_AT_ONCE = 50
+    private const val SUSPEND_MARK = "==app "
 
     /** A suspended app goes on running and starts again at boot, until it is stopped as well. */
     fun freeze(context: Context, app: UserPackage, how: Freeze, shell: Shell = ShizukuShell): Boolean =

@@ -42,6 +42,11 @@
     public static void main(java.lang.String[]);
 }
 
+# Becomes the shell's user where Shizuku runs as root, by name as well
+-keep class moe.shizuku.manager.utils.ShellUser {
+    public static void main(java.lang.String[]);
+}
+
 # Entrance of kish, which app_process runs from this APK by name
 -keep class kish {
     public static void main(java.lang.String[]);

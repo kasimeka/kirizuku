@@ -26,6 +26,8 @@ import moe.shizuku.manager.ktx.isUserUnlockedCompat
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.StateMachineEvent
+import moe.shizuku.manager.manage.AppLaunch
+import moe.shizuku.manager.manage.HidingForeground
 import moe.shizuku.manager.stop.BackgroundPart
 import moe.shizuku.manager.stop.mayRunNow
 import moe.shizuku.manager.utils.NotificationId
@@ -48,6 +50,9 @@ class LockdownService : Service() {
         private val RETRY_PAUSE_MIN = 2.seconds
         private val REACTION_PAUSE = 300.milliseconds
 
+        /** Of an app that cannot stay in front, such as one that stops as it opens. */
+        private val REACTION_PAUSE_MAX = 1_200.milliseconds
+
         fun refresh(context: Context) {
             val mayRun = context.isUserUnlockedCompat() && BackgroundPart.LOCKDOWN.mayRunNow()
             if (!mayRun || !Lockdowns.isOn()) {
@@ -69,7 +74,7 @@ class LockdownService : Service() {
         super.onCreate()
         notificationManager.createChannelCompat(
             CHANNEL_ID,
-            getString(R.string.lockdown_title),
+            getString(R.string.lockdown_channel),
             NotificationManager.IMPORTANCE_LOW,
             showBadge = false,
         )
@@ -105,8 +110,10 @@ class LockdownService : Service() {
                 .collect { look ->
                     var front = look
                     // An app that opens takes a moment to give way, and may come back over what was put in front of it.
+                    var pause = REACTION_PAUSE
                     while (react(guarded, front, others)) {
-                        delay(REACTION_PAUSE)
+                        delay(pause)
+                        pause = (pause * 2).coerceAtMost(REACTION_PAUSE_MAX)
                         front = front(this)
                     }
                 }
@@ -116,10 +123,12 @@ class LockdownService : Service() {
     /** False when there is nothing to do. */
     private fun react(guarded: LockdownScope, front: Front, others: Unsuspendable): Boolean {
         val reaction = guarded.reactionTo(front.app, others)
+        // The way out of the lockdown may lead through a screen of the settings, which is none into them.
+        if (reaction != Reaction.LEAVE && HidingForeground.isOwnerAsked()) return false
         when (reaction) {
             Reaction.LEAVE -> Unit
             Reaction.GO_HOME -> Lockdowns.goHome()
-            Reaction.BRING_BACK -> (guarded as? LockdownScope.Only)?.let { Lockdowns.open(it.app) }
+            Reaction.BRING_BACK -> (guarded as? LockdownScope.Only)?.let { AppLaunch.open(it.app) }
         }
         return reaction != Reaction.LEAVE
     }

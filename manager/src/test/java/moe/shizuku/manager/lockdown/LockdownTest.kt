@@ -24,7 +24,7 @@ class LockdownTest {
     private fun front(app: UserPackage, isHome: Boolean = false) = FrontApp(app, isHome)
 
     private fun apps(suspended: Set<UserPackage> = emptySet()) =
-        PhoneApps(everything, suspended, needed = setOf("a.phone"))
+        PhoneApps(everything, suspended, needed = setOf("a.phone"), otherCopies = emptySet())
 
     @Test
     fun `the chosen apps are locked, and the stores with them`() {
@@ -52,6 +52,20 @@ class LockdownTest {
         val scope = LockdownScope.AllBut(setOf(app("a.gone"), phone))
         assertEquals(emptySet<UserPackage>(), scope.appsToSuspend(apps(), emptySet()))
     }
+
+    @Test
+    fun `this app's copy in another profile is always locked, and the one here never`() {
+        val own = app("a.kirizuku")
+        val copy = app("a.kirizuku", user = 10)
+        val phoneNow = PhoneApps(everything + own + copy, emptySet(), setOf("a.kirizuku"), otherCopies = setOf(copy))
+        assertEquals(setOf(mail, copy), LockdownScope.AllBut(setOf(mail)).appsToSuspend(phoneNow, emptySet()))
+        assertTrue(copy in LockdownScope.Only(game).appsToSuspend(phoneNow, emptySet()))
+        assertFalse(own in LockdownScope.Only(game).appsToSuspend(phoneNow, emptySet()))
+    }
+
+    @Test
+    fun `a chosen app that the phone needs is named as still open`() =
+        assertEquals(setOf(phone), LockdownScope.AllBut(setOf(phone, mail)).keptOpen(apps()))
 
     @Test
     fun `Android's settings close while chosen apps are locked, and nothing else does`() {
@@ -97,10 +111,19 @@ class LockdownTest {
     @Test
     fun `the phone is not left with what it needs anyway, nor with Android's settings`() {
         val settings = app("a.settings")
-        val phoneNow = PhoneApps(everything + settings, suspended = emptySet(), needed = setOf("a.phone"))
+        val phoneNow =
+            PhoneApps(everything + settings, suspended = emptySet(), setOf("a.phone"), otherCopies = emptySet())
         assertTrue(phoneNow.canBeLeftWith(game, others))
         assertFalse(phoneNow.canBeLeftWith(phone, others))
         assertFalse(phoneNow.canBeLeftWith(settings, others))
         assertFalse(phoneNow.canBeLeftWith(app("a.gone"), others))
+    }
+
+    @Test
+    fun `whoever comes back to the way out is asked again`() {
+        val open = UnlockStep.entries.filter { it.canOpenApp }
+        assertEquals(listOf(UnlockStep.NOT_STARTED, UnlockStep.STILL_LOCKED), open)
+        assertEquals(emptyList<UnlockStep>(), UnlockStep.entries.filter { it.onceOutOfSight().canOpenApp })
+        assertEquals(UnlockStep.STARTING, UnlockStep.STARTING.onceOutOfSight())
     }
 }

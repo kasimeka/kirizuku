@@ -15,10 +15,13 @@ import moe.shizuku.manager.users.UserPackage
 import moe.shizuku.manager.utils.Shell
 import moe.shizuku.manager.utils.ShizukuShell
 
-internal enum class LockdownStart {
-    STARTED,
-    ALREADY_ON,
-    NOTHING_LOCKED,
+internal sealed interface LockdownStart {
+    /** [stillOpen] were to be locked, and are not. */
+    data class Started(val stillOpen: Set<UserPackage>) : LockdownStart
+
+    data object AlreadyOn : LockdownStart
+
+    data object NothingLocked : LockdownStart
 }
 
 /**
@@ -43,29 +46,32 @@ internal object Lockdowns {
         scope: LockdownScope,
         shell: Shell = ShizukuShell,
     ): LockdownStart {
-        if (isOn()) return LockdownStart.ALREADY_ON
-        val wanted = scope.appsToSuspend(PhoneLook.apps(context), PhoneLook.stores(context))
+        if (isOn()) return LockdownStart.AlreadyOn
+        val phone = PhoneLook.apps(context)
+        val wanted = scope.appsToSuspend(phone, PhoneLook.stores(context))
         // Recorded before the phone changes: a process that dies halfway leaves nothing locked that no record names.
         write(Lockdown(owner, scope, wanted))
-        val suspended = wanted.filterTo(mutableSetOf()) { PackageTools.setSuspended(it, true, shell) }
+        val taken = PackageTools.setSuspended(wanted, true, shell)
+        // Shizuku may have stopped before it could say so of some.
+        val suspended = wanted.filterTo(mutableSetOf()) { it in taken || PhoneLook.mayBeSuspended(it) }
         if (suspended.isEmpty()) {
             write(null)
-            return LockdownStart.NOTHING_LOCKED
+            return LockdownStart.NothingLocked
         }
         write(Lockdown(owner, scope, suspended))
         LockdownService.refresh(context)
         context
             .getSystemService(Vibrator::class.java)
             ?.vibrate(VibrationEffect.createOneShot(VIBRATION_MS, VibrationEffect.DEFAULT_AMPLITUDE))
-        return LockdownStart.STARTED
+        return LockdownStart.Started(stillOpen = wanted - suspended + scope.keptOpen(phone))
     }
 
     /** False when apps are still locked, which the record then goes on naming. Blocking. */
     @Synchronized
     fun end(context: Context, shell: Shell = ShizukuShell): Boolean {
         val lockdown = recorded.value ?: return true
-        val left = lockdown.suspended.filterNotTo(mutableSetOf()) { PackageTools.setSuspended(it, false, shell) }
-        val stillThere = if (left.isEmpty()) left else left intersect PhoneLook.apps(context).suspended
+        val left = lockdown.suspended - PackageTools.setSuspended(lockdown.suspended, false, shell)
+        val stillThere = left.filterTo(mutableSetOf(), PhoneLook::mayBeSuspended)
         write(lockdown.copy(suspended = stillThere).takeIf { stillThere.isNotEmpty() })
         LockdownService.refresh(context)
         return stillThere.isEmpty()
@@ -83,22 +89,4 @@ internal object Lockdowns {
 
     fun goHome(shell: Shell = ShizukuShell): Boolean =
         shell.ok("am start -a android.intent.action.MAIN -c android.intent.category.HOME")
-
-    /** Brings [app] to the front as its icon would. */
-    fun open(app: UserPackage, shell: Shell = ShizukuShell): Boolean {
-        val found =
-            shell.output(
-                "cmd package resolve-activity --brief ${app.user.shellArg()} " +
-                    "-a android.intent.action.MAIN -c android.intent.category.LAUNCHER ${app.packageName}"
-            )
-        val component = found.orEmpty().lines().lastOrNull { it.trim().startsWith("${app.packageName}/") }?.trim()
-        return component != null &&
-            shell.ok(
-                "am start ${app.user.shellArg()} -a android.intent.action.MAIN " +
-                    "-c android.intent.category.LAUNCHER -f $FLAG_NEW_TASK_RESET -n '$component'"
-            )
-    }
-
-    /** NEW_TASK and RESET_TASK_IF_NEEDED, as a launcher starts an app that may be open. */
-    private const val FLAG_NEW_TASK_RESET = "0x10200000"
 }

@@ -101,7 +101,7 @@ class ExtensionOpenActivity : ComponentActivity() {
                 ?.let(::ExtensionToolboxItem)
         val manifest = item?.extension?.takeIf { it.enabled }?.manifest
         // Its own notification opens it too, which needs no app on the home screen.
-        val isAllowed = manifest?.app != null || intent.action == ACTION_SHOW_OWN
+        val isAllowed = manifest?.app != null || intent.action == ACTION_SHOW_OWN || intent.action == ACTION_OPEN
         if (item == null || manifest == null || !isAllowed) {
             shown = Shown.Unavailable
             return
@@ -133,6 +133,17 @@ class ExtensionOpenActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_EXTENSION = "moe.shizuku.manager.extra.EXTENSION"
         private const val ACTION_SHOW_OWN = "moe.shizuku.manager.action.SHOW_OWN"
+        private const val ACTION_OPEN = "moe.shizuku.manager.action.OPEN_EXTENSION"
+
+        internal fun opening(context: Context, extension: ExtensionId): Intent =
+            Intent(
+                    ACTION_OPEN,
+                    Uri.fromParts("extension", extension.value, null),
+                    context,
+                    ExtensionOpenActivity::class.java,
+                )
+                .putExtra(EXTRA_EXTENSION, extension.value)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         /** Opens [extension] with one of the private screenshots it took. */
         internal fun showing(context: Context, extension: ExtensionId, screenshot: Uri): Intent =

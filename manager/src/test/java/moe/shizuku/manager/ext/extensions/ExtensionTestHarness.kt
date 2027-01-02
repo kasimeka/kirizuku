@@ -20,7 +20,13 @@ import moe.shizuku.manager.ext.vm.asMapOrNull
 internal object ExtensionTestHarness {
     val filesExtension: File = File(checkNotNull(System.getProperty("kirizuku.filesExtension")))
     val appManagerExtension: File = File(checkNotNull(System.getProperty("kirizuku.appManagerExtension")))
-    private val ownRepository = mapOf("files" to filesExtension, "app-manager" to appManagerExtension)
+    val privacyManagerExtension: File = File(checkNotNull(System.getProperty("kirizuku.privacyManagerExtension")))
+    private val ownRepository =
+        mapOf(
+            "files" to filesExtension,
+            "app-manager" to appManagerExtension,
+            "privacy-manager" to privacyManagerExtension,
+        )
 
     /** The source of the built-in extension [id]. */
     fun extensionDir(id: String): File = ownRepository[id] ?: File("src/main/assets/extensions/$id")

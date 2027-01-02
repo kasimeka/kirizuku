@@ -10,13 +10,18 @@ import java.io.IOException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import moe.shizuku.manager.BuildConfig
 import moe.shizuku.manager.manage.HidingForeground
+import moe.shizuku.manager.utils.guardedScope
 import rikka.shizuku.UserServices
 import rikka.shizuku.protocol.UserServiceId
 import rikka.shizuku.protocol.UserServiceOptions
@@ -32,11 +37,14 @@ internal fun frontChanges(context: Context): Flow<Front> = frontLooks(context).d
  * when nothing says so any more.
  */
 internal fun frontLooks(context: Context): Flow<Front> = channelFlow {
-    observed(context).conflate().collectLatest {
-        send(front(context))
-        delay(SETTLE_MS)
-        send(front(context))
-    }
+    sharedLooks(context.applicationContext)
+        .map { it.getOrThrow() }
+        .conflate()
+        .collectLatest {
+            send(front(context))
+            delay(SETTLE_MS)
+            send(front(context))
+        }
 }
 
 /** Blocking. */
@@ -51,6 +59,22 @@ private fun homePackage(context: Context): String? =
         )
         ?.activityInfo
         ?.packageName
+
+private val watching = guardedScope()
+private lateinit var shared: Flow<Result<Unit>>
+
+/** One watch for the whole app: the process that runs as the shell tells only the last one that asked it. */
+@Synchronized
+private fun sharedLooks(context: Context): Flow<Result<Unit>> {
+    if (!::shared.isInitialized) {
+        shared =
+            observed(context)
+                .map { Result.success(it) }
+                .catch { emit(Result.failure(it)) }
+                .shareIn(watching, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
+    }
+    return shared
+}
 
 /** Once at first, then whenever an app's process gains or loses its foreground activities. */
 private fun observed(context: Context): Flow<Unit> = callbackFlow {

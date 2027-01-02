@@ -140,15 +140,22 @@ object HidingForeground {
         return readDump()
     }
 
+    internal fun readDump(): UserPackage? = foregroundOfDump(topOfDump())
+
     /** Filtered on the device: ~20 ms. */
-    internal fun readDump(): UserPackage? =
-        foregroundOfDump(
-            runShellCommand(
-                "dumpsys activity activities 2>/dev/null | " + "grep -m1 -E 'topResumedActivity|mResumedActivity'"
-            )
+    private fun topOfDump(): String? =
+        runShellCommand(
+            "dumpsys activity activities 2>/dev/null | " + "grep -m1 -E 'topResumedActivity|mResumedActivity'"
         )
+
+    /** Whether the screen in front is the one where the phone's owner types their PIN for an app. Blocking. */
+    internal fun isOwnerAsked(): Boolean = isOwnerAsked(topOfDump())
+
+    internal fun isOwnerAsked(line: String?): Boolean = line != null && OWNER_ASKED in line
 
     private const val FIRST_LOOK_BACK_MILLIS = 10 * 60 * 1000L
 
+    /** A screen of Android's settings on some phones, which each maker names a little differently. */
+    private val OWNER_ASKED = Regex("""com\.android\.settings/\S*Confirm\w*(Credential|Lock|Password|Pattern|Pin)""")
     private val FOREGROUND = Regex("""\bu(\d+)\s+([A-Za-z0-9_.]+)/""")
 }

@@ -18,6 +18,7 @@ class FirewallApiTest {
     @Test
     fun `the chain is the third OEM deny chain, which is the one the shell command names`() {
         assertEquals(9, FirewallApi.CHAIN)
+        assertEquals(7, FirewallApi.CHAIN_TRIAL)
     }
 
     @Test

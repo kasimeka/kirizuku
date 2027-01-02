@@ -52,7 +52,8 @@ internal object ExtensionSettings {
     fun holderOfAny(settings: Set<AndroidSetting>, id: ExtensionId): ExtensionId? =
         holds().heldByAnother(settings, id)?.holder
 
-    fun set(id: ExtensionId, values: Map<AndroidSetting, String>): Written =
+    /** Null for a setting that is not to be there, here and in [keep]. */
+    fun set(id: ExtensionId, values: Map<AndroidSetting, String?>): Written =
         synchronized(this) {
             val holds = holds()
             holds.refusal(values.keys, id, ExtensionHost.isExtensionEnabled(app, id.value))?.let {
@@ -73,7 +74,7 @@ internal object ExtensionSettings {
         }
 
     /** For good, so nobody holds it from then on. The settings that took. */
-    fun keep(id: ExtensionId, values: Map<AndroidSetting, String>): Set<AndroidSetting> =
+    fun keep(id: ExtensionId, values: Map<AndroidSetting, String?>): Set<AndroidSetting> =
         synchronized(this) {
             val free = values.filterKeys { holds().heldByAnother(setOf(it), id) == null }
             val kept = free.filter { (setting, value) -> write(id, setting, value) }.keys
@@ -182,7 +183,7 @@ internal fun holdOf(stored: String): Hold? =
             Hold(
                 it,
                 before = if (json.has(BEFORE)) json.getString(BEFORE) else null,
-                written = json.getString(WRITTEN),
+                written = if (json.has(WRITTEN)) json.getString(WRITTEN) else null,
                 isReleasing = json.getBoolean(RELEASING),
             )
         }

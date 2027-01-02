@@ -93,6 +93,11 @@ class HidingForegroundTest {
 
     @Test
     fun `no resumed activity in the dump is nothing in front`() {
+        fun isOwnerAsked(top: String) = HidingForeground.isOwnerAsked("topResumedActivity=ActivityRecord{9 u0 $top t4}")
+        assertEquals(true, isOwnerAsked("com.android.settings/.password.ConfirmLockPassword"))
+        assertEquals(true, isOwnerAsked("com.android.settings/.password.ConfirmDeviceCredentialActivity"))
+        assertEquals(false, isOwnerAsked("com.android.settings/.Settings"))
+        assertEquals(false, isOwnerAsked("com.bank/.ConfirmLockPassword"))
         assertNull(HidingForeground.foregroundOfDump(null))
         assertNull(HidingForeground.foregroundOfDump("topResumedActivity=null"))
     }

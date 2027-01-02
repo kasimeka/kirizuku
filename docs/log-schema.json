@@ -440,6 +440,7 @@
                     "shortcuts_failed",
                     "foreground_failed",
                     "settings_failed",
+                    "access_log_failed",
                     "apps_changed",
                     "installed",
                     "removed"

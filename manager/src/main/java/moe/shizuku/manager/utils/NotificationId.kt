@@ -22,4 +22,6 @@ enum class NotificationId(val value: Int) {
     EXTENSION(1462),
     NETWORK_HOLD(1463),
     LOCKDOWN(1464),
+    ACCESS_LOG(1465),
+    TRIAL(1466),
 }

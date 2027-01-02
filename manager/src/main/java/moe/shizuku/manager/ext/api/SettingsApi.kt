@@ -85,8 +85,13 @@ private fun ApiCall.write(right: SettingRight): LuaValue {
 
 private fun ApiCall.keep(): LuaValue {
     val id = context.extensionId
-    val values = args.settingValues("values", SETTINGS_MAX)
     val right = if (Capability.SETTINGS_ANY_WRITE in ownManifest().capabilities) SettingRight.Any else listed()
+    // One that nobody may change does not keep the others from it, and is missing from what was kept.
+    val values =
+        args.settingValues("values", SETTINGS_MAX).filterKeys {
+            right.refusalOf(it, ListedUse.CHANGE) != SettingRefusal.PROTECTED
+        }
+    if (values.isEmpty()) refuse(ApiErrorCode.FAILED, "no extension may change any of them")
     right.requireAll(values.keys, ListedUse.CHANGE)
     ExtensionSettings.holderOfAny(values.keys, id)?.let { inUse(it) }
     val current = ExtensionSettings.read(values.keys).known()
@@ -125,5 +130,5 @@ private fun Map<AndroidSetting, Reading>.known(): Map<AndroidSetting, String?> =
 
 private fun inUse(holder: ExtensionId): Nothing {
     val name = ExtensionHost.find(holder)?.manifest?.name ?: holder.value
-    throw InUseException(name, "$name has changed it already")
+    throw InUseException(name, "$name is overriding it already")
 }

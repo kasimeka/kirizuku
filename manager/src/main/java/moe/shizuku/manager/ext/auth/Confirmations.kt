@@ -6,13 +6,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import moe.shizuku.manager.authorization.Confirmation
 import moe.shizuku.manager.authorization.GrantAuthenticator
 import moe.shizuku.manager.ext.manifest.ExtensionId
+import moe.shizuku.manager.ext.store.ShownExtensions
 
 /** What came of asking the user to confirm something for an extension. */
 internal sealed interface Asked {
@@ -30,16 +30,11 @@ private class Question(val reason: String) {
 
 /** The user's fingerprint or screen lock, for an extension's own actions. The extension only hears what came of it. */
 internal object Confirmations {
-    private val shown: MutableSet<ExtensionId> = ConcurrentHashMap.newKeySet()
     private val open = MutableStateFlow<Map<ExtensionId, Question>>(emptyMap())
 
-    /** A question that is open stays: some phones put a screen of their own in front to take the PIN. */
-    fun setShown(id: ExtensionId, isShown: Boolean) {
-        val _ = if (isShown) shown.add(id) else shown.remove(id)
-    }
-
+    /** A question stays when the page is covered: some phones put a screen of their own in front to take the PIN. */
     suspend fun ask(id: ExtensionId, reason: String): Asked {
-        if (id !in shown) return Asked.NotShown
+        if (id !in ShownExtensions) return Asked.NotShown
         val question = Question(reason)
         open.update { if (id in it) it else it + (id to question) }
         if (open.value[id] !== question) return Asked.Busy

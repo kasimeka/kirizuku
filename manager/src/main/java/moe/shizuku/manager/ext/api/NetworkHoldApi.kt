@@ -34,7 +34,7 @@ internal fun networkHoldApi(app: Context): ApiNamespace =
             if (!isAllowedForGood(app, context.extensionId, Capability.NETWORK_HOLD)) {
                 refuse(
                     ApiErrorCode.DENIED,
-                    "a hold needs the permission for good: allow it under the extension's permissions",
+                    "a hold needs the permanent permission: allow it under the extension's permissions",
                 )
             }
             changed(NetworkHold.set(app, context.extensionId), "the hold was not taken")

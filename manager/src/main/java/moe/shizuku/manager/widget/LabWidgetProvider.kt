@@ -9,10 +9,12 @@ import android.content.Intent
 import android.os.Bundle
 import android.util.TypedValue
 import android.widget.RemoteViews
+import android.widget.Toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import moe.shizuku.manager.R
+import moe.shizuku.manager.lockdown.Lockdowns
 import moe.shizuku.manager.manage.CoreSwitch
 import moe.shizuku.manager.manage.LabSwitch
 import moe.shizuku.manager.manage.SwitchIcon
@@ -40,7 +42,11 @@ abstract class LabWidgetProvider(internal val switch: LabSwitch) : AppWidgetProv
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == ACTION_TOGGLE) toggle(context) else super.onReceive(context, intent)
+        when {
+            intent.action != ACTION_TOGGLE -> super.onReceive(context, intent)
+            Lockdowns.isOn() -> Toast.makeText(context, R.string.lockdown_title, Toast.LENGTH_SHORT).show()
+            else -> toggle(context)
+        }
     }
 
     private fun toggle(context: Context) {

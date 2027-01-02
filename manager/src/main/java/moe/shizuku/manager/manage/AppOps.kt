@@ -7,6 +7,9 @@ import moe.shizuku.manager.users.Users
 import moe.shizuku.manager.utils.Shell
 import moe.shizuku.manager.utils.ShizukuShell
 
+/** In each answer of `dumpsys appops`, before which Android 15 writes "Current" and Android 17 does not. */
+internal const val APP_OPS_ANSWER = "AppOps Service state:"
+
 /** Through `cmd appops`; every write is read back, as it exits 0 even for an op nobody may change. */
 object AppOps {
 
@@ -197,7 +200,7 @@ object AppOps {
         if (installed.isEmpty()) return emptyMap()
         val installedSet = installed.toSet()
         val dump = shell.output("dumpsys appops --op $op")
-        if (dump != null && dump.contains("Current AppOps Service state")) {
+        if (dump != null && APP_OPS_ANSWER in dump) {
             return parseOpDump(dump, op, installedSet)
         }
         val byUser = installed.groupBy({ it.user }, { it.packageName }).mapValues { it.value.toSet() }

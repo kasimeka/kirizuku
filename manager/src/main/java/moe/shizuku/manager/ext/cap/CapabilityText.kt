@@ -30,6 +30,8 @@ internal val CAPABILITY_TEXTS: Map<Capability, CapabilityText> =
             CapabilityText(R.string.capability_device_info, R.string.capability_device_info_summary),
         Capability.AUTH to CapabilityText(R.string.grant_auth_title, R.string.capability_auth_summary),
         Capability.LOCKDOWN to CapabilityText(R.string.capability_lockdown, R.string.capability_lockdown_summary),
+        Capability.ACCESS_LOG to CapabilityText(R.string.capability_access_log, R.string.capability_access_log_summary),
+        Capability.TRIAL to CapabilityText(R.string.capability_trial, R.string.capability_trial_summary),
         Capability.MONET to CapabilityText(R.string.capability_monet, R.string.capability_monet_summary),
         Capability.ACCESSIBILITY to
             CapabilityText(R.string.capability_accessibility, R.string.capability_accessibility_summary),

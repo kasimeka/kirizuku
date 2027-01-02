@@ -24,13 +24,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ext.manifest.ExtensionId
+import moe.shizuku.manager.ext.store.ShownExtensions
 import moe.shizuku.manager.ui.component.AppAlertDialog
 import moe.shizuku.manager.ui.component.PillButton
 import moe.shizuku.manager.ui.component.PillButtonQuiet
@@ -73,15 +73,10 @@ internal class Review<K>(
 internal object ExtensionReviews {
     private const val ANSWER_MS_MAX = 10 * 60_000L
 
-    private val shown: MutableSet<ExtensionId> = ConcurrentHashMap.newKeySet()
     private val open = MutableStateFlow<Map<ExtensionId, Review<*>>>(emptyMap())
 
-    fun setShown(id: ExtensionId, isShown: Boolean) {
-        val _ = if (isShown) shown.add(id) else shown.remove(id)
-    }
-
     suspend fun <K> ask(id: ExtensionId, review: Review<K>): Reviewed<K> {
-        if (id !in shown) return Reviewed.NotShown
+        if (id !in ShownExtensions) return Reviewed.NotShown
         open.update { if (id in it) it else it + (id to review) }
         if (open.value[id] !== review) return Reviewed.Busy
         return try {

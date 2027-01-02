@@ -49,16 +49,28 @@ class PackageToolsShellTest {
 
     @Test
     fun `suspending and unsuspending a work copy names its user`() {
-        val shell = RecordingShell { "Package com.bank new suspended state: ${"unsuspend" !in it}" }
+        val shell = RecordingShell { "==app 0\nPackage com.bank new suspended state: ${"unsuspend" !in it}" }
 
         assertTrue(PackageTools.setSuspended(workBank, suspended = true, shell = shell))
         assertTrue(PackageTools.setSuspended(workBank, suspended = false, shell = shell))
-        assertEquals(listOf("pm suspend --user 13 com.bank", "pm unsuspend --user 13 com.bank"), shell.commands)
+        assertTrue("pm suspend --user 13 com.bank" in shell.commands[0])
+        assertTrue("pm unsuspend --user 13 com.bank" in shell.commands[1])
+    }
+
+    @Test
+    fun `each app of several is suspended only when Android says so of it`() {
+        val apps = listOf("a", "b", "c").map { UserPackage(UserId(0), it) }
+        val shell = RecordingShell {
+            "==app 0\nPackage a new suspended state: true\n==app 1\nFailure [x]\n==app 2\nPackage c new suspended state: true"
+        }
+
+        assertEquals(setOf(apps[0], apps[2]), PackageTools.setSuspended(apps.toSet(), suspended = true, shell = shell))
+        assertEquals(1, shell.commands.size)
     }
 
     @Test
     fun `an app that Android refuses to suspend is not suspended, though the command succeeds`() {
-        val shell = RecordingShell { "Package com.bank new suspended state: false" }
+        val shell = RecordingShell { "==app 0\nPackage com.bank new suspended state: false" }
 
         assertFalse(PackageTools.setSuspended(workBank, suspended = true, shell = shell))
     }

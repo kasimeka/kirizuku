@@ -31,7 +31,7 @@ private fun SettingRow(setting: AndroidSetting, change: WantedValue) {
             stringResource(
                 R.string.settings_review_values,
                 change.current ?: stringResource(R.string.settings_review_not_set),
-                change.wanted,
+                change.wanted ?: stringResource(R.string.settings_review_not_set),
             ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

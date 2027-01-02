@@ -156,7 +156,14 @@ fun RootAccessScreen(pick: RootPick, onBack: () -> Unit, onDone: () -> Unit = on
         saving = true
         scope.launch {
             val host = context as? ComponentActivity
-            val mayAllow = changed.none { it.value } || (host != null && GrantAuthenticator.authenticate(host))
+            val allowed = changed.filterValues { it }.keys
+            val mayAllow =
+                when {
+                    allowed.isEmpty() -> true
+                    host == null -> false
+                    allowed.any { it is RootCandidate.Extension } -> GrantAuthenticator.authenticateAlways(host)
+                    else -> GrantAuthenticator.authenticate(host)
+                }
             if (!mayAllow) {
                 saving = false
                 return@launch

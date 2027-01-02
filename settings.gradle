@@ -75,11 +75,13 @@ def resolveGitDep = { String name, String url, String ref, String propPrefix ->
 // kirizuku-api (github.com/kasimeka/kirizuku-api), fetched via git+https into .gradle/git-deps/ (or local.properties api.useLocal=true).
 def apiDir = resolveGitDep("kirizuku-api", "https://github.com/kasimeka/kirizuku-api.git", "main", "api")
 // kirizuku-extensions-api (github.com/kasimeka/kirizuku-extensions-api), fetched via git+https into .gradle/git-deps/ (or local.properties extensionsApi.useLocal=true).
-def extApiDir = resolveGitDep("kirizuku-extensions-api", "https://github.com/kasimeka/kirizuku-extensions-api.git", "v6.5.0", "extensionsApi")
+def extApiDir = resolveGitDep("kirizuku-extensions-api", "https://github.com/kasimeka/kirizuku-extensions-api.git", "v6.6.0", "extensionsApi")
 // kiri-files (github.com/kasimeka/kiri-files), the built-in file manager, fetched the same way (or local.properties files.useLocal=true).
 def filesDir = resolveGitDep("kiri-files", "https://github.com/kasimeka/kiri-files.git", "v2.8.0", "files")
 // kiri-app-manager (github.com/kasimeka/kiri-app-manager), the built-in app manager, fetched the same way (or local.properties appManager.useLocal=true).
 def appManagerDir = resolveGitDep("kiri-app-manager", "https://github.com/kasimeka/kiri-app-manager.git", "v1.2.0", "appManager")
+// kiri-privacy-manager (github.com/kasimeka/kiri-privacy-manager), built in and off until it is turned on, fetched the same way (or local.properties privacyManager.useLocal=true).
+def privacyManagerDir = resolveGitDep("kiri-privacy-manager", "https://github.com/kasimeka/kiri-privacy-manager.git", "v1.0.0", "privacyManager")
 
 includeBuild(apiDir) {
     dependencySubstitution {
@@ -102,4 +104,5 @@ gradle.rootProject { root ->
     root.ext.kirizukuExtensionsApiDir = extApiDir
     root.ext.kiriFilesDir = filesDir
     root.ext.kiriAppManagerDir = appManagerDir
+    root.ext.kiriPrivacyManagerDir = privacyManagerDir
 }

@@ -32,6 +32,7 @@ import moe.shizuku.manager.adb.AdbStarter
 import moe.shizuku.manager.adb.Port
 import moe.shizuku.manager.ktx.ensureWorkManager
 import moe.shizuku.manager.ktx.isUserUnlockedCompat
+import moe.shizuku.manager.lockdown.Lockdowns
 import moe.shizuku.manager.log.ErrorClass
 import moe.shizuku.manager.log.Log
 import moe.shizuku.manager.log.QueuedStartCancel
@@ -486,7 +487,8 @@ class WatchdogService : Service() {
             syncRecoveryLoop(running = ShizukuStateMachine.isRunning())
             return START_STICKY
         }
-        if (intent?.action == ACTION_STOP_SERVICE) {
+        // Shizuku keeps Android's settings closed during a lockdown, so that somebody has to start it again.
+        if (intent?.action == ACTION_STOP_SERVICE && !Lockdowns.isOn()) {
             // Not setWatchdog(), which would call stop() while stopSelf is already stopping; so the alarm is
             // cancelled here, or it would start the watchdog again.
             ShizukuSettings.getPreferences().edit { putBoolean(ShizukuSettings.Keys.KEY_WATCHDOG, false) }

@@ -8,9 +8,11 @@ import moe.shizuku.manager.lockdown.LockdownStart
 import moe.shizuku.manager.lockdown.Lockdowns
 import moe.shizuku.manager.lockdown.PhoneLook
 import moe.shizuku.manager.lockdown.canBeLeftWith
+import moe.shizuku.manager.manage.AppLaunch
 import moe.shizuku.manager.manage.HidingForeground
 import moe.shizuku.manager.users.UserId
 import moe.shizuku.manager.users.UserPackage
+import moe.shizuku.manager.users.labelOf
 
 private fun requireOwner(app: Context) {
     requireShizuku()
@@ -30,21 +32,24 @@ internal fun lockdownApi(app: Context): ApiNamespace =
                 "available" to GrantAuthenticator.isAvailable(app).lua(),
                 "on" to (lockdown != null).lua(),
                 "only" to (lockdown?.scope as? LockdownScope.Only)?.app?.lua(),
+                "never_locked" to PhoneLook.needed(app).sorted().lua { it.lua() },
             )
         }
+        onChecked("check", { requireOwner(app) }) { LuaValue.Nil }
         onChecked("start", { requireOwner(app) }) {
             val scope = scope(app)
-            when (Lockdowns.start(app, context.extensionId, scope)) {
-                LockdownStart.STARTED -> Unit
-                LockdownStart.ALREADY_ON -> refuse(ApiErrorCode.BUSY, "the phone is locked down already")
-                LockdownStart.NOTHING_LOCKED -> refuse(ApiErrorCode.FAILED, "Android locked none of the apps")
-            }
+            val stillOpen =
+                when (val begun = Lockdowns.start(app, context.extensionId, scope)) {
+                    is LockdownStart.Started -> begun.stillOpen
+                    LockdownStart.AlreadyOn -> refuse(ApiErrorCode.BUSY, "the phone is locked down already")
+                    LockdownStart.NothingLocked -> refuse(ApiErrorCode.FAILED, "Android locked none of the apps")
+                }
             // Whoever gets the phone is not to begin in the screen that it was locked from.
             when (scope) {
                 is LockdownScope.AllBut -> Lockdowns.goHome()
-                is LockdownScope.Only -> Lockdowns.open(scope.app)
+                is LockdownScope.Only -> AppLaunch.open(scope.app)
             }
-            LuaValue.Nil
+            record("still_open" to stillOpen.toList().lua { it.lua("label" to app.labelOf(it).lua()) })
         }
     }
 

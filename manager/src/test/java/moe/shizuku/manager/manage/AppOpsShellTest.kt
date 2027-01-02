@@ -161,7 +161,7 @@ class AppOpsShellTest {
 
     @Test
     fun `readOpModes uses single dumpsys appops --op pass across users and numeric uids`() {
-        val dump =
+        val before17 =
             """
             Current AppOps Service state:
               Uid 1000:
@@ -180,6 +180,10 @@ class AppOpsShellTest {
                   $op (deny):
             """
                 .trimIndent()
+        listOf(before17, before17.replace("Current AppOps", "AppOps")).forEach(::assertReadInOnePass)
+    }
+
+    private fun assertReadInOnePass(dump: String) {
         val shell = RecordingShell { cmd -> if (cmd == "dumpsys appops --op $op") dump else null }
         val sys = UserPackage(owner, "android")
         val bankOwner = UserPackage(owner, "com.bank")

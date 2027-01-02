@@ -11,6 +11,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import moe.shizuku.manager.R
 import moe.shizuku.manager.ShizukuApplication
+import moe.shizuku.manager.accesslog.AccessLogService
+import moe.shizuku.manager.accesslog.AccessLoggers
 import moe.shizuku.manager.ext.api.publicApi
 import moe.shizuku.manager.ext.app.ExtensionApps
 import moe.shizuku.manager.ext.appmanager.AppManager
@@ -68,6 +70,7 @@ import moe.shizuku.manager.toolbox.forcedark.ForceDark
 import moe.shizuku.manager.toolbox.forcedark.ForceDarkHold
 import moe.shizuku.manager.toolbox.ringerlock.RingerLock
 import moe.shizuku.manager.toolbox.ringerlock.RingerLockService
+import moe.shizuku.manager.trial.Trials
 import moe.shizuku.manager.utils.ShizukuStateMachine
 
 internal fun ServerKind.permissionLevel(): PermissionLevel =
@@ -145,6 +148,7 @@ object ExtensionHost {
             restoredRegistry.add(ForegroundService::refresh)
             restoredRegistry.add(SettingsWatchService::refresh)
             restoredRegistry.add(LockdownService::refresh)
+            restoredRegistry.add(AccessLogService::refresh)
             foregroundHoldRegistry.add(
                 AppManager.ID to
                     object : ForegroundHold {
@@ -261,8 +265,13 @@ object ExtensionHost {
         ProfileCrossings.refresh(context)
         ConnectedApps.refresh(context)
         LockdownService.refresh(context)
+        AccessLogService.refresh(context)
+        ExtensionNotifications.refresh(context, store(context).listEffective())
         // A server that died could not, and its extension may be gone since.
-        thread(name = "kiri-ext-limits") { endUnownedLimits(store(context)) }
+        thread(name = "kiri-ext-limits") {
+            endUnownedLimits(store(context))
+            Trials.refresh(context)
+        }
     }
 
     fun isExtensionEnabled(id: String): Boolean = isExtensionEnabled(ShizukuApplication.appContext, id)
@@ -286,6 +295,8 @@ object ExtensionHost {
         if (extension.manifest.hooks.onShortcut) Shortcuts.refresh(appContext)
         if (extension.manifest.hooks.onAppChanged) ForegroundService.refresh(appContext)
         if (extension.manifest.hooks.onSettingChanged) SettingsWatchService.refresh(appContext)
+        if (Capability.ACCESS_LOG in extension.manifest.capabilities) AccessLogService.refresh(appContext)
+        ExtensionNotifications.switched(appContext, extension.manifest, enabled)
         AccessibilityKeepAlive.extensionSwitched(appContext, id, enabled)
         if (enabled) {
             ServerEvents.turnedOn(id)
@@ -299,6 +310,7 @@ object ExtensionHost {
             ProfileCrossings.unset(id)
             ConnectedApps.unset(id)
             thread(name = "kiri-ext-undo") {
+                Trials.unset(appContext, id)
                 ExtensionSettings.putBack()
                 endUnownedLimits(extStore)
             }
@@ -336,6 +348,7 @@ object ExtensionHost {
         Shortcuts.clear(appContext, id)
         ForegroundListeners.clear(appContext, id)
         SettingWatchers.clear(appContext, id)
+        AccessLoggers.forget(appContext, id)
         AccessibilityKeepAlive.clear(appContext, id)
         forgetAppLists(id)
         ExtensionNotifications.remove(appContext, id.value)
@@ -424,7 +437,11 @@ object ExtensionHost {
         context: Context = ShizukuApplication.appContext,
     ): ExtensionSession {
         val extStore = store(context)
-        check(extension.enabled && extStore.isEnabled(extension.manifest.id)) {
+        // One that waits to be introduced is off, and has no permission that its page could use.
+        val id = extension.manifest.id
+        val isBundled = extStore.listBuiltIn().any { it.manifest.id == id }
+        val isOnlyLookedAt = isBundled && !extStore.hasChoice(id)
+        check(isOnlyLookedAt || extension.enabled && extStore.isEnabled(extension.manifest.id)) {
             "extension '${extension.manifest.id.value}' is disabled and unloaded"
         }
         val session =

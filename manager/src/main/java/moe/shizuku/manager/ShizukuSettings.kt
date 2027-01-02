@@ -60,6 +60,7 @@ object ShizukuSettings {
                     Keys.KEY_NETWORK_HOLDS_READY,
                     // Stands for apps that are locked on this phone, see Lockdowns.
                     Keys.KEY_LOCKDOWN,
+                    Keys.KEY_TRIAL,
                     // Stand for rules that this phone has, see ProfileCrossings.
                     Keys.KEY_PROFILE_CROSSINGS,
                     Keys.KEY_PROFILE_CROSSINGS_APPLIED,
@@ -99,6 +100,7 @@ object ShizukuSettings {
         const val KEY_NETWORK_HOLDS = "network_holds"
         const val KEY_NETWORK_HOLDS_READY = "network_holds_ready"
         const val KEY_LOCKDOWN = "lockdown"
+        const val KEY_TRIAL = "trial"
         const val KEY_PROFILE_CROSSINGS = "profile_crossings"
         const val KEY_PROFILE_CROSSINGS_APPLIED = "profile_crossings_applied"
         const val KEY_PROFILE_CROSSINGS_UNSURE = "profile_crossings_unsure"
